@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QListWidget,
     QLineEdit,
+    QLabel
 )
 from PySide6.QtCore import Qt, QThreadPool
 from proxy import load_blocked, remove_blocked, save_blocked, add_to_blocked_hosts, get_blocked
@@ -19,6 +20,7 @@ class BlcokHostsWindow(QWidget):
         self._parent = parent    
         main_layout = QVBoxLayout(self)
         self.setLayout(main_layout)
+        main_layout.addWidget(QLabel("Block host:"))
         
         load_blocked()
 
@@ -64,7 +66,7 @@ class BlcokHostsWindow(QWidget):
         
     def add_to_list(self):
         host = self.inp_host.text()
-        if add_to_blocked_hosts(host):
+        if host and add_to_blocked_hosts(host):
             worker = Worker(
                 save_blocked
             )
