@@ -894,7 +894,7 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
 
 def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
     from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtWidgets import QHBoxLayout, QLabel, QBoxLayout, QWidget
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QBoxLayout, QScrollArea, QWidget
     from ui_.window.shortcuts_window import ShortcutsWindow
 
     original_direction = qt_app.layoutDirection()
@@ -906,6 +906,10 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
     qt_app.processEvents()
     try:
         assert page.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        scroll = page.findChild(QScrollArea, "shortcutsScroll")
+        assert scroll.layoutDirection() == Qt.LayoutDirection.LeftToRight
+        assert scroll.widget().layoutDirection() == Qt.LayoutDirection.RightToLeft
+
         for row, _key_caps in page._shortcut_rows:
             assert row.layout().direction() == QBoxLayout.Direction.RightToLeft
             content = row.findChild(QWidget, "shortcutsRowContent")
