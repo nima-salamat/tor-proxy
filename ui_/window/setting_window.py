@@ -427,10 +427,24 @@ class SettingWindow(QWidget):
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(disabled))
             widget.setPalette(palette)
+            widget.setAutoFillBackground(True)
             if isinstance(widget, QComboBox):
                 popup = widget.view()
                 popup.setPalette(palette)
                 popup.viewport().setPalette(palette)
+                popup.setAutoFillBackground(True)
+                popup.viewport().setAutoFillBackground(True)
+                popup.setStyleSheet(f"""
+                    QAbstractItemView {{
+                        background-color: {panel}; color: {text};
+                        selection-background-color: {accent};
+                        selection-color: #ffffff;
+                    }}
+                    QAbstractItemView::item {{ background-color: {panel}; color: {text}; }}
+                    QAbstractItemView::item:selected {{
+                        background-color: {accent}; color: #ffffff;
+                    }}
+                """)
         self._sync_settings_nav_icons(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))

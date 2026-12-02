@@ -325,13 +325,9 @@ class OnionServiceDialog(_FramelessDialog):
             callback=self._accept_form,
         )
         self.setStyleSheet(self.styleSheet() + """
-            QLineEdit, QComboBox, QSpinBox {
-                min-height: 32px; padding: 2px 8px;
-                border: 1px solid #657386; border-radius: 7px;
-                background: palette(base); color: palette(text);
-            }
             QCheckBox { spacing: 8px; }
         """)
+        self.apply_input_theme()
         self.resize(560, 545)
         self._remember_preferred_size()
 
@@ -603,6 +599,7 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
             QTextEdit {{ min-height: 100px; padding: 7px; }}
             QCheckBox {{ color: {self._colors["text"]}; spacing: 8px; }}
         """)
+        self.apply_input_theme()
         self.resize(660, 690)
         self._remember_preferred_size()
 
@@ -910,7 +907,9 @@ class OnionHostingPage(QWidget):
         self.services_layout.addStretch(1)
 
         self.status_label = QLabel(
-            "Developer Tor is separate from Main Tor and Custom Tor. Closing the window to the tray keeps it running; Exit TorProxy stops it.",
+            "Developer Tor has its own process and settings, independent of Main Tor and Custom Tor. "
+            "Closing the app window sends TorProxy to the system tray; Developer Tor keeps running "
+            "in the background. Choose Exit TorProxy from the tray menu to stop it.",
             self,
         )
         self.status_label.setObjectName("onionMuted")

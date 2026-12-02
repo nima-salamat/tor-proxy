@@ -628,6 +628,7 @@ class TorServiceEditorDialog(_FramelessDialog):
                 background: transparent;
             }}
         """)
+        self.apply_input_theme()
 
         self.chk_use_primary_bridges.toggled.connect(self._sync_bridge_controls)
         self.chk_bridges_enabled.toggled.connect(self._sync_bridge_controls)

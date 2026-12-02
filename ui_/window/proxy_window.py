@@ -190,7 +190,25 @@ class SystemTunnelActionButton(QPushButton):
         self._hover_color = "#253041"
         self._disabled_color = "#667386"
         self._icon_color = "#ffffff"
+        self.setIconSize(QSize(14, 14))
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._reserve_state_width()
         self._sync_icon()
+
+    def _reserve_state_width(self) -> None:
+        """Reserve one width for every action caption in English and Persian."""
+        labels = (
+            "Start", "Stop", "Reconcile", "Checking…",
+            "Preparing…", "Stopping…", "Waiting for Tor", "Open",
+        )
+        metrics = QFontMetrics(self.font())
+        text_width = max(
+            metrics.horizontalAdvance(translate_text(label, language) or label)
+            for label in labels
+            for language in ("en", "fa")
+        )
+        # Text + icon + icon gap + horizontal padding + borders.
+        self.setFixedWidth(max(112, text_width + self.iconSize().width() + 42))
 
     def set_icon_name(self, name: str) -> None:
         self._icon_name = str(name)
@@ -226,8 +244,11 @@ class SystemTunnelActionButton(QPushButton):
         super().leaveEvent(event)
 
     def changeEvent(self, event):
-        if event.type() == QEvent.Type.EnabledChange and hasattr(self, "_icon_name"):
-            self._sync_icon()
+        if hasattr(self, "_icon_name"):
+            if event.type() == QEvent.Type.FontChange:
+                self._reserve_state_width()
+            if event.type() == QEvent.Type.EnabledChange:
+                self._sync_icon()
         super().changeEvent(event)
 
 
@@ -3149,11 +3170,16 @@ class ProxyWindow(QWidget):
 
         label.setText(message)
         if action_button is not None:
-            action_button.setText(action_text)
-            action_button.set_icon_name(action_icon)
-            action_button.setToolTip(action_tooltip)
-            action_button.setEnabled(action_enabled)
-            action_button.setVisible(show_action)
+            if action_button.text() != action_text:
+                action_button.setText(action_text)
+            if action_button._icon_name != action_icon:
+                action_button.set_icon_name(action_icon)
+            if action_button.toolTip() != action_tooltip:
+                action_button.setToolTip(action_tooltip)
+            if action_button.isEnabled() != action_enabled:
+                action_button.setEnabled(action_enabled)
+            if action_button.isHidden() == show_action:
+                action_button.setVisible(show_action)
         if manage_button is not None:
             manage_button.setVisible(show_manage)
 

@@ -4823,6 +4823,7 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
     dialog_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
     developer_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    custom_source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
 
     assert "QComboBox, QAbstractSpinBox" in settings_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in settings_source
@@ -4831,6 +4832,15 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     assert "QComboBox QAbstractItemView, QAbstractItemView" in dialog_source
     assert "QComboBox::drop-down" in dialog_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in developer_source
+    assert "def apply_input_theme(self) -> None:" in dialog_source
+    assert "QAbstractSpinBox::up-button" in dialog_source
+    assert "popup.setAutoFillBackground(True)" in dialog_source
+    assert "self.apply_input_theme()" in developer_source
+    assert "self.apply_input_theme()" in custom_source
+    assert "background: palette(base)" not in developer_source
+    # Custom Tor Settings are built lazily; reapply the page theme after construction.
+    assert "if index != 0:" in settings_source
+    assert "self.apply_theme(CONFIG[\"mode\"])" in settings_source
 
 
 def test_developer_tor_footer_is_right_aligned_in_persian():
@@ -4842,3 +4852,18 @@ def test_developer_tor_footer_is_right_aligned_in_persian():
     assert "Qt.LayoutDirection.RightToLeft" in source
     assert "Qt.AlignmentFlag.AlignRight" in source
     assert "self.refresh_localized_geometry()" in source
+    assert "Closing the app window sends TorProxy to the system tray" in source
+    assert "Developer Tor keeps running in the background" in source
+    assert "Exit TorProxy from the tray menu" in source
+    assert "Closing the window to the tray keeps it running" not in source
+
+
+def test_system_tunnel_action_reserves_width_for_every_status_and_language():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+
+    assert "def _reserve_state_width(self) -> None:" in source
+    assert 'for language in ("en", "fa")' in source
+    assert "self.setFixedWidth(max(112, text_width + self.iconSize().width() + 42))" in source
+    assert "if action_button.text() != action_text:" in source
+    assert "if action_button._icon_name != action_icon:" in source

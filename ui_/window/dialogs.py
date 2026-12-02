@@ -9,16 +9,21 @@ from enum import IntFlag
 
 import qtawesome as qta
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractSpinBox,
+    QComboBox,
     QDialog,
     QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QTextEdit,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -349,6 +354,91 @@ class _FramelessDialog(QDialog):
                 font-size: 8.5pt;
             }}
         """)
+
+    def apply_input_theme(self) -> None:
+        """Apply explicit theme colors to editor fields, spin boxes and native popups."""
+        panel = self._colors["panel"]
+        surface = self._colors["surface"]
+        border = self._colors["border"]
+        text = self._colors["text"]
+        muted = self._colors["muted"]
+        accent = self._accent
+        self.setStyleSheet(self.styleSheet() + f"""
+            QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+                background-color: {panel}; color: {text};
+                border: 1px solid {border};
+                selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox::drop-down {{
+                background-color: {panel}; border: none;
+                border-left: 1px solid {border}; width: 25px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background-color: {panel}; color: {text};
+                border: 1px solid {border}; outline: none;
+                selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                background-color: {panel}; color: {text}; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background-color: {accent}; color: #ffffff;
+            }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+                background-color: {panel}; border: none; width: 17px;
+            }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+                background-color: {self._colors["hover"]};
+            }}
+        """)
+
+        inputs = (
+            self.findChildren(QLineEdit)
+            + self.findChildren(QTextEdit)
+            + self.findChildren(QPlainTextEdit)
+            + self.findChildren(QComboBox)
+            + self.findChildren(QAbstractSpinBox)
+        )
+        for widget in inputs:
+            palette = widget.palette()
+            for role in (
+                QPalette.ColorRole.Base,
+                QPalette.ColorRole.Window,
+                QPalette.ColorRole.Button,
+            ):
+                palette.setColor(role, QColor(panel))
+            palette.setColor(QPalette.ColorRole.AlternateBase, QColor(surface))
+            palette.setColor(QPalette.ColorRole.Text, QColor(text))
+            palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+            palette.setColor(QPalette.ColorRole.ButtonText, QColor(text))
+            palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(muted))
+            palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+            palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+            for role in (
+                QPalette.ColorRole.Text,
+                QPalette.ColorRole.WindowText,
+                QPalette.ColorRole.ButtonText,
+            ):
+                palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(muted))
+            widget.setPalette(palette)
+
+            if isinstance(widget, QComboBox):
+                popup = widget.view()
+                popup.setPalette(palette)
+                popup.viewport().setPalette(palette)
+                popup.setAutoFillBackground(True)
+                popup.viewport().setAutoFillBackground(True)
+                popup.setStyleSheet(f"""
+                    QAbstractItemView {{
+                        background-color: {panel}; color: {text};
+                        selection-background-color: {accent};
+                        selection-color: #ffffff;
+                    }}
+                    QAbstractItemView::item {{ background-color: {panel}; color: {text}; }}
+                    QAbstractItemView::item:selected {{
+                        background-color: {accent}; color: #ffffff;
+                    }}
+                """)
 
     def add_footer_spacer(self):
         self.footer_layout.addStretch(1)

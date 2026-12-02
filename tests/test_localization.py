@@ -215,9 +215,22 @@ def test_custom_tor_and_developer_tor_tooltips_have_persian_translations():
         "Rotate the identity. A running service is stopped and republished with a short interruption.": "هویت سرویس را عوض می‌کند. سرویس در حال اجرا برای مدت کوتاهی متوقف و سپس با نشانی تازه منتشر می‌شود.",
         "Switch between dark and light themes": "تغییر بین تم روشن و تیره",
         "Check GitHub for the latest stable sing-box release.": "بررسی GitHub برای یافتن جدیدترین نسخهٔ پایدار sing-box",
+        "Developer Tor has its own process and settings, independent of Main Tor and Custom Tor. Closing the app window sends TorProxy to the system tray; Developer Tor keeps running in the background. Choose Exit TorProxy from the tray menu to stop it.": "Tor توسعه‌دهنده پردازه و تنظیمات مستقل خود را دارد و جدا از Tor اصلی و Tor سفارشی اجرا می‌شود. با بستن پنجرهٔ برنامه، TorProxy به سینی سیستم می‌رود و Tor توسعه‌دهنده در پس‌زمینه به کار ادامه می‌دهد. برای متوقف‌کردنش، از منوی سینی گزینهٔ «خروج از TorProxy» را انتخاب کنید.",
     }
     for source, expected in pairs.items():
         assert translate_text(source, "fa") == expected
+
+
+def test_application_name_stays_literal_and_menu_help_is_translated():
+    from ui_.window.i18n import _FA, translate_text
+
+    assert translate_text("TorProxy", "fa") == "TorProxy"
+    assert translate_text("TorProxy application icon", "fa") == "نماد برنامهٔ TorProxy"
+    assert translate_text("You're all caught up", "fa") == "فعلاً اعلان تازه‌ای ندارید."
+    assert translate_text("Follow the operating system appearance", "fa") == "پیروی از ظاهر سیستم‌عامل"
+    assert translate_text("Always use the light theme", "fa") == "همیشه از پوستهٔ روشن استفاده شود"
+    assert translate_text("Always use the dark theme", "fa") == "همیشه از پوستهٔ تیره استفاده شود"
+    assert all("تورپراکسی" not in value for value in _FA.values())
 
 
 def test_excluded_hosts_use_common_direct_connection_wording():
