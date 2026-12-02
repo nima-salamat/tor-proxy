@@ -692,11 +692,103 @@ _FA = {
     "Open settings": "بازکردن تنظیمات",
     "Open Home": "بازکردن خانه",
     "Onion hosting": "میزبانی Onion",
+    # Remaining navigation, notification and connection-state labels.
+    "Bundles": "بسته‌ها",
+    "Tunnel": "تونل",
+    "Manage software components": "مدیریت اجزای نرم‌افزار",
+    "Recent activity": "فعالیت‌های اخیر",
+    "You're all caught up": "همهٔ اعلان‌ها را دیده‌اید",
+    "Tor startup failed": "شروع Tor ناموفق بود",
+    "A quick reference for navigating TorProxy and controlling the application.": "راهنمایی سریع برای پیمایش در تورپراکسی و کنترل برنامه.",
+    "NAVIGATION": "پیمایش",
+    "APPLICATION": "برنامه",
+    "GLOBAL": "سراسری",
+    "Open the connection dashboard": "بازکردن داشبورد اتصال",
+    "Configure Tor and application behavior": "پیکربندی رفتار Tor و برنامه",
+    "Block Host": "مسدودسازی میزبان",
+    "Manage blocked host rules": "مدیریت قواعد میزبان‌های مسدودشده",
+    "Exclude Host": "مستثناکردن میزبان",
+    "Manage bypass rules": "مدیریت قواعد عبور مستقیم",
+    "Browse Tor releases and local bundles": "مشاهدهٔ نسخه‌های Tor و بسته‌های محلی",
+    "Open this reference page": "بازکردن این صفحهٔ راهنما",
+    "Confirm and close the application": "تأیید و بستن برنامه",
+    "Show / hide TorProxy": "نمایش / پنهان‌کردن تورپراکسی",
+    "Toggle the main window from anywhere. This shortcut is configurable.": "نمایش یا پنهان‌کردن پنجرهٔ اصلی از هر بخش؛ این میانبر قابل تغییر است.",
+    "Record a new global shortcut (Enter applies, Esc cancels)": "ثبت میانبر سراسری جدید (Enter اعمال می‌کند و Esc لغو می‌کند)",
+    "Shortcut capture could not be started": "شروع دریافت میانبر ممکن نبود",
+    "Shortcut could not be applied": "اعمال میانبر ممکن نبود",
+    "NOT CONNECTED": "اتصال برقرار نیست",
+    "CONNECTED TO TOR": "به شبکهٔ Tor متصل است",
+    "CONNECTED · {ready}/{total} TOR INSTANCES READY": "متصل · {ready}/{total} نمونهٔ Tor آماده‌اند",
+    "TOR INSTANCES RECONNECTING…": "نمونه‌های Tor در حال اتصال مجدد هستند…",
+    "TOR STARTUP FAILED · SEE EVENT LOG": "شروع Tor ناموفق بود · گزارش رویدادها را ببینید",
+    "CHECKING PORTS…": "در حال بررسی درگاه‌ها…",
+    "CONNECTION CANCELLED": "اتصال لغو شد",
+    "CONNECTION PREFLIGHT FAILED": "بررسی‌های پیش از اتصال ناموفق بود",
+    "PORT CHECK FAILED": "بررسی درگاه‌ها ناموفق بود",
+    "CONNECTING TO TOR": "در حال اتصال به Tor",
+    "CONNECTION FAILED": "اتصال ناموفق بود",
+    "DISCONNECTING…": "در حال قطع اتصال…",
+    "Disconnecting…": "در حال قطع اتصال…",
+    "Connecting…": "در حال اتصال…",
+    "No bridge addresses saved yet. Paste one or more complete bridge records above.": "هنوز نشانی پلی ذخیره نشده است. یک یا چند رکورد کامل پل را در بالا وارد کنید.",
+    "✓ Connected · observed as the first hop of a built circuit": "✓ متصل · به‌عنوان نخستین گام در مدار ساخته‌شده شناسایی شد",
 }
+
+# Uppercase button/status captions reuse the same Persian entries as title-case labels.
+_FA_CASEFOLD: dict[str, str] = {}
+for _source_text, _translated_text in _FA.items():
+    _FA_CASEFOLD.setdefault(_source_text.casefold(), _translated_text)
+
 
 def _translate_dynamic(text: str, language: str) -> str:
     if language != "fa":
         return text
+
+    # The help-page footer embeds the user's configured global key combination.
+    footer_prefix = "Navigation shortcuts work while TorProxy is focused.  "
+    footer_suffix = " is global on Windows."
+    if text.startswith(footer_prefix) and text.endswith(footer_suffix):
+        shortcut = text[len(footer_prefix):-len(footer_suffix)]
+        return f"میانبرهای پیمایش هنگام فعال‌بودن پنجرهٔ تورپراکسی کار می‌کنند. میانبر {shortcut} در ویندوز سراسری است."
+
+    # Connection and Settings statuses contain runtime endpoints or counts.
+    if text.startswith("Ready · "):
+        return "آماده · " + text[len("Ready · "):]
+    if text.startswith("Configured · "):
+        parts = text.split(" · ", 2)
+        if len(parts) == 3:
+            return f"پیکربندی‌شده · {parts[1]} · این شنونده در شروع بعدی Tor اصلی اعمال می‌شود."
+    not_connected_prefix = "Not connected · next Main Tor start will bind "
+    if text.startswith(not_connected_prefix):
+        endpoint = text[len(not_connected_prefix):].rstrip(".")
+        return f"اتصال برقرار نیست · در شروع بعدی Tor اصلی روی {endpoint} فعال می‌شود."
+    remote_suffix = " · remote clients require SOCKS5 username/password."
+    if text.endswith(remote_suffix):
+        return text[:-len(remote_suffix)] + " · برای دسترسی راه‌دور، نام کاربری و گذرواژهٔ SOCKS5 لازم است."
+    credentials_prefix = "Saved credentials could not be loaded; remote access is blocked. "
+    if text.startswith(credentials_prefix):
+        return "بارگذاری اطلاعات ورود ذخیره‌شده ممکن نبود؛ دسترسی راه‌دور مسدود است. " + text[len(credentials_prefix):]
+
+    # Bridge-editor validation messages include counts and must remain natural in Persian.
+    if text.startswith("Detected ") and " bridge(s)." in text:
+        count = text[len("Detected "):text.index(" bridge(s).")]
+        return f"{count} پل شناسایی شد. در حال یکسان‌سازی فاصله‌ها و جداسازی رکوردها…"
+    saved_bridge_prefix = " bridge(s) saved in TorProxy format — one complete record per line."
+    if text.endswith(saved_bridge_prefix):
+        count = text[:-len(saved_bridge_prefix)]
+        if count.isdigit():
+            return f"{count} پل با قالب تورپراکسی ذخیره شد؛ هر رکورد کامل در یک خط قرار می‌گیرد."
+    if text.startswith("Plus ") and text.endswith(" more item(s)."):
+        count = text[len("Plus "):-len(" more item(s).")]
+        if count.isdigit():
+            return f"و {count} مورد دیگر."
+
+    # Notification-menu count tooltip.
+    if text.endswith(" stored notification") or text.endswith(" stored notifications"):
+        count = text.split(" ", 1)[0]
+        if count.isdigit():
+            return f"{count} اعلان ذخیره‌شده"
 
     # Fast paths for the few strings containing runtime values. Most UI labels
     # are exact dictionary lookups and never enter these branches.
@@ -719,10 +811,12 @@ def _translate_dynamic(text: str, language: str) -> str:
         if len(parts) == 4 and parts[0].isdigit() and parts[1] == "/" and parts[2].isdigit() and parts[3] == "rules":
             return f"{parts[0]} / {parts[2]} قاعده"
 
-    if text.startswith("(") and text.rstrip().endswith(" sec)"):
-        seconds = text.rstrip()[1:-5].strip()
+    stripped = text.rstrip()
+    trailing_whitespace = text[len(stripped):]
+    if stripped.startswith("(") and stripped.endswith(" sec)"):
+        seconds = stripped[1:-5].strip()
         if seconds.isdigit():
-            return f"({seconds} ثانیه)"
+            return f"({seconds} ثانیه)" + trailing_whitespace
 
     if text.startswith("Default: "):
         value = text[len("Default: "):]
@@ -795,6 +889,9 @@ def translate_text(value: Any, language: str = "en") -> str:
     if language != "fa" or not text:
         return text
     translated = _FA.get(text)
+    if translated is not None:
+        return translated
+    translated = _FA_CASEFOLD.get(text.casefold())
     if translated is not None:
         return translated
     dynamic = _translate_dynamic(text, language)
@@ -1160,6 +1257,15 @@ class LanguageManager(QObject):
             return
         for widget in app.topLevelWidgets():
             self.translate_tree(widget)
+        # A few custom-painted/status widgets size themselves from translated
+        # text. Let them restore their compact geometry after all labels change.
+        for widget in app.allWidgets():
+            refresh_geometry = getattr(widget, "refresh_localized_geometry", None)
+            if callable(refresh_geometry):
+                try:
+                    refresh_geometry()
+                except RuntimeError:
+                    pass
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if self._translating:

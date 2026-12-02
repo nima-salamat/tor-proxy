@@ -42,6 +42,7 @@ from ui_.worker.worker import Worker
 from ui_.worker.utils import Data
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
+from ui_.window.i18n import translate_text
 from torproxy.paths import user_directories
 from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
 import ipaddress
@@ -86,7 +87,8 @@ class ConnectionStatusPill(QWidget):
 
     def set_status_text(self, label: QLabel, text: str, max_width: int) -> None:
         """Size the capsule to its text, eliding only when Home is genuinely narrow."""
-        full_text = str(text or "")
+        source_text = str(text or "")
+        full_text = translate_text(source_text, str(CONFIG.get("language", "en")))
         layout = self.layout()
         margins = layout.contentsMargins() if layout is not None else None
         horizontal_padding = (
@@ -124,11 +126,18 @@ class ConnectionStatusPill(QWidget):
 
         if label.text() != display_text:
             label.setText(display_text)
+        # Keep the unlocalized source available to LanguageManager so switching
+        # back to English restores the original status before re-eliding it.
+        setattr(label, "_torproxy_i18n_source_text", source_text)
+        setattr(label, "_torproxy_i18n_rendered_text", display_text)
         if label.width() != target_label_width:
             label.setFixedWidth(target_label_width)
         tooltip = full_text if display_text != full_text else ""
         if label.toolTip() != tooltip:
             label.setToolTip(tooltip)
+        tooltip_source = source_text if tooltip else ""
+        setattr(label, "_torproxy_i18n_source_toolTip", tooltip_source)
+        setattr(label, "_torproxy_i18n_rendered_toolTip", tooltip)
         if self.width() != target_frame_width:
             self.setFixedWidth(target_frame_width)
         if geometry_changed:
@@ -2435,6 +2444,10 @@ class ProxyWindow(QWidget):
         )
         self._home_status_rendered_text = full_text
         self._home_status_rendered_font = font_key
+
+    def refresh_localized_geometry(self) -> None:
+        """Reapply Home status elision after the language manager re-translates labels."""
+        self._refresh_home_status_geometry()
 
     def _set_home_status_text(self, text: str) -> None:
         self._home_status_full_text = str(text or "")
