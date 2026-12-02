@@ -1544,6 +1544,38 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith("Could not save "):
         return "ذخیرهٔ تنظیمات ممکن نبود: " + text[len("Could not save "):]
 
+    # Shortcut capture labels retain the actual key names while translating
+    # their changing status and explanatory text.
+    current_shortcut = re.fullmatch(r"CURRENT\s+·\s+(.+)", text)
+    if current_shortcut:
+        return f"میانبر فعلی · {current_shortcut.group(1)}"
+    browser_count = re.fullmatch(r"(\d+) browsers? found", text)
+    if browser_count:
+        return f"{browser_count.group(1)} مرورگر پیدا شد"
+    browser_inventory_count = re.fullmatch(r"(\d+) of (\d+)( cached| installed)", text)
+    if browser_inventory_count:
+        visible, total, state = browser_inventory_count.groups()
+        state_fa = "ذخیره‌شده" if state.strip() == "cached" else "نصب‌شده"
+        return f"{visible} از {total} مرورگر {state_fa}"
+    if text.endswith(" is no longer installed or its executable was moved. The saved entry has been removed; the background scan will refresh the list."):
+        browser_name = text[:-len(" is no longer installed or its executable was moved. The saved entry has been removed; the background scan will refresh the list.")]
+        return f"{browser_name} دیگر نصب نیست یا فایل اجرایی آن جابه‌جا شده است. ورودی ذخیره‌شده حذف شد و اسکن پس‌زمینه فهرست را تازه می‌کند."
+    if text.endswith(" was removed before it could be started. Its saved entry has been removed from the list."):
+        browser_name = text[:-len(" was removed before it could be started. Its saved entry has been removed from the list.")]
+        return f"{browser_name} پیش از اجرا حذف شده است. ورودی ذخیره‌شدهٔ آن نیز از فهرست حذف شد."
+    if text.startswith("Could not open ") and ": " in text:
+        browser_name, detail = text[len("Could not open "):].split(": ", 1)
+        return f"بازکردن {browser_name} ممکن نشد: {detail}"
+    if text.startswith("Could not save this browser: "):
+        return "ذخیرهٔ مرورگر دلخواه ممکن نشد: " + text[len("Could not save this browser: "):]
+    if text.startswith("Could not refresh the installed browser list."):
+        return "تازه‌سازی فهرست مرورگرهای نصب‌شده ممکن نشد. آخرین فهرست ذخیره‌شده همچنان در دسترس است."
+    if text.startswith("Could not load the cached browser inventory:"):
+        return "خواندن فهرست ذخیره‌شدهٔ مرورگرها ممکن نشد: " + text.split(":", 1)[1].strip()
+    if text.startswith("Could not save ") and text.endswith(" to the browser inventory."):
+        browser_name = text[len("Could not save "):-len(" to the browser inventory.")]
+        return f"ذخیرهٔ {browser_name} در فهرست مرورگرها ممکن نشد."
+
     # The help-page footer embeds the user's configured global key combination.
     footer_prefix = "Navigation shortcuts work while TorProxy is focused.  "
     footer_suffix = " is global on Windows."
