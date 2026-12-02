@@ -422,9 +422,9 @@ _FA = {
     "Copy text": "کپی متن",
     "Don't ask me again": "دوباره سؤال نکن",
     "CURRENT  ·  {current_shortcut}": "فعلی · {current_shortcut}",
-    "●  LISTENING FOR INPUT": "● در انتظار ورودی",
+    "●  LISTENING FOR INPUT": "●  در انتظار دریافت کلید",
     "Press a modifier and a key…": "یک کلید کمکی و سپس یک کلید را فشار دهید…",
-    "✓  COMBINATION CAPTURED": "✓ ترکیب کلید ثبت شد",
+    "✓  COMBINATION CAPTURED": "✓  ترکیب ثبت شد",
     "●  KEYS HELD": "● کلیدها نگه داشته شده‌اند",
     "Modifier detected. Keep it held and press the main key.": "کلید کمکی تشخیص داده شد. آن را نگه دارید و کلید اصلی را فشار دهید.",
     "●  TRY ANOTHER KEY": "● کلید دیگری را امتحان کنید",
@@ -1798,7 +1798,17 @@ def _translate_dynamic(text: str, language: str) -> str:
     )
     if primary_pool:
         ready, total, detail = primary_pool.groups()
-        translated_detail = translate_text(detail, language)
+        translated_lines = []
+        for detail_line in detail.splitlines():
+            instance_line = re.fullmatch(r"Instance (\d+): (.+)", detail_line, re.DOTALL)
+            if instance_line:
+                index, instance_detail_text = instance_line.groups()
+                translated_lines.append(
+                    f"نمونهٔ {index}: {translate_text(instance_detail_text, language)}"
+                )
+            else:
+                translated_lines.append(translate_text(detail_line, language))
+        translated_detail = "\n".join(translated_lines)
         return f"اتصال اصلی · {ready}/{total} نمونهٔ قابل استفاده\n{translated_detail}"
     socks_capacity = re.fullmatch(
         r"SOCKS gateway: (\d+)/(\d+) active sessions; (\d+) rejected by the capacity limit\.",
@@ -1923,6 +1933,14 @@ def _translate_dynamic(text: str, language: str) -> str:
             "تا زمان اصلاح ورودی، فهرست آخرین پل‌های معتبر ذخیره‌شده فعال می‌ماند."
         )
 
+    one_invalid_bridge = re.fullmatch(
+        r"One or more bridge records are invalid\. Item (\d+): (.+)",
+        text,
+        re.DOTALL,
+    )
+    if one_invalid_bridge:
+        index, detail = one_invalid_bridge.groups()
+        return f"یک یا چند رکورد پل معتبر نیستند. رکورد {index}: {translate_text(detail, language)}"
     if text.startswith("One or more bridge records are invalid. "):
         details = text[len("One or more bridge records are invalid. "):]
         return "یک یا چند رکورد پل معتبر نیستند. " + translate_bridge_details(details)
