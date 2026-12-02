@@ -2417,12 +2417,10 @@ class ProxyWindow(QWidget):
             return False
         self.connected = connected
         self.connect_btn.set_connected(connected)
-        if connected and self._parent is not None:
-            is_hidden = bool(
-                self._parent.isHidden()
-                or self._parent.isMinimized()
-            )
-            notify = getattr(self._parent, "_notify", None)
+        parent = getattr(self, "_parent", None)
+        if connected and parent is not None:
+            is_hidden = bool(parent.isHidden() or parent.isMinimized())
+            notify = getattr(parent, "_notify", None)
             if is_hidden and callable(notify):
                 notify("Connection established", "Tor is connected")
         return True

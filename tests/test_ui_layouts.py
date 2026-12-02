@@ -475,7 +475,7 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'addItem("Clear system proxy", "clear")' in home_source
     assert 'CONFIG["system_proxy_mode"] = mode' in home_source
     assert "self._apply_system_proxy_mode()" in home_source
-    assert 'CONFIG.get("system_proxy_mode") == "set"' in home_source
+    assert 'CONFIG["system_proxy_mode"] == "set"' in home_source
     assert "self.setFixedSize(self._diameter, self._diameter)" in pulse_source
     assert 'QPropertyAnimation(self, b"pulseRadius"' in pulse_source
     assert "drawEllipse(center" in pulse_source
@@ -866,7 +866,9 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
 
     assert 'content_widget.setObjectName("shortcutsRowContent")' in source
     assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
-    assert "content_layout.setDirection(self._horizontal_layout_direction())" in source
+    assert 'content_layout.setDirection(QBoxLayout.Direction.LeftToRight)' in source
+    assert 'content_layout.addLayout(copy_layout, 1)' in source
+    assert 'row_layout.addWidget(actions_widget, 0)' in source
     assert "def refresh_localized_geometry(self):" in source
     assert "self._lock_layout_directions(root_layout)" in source
     assert "refresh_localized_geometry()" in ui_source
@@ -882,7 +884,8 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert "QEvent.Type.ParentChange" in source
     assert "def _schedule_direction_refresh(self):" in source
     assert "def showEvent(self, event):" in source
-    assert "self._lock_layout_directions(row.layout())" in source
+    assert 'row_layout.setDirection(QBoxLayout.Direction.LeftToRight)' in source
+    assert 'row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
     assert (
         "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
         in source
@@ -914,7 +917,9 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
         assert scroll.widget().layoutDirection() == Qt.LayoutDirection.RightToLeft
 
         for row, _key_caps in page._shortcut_rows:
-            assert row.layout().direction() == QBoxLayout.Direction.RightToLeft
+            # Keep the physical layout LTR; Persian reverses the order of its
+            # two content groups so the text/icon group remains to the right.
+            assert row.layout().direction() == QBoxLayout.Direction.LeftToRight
             content = row.findChild(QWidget, "shortcutsRowContent")
             actions = row.findChild(QWidget, "shortcutsRowActions")
             icon = content.findChild(QLabel, "shortcutsRowIcon")
@@ -2339,15 +2344,16 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "def _apply_native_window_corners(self, border_color=None):" in source
+    assert "def _apply_native_window_corners(self, border_color=None, *, square_edges=None):" in source
     assert "if not IS_WINDOWS or not self.isVisible():" in source
     assert "ctypes.WinDLL(\"dwmapi\"" in source
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
     assert "_DWMWA_BORDER_COLOR = 34" in source
     assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
-    assert "1 if self.isMaximized() or self.isFullScreen() else 2" in source
+    assert "1 if use_native_square else 2" in source
+    assert "square_edges or self.isMaximized() or self.isFullScreen()" in source
     assert "QTimer.singleShot(0, self._apply_native_window_corners)" in source
-    corner_start = source.index("def _apply_native_window_corners(self, border_color=None):")
+    corner_start = source.index("def _apply_native_window_corners(self, border_color=None, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     assert "WA_TranslucentBackground" not in source[corner_start:corner_end]
 
@@ -2392,7 +2398,7 @@ def test_dwm_border_is_reapplied_after_theme_and_monitor_dpi_changes():
     assert "colorref = ctypes.c_uint(_dwm_colorref(border_color))" in source
     assert "self._apply_native_window_corners(border)" in source
     assert "QTimer.singleShot(0, self._apply_native_window_corners)" in source
-    corner_start = source.index("def _apply_native_window_corners(self, border_color=None):")
+    corner_start = source.index("def _apply_native_window_corners(self, border_color=None, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     corner_method = source[corner_start:corner_end]
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE" in corner_method
@@ -4194,7 +4200,7 @@ def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     assert "self.window_system_menu.setSeparatorsCollapsible(False)" in construction
     assert "action.setIcon(qta.icon(icon_name, color=color))" in source
 
-def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
+def test_window_system_menu_close_and_taskbar_close_hide_to_tray():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
     construction = source[
@@ -4205,7 +4211,7 @@ def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
     assert 'close_action.setShortcut(QKeySequence("Alt+F4"))' in construction
     assert "close_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)" in construction
     assert "self.addAction(close_action)" in construction
-    assert "close_action.triggered.connect(self._request_exit)" in construction
+    assert "close_action.triggered.connect(self.hide_to_tray)" in construction
     assert 'self.window_system_actions["close"].triggered.connect(self.close)' not in construction
 
     assert "_SC_CLOSE = 0xF060" in source
@@ -4214,7 +4220,9 @@ def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
         source.index("def ", source.index("def nativeEvent(self, event_type, message):") + 5)
     ]
     assert "system_command == _SC_CLOSE" in native_event
-    assert "self._request_exit()" in native_event
+    assert "QTimer.singleShot(0, self.hide_to_tray)" in native_event
+    assert "self._request_exit()" not in native_event
+    assert "self.tray_exit_action.triggered.connect(self.ask_close)" in source
 
 
 def test_exit_requests_are_deferred_and_coalesced(monkeypatch):
