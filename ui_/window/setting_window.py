@@ -537,7 +537,7 @@ class SettingWindow(QWidget):
         self.window_border_width_input.setObjectName("windowBorderWidth")
         self.window_border_width_input.setRange(0, 8)
         self.window_border_width_input.setValue(
-            int(CONFIG.get("window_border_width", 2))
+            int(CONFIG.get("window_border_width", 1))
         )
         self.window_border_width_input.setSuffix(" px")
         self.window_border_width_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -621,6 +621,38 @@ class SettingWindow(QWidget):
         self.chk_confirm_exit.toggled.connect(self._set_confirm_exit_preference)
         exit_layout.addWidget(self.chk_confirm_exit, 0, Qt.AlignmentFlag.AlignVCenter)
         self.first_page_layout.addWidget(exit_row)
+
+        system_proxy_auto_row = QFrame(self)
+        system_proxy_auto_row.setObjectName("settingsRowCard")
+        system_proxy_auto_layout = QHBoxLayout(system_proxy_auto_row)
+        system_proxy_auto_layout.setContentsMargins(14, 10, 14, 10)
+        system_proxy_auto_layout.setSpacing(12)
+
+        system_proxy_auto_copy = QVBoxLayout()
+        system_proxy_auto_copy.setSpacing(3)
+        system_proxy_auto_title = QLabel("Automatic system proxy")
+        system_proxy_auto_title.setObjectName("settingsFieldLabel")
+        system_proxy_auto_description = self._description(
+            "Set the system proxy when Tor connects and restore the previous settings when Tor disconnects. "
+            "Turn this off to use the manual Set and Clear controls on Home or in the tray menu. "
+            "Turning it off does not change a proxy that is already active."
+        )
+        system_proxy_auto_copy.addWidget(system_proxy_auto_title)
+        system_proxy_auto_copy.addWidget(system_proxy_auto_description)
+        system_proxy_auto_layout.addLayout(system_proxy_auto_copy, 1)
+
+        self.chk_system_proxy_auto = QCheckBox("Manage automatically", self)
+        self.chk_system_proxy_auto.setObjectName("systemProxyAutomaticPreference")
+        self.chk_system_proxy_auto.setChecked(
+            bool(CONFIG.get("system_proxy_auto", True))
+        )
+        self.chk_system_proxy_auto.toggled.connect(
+            self._set_system_proxy_auto_preference
+        )
+        system_proxy_auto_layout.addWidget(
+            self.chk_system_proxy_auto, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.first_page_layout.addWidget(system_proxy_auto_row)
 
         self.first_page_layout.addWidget(self._section_title("Circuit behavior"))
         self.first_page_layout.addWidget(
@@ -2132,6 +2164,31 @@ class SettingWindow(QWidget):
             self.chk_confirm_exit.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
+    def _set_system_proxy_auto_preference(self, enabled: bool) -> None:
+        """Save automatic/manual mode and hand the transition to Home."""
+        enabled = bool(enabled)
+        try:
+            CONFIG.update_many({
+                "system_proxy_auto": enabled,
+                # Reset the manual action selector so Set/Clear can be selected
+                # again whenever the user switches back to manual control.
+                "system_proxy_mode": "unchanged",
+            })
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save automatic system proxy preference.")
+            self.chk_system_proxy_auto.blockSignals(True)
+            self.chk_system_proxy_auto.setChecked(
+                bool(CONFIG.get("system_proxy_auto", True))
+            )
+            self.chk_system_proxy_auto.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        proxy_window = getattr(self._parent, "proxyWidget", None)
+        apply_mode = getattr(proxy_window, "set_system_proxy_automatic", None)
+        if callable(apply_mode):
+            apply_mode(enabled)
+
     def _set_window_border_width(self, width: int) -> None:
         """Persist the selected outline width and repaint the main window."""
         width = max(0, min(8, int(width)))
@@ -2141,7 +2198,7 @@ class SettingWindow(QWidget):
             logger.exception("Could not save the window border thickness.")
             self.window_border_width_input.blockSignals(True)
             self.window_border_width_input.setValue(
-                int(CONFIG.get("window_border_width", 2))
+                int(CONFIG.get("window_border_width", 1))
             )
             self.window_border_width_input.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))

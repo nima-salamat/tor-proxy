@@ -31,7 +31,7 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 3
+CURRENT_CONFIG_SCHEMA = 4
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -42,7 +42,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "webtunnel_use_default_tls": True,
     "mode": "dark",
     "theme_preference": "system",
-    "window_border_width": 2,
+    "window_border_width": 1,
     "language": "en",
     "tor_port": None,
     "tor_port_checked": False,
@@ -60,7 +60,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "MaxCircuitDirtiness": 600,
     "NewCircuitPeriod": 60,
     "newnym_interval": 0,
-    "system_proxy_auto": False,
+    "system_proxy_auto": True,
     "system_proxy_mode": "unchanged",
     "log_level": "INFO",
     "verify_tor_signatures": False,
@@ -139,7 +139,7 @@ class Config:
             raise ConfigError("theme_preference must be 'system', 'dark', or 'light'.")
         if data.get("language", "en") not in {"en", "fa"}:
             raise ConfigError("language must be 'en' or 'fa'.")
-        window_border_width = data.get("window_border_width", 2)
+        window_border_width = data.get("window_border_width", 1)
         if type(window_border_width) is not int or not 0 <= window_border_width <= 8:
             raise ConfigError("window_border_width must be an integer between 0 and 8.")
         if data.get("system_proxy_mode", "unchanged") not in {"set", "unchanged", "clear"}:
@@ -518,6 +518,12 @@ class Config:
                     merged["theme_preference"] = payload.get("mode", "dark")
                 if type(schema_version) is not int or schema_version < 2:
                     merged["verify_tor_signatures"] = False
+                if type(schema_version) is not int or schema_version < 4:
+                    # system_proxy_auto existed in schema 3 but had no UI or
+                    # runtime behavior. Its old False value was not a user choice.
+                    merged["system_proxy_auto"] = True
+                    if merged.get("window_border_width") == 2:
+                        merged["window_border_width"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -561,6 +567,10 @@ class Config:
                         merged["theme_preference"] = raw.get("mode", "dark")
                     if type(legacy_schema) is not int or legacy_schema < 2:
                         merged["verify_tor_signatures"] = False
+                    if type(legacy_schema) is not int or legacy_schema < 4:
+                        merged["system_proxy_auto"] = True
+                        if merged.get("window_border_width") == 2:
+                            merged["window_border_width"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -579,6 +589,11 @@ class Config:
                 merged["theme_preference"] = raw.get("mode", "dark")
             if type(schema_version) is not int or schema_version < 2:
                 merged["verify_tor_signatures"] = False
+                migrated = True
+            if type(schema_version) is not int or schema_version < 4:
+                merged["system_proxy_auto"] = True
+                if merged.get("window_border_width") == 2:
+                    merged["window_border_width"] = 1
                 migrated = True
             if migrated or type(schema_version) is not int or schema_version < CURRENT_CONFIG_SCHEMA:
                 self._validate(merged)

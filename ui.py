@@ -506,13 +506,14 @@ class TrayPopupFrame(QFrame):
 
 
 class WindowFrameOverlay(QWidget):
-    """Paint a configurable outline over the complete application client surface."""
+    """Paint a configurable outline with individually squareable snapped edges."""
 
     def __init__(self, parent):
         super().__init__(parent)
         self._border_width = 0
         self._border_color = QColor("#66768b")
         self._corner_radius = 8.0
+        self._square_edges = frozenset()
         self.setObjectName("windowFrameOverlay")
         # Override application-wide widget surfaces so the overlay stays transparent.
         self.setStyleSheet("background: transparent; border: none;")
@@ -526,19 +527,22 @@ class WindowFrameOverlay(QWidget):
         self.raise_()
         self.show()
 
-    def set_border(self, width: int, mode: str, *, rounded: bool) -> None:
-        """Update the outline without changing the layout or window geometry."""
+    def set_border(self, width: int, mode: str, *, square_edges=()) -> None:
+        """Update the outline without changing layout or intercepting input."""
         self._border_width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
-        radius = 8.0 if rounded else 0.0
+        edges = frozenset(
+            edge for edge in square_edges
+            if edge in {"left", "right", "top", "bottom"}
+        )
         changed = (
             self._border_width != getattr(self, "_last_border_width", None)
             or color != self._border_color
-            or radius != self._corner_radius
+            or edges != self._square_edges
         )
         self._border_color = color
-        self._corner_radius = radius
+        self._square_edges = edges
         self._last_border_width = self._border_width
         if self._border_width:
             self.show()
@@ -570,7 +574,40 @@ class WindowFrameOverlay(QWidget):
             self._corner_radius,
             max(0.0, min(rect.width(), rect.height()) / 2.0),
         )
-        painter.drawRoundedRect(rect, radius, radius)
+
+        # A corner is squared whenever either adjoining edge touches the
+        # monitor work area. Other corners retain the normal rounded shape.
+        tl = 0.0 if {"top", "left"} & self._square_edges else radius
+        tr = 0.0 if {"top", "right"} & self._square_edges else radius
+        br = 0.0 if {"bottom", "right"} & self._square_edges else radius
+        bl = 0.0 if {"bottom", "left"} & self._square_edges else radius
+
+        left, top = rect.left(), rect.top()
+        right, bottom = rect.right(), rect.bottom()
+        path = QPainterPath()
+        path.moveTo(left + tl, top)
+        path.lineTo(right - tr, top)
+        if tr:
+            path.quadTo(right, top, right, top + tr)
+        else:
+            path.lineTo(right, top)
+        path.lineTo(right, bottom - br)
+        if br:
+            path.quadTo(right, bottom, right - br, bottom)
+        else:
+            path.lineTo(right, bottom)
+        path.lineTo(left + bl, bottom)
+        if bl:
+            path.quadTo(left, bottom, left, bottom - bl)
+        else:
+            path.lineTo(left, bottom)
+        path.lineTo(left, top + tl)
+        if tl:
+            path.quadTo(left, top, left + tl, top)
+        else:
+            path.lineTo(left, top)
+        path.closeSubpath()
+        painter.drawPath(path)
         painter.end()
 
 
@@ -1743,19 +1780,44 @@ class Window(QMainWindow):
 
         return super().nativeEvent(event_type, message)
 
+    @staticmethod
+    def _snapped_window_edges(window_geometry, available_geometry, tolerance: int = 6):
+        """Return monitor edges touched by the current window rectangle."""
+        tolerance = max(0, int(tolerance))
+        edges = set()
+        if abs(window_geometry.left() - available_geometry.left()) <= tolerance:
+            edges.add("left")
+        if abs(window_geometry.right() - available_geometry.right()) <= tolerance:
+            edges.add("right")
+        if abs(window_geometry.top() - available_geometry.top()) <= tolerance:
+            edges.add("top")
+        if abs(window_geometry.bottom() - available_geometry.bottom()) <= tolerance:
+            edges.add("bottom")
+        return edges
+
+    def _window_frame_square_edges(self):
+        """Detect Windows Snap/edge docking using the active monitor work area."""
+        if self.isMaximized() or self.isFullScreen():
+            return {"left", "right", "top", "bottom"}
+        frame = self.frameGeometry()
+        screen = self._screen_for_geometry(frame)
+        if screen is None:
+            return set()
+        return self._snapped_window_edges(frame, screen.availableGeometry())
+
     def _apply_window_frame_border(self) -> None:
         """Apply the saved outline width and current theme to the whole window."""
         overlay = getattr(self, "window_frame_overlay", None)
         if overlay is None:
             return
         try:
-            width = int(CONFIG.get("window_border_width", 2))
+            width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
-            width = 2
+            width = 1
         overlay.set_border(
             width,
             CONFIG.get("mode", "dark"),
-            rounded=not self.isMaximized() and not self.isFullScreen(),
+            square_edges=self._window_frame_square_edges(),
         )
 
     def _refresh_layout_after_restore(self):
@@ -1884,8 +1946,15 @@ class Window(QMainWindow):
 
         return min(screens, key=distance_to_screen)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "window_frame_overlay"):
+            self._apply_window_frame_border()
+
     def moveEvent(self, event):
         super().moveEvent(event)
+        if hasattr(self, "window_frame_overlay"):
+            self._apply_window_frame_border()
         if (
             self._constraining_move
             or self._native_move_loop_active
@@ -2030,7 +2099,10 @@ class Window(QMainWindow):
         self._on_tray_activated(reason)
 
     def _set_tray_system_proxy_mode(self, mode):
-        """Route tray choices through Home's existing system-proxy policy control."""
+        """Route manual tray actions through Home; automatic mode owns the OS setting."""
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            self._sync_tray_system_proxy_actions()
+            return
         combo = getattr(getattr(self, "proxyWidget", None), "system_proxy_mode", None)
         if combo is None:
             logger.warning("System proxy tray action is unavailable because the Home policy control is missing.")
@@ -2055,8 +2127,13 @@ class Window(QMainWindow):
         """Keep the right-aligned tray checkmark in sync with Home's policy."""
         rows = getattr(self, "tray_system_proxy_mode_rows", {})
         current_mode = CONFIG.get("system_proxy_mode", "unchanged")
+        automatic = bool(CONFIG.get("system_proxy_auto", True))
         for mode, row in rows.items():
             # Keep the check column reserved so labels never shift on selection.
+            row["button"].setEnabled(not automatic)
+            action = self.tray_system_proxy_mode_actions.get(mode)
+            if action is not None:
+                action.setEnabled(not automatic)
             check = row["check"]
             check.setText("✓" if mode == current_mode else "")
             check.setAccessibleName(

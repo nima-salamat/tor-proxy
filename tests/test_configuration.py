@@ -11,7 +11,7 @@ def test_missing_configuration_creates_defaults_atomically(tmp_path):
     store = ConfigStore(path)
     config = store.load()
     assert config.proxy_host == "127.0.0.1"
-    assert config.system_proxy_auto is False
+    assert config.system_proxy_auto is True
     assert store.load() == config
     assert json.loads(path.read_text())["schema_version"] == 1
 
@@ -83,7 +83,7 @@ def test_previous_default_on_openpgp_preference_is_migrated_to_off(tmp_path):
 
     assert loaded["verify_tor_signatures"] is False
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 3
+    assert saved["schema_version"] == 4
     assert saved["verify_tor_signatures"] is False
     assert saved["theme_preference"] == "dark"
 
@@ -103,7 +103,7 @@ def test_schema_two_preserves_an_explicit_openpgp_opt_in(tmp_path):
     loaded = store.load()
     assert loaded["verify_tor_signatures"] is True
     assert loaded["theme_preference"] == "dark"
-    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 3
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 4
 
 
 def test_new_install_uses_system_theme_preference_by_default(tmp_path):
@@ -132,7 +132,7 @@ def test_existing_theme_preference_is_preserved_during_schema_migration(tmp_path
     assert loaded["mode"] == "light"
     assert loaded["theme_preference"] == "light"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 3
+    assert saved["schema_version"] == 4
     assert saved["theme_preference"] == "light"
     assert saved["verify_tor_signatures"] is True
 
@@ -396,8 +396,8 @@ def test_application_language_persists_across_configuration_reload(tmp_path):
 
 
 
-def test_window_border_width_defaults_to_two_and_accepts_zero_through_eight():
-    assert DEFAULT_DATA["window_border_width"] == 2
+def test_window_border_width_defaults_to_one_and_accepts_zero_through_eight():
+    assert DEFAULT_DATA["window_border_width"] == 1
 
     for width in range(9):
         data = dict(DEFAULT_DATA)
@@ -408,4 +408,55 @@ def test_window_border_width_defaults_to_two_and_accepts_zero_through_eight():
         data = dict(DEFAULT_DATA)
         data["window_border_width"] = invalid
         with pytest.raises(AppConfigError, match="window_border_width"):
+            AppConfig._validate(data)
+
+
+
+def test_schema_three_migrates_unused_automatic_proxy_default_and_frame_default(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "schema_version": 3,
+        "system_proxy_auto": False,
+        "window_border_width": 2,
+        "mode": "dark",
+    }), encoding="utf-8")
+    store = AppConfig()
+    store.path = path
+
+    loaded = store.load()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+
+    assert loaded["system_proxy_auto"] is True
+    assert loaded["window_border_width"] == 1
+    assert saved["schema_version"] == 4
+
+
+def test_schema_four_preserves_an_explicit_manual_system_proxy_preference(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "schema_version": 4,
+        "system_proxy_auto": False,
+        "window_border_width": 3,
+        "theme_preference": "system",
+        "mode": "dark",
+    }), encoding="utf-8")
+    store = AppConfig()
+    store.path = path
+
+    loaded = store.load()
+
+    assert loaded["system_proxy_auto"] is False
+    assert loaded["window_border_width"] == 3
+
+
+def test_system_proxy_automatic_preference_requires_a_boolean():
+    for value in (True, False):
+        data = dict(DEFAULT_DATA)
+        data["system_proxy_auto"] = value
+        AppConfig._validate(data)
+
+    for value in (1, 0, "true", None):
+        data = dict(DEFAULT_DATA)
+        data["system_proxy_auto"] = value
+        with pytest.raises(AppConfigError, match="system_proxy_auto"):
             AppConfig._validate(data)

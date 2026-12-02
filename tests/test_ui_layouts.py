@@ -4926,16 +4926,17 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         qt_app.processEvents()
         assert overlay.geometry() == parent.rect()
 
-        overlay.set_border(4, "light", rounded=False)
+        overlay.set_border(4, "light", square_edges={"left", "top"})
         assert overlay._border_width == 4
         assert overlay._border_color.name() == "#78869a"
-        assert overlay._corner_radius == 0.0
+        assert overlay._corner_radius == 8.0
+        assert overlay._square_edges == frozenset({"left", "top"})
 
         parent.resize(640, 360)
         qt_app.processEvents()
         assert overlay.geometry() == parent.rect()
 
-        overlay.set_border(0, "dark", rounded=True)
+        overlay.set_border(0, "dark", square_edges=set())
         assert overlay._border_width == 0
         assert overlay.isHidden()
     finally:
@@ -4957,3 +4958,37 @@ def test_window_border_setting_is_persisted_and_applied_to_the_main_overlay():
     assert 'Qt.WidgetAttribute.WA_TransparentForMouseEvents' in main_window
     assert 'self.main_widget)' in main_window
     assert 'self._apply_window_frame_border()' in main_window
+
+
+
+def test_window_frame_overlay_squares_only_edges_touching_the_monitor_work_area():
+    from PySide6.QtCore import QRect
+    from ui import Window
+
+    work_area = QRect(0, 0, 1920, 1080)
+    assert Window._snapped_window_edges(QRect(0, 0, 960, 540), work_area) == {"left", "top"}
+    assert Window._snapped_window_edges(QRect(960, 0, 960, 540), work_area) == {"right", "top"}
+    assert Window._snapped_window_edges(QRect(0, 540, 960, 540), work_area) == {"left", "bottom"}
+    assert Window._snapped_window_edges(QRect(960, 540, 960, 540), work_area) == {"right", "bottom"}
+    assert Window._snapped_window_edges(QRect(240, 150, 1080, 720), work_area) == set()
+
+
+def test_system_proxy_auto_toggle_and_manual_controls_are_wired_in_settings_and_home():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    config = (repository / "config.py").read_text(encoding="utf-8")
+    app = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert '"system_proxy_auto": True' in config
+    assert 'self.chk_system_proxy_auto = QCheckBox("Manage automatically", self)' in settings
+    assert 'self._set_system_proxy_auto_preference' in settings
+    assert 'CONFIG.update_many({' in settings
+    assert 'def set_system_proxy_automatic(self, enabled: bool)' in home
+    assert 'automatic=True' in home
+    assert 'self.clear_proxy_clicked(automatic=True)' in home
+    assert 'Manual mode will not apply it later.' in home
+    assert 'self._sync_system_proxy_control_state()' in home
+    assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home
+    assert 'def _sync_tray_system_proxy_actions' in app
+    assert 'row["button"].setEnabled(not automatic)' in app
