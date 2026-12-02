@@ -2402,7 +2402,16 @@ class LanguageManager(QObject):
                     # measurement and elision.
                     self._translate_property(obj, "text", "setText")
             elif isinstance(obj, QAbstractButton):
-                if getattr(obj, "_torproxy_i18n_managed_text", False):
+                if obj.objectName() == "globalState":
+                    # The main window owns both language rendering and elision
+                    # for this dynamic status chip. Keep the generic translator
+                    # from replacing its compact display with the full caption.
+                    refresh_status = getattr(
+                        obj.window(), "_refresh_global_state_button_text", None
+                    )
+                    if callable(refresh_status):
+                        refresh_status()
+                elif getattr(obj, "_torproxy_i18n_managed_text", False):
                     self._translate_managed_text(obj)
                 else:
                     # Bidi isolates shape Persian text while preserving the
@@ -2657,10 +2666,13 @@ class LanguageManager(QObject):
             elif isinstance(watched, QWidget) and watched.isWindow():
                 self.translate_tree(watched)
         elif event_type == QEvent.Type.Paint and self._language == "fa":
-            # A text-bearing widget may receive new status text after it has
-            # been shown (for example after an async Tor operation). Reconcile
-            # only that widget immediately before it is painted; no polling
-            # timer or repeated full-window traversal is required.
+            # The compact top-bar status has a dedicated owner which updates it
+            # when its state or language changes. Re-translating on every Paint
+            # would undo its elision and create a visible text flicker.
+            if isinstance(watched, QAbstractButton) and watched.objectName() == "globalState":
+                return False
+            # Other text-bearing widgets may receive runtime text after being
+            # shown. Reconcile only the painted widget, not the whole window.
             if isinstance(watched, (
                 QLabel, QAbstractButton, QGroupBox, QLineEdit, QComboBox,
                 QAbstractSpinBox, QTextEdit, QPlainTextEdit, QProgressBar,

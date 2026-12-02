@@ -689,3 +689,60 @@ def test_theme_is_consistently_called_tem_in_persian():
         translated = translate_text(source, "fa")
         assert translated == expected
         assert "پوسته" not in translated
+
+
+def test_global_status_button_uses_one_renderer_without_paint_translation_flicker():
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+
+    from ui_.window.i18n import LanguageManager, translate_text
+
+    app = QApplication.instance() or QApplication([])
+    previous_direction = app.layoutDirection()
+    previous_font = app.font()
+    manager = LanguageManager(app, "en")
+
+    class _StatusHost(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.status = QPushButton("●  Stopped", self)
+            self.status.setObjectName("globalState")
+            self.refresh_count = 0
+
+        def _refresh_global_state_button_text(self):
+            self.refresh_count += 1
+            language = manager.language
+            value = translate_text("●  Stopped", language)
+            if language == "fa":
+                value = "\\u2067" + value + "\\u2069"
+            self.status.setText(value)
+
+    host = _StatusHost()
+    host.show()
+    try:
+        manager.translate_tree(host)
+        assert host.status.text() == "●  Stopped"
+
+        manager.set_language("fa")
+        manager.translate_tree(host)
+        expected = "\\u2067●  متوقف\\u2069"
+        assert host.status.text() == expected
+
+        for _ in range(8):
+            manager.translate_tree(host)
+            assert host.status.text() == expected
+            assert manager.eventFilter(
+                host.status, QEvent(QEvent.Type.Paint)
+            ) is False
+            assert host.status.text() == expected
+
+        manager.set_language("en")
+        manager.translate_tree(host)
+        assert host.status.text() == "●  Stopped"
+        assert host.refresh_count >= 2
+    finally:
+        host.close()
+        app.removeEventFilter(manager)
+        app.setFont(previous_font)
+        app.setLayoutDirection(previous_direction)
+

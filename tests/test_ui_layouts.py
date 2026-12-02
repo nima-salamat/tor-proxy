@@ -2374,6 +2374,23 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert '"#ff858a" if dark else "#b4232c"' in source
 
 
+def test_global_status_chip_uses_language_aware_single_owner_renderer():
+    repository = Path(__file__).resolve().parents[1]
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    i18n_source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    start = ui_source.index("def _refresh_global_state_button_text")
+    end = ui_source.index("def _set_global_state_display", start)
+    renderer = ui_source[start:end]
+
+    assert "get_language_manager()" in renderer
+    assert "translate_text(source_text, language)" in renderer
+    assert 'button.setText(rendered_text)' in renderer
+    assert "set_localized_text(button, source_text)" not in renderer
+    assert 'if obj.objectName() == "globalState":' in i18n_source
+    assert 'watched.objectName() == "globalState"' in i18n_source
+    assert "would undo its elision and create a visible text flicker" in i18n_source
+
+
 def test_top_menu_status_chip_shrinks_without_overlapping_notifications():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")

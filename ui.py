@@ -42,7 +42,13 @@ from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoin
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
 from ui_.window.theme import resolve_system_theme, system_animations_enabled
-from ui_.window.i18n import set_application_language, set_localized_text, set_localized_tooltip, translate_text
+from ui_.window.i18n import (
+    get_language_manager,
+    set_application_language,
+    set_localized_text,
+    set_localized_tooltip,
+    translate_text,
+)
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
@@ -2875,22 +2881,35 @@ class Window(QMainWindow):
         status = getattr(self, "_global_state_status", "")
         if not status:
             return
+        # This button has a dedicated renderer because it combines dynamic
+        # state, Persian translation, and width-based elision. Never run it
+        # through set_localized_text: the generic Paint translator would restore
+        # its unelided value and compete with this renderer.
+        manager = get_language_manager()
+        language = (
+            manager.language
+            if manager is not None
+            else ("fa" if str(CONFIG.get("language", "en")).lower() == "fa" else "en")
+        )
         source_text = "●  {}".format(status)
-        set_localized_text(button, source_text)
-        full_text = button.text()
+        rendered_text = translate_text(source_text, language)
+        if language == "fa":
+            rendered_text = "\u2067" + rendered_text + "\u2069"
         button.setAccessibleName("Tor status: {}".format(status))
-        # Account for the chip's horizontal QSS padding before calculating the
-        # elided text width; the notification and theme buttons keep their slots.
+        button.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+
+        # The notification and theme buttons keep fixed slots. Only this status
+        # caption is elided, so a narrow menu bar never lets text overlap them.
         available_width = max(0, button.width() - 24)
         dot_width = button.fontMetrics().horizontalAdvance("●")
         if available_width <= dot_width + 2:
-            set_localized_text(button, "●")
-            return
-        button.setText(
-            button.fontMetrics().elidedText(
-                full_text, Qt.TextElideMode.ElideRight, available_width
+            rendered_text = "●"
+        else:
+            rendered_text = button.fontMetrics().elidedText(
+                rendered_text, Qt.TextElideMode.ElideRight, available_width
             )
-        )
+        if button.text() != rendered_text:
+            button.setText(rendered_text)
 
     def _set_global_state_display(self, status: str, state_key: str) -> None:
         """Update the top-bar status chip and repolish it only when state changes."""
