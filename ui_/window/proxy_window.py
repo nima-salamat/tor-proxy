@@ -3168,14 +3168,14 @@ class ProxyWindow(QWidget):
                     message = "System tunnel is not installed or unavailable · Open Updates → Tunnel"
                     show_manage = True
 
-        set_localized_text(label, 
+        set_localized_text(label, message)
         if action_button is not None:
             if action_button.text() != action_text:
-                action_set_localized_text(button, action_text)
+                set_localized_text(action_button, action_text)
             if action_button._icon_name != action_icon:
                 action_button.set_icon_name(action_icon)
             if action_button.toolTip() != action_tooltip:
-                set_localized_tooltip(action_button, 
+                set_localized_tooltip(action_button, action_tooltip)
             if action_button.isEnabled() != action_enabled:
                 action_button.setEnabled(action_enabled)
             if action_button.isHidden() == show_action:
