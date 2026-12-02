@@ -42,7 +42,7 @@ from ui_.worker.worker import Worker
 from ui_.worker.utils import Data
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
-from ui_.window.i18n import translate_text
+from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
 from torproxy.paths import user_directories
 from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
 import ipaddress
@@ -1281,7 +1281,7 @@ class ProxyWindow(QWidget):
             available_host = bool(host)
             displayed_host = host or "LAN IP unavailable"
             controls = self._home_endpoint_controls[key]
-            controls["title"].setText(
+            set_localized_text(controls["title"], 
                 label + (" · OFF" if key == "http" and not bool(CONFIG.get("http_proxy_enabled", True)) else "")
             )
             controls["host"].setText(displayed_host)
@@ -1289,7 +1289,7 @@ class ProxyWindow(QWidget):
             controls["port"].setText(str(port))
             controls["port"].setEnabled(1 <= port <= 65535)
             controls["copy"].setEnabled(available_host and 1 <= port <= 65535)
-            controls["host"].setToolTip(
+            set_localized_tooltip(controls["host"], 
                 "Copy IP address" if available_host else "No physical LAN IPv4 address was detected."
             )
             self._home_endpoint_values[key] = {
@@ -1325,9 +1325,9 @@ class ProxyWindow(QWidget):
             return
         dark = CONFIG["mode"] == "dark"
         success = "#45c98b" if dark else "#16834f"
-        button.setText("Copied")
+        set_localized_text(button, "Copied")
         button.setIcon(qta.icon("fa6s.check", color=success))
-        button.setToolTip(f"{copied_item.capitalize()} copied to the clipboard")
+        set_localized_tooltip(button, 
         timer = controls.get("copy_timer")
         if timer is not None:
             timer.start(1100)
@@ -1338,7 +1338,7 @@ class ProxyWindow(QWidget):
         if button is None:
             return
         muted = "#aab4c1" if CONFIG["mode"] == "dark" else "#667386"
-        button.setText("Copy")
+        set_localized_text(button, "Copy")
         button.setIcon(qta.icon("fa6s.copy", color=muted))
         button.setToolTip("Copy the complete host:port endpoint")
 
@@ -1659,11 +1659,11 @@ class ProxyWindow(QWidget):
         if self._exit_ip_check_busy:
             return
         if not self.running or not self.connected:
-            self.tor_ip_label.setText("Unavailable · Tor is not ready")
+            set_localized_text(self.tor_ip_label, "Unavailable · Tor is not ready")
             logger.info("Exit-IP check ignored because Tor is not in the verified connected state.")
             return
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
-            self.tor_ip_label.setText("Unavailable · HTTP proxy is disabled")
+            set_localized_text(self.tor_ip_label, "Unavailable · HTTP proxy is disabled")
             return
 
         try:
@@ -1673,7 +1673,7 @@ class ProxyWindow(QWidget):
             proxy_url = f"http://127.0.0.1:{proxy_port}"
             self._exit_ip_check_busy = True
             self.btn_whatismyip.setEnabled(False)
-            self.tor_ip_label.setText("Checking via Tor proxy…")
+            set_localized_text(self.tor_ip_label, "Checking via Tor proxy…")
             worker = Worker(self._perform_exit_ip_check, proxy_url)
             worker.signals.finished.connect(self._on_exit_ip_checked)
             worker.signals.error.connect(self._on_exit_ip_failed)
@@ -1703,15 +1703,15 @@ class ProxyWindow(QWidget):
         try:
             address = str(result or "").strip()
             if address and address.casefold() != "none":
-                self.tor_ip_label.setText(address)
+                set_localized_text(self.tor_ip_label, address)
                 logger.info("Exit-IP verification completed through the local proxy.")
             else:
-                self.tor_ip_label.setText("Unverified")
+                set_localized_text(self.tor_ip_label, "Unverified")
                 logger.warning("Exit-IP endpoint returned an empty response.")
         except Exception:
             logger.exception("Could not display the verified exit-IP result.")
             try:
-                self.tor_ip_label.setText("Could not display result · See Event Log")
+                set_localized_text(self.tor_ip_label, "Could not display result · See Event Log")
             except RuntimeError:
                 pass
         finally:
@@ -1721,7 +1721,7 @@ class ProxyWindow(QWidget):
         message = str(error or "Unknown exit-IP verification failure.")
         logger.warning("Proxied exit-IP check failed: %s", message)
         try:
-            self.tor_ip_label.setText("Check failed · no direct fallback used")
+            set_localized_text(self.tor_ip_label, "Check failed · no direct fallback used")
             self.logs_widget.update_log(f"Exit-IP verification failed: {message}", level="error")
         except (RuntimeError, AttributeError):
             logger.exception("Could not display the exit-IP verification failure.")
@@ -1972,7 +1972,7 @@ class ProxyWindow(QWidget):
             if previous >= 0:
                 self.system_proxy_mode.setCurrentIndex(previous)
             self.system_proxy_mode.blockSignals(False)
-            self.proxy_status_label.setText(
+            set_localized_text(self.proxy_status_label, 
                 "Enable the local HTTP proxy in Settings → Ports before applying the system proxy."
             )
             return
@@ -1987,11 +1987,11 @@ class ProxyWindow(QWidget):
             if self.running and self.connected:
                 self.set_proxy_clicked()
             else:
-                self.proxy_status_label.setText("Will apply the system proxy automatically after Tor connects.")
+                set_localized_text(self.proxy_status_label, "Will apply the system proxy automatically after Tor connects.")
         elif mode == "clear":
             self._clear_system_proxy_mode()
         else:
-            self.proxy_status_label.setText("TorProxy will not change the system proxy automatically.")
+            set_localized_text(self.proxy_status_label, "TorProxy will not change the system proxy automatically.")
 
     def _update_proxy_mode_status(self):
         mode = CONFIG["system_proxy_mode"]
@@ -2020,14 +2020,14 @@ class ProxyWindow(QWidget):
                 if self.proxy_set else
                 "System proxy will not be changed by TorProxy."
             )
-        self.proxy_status_label.setText(status)
+        set_localized_text(self.proxy_status_label, status)
 
     def _clear_system_proxy_mode(self):
         if getattr(self, "_system_proxy_action_busy", False):
             return
         self._system_proxy_action_busy = True
         self._system_proxy_clear_failed = False
-        self.proxy_status_label.setText("Clearing the system proxy…")
+        set_localized_text(self.proxy_status_label, "Clearing the system proxy…")
         self.system_proxy_mode.setEnabled(False)
         worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "disable"))
         worker.signals.finished.connect(self._on_system_proxy_cleared)
@@ -2043,7 +2043,7 @@ class ProxyWindow(QWidget):
         self.proxy_set = False
         self._system_proxy_is_cleared = True
         self._system_proxy_clear_failed = False
-        self.proxy_status_label.setText("System proxy cleared; direct mode is active.")
+        set_localized_text(self.proxy_status_label, "System proxy cleared; direct mode is active.")
         self.logs_widget.update_log("System proxy cleared by the selected policy.")
         self._update_proxy_buttons()
 
@@ -2888,12 +2888,12 @@ class ProxyWindow(QWidget):
     def set_proxy_clicked(self):
         # Used by the Set-system-proxy policy after Tor bootstrap has succeeded.
         if not self.running or not self.connected:
-            self.proxy_status_label.setText(
+            set_localized_text(self.proxy_status_label, 
                 "Will apply the system proxy automatically after Tor connects."
             )
             return
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
-            self.proxy_status_label.setText(
+            set_localized_text(self.proxy_status_label, 
                 "System proxy was not applied because the local HTTP proxy listener is disabled or unavailable."
             )
             self.logs_widget.update_log(
@@ -2927,7 +2927,7 @@ class ProxyWindow(QWidget):
             )
             self.clear_proxy_clicked()
             return
-        self.proxy_status_label.setText(f"System proxy active at 127.0.0.1:{self.proxy.port}")
+        set_localized_text(self.proxy_status_label, f"System proxy active at 127.0.0.1:{self.proxy.port}")
         self.logs_widget.update_log(f"System proxy enabled at 127.0.0.1:{self.proxy.port}")
         self._update_proxy_buttons()
 
@@ -2953,7 +2953,7 @@ class ProxyWindow(QWidget):
             return
         self.proxy_set = False
         self._system_proxy_is_cleared = False
-        self.proxy_status_label.setText("System proxy: original settings restored")
+        set_localized_text(self.proxy_status_label, "System proxy: original settings restored")
         self.logs_widget.update_log("The original system proxy settings were restored.")
         self._update_proxy_buttons()
 
@@ -2983,7 +2983,7 @@ class ProxyWindow(QWidget):
                 and not self._stopping
             )
             browser_button.setEnabled(ready)
-            browser_button.setToolTip(
+            set_localized_tooltip(browser_button, 
                 "Open an installed browser through the local TorProxy HTTP proxy."
                 if ready else
                 (
@@ -3168,14 +3168,14 @@ class ProxyWindow(QWidget):
                     message = "System tunnel is not installed or unavailable · Open Updates → Tunnel"
                     show_manage = True
 
-        label.setText(message)
+        set_localized_text(label, 
         if action_button is not None:
             if action_button.text() != action_text:
-                action_button.setText(action_text)
+                action_set_localized_text(button, action_text)
             if action_button._icon_name != action_icon:
                 action_button.set_icon_name(action_icon)
             if action_button.toolTip() != action_tooltip:
-                action_button.setToolTip(action_tooltip)
+                set_localized_tooltip(action_button, 
             if action_button.isEnabled() != action_enabled:
                 action_button.setEnabled(action_enabled)
             if action_button.isHidden() == show_action:
