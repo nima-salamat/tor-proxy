@@ -343,14 +343,14 @@ class ProxyWindow(QWidget):
 
         self._home_responsive_mode = None
         self.connection_status_frame = ConnectionStatusPill(self.home_content)
-        self.connection_status_frame.setMinimumHeight(32)
-        self.connection_status_frame.setMaximumHeight(42)
+        self.connection_status_frame.setMinimumHeight(48)
+        self.connection_status_frame.setMaximumHeight(63)
         self.connection_status_frame.setMaximumWidth(900)
         self.connection_status_frame.setSizePolicy(
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
         )
         status_frame_layout = QHBoxLayout(self.connection_status_frame)
-        status_frame_layout.setContentsMargins(20, 3, 20, 3)
+        status_frame_layout.setContentsMargins(20, 6, 20, 6)
         status_frame_layout.setSpacing(7)
         status_frame_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -1788,11 +1788,11 @@ class ProxyWindow(QWidget):
             }}
             QLabel#connectionStatusText {{
                 color: {muted}; background: transparent; border: none;
-                padding: 0; font-size: 10px; font-weight: 750;
+                padding: 0; font-size: 12px; font-weight: 750;
                 letter-spacing: 0.7px;
             }}
             QLabel#connectionStatusText[connectionState="connected"] {{
-                color: {connected}; font-size: 11px; font-weight: 850;
+                color: {connected}; font-size: 13px; font-weight: 850;
                 letter-spacing: 0.85px;
             }}
             QLabel#connectionStatusText[connectionState="connecting"] {{
@@ -1802,7 +1802,7 @@ class ProxyWindow(QWidget):
                 color: {muted};
             }}
             QLabel#connectionStatusText[compact="true"] {{
-                font-size: 9px;
+                font-size: 11px;
             }}
             QLabel#homeMetricCaption {{
                 color: {muted}; background: transparent; border: none;

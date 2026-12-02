@@ -3744,12 +3744,16 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert 'font-size: 9px; font-weight: 600' in source
     assert 'QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed' in source
     assert 'self.btn_status.setWordWrap(False)' in source
-    assert "status_frame_layout.setContentsMargins(20, 3, 20, 3)" in source
+    assert "status_frame_layout.setContentsMargins(20, 6, 20, 6)" in source
+    assert "self.connection_status_frame.setMinimumHeight(48)" in source
+    assert "self.connection_status_frame.setMaximumHeight(63)" in source
+    assert "font-size: 12px; font-weight: 750" in source
+    assert 'font-size: 11px;' in source
     assert "status_frame_layout.setSpacing(7)" in source
     assert 'self.btn_status_icon.setObjectName("connectionStatusIcon")' in source
     assert 'qta.icon("fa6s.circle-check", color=color)' in source
     assert 'QLabel#connectionStatusText[connectionState="connected"]' in source
-    assert 'font-size: 11px; font-weight: 850' in source
+    assert 'font-size: 13px; font-weight: 850' in source
     assert "class ConnectionStatusPill(QWidget):" in source
     assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in source
     assert "metrics.elidedText(" in source
