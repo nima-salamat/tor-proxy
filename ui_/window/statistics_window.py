@@ -493,15 +493,6 @@ class StatisticsWindow(QWidget):
         ), 0, 1)
         root.addLayout(charts, 1)
 
-        self.data_note = QLabel(
-            "The legacy all-time total is preserved; directional history starts with this tracking version. "
-            "History records HTTP proxy traffic and cumulative TorProxy TUN adapter counters, with upload and download shown separately. "
-            "Minute-level history is kept for up to 180 days; live rate and peak reset each launch. "
-            "TUN counters are sampled in the background, independent of this page, and exclude unrelated system traffic."
-        )
-        self.data_note.setObjectName("statisticsNote")
-        self.data_note.setWordWrap(True)
-        root.addWidget(self.data_note)
 
         self._apply_theme_styles()
         self._refresh_metrics()
@@ -747,7 +738,7 @@ class StatisticsWindow(QWidget):
             QWidget#statisticsPage {{ background: transparent; }}
             QWidget#statisticsPage QLabel {{ color: {text}; background: transparent; border: none; }}
             QLabel#statisticsTitle {{ font-size: 20px; font-weight: 750; }}
-            QLabel#statisticsSubtle, QLabel#statisticsNote, QLabel#statisticsChartDetail {{ color: {muted}; font-size: 10px; }}
+            QLabel#statisticsSubtle, QLabel#statisticsChartDetail {{ color: {muted}; font-size: 10px; }}
             QLabel#statisticsMetricCaption, QLabel#statisticsChartTitle {{ color: {muted}; font-size: 10px; font-weight: 750; letter-spacing: 1px; }}
             QLabel#statisticsMetricValue {{ color: {accent}; font-size: 18px; font-weight: 750; }}
             QLabel#statisticsMetricHint {{ color: {muted}; font-size: 9px; }}

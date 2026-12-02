@@ -1364,6 +1364,7 @@ _FA = {
     "Unknown exit-IP verification failure.": "خطای نامشخص هنگام تأیید IP خروجی.",
     "Local HTTP proxy port is invalid.": "پورت پراکسی HTTP محلی معتبر نیست.",
     "Proxy traffic": "ترافیک پراکسی",
+    "Monthly traffic": "مصرف ماه جاری",
     "System Proxy": "پراکسی سیستم",
     "SCAN TO OPEN": "برای بازکردن اسکن کنید",
     "Copy link": "کپی پیوند",
@@ -1753,6 +1754,9 @@ def _translate_dynamic(text: str, language: str) -> str:
         return f"PID {pid} · هویت {state_fa}"
     if text == "PID unavailable":
         return "PID در دسترس نیست"
+    monthly_traffic = re.fullmatch(r"Monthly traffic\s+·\s+([\d.]+)\s+MiB", text)
+    if monthly_traffic:
+        return f"مصرف ماه جاری  ·  {monthly_traffic.group(1)} مگابایت"
     proxy_traffic = re.fullmatch(r"Proxy traffic\s+·\s+([\d.]+)\s+MiB", text)
     if proxy_traffic:
         return f"ترافیک پراکسی  ·  {proxy_traffic.group(1)} مگابایت"

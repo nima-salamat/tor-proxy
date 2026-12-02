@@ -2029,6 +2029,10 @@ class Window(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, "window_frame_overlay"):
             self._apply_window_frame_border()
+        if hasattr(self, "global_state"):
+            # Let the top-bar layout finish assigning the compact chip width
+            # before recalculating the visible status text.
+            QTimer.singleShot(0, self._refresh_global_state_button_text)
 
     def moveEvent(self, event):
         super().moveEvent(event)
@@ -2419,7 +2423,11 @@ class Window(QMainWindow):
         self.global_state = QPushButton("● Checking Tor state…", self)
         self.global_state.setObjectName("globalState")
         self.global_state.setFlat(True)
-        self.global_state.setMinimumWidth(84)
+        self.global_state.setMinimumWidth(40)
+        self.global_state.setMaximumWidth(148)
+        self.global_state.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+        )
         self.global_state.setProperty("torState", "initializing")
         self.global_state.setToolTip("Open the Home Event Log when Tor reports a failure.")
         self.global_state.clicked.connect(self._open_event_log)
@@ -2484,7 +2492,7 @@ class Window(QMainWindow):
         corner_layout = QHBoxLayout(corner)
         corner_layout.setContentsMargins(0, 0, 0, 0)
         corner_layout.setSpacing(3)
-        corner_layout.addWidget(self.global_state)
+        corner_layout.addWidget(self.global_state, 1)
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
         menu_layout.addStretch(1)
@@ -2859,12 +2867,36 @@ class Window(QMainWindow):
                 finally:
                     self.page_nav_group.setExclusive(True)
             self._update_global_state()
+    def _refresh_global_state_button_text(self) -> None:
+        """Elide the status inside its allocated width without covering adjacent controls."""
+        button = getattr(self, "global_state", None)
+        if button is None:
+            return
+        status = getattr(self, "_global_state_status", "")
+        if not status:
+            return
+        source_text = "●  {}".format(status)
+        set_localized_text(button, source_text)
+        full_text = button.text()
+        available_width = max(0, button.contentsRect().width() - 2)
+        dot_width = button.fontMetrics().horizontalAdvance("●")
+        if available_width <= dot_width + 2:
+            set_localized_text(button, "●")
+            return
+        button.setText(
+            button.fontMetrics().elidedText(
+                full_text, Qt.TextElideMode.ElideRight, available_width
+            )
+        )
+        button.setAccessibleName("Tor status: {}".format(status))
+
     def _set_global_state_display(self, status: str, state_key: str) -> None:
         """Update the top-bar status chip and repolish it only when state changes."""
         button = getattr(self, "global_state", None)
         if button is None:
             return
-        set_localized_text(button, "●  {}".format(status))
+        self._global_state_status = str(status)
+        self._refresh_global_state_button_text()
         if getattr(self, "_global_state_key", None) != state_key:
             self._global_state_key = state_key
             button.setProperty("torState", state_key)
@@ -2911,7 +2943,7 @@ class Window(QMainWindow):
             "A running local HTTP proxy alone is not shown as Tor-ready."
         )
         tooltip_source = " ".join(
-            part for part in (last_error, setup_hint, status_explanation) if part
+            part for part in (status, last_error, setup_hint, status_explanation) if part
         )
         set_localized_tooltip(self.global_state, tooltip_source)
 

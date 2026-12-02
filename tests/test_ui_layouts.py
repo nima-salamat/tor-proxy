@@ -1855,6 +1855,37 @@ def test_statistics_page_is_reachable_from_proxy_traffic_and_uses_live_direction
 
 
 
+def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_total():
+    from datetime import datetime, timezone
+
+    from ui_.window.i18n import translate_text
+    from ui_.window.proxy_window import _monthly_traffic_bytes
+
+    now = datetime(2026, 12, 2, 12, 30, tzinfo=timezone.utc)
+    expected_start = int(datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc).timestamp())
+    expected_end = int(now.timestamp()) + 1
+
+    class _HistoryStore:
+        def load_buckets(self, start, end, *, bucket_count):
+            assert start == expected_start
+            assert end == expected_end
+            assert bucket_count == 1
+            return [{"total_bytes": 12 * 1024**2}]
+
+    assert _monthly_traffic_bytes(_HistoryStore(), now=now) == 12 * 1024**2
+    assert translate_text("Monthly traffic  ·  12.50 MiB", "fa") == (
+        "مصرف ماه جاری  ·  12.50 مگابایت"
+    )
+
+    repository = Path(__file__).resolve().parents[1]
+    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    assert 'QLabel("Monthly traffic  ·  0.00 MiB")' in home_source
+    assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
+    assert "self.data_note" not in stats_source
+    assert "statisticsNote" not in stats_source
+
+
 def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     repository = Path(__file__).resolve().parents[1]
     settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
@@ -2339,6 +2370,18 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert 'status, state_key = "Failed", "failed"' in source
     assert '"#5bd69a" if dark else "#16834f"' in source
     assert '"#ff858a" if dark else "#b4232c"' in source
+
+
+def test_top_menu_status_chip_shrinks_without_overlapping_notifications():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert "self.global_state.setMinimumWidth(40)" in source
+    assert "self.global_state.setMaximumWidth(148)" in source
+    assert "corner_layout.addWidget(self.global_state, 1)" in source
+    assert "def _refresh_global_state_button_text(self) -> None:" in source
+    assert "button.fontMetrics().elidedText(" in source
+    assert "self.notification_btn.setFixedSize(38, 30)" in source
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():

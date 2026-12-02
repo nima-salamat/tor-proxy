@@ -31,9 +31,11 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
+from datetime import datetime
 from pathlib import Path
 
 from torproxy.ports import PortAllocationError, resolve_listener_ports
+from torproxy.traffic_history import TrafficHistoryStore
 from set_proxy import has_proxy_snapshot, manage_proxy
 from tor import TorRunner, Runner
 from proxy import get_traffic_direction_snapshot, load_blocked, load_exclude
@@ -56,6 +58,26 @@ import time
 import qtawesome as qta
 
 logger = logging.getLogger(__name__)
+
+
+def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
+    """Return traffic recorded from local calendar-month start through now."""
+    current = now if now is not None else datetime.now()
+    month_start = current.replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    buckets = history_store.load_buckets(
+        int(month_start.timestamp()),
+        int(current.timestamp()) + 1,
+        bucket_count=1,
+    )
+    total = 0
+    for bucket in buckets:
+        try:
+            total += max(0, int(bucket.get("total_bytes", 0) or 0))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+    return total
 
 
 class SystemProxyModeComboBox(QComboBox):
@@ -425,9 +447,8 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
-        self.lbl_data_usage = QLabel(
-            f"Proxy traffic  ·  {CONFIG['data_usage'] / 1024**2:.2f} MiB"
-        )
+        self._traffic_history_store = TrafficHistoryStore(initialize=False)
+        self.lbl_data_usage = QLabel("Monthly traffic  ·  0.00 MiB")
         self.lbl_data_usage.setObjectName("trafficUsage")
         self.btn_statistics = QPushButton("Statistics", metrics_panel)
         self.btn_statistics.setObjectName("statisticsLink")
@@ -683,8 +704,9 @@ class ProxyWindow(QWidget):
         self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))
 
         self.timer_data_usage = QTimer(self)
-        self.timer_data_usage.setInterval(1000)
+        self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
+        self.change_data_usage()
         # Coalesce the many native resize events produced while dragging a
         # window. Responsive layout work is expensive and should run once the
         # geometry settles, not on every intermediate resize frame.
@@ -1542,8 +1564,15 @@ class ProxyWindow(QWidget):
         dialog.exec()
 
     def change_data_usage(self):
-        set_localized_text(self.lbl_data_usage, 
-            f"Proxy traffic  ·  {max(0, int(CONFIG['data_usage'] or 0)) / 1024**2:.2f} MiB"
+        """Refresh Home with traffic for the current calendar month only."""
+        try:
+            monthly_bytes = _monthly_traffic_bytes(self._traffic_history_store)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            logger.debug("Could not read monthly proxy traffic history.", exc_info=True)
+            monthly_bytes = 0
+        set_localized_text(
+            self.lbl_data_usage,
+            f"Monthly traffic  ·  {monthly_bytes / 1024**2:.2f} MiB",
         )
 
     def traffic_direction_snapshot(self) -> dict[str, int]:
