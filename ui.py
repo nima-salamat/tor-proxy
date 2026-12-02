@@ -86,6 +86,7 @@ _VK_SPACE = 0x20
 _WM_DPICHANGED = 0x02E0
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
 _DWMWA_BORDER_COLOR = 34
+_DWMWA_COLOR_NONE = 0xFFFFFFFE
 _WM_NCMOUSEMOVE = 0x00A0
 _WM_NCMOUSEMOVE = 0x00A0
 _WM_NCLBUTTONDOWN = 0x00A1
@@ -130,18 +131,6 @@ def _native_point_to_logical(point, dpi_scale=1.0):
     except (TypeError, ValueError):
         ratio = 1.0
     return QPoint(round(point.x() / ratio), round(point.y() / ratio))
-
-
-def _dwm_colorref(hex_color):
-    """Convert a Qt/CSS hex color to the Win32 COLORREF byte order."""
-    color = QColor(hex_color)
-    if not color.isValid():
-        raise ValueError(f"Invalid DWM border color: {hex_color!r}")
-    return (
-        color.red()
-        | (color.green() << 8)
-        | (color.blue() << 16)
-    )
 
 
 def _native_resize_hit_test(point, window_rect, border=8):
@@ -665,6 +654,7 @@ class Window(QMainWindow):
         self._native_move_loop_active = False
         self._native_max_button_pressed = False
         self._native_max_button_hovered = False
+        self._native_window_corner_mode = None
         self.proxyWidget = ProxyWindow(self)
         self.stack.addWidget(self.proxyWidget)
         self._page_titles = {
@@ -1557,7 +1547,9 @@ class Window(QMainWindow):
                 # DWM frame attributes on the destination monitor. DWM owns the
                 # corner geometry, so it remains native rather than being
                 # manually scaled with the window's device-pixel ratio.
-                QTimer.singleShot(0, self._apply_native_window_corners)
+                QTimer.singleShot(
+                    0, lambda: self._apply_window_frame_border(force_native=True)
+                )
                 return super().nativeEvent(event_type, message)
 
             # The OS uses HTMAXBUTTON for the native Snap Layouts dwell. These
@@ -1641,6 +1633,11 @@ class Window(QMainWindow):
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(False)
+                # Re-evaluate only after Windows has completed Snap/resize
+                # placement; intermediate WM_MOVING rectangles are transient.
+                QTimer.singleShot(
+                    0, lambda: self._apply_window_frame_border(force_native=True)
+                )
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_MOVING:
                 # Keep the off-screen guard for window dragging only. Windows
@@ -1851,9 +1848,11 @@ class Window(QMainWindow):
             if not get_monitor_info(monitor, ctypes.byref(info)):
                 return None
 
-            # Win32 rectangles and rcWork are both physical screen pixels.
-            # The slightly wider tolerance accounts for invisible resize borders.
-            tolerance = 12
+            # GetWindowRect includes the invisible resize frame. Scale its
+            # tolerance with monitor DPI or Snap edges stop matching above 125%.
+            tolerance = self._native_snap_edge_tolerance(
+                getattr(self, "_native_dpi_scale", 1.0)
+            )
             work = info.rcWork
             edges = set()
             if abs(native_rect.left - work.left) <= tolerance:
@@ -1869,21 +1868,38 @@ class Window(QMainWindow):
             logger.debug("Could not read the native snapped window rectangle.", exc_info=True)
             return None
 
+    @staticmethod
+    def _window_frame_hard_edges(snapped_edges):
+        """DWM rounds all corners or none, so keep the custom frame equally global."""
+        return {"left", "right", "top", "bottom"} if snapped_edges else set()
+
+    @staticmethod
+    def _native_snap_edge_tolerance(dpi_scale: float) -> int:
+        """Scale the invisible Win32 resize border used when matching work-area edges."""
+        try:
+            scale = max(1.0, float(dpi_scale))
+        except (TypeError, ValueError):
+            scale = 1.0
+        return max(12, round(12 * scale))
+
     def _window_frame_square_edges(self):
-        """Detect Snap edges from native Windows geometry, with a Qt fallback."""
+        """Return all square corners for maximized, snapped, or full-screen windows."""
         if self.isMaximized() or self.isFullScreen():
-            return {"left", "right", "top", "bottom"}
+            return self._window_frame_hard_edges({"maximized"})
         native_edges = self._native_window_square_edges()
         if native_edges is not None:
-            return native_edges
+            return self._window_frame_hard_edges(native_edges)
         frame = self.frameGeometry()
         screen = self._screen_for_geometry(frame)
         if screen is None:
             return set()
-        return self._snapped_window_edges(frame, screen.availableGeometry())
+        detected_edges = self._snapped_window_edges(
+            frame, screen.availableGeometry()
+        )
+        return self._window_frame_hard_edges(detected_edges)
 
-    def _apply_window_frame_border(self) -> None:
-        """Apply the saved outline and native Snap-aware corner geometry."""
+    def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
+        """Apply one coherent rounded/fixed-edge policy to DWM and the custom outline."""
         overlay = getattr(self, "window_frame_overlay", None)
         if overlay is None:
             return
@@ -1897,9 +1913,12 @@ class Window(QMainWindow):
             CONFIG.get("mode", "dark"),
             square_edges=square_edges,
         )
-        if changed and IS_WINDOWS:
-            # Disable DWM's all-corner rounding only while the native window
-            # touches a monitor edge. The overlay then rounds unsnapped corners.
+        native_corner_mode = bool(square_edges)
+        previous_native_mode = getattr(self, "_native_window_corner_mode", None)
+        if IS_WINDOWS and (
+            force_native or changed or native_corner_mode != previous_native_mode
+        ):
+            self._native_window_corner_mode = native_corner_mode
             self._apply_native_window_corners(square_edges=square_edges)
 
     def _refresh_layout_after_restore(self):
@@ -1926,32 +1945,36 @@ class Window(QMainWindow):
         self._ensure_visible_theme_pages()
         # Recheck in case Qt recreated the native HWND after a window-flag change.
         self._enable_native_snap_support()
-        self._apply_window_frame_border()
-        # DWM draws the subtle rounded frame itself, without changing our client area.
-        QTimer.singleShot(0, self._apply_native_window_corners)
+        self._apply_window_frame_border(force_native=True)
+        # Apply once more after the native HWND has completed its first show.
+        QTimer.singleShot(
+            0, lambda: self._apply_window_frame_border(force_native=True)
+        )
         QTimer.singleShot(0, self._refresh_layout_after_restore)
 
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.Type.ActivationChange:
-            # DWM can refresh non-client colors when activation changes.
-            # Reapply our current theme border so it remains consistent.
-            QTimer.singleShot(0, self._apply_native_window_corners)
+            # DWM can refresh the non-client frame when activation changes.
+            QTimer.singleShot(
+                0, lambda: self._apply_window_frame_border(force_native=True)
+            )
         if event.type() == QEvent.Type.WindowStateChange:
             # Keep the custom maximize/restore glyph in sync when Windows
             # maximizes the window through Snap, Win+Arrow or the taskbar.
             titlebar = getattr(self, "title_bar", None)
             if titlebar is not None:
                 titlebar._sync_maximize_button()
-            self._apply_window_frame_border()
-            # DWM suppresses rounding while maximized; re-apply the small
-            # restored-window preference after every maximize/restore transition.
-            QTimer.singleShot(0, self._apply_native_window_corners)
+            self._apply_window_frame_border(force_native=True)
+            # Window-state transitions can complete after the first notification.
+            QTimer.singleShot(
+                0, lambda: self._apply_window_frame_border(force_native=True)
+            )
             if not self.isMinimized():
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
-    def _apply_native_window_corners(self, border_color=None, *, square_edges=None):
-        """Let DWM clip snapped edges square while the overlay draws other corners."""
+    def _apply_native_window_corners(self, *, square_edges=None):
+        """Keep DWM's whole-window corner mode aligned with the custom frame."""
         # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
         if not IS_WINDOWS or not self.isVisible():
             return
@@ -1974,13 +1997,11 @@ class Window(QMainWindow):
 
             # DWMWA_WINDOW_CORNER_PREFERENCE = 33
             # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
-            # Use the normal rounded radius rather than the deliberately smaller
-            # variant; DWM owns the physical corner geometry on each DPI monitor.
+            # DWM applies one corner preference to the whole HWND. Snap therefore
+            # uses a fully square frame; floating windows use the regular radius.
             if square_edges is None:
                 square_edges = self._window_frame_square_edges()
-            use_native_square = bool(
-                square_edges or self.isMaximized() or self.isFullScreen()
-            )
+            use_native_square = bool(square_edges)
             preference = ctypes.c_int(1 if use_native_square else 2)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
@@ -1994,17 +2015,15 @@ class Window(QMainWindow):
                     result & 0xFFFFFFFF,
                 )
 
-            if border_color is None:
-                border_color = (
-                    "#3b4552" if CONFIG.get("mode", "dark") == "dark"
-                    else "#d7dee7"
-                )
-            colorref = ctypes.c_uint(_dwm_colorref(border_color))
+            # The custom overlay is the only visible border. Leaving DWM's
+            # independently painted border enabled created a second line and
+            # ignored the user's border-width=0 setting.
+            border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)
             border_result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
                 _DWMWA_BORDER_COLOR,
-                ctypes.byref(colorref),
-                ctypes.sizeof(colorref),
+                ctypes.byref(border_none),
+                ctypes.sizeof(border_none),
             )
             if border_result != 0:
                 logger.debug(

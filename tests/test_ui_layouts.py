@@ -2437,27 +2437,34 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "def _apply_native_window_corners(self, border_color=None, *, square_edges=None):" in source
+    assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
     assert "if not IS_WINDOWS or not self.isVisible():" in source
     assert "ctypes.WinDLL(\"dwmapi\"" in source
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
     assert "_DWMWA_BORDER_COLOR = 34" in source
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
     assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
     assert "1 if use_native_square else 2" in source
-    assert "square_edges or self.isMaximized() or self.isFullScreen()" in source
-    assert "QTimer.singleShot(0, self._apply_native_window_corners)" in source
-    corner_start = source.index("def _apply_native_window_corners(self, border_color=None, *, square_edges=None):")
+    assert "use_native_square = bool(square_edges)" in source
+    assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
+    assert "QTimer.singleShot(0, self._apply_native_window_corners)" not in source
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     assert "WA_TranslucentBackground" not in source[corner_start:corner_end]
 
 
 
-def test_native_window_border_color_tracks_light_and_dark_themes():
-    from ui import _dwm_colorref
+def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
 
-    # COLORREF is 0x00BBGGRR, not Qt's 0xAARRGGBB ordering.
-    assert _dwm_colorref("#3b4552") == 0x52453B
-    assert _dwm_colorref("#d7dee7") == 0xE7DED7
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
+    assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
+    assert "self._border_width = width" in source
+    assert "elif not self.isHidden():" in source
+    assert "self.hide()" in source
+    assert 'self.window_border_width_input.setRange(0, 8)' in settings
 
 
 def test_native_resize_hit_width_remains_eight_logical_pixels_across_dpi_scales(qt_app):
@@ -2483,19 +2490,21 @@ def test_native_resize_hit_width_remains_eight_logical_pixels_across_dpi_scales(
         ) is None
 
 
-def test_dwm_border_is_reapplied_after_theme_and_monitor_dpi_changes():
+def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_BORDER_COLOR = 34" in source
-    assert "colorref = ctypes.c_uint(_dwm_colorref(border_color))" in source
-    assert "self._apply_native_window_corners(border)" in source
-    assert "QTimer.singleShot(0, self._apply_native_window_corners)" in source
-    corner_start = source.index("def _apply_native_window_corners(self, border_color=None, *, square_edges=None):")
+    assert "self._apply_native_window_corners(square_edges=square_edges)" in source
+    assert "self._apply_window_frame_border(force_native=True)" in source
+    assert "self._native_snap_edge_tolerance(" in source
+    assert "_apply_window_frame_border(force_native=True)" in source
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     corner_method = source[corner_start:corner_end]
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE" in corner_method
     assert "_DWMWA_BORDER_COLOR" in corner_method
+    assert "_DWMWA_COLOR_NONE" in corner_method
     assert "do not multiply it by Qt's DPR" in corner_method
 
 
@@ -5078,6 +5087,21 @@ def test_window_frame_overlay_squares_only_edges_touching_the_monitor_work_area(
     assert Window._snapped_window_edges(QRect(240, 150, 1080, 720), work_area) == set()
 
 
+def test_window_frame_switches_between_global_hard_edges_and_rounded_floating_edges():
+    from ui import Window
+
+    all_edges = {"left", "right", "top", "bottom"}
+    assert Window._window_frame_hard_edges(set()) == set()
+    assert Window._window_frame_hard_edges({"left"}) == all_edges
+    assert Window._window_frame_hard_edges({"right", "top"}) == all_edges
+    assert Window._window_frame_hard_edges({"left", "right", "top", "bottom"}) == all_edges
+
+    assert Window._native_snap_edge_tolerance(1.0) == 12
+    assert Window._native_snap_edge_tolerance(1.25) == 15
+    assert Window._native_snap_edge_tolerance(1.5) == 18
+    assert Window._native_snap_edge_tolerance(2.0) == 24
+
+
 def test_system_proxy_auto_toggle_and_manual_controls_are_wired_in_settings_and_home():
     repository = Path(__file__).resolve().parents[1]
     settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
@@ -5205,7 +5229,8 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "GetMonitorInfoW" in helper
     assert "rcWork" in helper
     assert "native_edges = self._native_window_square_edges()" in helper
-    assert "square_edges or self.isMaximized() or self.isFullScreen()" in dwm
+    assert "return self._window_frame_hard_edges(native_edges)" in helper
+    assert "use_native_square = bool(square_edges)" in dwm
 
 
 
