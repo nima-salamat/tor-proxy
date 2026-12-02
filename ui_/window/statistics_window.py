@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.i18n import set_localized_text
 from config import CONFIG
 from proxy import get_traffic_direction_snapshot
 from torproxy.traffic_history import TrafficHistoryStore
@@ -709,8 +710,11 @@ class StatisticsWindow(QWidget):
             label, state = "PROXY RUNNING · TOR STARTING", "connecting"
         else:
             label, state = "PROXY STOPPED", "disconnected"
-        if self.connection_state.text() != label:
-            self.connection_state.setText(label)
+        # Compare the untranslated source value, not the Persian display text.
+        # This prevents telemetry refreshes from restoring English before paint.
+        source = getattr(self.connection_state, "_torproxy_i18n_source_text", None)
+        if source != label:
+            set_localized_text(self.connection_state, label)
             self.connection_state.setProperty("connectionState", state)
             self.connection_state.style().unpolish(self.connection_state)
             self.connection_state.style().polish(self.connection_state)

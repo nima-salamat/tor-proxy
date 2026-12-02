@@ -43,3 +43,74 @@ def test_persian_translation_keeps_technical_values_and_translates_dynamic_count
     assert translate_text("SOCKS5", "fa") == "SOCKS5"
     assert translate_text("127.0.0.1:9050", "fa") == "127.0.0.1:9050"
     assert translate_text("Disconnect", "en") == "Disconnect"
+
+
+def test_persian_button_text_is_rtl_isolated_without_moving_its_icon():
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from PySide6.QtGui import QIcon
+
+    from ui_.window.i18n import LanguageManager
+
+    app = QApplication.instance() or QApplication([])
+    previous_direction = app.layoutDirection()
+    previous_font = app.font()
+    manager = LanguageManager(app, "fa")
+    button = QPushButton("Disconnect")
+    button.setIcon(QIcon())
+
+    try:
+        manager.translate_tree(button)
+        assert button.text() == "\u2067قطع اتصال\u2069"
+        assert button.layoutDirection() == Qt.LayoutDirection.LeftToRight
+
+        manager.set_language("en")
+        assert button.text() == "Disconnect"
+        assert button.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    finally:
+        app.removeEventFilter(manager)
+        app.setFont(previous_font)
+        app.setLayoutDirection(previous_direction)
+
+
+def test_managed_dynamic_button_and_label_text_do_not_toggle_on_refresh():
+    from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+
+    from ui_.window.i18n import LanguageManager, set_localized_text
+
+    app = QApplication.instance() or QApplication([])
+    previous_direction = app.layoutDirection()
+    previous_font = app.font()
+    manager = LanguageManager(app, "fa")
+    button = QPushButton()
+    label = QLabel()
+
+    try:
+        set_localized_text(button, "Waiting for Tor")
+        set_localized_text(label, "PROXY STOPPED")
+        expected_button = "\u2067در انتظار Tor\u2069"
+        expected_label = "پراکسی متوقف است"
+        assert button.text() == expected_button
+        assert label.text() == expected_label
+
+        for _ in range(5):
+            set_localized_text(button, "Waiting for Tor")
+            set_localized_text(label, "PROXY STOPPED")
+            assert button.text() == expected_button
+            assert label.text() == expected_label
+
+        manager.set_language("en")
+        assert button.text() == "Waiting for Tor"
+        assert label.text() == "PROXY STOPPED"
+    finally:
+        app.removeEventFilter(manager)
+        app.setFont(previous_font)
+        app.setLayoutDirection(previous_direction)
+
+
+def test_rule_translation_uses_common_persian_host_rule_term():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("Add rule", "fa") == "افزودن قانون"
+    assert translate_text("Invalid host rule", "fa") == "قانون میزبان معتبر نیست"
+    assert translate_text("2 / 5 rules", "fa") == "2 / 5 قانون"

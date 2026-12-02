@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.i18n import set_localized_text
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from torproxy.network import tor_socks_proxy_url
@@ -359,8 +360,8 @@ class TunnelManagerWindow(QWidget):
             installed_version = self.manager.installed_version
         except Exception as exc:
             logger.debug("Could not refresh system tunnel state: %s", exc)
-            self.installed_state.setText("Tunnel state is unavailable · inspect the event log")
-            self.btn_start_stop.setText("Status unavailable")
+            set_localized_text(self.installed_state, "Tunnel state is unavailable · inspect the event log")
+            set_localized_text(self.btn_start_stop, "Status unavailable")
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
             self.btn_start_stop.setIcon(qta.icon("fa6s.triangle-exclamation"))
@@ -371,7 +372,7 @@ class TunnelManagerWindow(QWidget):
             self._integrity_check_version = selected_version
             self._integrity_check_result = None
         if self._integrity_check_result is None:
-            self.installed_state.setText("Verifying the local sing-box archive and engine files…")
+            set_localized_text(self.installed_state, "Verifying the local sing-box archive and engine files…")
             self.btn_install.setEnabled(False)
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
@@ -390,23 +391,23 @@ class TunnelManagerWindow(QWidget):
         selected_installed = bool(self._integrity_check_result)
 
         if status.get("active"):
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Tunnel active · sing-box v{installed_version or selected_version} · {status.get('detail', '')}"
             )
         elif not status.get("verified", True):
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Tunnel state needs reconciliation · {status.get('detail', '')}"
             )
         elif selected_installed:
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Installed and verified · sing-box v{selected_version}"
             )
         elif installed_version:
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Installed v{installed_version} · v{selected_version} is selected and ready to install"
             )
         else:
-            self.installed_state.setText("Not installed · Download the selected engine to enable the tunnel.")
+            set_localized_text(self.installed_state, "Not installed · Download the selected engine to enable the tunnel.")
 
         proxy_busy = bool(
             self.proxy
@@ -429,28 +430,28 @@ class TunnelManagerWindow(QWidget):
             self._platform_supported and not self._busy and not proxy_busy
             and not status.get("active") and not selected_installed
         )
-        self.btn_install.setText(
+        set_localized_text(self.btn_install, 
             "Update selected version" if installed_version and selected_version != installed_version
             else "Install selected version"
         )
 
         if status.get("active") or not status.get("verified", True):
-            self.btn_start_stop.setText("Stop / reconcile tunnel")
+            set_localized_text(self.btn_start_stop, "Stop / reconcile tunnel")
             self.btn_start_stop.setEnabled(not self._busy and not proxy_busy)
         elif not self._platform_supported:
-            self.btn_start_stop.setText("Unsupported platform")
+            set_localized_text(self.btn_start_stop, "Unsupported platform")
             self.btn_start_stop.setEnabled(False)
         elif not selected_installed:
-            self.btn_start_stop.setText("Install engine first")
+            set_localized_text(self.btn_start_stop, "Install engine first")
             self.btn_start_stop.setEnabled(False)
         elif proxy_busy:
-            self.btn_start_stop.setText("TorProxy is busy")
+            set_localized_text(self.btn_start_stop, "TorProxy is busy")
             self.btn_start_stop.setEnabled(False)
         elif not tor_ready:
-            self.btn_start_stop.setText("Waiting for Tor")
+            set_localized_text(self.btn_start_stop, "Waiting for Tor")
             self.btn_start_stop.setEnabled(False)
         else:
-            self.btn_start_stop.setText("Start system tunnel")
+            set_localized_text(self.btn_start_stop, "Start system tunnel")
             self.btn_start_stop.setEnabled(not self._busy and not proxy_busy)
 
         if status.get("active"):

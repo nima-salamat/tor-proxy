@@ -83,6 +83,8 @@ class ShortcutsWindow(QWidget):
         scroll.setObjectName("shortcutsScroll")
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
+        # Keep the scrollbar on the physical right edge even when page content is RTL.
+        scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(scroll)
         content.setObjectName("shortcutsContent")
@@ -224,6 +226,13 @@ class ShortcutsWindow(QWidget):
         root_layout = self.layout()
         if root_layout is not None:
             self._lock_layout_directions(root_layout)
+
+        scroll = self.findChild(QScrollArea, "shortcutsScroll")
+        if scroll is not None:
+            scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            scroll_content = scroll.widget()
+            if scroll_content is not None:
+                scroll_content.setLayoutDirection(direction)
 
         self.page_title.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter

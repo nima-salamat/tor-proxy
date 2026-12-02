@@ -4738,3 +4738,22 @@ def test_shutdown_failure_status_uses_tor_child_identity_not_launcher_liveness()
     assert 'process_verified = bool(identity.get("verified"))' in handler
     assert "process_alive = process.poll() is None" in handler
     assert 'process_alive and process_verified and manager_state == "ready"' in handler
+
+
+def test_help_scrollbar_stays_on_right_while_content_is_persian_rtl():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert 'scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
+    assert 'scroll_content.setLayoutDirection(direction)' in source
+
+
+def test_dynamic_tunnel_and_statistics_states_use_stable_localized_text():
+    repository = Path(__file__).resolve().parents[1]
+    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+
+    assert 'set_localized_text(self.btn_start_stop, "Waiting for Tor")' in tunnel_source
+    assert 'set_localized_text(self.btn_start_stop, "TorProxy is busy")' in tunnel_source
+    assert 'set_localized_text(self.connection_state, label)' in stats_source
+    assert '_torproxy_i18n_source_text' in stats_source

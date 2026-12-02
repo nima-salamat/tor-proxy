@@ -402,7 +402,7 @@ _FA = {
     "Tor bundle operation failed": "عملیات بستهٔ Tor ناموفق بود",
     "Back to Home": "بازگشت به خانه",
     "Traffic statistics": "آمار ترافیک",
-    "Live throughput · persistent traffic history across restarts": "گذر‌دهی زنده · تاریخچهٔ پایدار ترافیک میان راه‌اندازی‌های مجدد",
+    "Live throughput · persistent traffic history across restarts": "سرعت انتقال زنده · تاریخچهٔ ترافیک که پس از بستن برنامه هم حفظ می‌شود",
     "TRAFFIC HISTORY": "تاریخچهٔ ترافیک",
     "PROXY STOPPED": "پراکسی متوقف است",
     "lifetime": "کل دوره",
@@ -545,24 +545,24 @@ _FA = {
     "Could not update Onion Service": "به‌روزرسانی سرویس Onion ممکن نبود",
     "Checking the local web server and creating the Onion Service…": "در حال بررسی وب‌سرور محلی و ایجاد سرویس Onion…",
     "Rotating the Onion Service identity…": "در حال تغییر هویت سرویس Onion…",
-    "Rules that prevent selected hosts from using the TorProxy route.": "قواعدی که مانع استفادهٔ میزبان‌های انتخاب‌شده از مسیر تورپراکسی می‌شوند.",
+    "Rules that prevent selected hosts from using the TorProxy route.": "قوانینی که اجازه نمی‌دهند میزبان‌های انتخاب‌شده از مسیر تورپراکسی استفاده کنند.",
     "Search blocked hosts…": "جست‌وجوی میزبان‌های مسدودشده…",
-    "No blocked hosts yet. Add a hostname below to create your first rule.": "هنوز میزبان مسدودشده‌ای وجود ندارد. برای ساخت نخستین قاعده، نام میزبان را در پایین وارد کنید.",
-    "Add a host rule": "افزودن قاعدهٔ میزبان",
+    "No blocked hosts yet. Add a hostname below to create your first rule.": "هنوز میزبانی مسدود نشده است. برای افزودن اولین قانون، نام میزبان را در پایین وارد کنید.",
+    "Add a host rule": "افزودن قانون میزبان",
     "Examples: *.ir, *.x.com, *-api.example.com; =host matches exactly.": "نمونه‌ها: ‎*.ir، ‎*.x.com، ‎*-api.example.com؛ ‎=host فقط همان میزبان را تطبیق می‌دهد.",
     "*.example.com or *-api.example.com": "‎*.example.com یا ‎*-api.example.com",
-    "Add rule": "افزودن قاعده",
-    "Changes are saved to the current host-rule list.": "تغییرات در فهرست فعلی قواعد میزبان ذخیره می‌شوند.",
-    "No rules match this search. Try another hostname.": "هیچ قاعده‌ای با این جست‌وجو مطابقت ندارد. نام میزبان دیگری را امتحان کنید.",
-    "Could not remove rule": "حذف قاعده ممکن نبود",
+    "Add rule": "افزودن قانون",
+    "Changes are saved to the current host-rule list.": "تغییرات در فهرست فعلی قوانین میزبان ذخیره می‌شوند.",
+    "No rules match this search. Try another hostname.": "هیچ قانونی با این جست‌وجو پیدا نشد. نام میزبان دیگری را امتحان کنید.",
+    "Could not remove rule": "حذف قانون ممکن نشد",
     "Enter a hostname first.": "ابتدا نام میزبان را وارد کنید.",
-    "Invalid host rule": "قاعدهٔ میزبان نامعتبر است",
-    "Rules for destinations that should bypass the TorProxy routing policy.": "قواعد مقصدهایی که باید از سیاست مسیریابی تورپراکسی عبور نکنند.",
+    "Invalid host rule": "قانون میزبان معتبر نیست",
+    "Rules for destinations that should bypass the TorProxy routing policy.": "قوانین مربوط به مقصدهایی که باید مستقیماً و خارج از مسیر تورپراکسی متصل شوند.",
     "Search excluded hosts…": "جست‌وجوی میزبان‌های مستثناشده…",
-    "No excluded hosts yet. Add a hostname below to create your first rule.": "هنوز میزبان مستثناشده‌ای وجود ندارد. برای ساخت نخستین قاعده، نام میزبان را در پایین وارد کنید.",
+    "No excluded hosts yet. Add a hostname below to create your first rule.": "هنوز میزبانی از مسیر Tor مستثنا نشده است. برای افزودن اولین قانون، نام میزبان را در پایین وارد کنید.",
     "Add an exclusion": "افزودن استثنا",
     "Direct bypass (outside Tor). Patterns: *.ir, *.x.com, *-api.example.com; =host is exact.": "عبور مستقیم (خارج از Tor). الگوها: ‎*.ir، ‎*.x.com، ‎*-api.example.com؛ ‎=host فقط میزبان دقیق است.",
-    "Excluded rules connect directly outside Tor. host.com: host and subdomains; =host.com: exact; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "قواعد مستثناشده خارج از Tor مستقیماً متصل می‌شوند. host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط میزبان دقیق؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش نام دامنه.",
+    "Excluded rules connect directly outside Tor. host.com: host and subdomains; =host.com: exact; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "میزبان‌های مستثناشده مستقیماً و خارج از Tor متصل می‌شوند. host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط همین میزبان؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش از نام دامنه.",
     "Onion URL copied.": "نشانی Onion کپی شد.",
     "Direct mode does not configure Bridge records.": "حالت مستقیم، رکوردهای Bridge را پیکربندی نمی‌کند.",
     "Bridge list required": "فهرست پل الزامی است",
@@ -609,7 +609,7 @@ _FA = {
     "System proxy unchanged": "پراکسی سیستم بدون تغییر باقی می‌ماند",
     "System proxy cleared": "پراکسی سیستم پاک شد",
     "Traffic history": "تاریخچهٔ ترافیک",
-    "Current throughput": "گذر‌دهی فعلی",
+    "Current throughput": "سرعت انتقال فعلی",
     "Network diagnostics": "عیب‌یابی شبکه",
     "Runtime status": "وضعیت محیط اجرا",
     "Restart runtime": "راه‌اندازی مجدد محیط اجرا",
@@ -632,13 +632,13 @@ _FA = {
     "No bundles installed": "هیچ بسته‌ای نصب نشده است",
     "No profiles yet": "هنوز پروفایلی وجود ندارد",
     "No services yet": "هنوز سرویسی وجود ندارد",
-    "No rules yet": "هنوز قاعده‌ای وجود ندارد",
+    "No rules yet": "هنوز قانونی ثبت نشده است",
     "10–86400 seconds": "۱۰ تا ۸۶۴۰۰ ثانیه",
     "host.com: host and subdomains; =host.com: exact host; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط میزبان دقیق؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش نام دامنه.",
     "0 bridges": "0 پل",
     "0 profiles": "0 پروفایل",
     "0 services": "0 سرویس",
-    "0 rules": "0 قاعده",
+    "0 rules": "۰ قانون",
     "Tor bootstrap completed": "راه‌اندازی Tor کامل شد",
     "Global shortcut issue": "مشکل میانبر سراسری",
     "all": "همه",
@@ -706,9 +706,9 @@ _FA = {
     "Open the connection dashboard": "بازکردن داشبورد اتصال",
     "Configure Tor and application behavior": "پیکربندی رفتار Tor و برنامه",
     "Block Host": "مسدودسازی میزبان",
-    "Manage blocked host rules": "مدیریت قواعد میزبان‌های مسدودشده",
+    "Manage blocked host rules": "مدیریت قوانین میزبان‌های مسدودشده",
     "Exclude Host": "مستثناکردن میزبان",
-    "Manage bypass rules": "مدیریت قواعد عبور مستقیم",
+    "Manage bypass rules": "مدیریت قوانین عبور مستقیم",
     "Browse Tor releases and local bundles": "مشاهدهٔ نسخه‌های Tor و بسته‌های محلی",
     "Open this reference page": "بازکردن این صفحهٔ راهنما",
     "Confirm and close the application": "تأیید و بستن برنامه",
@@ -809,8 +809,8 @@ def _translate_dynamic(text: str, language: str) -> str:
         "profiles": "پروفایل",
         "service": "سرویس",
         "services": "سرویس",
-        "rule": "قاعده",
-        "rules": "قاعده",
+        "rule": "قانون",
+        "rules": "قوانین",
     }
     if text and text[0].isdigit():
         parts = text.split()
@@ -819,7 +819,7 @@ def _translate_dynamic(text: str, language: str) -> str:
         if len(parts) == 3 and parts[0].isdigit() and parts[1:] == ["installed", "bundle(s)"]:
             return f"{parts[0]} بستهٔ نصب‌شده"
         if len(parts) == 4 and parts[0].isdigit() and parts[1] == "/" and parts[2].isdigit() and parts[3] == "rules":
-            return f"{parts[0]} / {parts[2]} قاعده"
+            return f"{parts[0]} / {parts[2]} قانون"
 
     stripped = text.rstrip()
     trailing_whitespace = text[len(stripped):]
@@ -938,6 +938,32 @@ def _get_source(obj: QObject, name: str, current: str) -> str:
     return source
 
 
+def _display_text(obj: QObject, value: str, language: str) -> str:
+    """Isolate Persian button captions without changing icon placement."""
+    if language == "fa" and isinstance(obj, QAbstractButton) and value:
+        return "\u2067" + value + "\u2069"
+    return value
+
+
+def set_localized_text(obj: QWidget, source_text: Any) -> None:
+    """Set a changing label/button from its source text without translation flicker."""
+    source = str(source_text or "")
+    setattr(obj, "_torproxy_i18n_managed_text", True)
+    source_name = "_torproxy_i18n_source_text"
+    rendered_name = "_torproxy_i18n_rendered_text"
+    if getattr(obj, source_name, None) != source:
+        setattr(obj, source_name, source)
+    manager = get_language_manager()
+    language = manager.language if manager is not None else "en"
+    rendered = _display_text(obj, translate_text(source, language), language)
+    try:
+        if str(obj.text()) != rendered:
+            obj.setText(rendered)
+        setattr(obj, rendered_name, rendered)
+    except (AttributeError, RuntimeError, TypeError):
+        return
+
+
 class LanguageManager(QObject):
     """Translate visible Qt text without changing widget geometry or layout flow."""
 
@@ -986,6 +1012,30 @@ class LanguageManager(QObject):
             getattr(obj, setter)(value)
         except (AttributeError, RuntimeError, TypeError):
             pass
+
+    def _translate_managed_text(self, obj: QWidget) -> None:
+        source = getattr(obj, "_torproxy_i18n_source_text", None)
+        if source is None:
+            return
+        translated = _display_text(
+            obj, translate_text(source, self._language), self._language
+        )
+        current = self._read(obj, "text")
+        if current != translated:
+            self._write(obj, "setText", translated)
+        setattr(obj, "_torproxy_i18n_rendered_text", translated)
+
+    def _translate_button_text(self, obj: QAbstractButton) -> None:
+        current = self._read(obj, "text")
+        if not current:
+            return
+        source = _get_source(obj, "text", current)
+        translated = _display_text(
+            obj, translate_text(source, self._language), self._language
+        )
+        if current != translated:
+            self._write(obj, "setText", translated)
+        setattr(obj, "_torproxy_i18n_rendered_text", translated)
 
     def _translate_property(self, obj: QObject, getter: str, setter: str) -> None:
         current = self._read(obj, getter)
@@ -1046,12 +1096,19 @@ class LanguageManager(QObject):
         self._translating = True
         try:
             if isinstance(obj, QLabel):
-                # The Home connection status performs its own localized text
-                # measurement and elision; translating it here would unclip it.
-                if not getattr(obj, "_torproxy_i18n_managed_text", False):
+                if getattr(obj, "_torproxy_i18n_managed_text", False):
+                    self._translate_managed_text(obj)
+                else:
+                    # The Home connection status performs its own localized text
+                    # measurement and elision.
                     self._translate_property(obj, "text", "setText")
             elif isinstance(obj, QAbstractButton):
-                self._translate_property(obj, "text", "setText")
+                if getattr(obj, "_torproxy_i18n_managed_text", False):
+                    self._translate_managed_text(obj)
+                else:
+                    # Bidi isolates shape Persian text while preserving the
+                    # button layout direction and its existing icon position.
+                    self._translate_button_text(obj)
             elif isinstance(obj, QGroupBox):
                 self._translate_property(obj, "title", "setTitle")
             elif isinstance(obj, QLineEdit):
