@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from torproxy.hotkeys import parse_hotkey
+from ui_.window.i18n import set_localized_text
 
 
 class StandardButton(IntFlag):
@@ -676,7 +677,7 @@ class MessageDialog(_FramelessDialog):
     def _copy_message(self):
         """Copy the exact displayed plain-text message and give brief feedback."""
         QApplication.clipboard().setText(self._message_text)
-        self.copy_button.setText("Copied")
+        set_localized_text(self.copy_button, "Copied")
         self.copy_button.setIcon(qta.icon("fa6s.check", color=self._colors["text"]))
         if not hasattr(self, "_copy_feedback_timer"):
             self._copy_feedback_timer = QTimer(self)
@@ -687,7 +688,7 @@ class MessageDialog(_FramelessDialog):
     def _restore_copy_button(self):
         if not hasattr(self, "copy_button"):
             return
-        self.copy_button.setText("Copy text")
+        set_localized_text(self.copy_button, "Copy text")
         self.copy_button.setIcon(qta.icon("fa6s.copy", color=self._colors["text"]))
 
     def _choose_yes(self):
@@ -769,7 +770,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
         intro.setWordWrap(True)
         self.body_layout.addWidget(intro)
 
-        current = QLabel(f"CURRENT  ·  {current_shortcut}", self.body_host)
+        current = QLabel(self.body_host)
+        set_localized_text(current, f"CURRENT  ·  {current_shortcut}")
         current.setObjectName("shortcutCaptureHint")
         self.body_layout.addWidget(current)
 
@@ -834,9 +836,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
         self._pending_key = None
         self._held_modifiers.clear()
         self._listening = True
-        self.capture_value.setText("Press a modifier and a key…")
-        self.badge.setText("●  LISTENING FOR INPUT")
-        self._listening_note.setText(
+        set_localized_text(self.capture_value, "Press a modifier and a key…")
+        set_localized_text(self.badge, "●  LISTENING FOR INPUT")
+        set_localized_text(self._listening_note, 
             "Waiting for a new combination. Modifier keys alone are not saved."
         )
         self.apply_button.setEnabled(False)
@@ -889,8 +891,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
         self._pending_shortcut = None
         self._pending_key = None
         self._listening = False
-        self.capture_value.setText(normalized)
-        self.badge.setText("✓  COMBINATION CAPTURED")
+        set_localized_text(self.capture_value, normalized)
+        set_localized_text(self.badge, "✓  COMBINATION CAPTURED")
         self._listening_note.setText(
             "Press Enter or Apply shortcut to save. Use Listen again or Backspace to record another combination."
         )
@@ -930,8 +932,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
             self._pending_shortcut = None
             self._pending_key = None
             self._captured_shortcut = None
-            self.capture_value.setText(self._live_chord(modifiers=modifiers))
-            self.badge.setText("●  KEYS HELD")
+            set_localized_text(self.capture_value, self._live_chord(modifiers=modifiers))
+            set_localized_text(self.badge, "●  KEYS HELD")
             self._listening_note.setText("Modifier detected. Keep it held and press the main key.")
             self.apply_button.setEnabled(False)
             event.accept()
@@ -940,8 +942,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
             self._pending_shortcut = None
             self._pending_key = key
             self._captured_shortcut = None
-            self.capture_value.setText(self._live_chord(key, modifiers))
-            self.badge.setText("●  TRY ANOTHER KEY")
+            set_localized_text(self.capture_value, self._live_chord(key, modifiers))
+            set_localized_text(self.badge, "●  TRY ANOTHER KEY")
             self._listening_note.setText(
                 "That key cannot be represented. Try a letter, number, function key, or navigation key."
             )
@@ -959,8 +961,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
             normalized = parse_hotkey(sequence).text
         except (TypeError, ValueError, RuntimeError) as exc:
             self._pending_shortcut = None
-            self.capture_value.setText(self._live_chord(key, modifiers))
-            self.badge.setText("●  INPUT PREVIEW")
+            set_localized_text(self.capture_value, self._live_chord(key, modifiers))
+            set_localized_text(self.badge, "●  INPUT PREVIEW")
             self._listening_note.setText(str(exc))
             self.apply_button.setEnabled(False)
             event.accept()
@@ -969,8 +971,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
         # Show the chord on key-down, but don't finalize it until key-up. This
         # keeps the preview live while the user is physically holding the keys.
         self._pending_shortcut = normalized
-        self.capture_value.setText(normalized)
-        self.badge.setText("●  COMBINATION HELD")
+        set_localized_text(self.capture_value, normalized)
+        set_localized_text(self.badge, "●  COMBINATION HELD")
         self._listening_note.setText(
             "Live preview — release the main key to finish capturing, then press Enter or Apply shortcut."
         )
@@ -989,11 +991,11 @@ class ShortcutCaptureDialog(_FramelessDialog):
         if key in self._MODIFIER_KEYS:
             self._held_modifiers.pop(key, None)
             if not self._pending_shortcut:
-                self.capture_value.setText(self._live_chord())
+                set_localized_text(self.capture_value, self._live_chord())
                 if self._held_modifiers:
-                    self.badge.setText("●  KEYS HELD")
+                    set_localized_text(self.badge, "●  KEYS HELD")
                 else:
-                    self.badge.setText("●  LISTENING FOR INPUT")
+                    set_localized_text(self.badge, "●  LISTENING FOR INPUT")
             event.accept()
             return
 
@@ -1005,8 +1007,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
                 self._finish_capture(normalized)
             else:
                 self._captured_shortcut = None
-                self.capture_value.setText(self._live_chord())
-                self.badge.setText("●  LISTENING FOR INPUT")
+                set_localized_text(self.capture_value, self._live_chord())
+                set_localized_text(self.badge, "●  LISTENING FOR INPUT")
                 self._listening_note.setText(
                     "Add Ctrl, Alt, Shift, or Win to create a valid global shortcut."
                 )
