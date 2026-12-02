@@ -6,6 +6,7 @@ from contextlib import nullcontext
 import qtawesome as qta
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -131,6 +132,36 @@ class ShortcutsWindow(QWidget):
         root.addWidget(self.footer_label)
 
         self.apply_theme(CONFIG["mode"])
+        self.refresh_localized_geometry()
+
+    @staticmethod
+    def _lock_layout_directions(layout):
+        """Keep nested help-page layouts left-to-right after parent changes."""
+        if isinstance(layout, QHBoxLayout):
+            layout.setDirection(QBoxLayout.Direction.LeftToRight)
+        elif isinstance(layout, QVBoxLayout):
+            layout.setDirection(QBoxLayout.Direction.TopToBottom)
+
+        for index in range(layout.count()):
+            child_layout = layout.itemAt(index).layout()
+            if child_layout is not None:
+                ShortcutsWindow._lock_layout_directions(child_layout)
+
+    def refresh_localized_geometry(self):
+        """Restore the physical help-row order after language/stack changes."""
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        for widget in self.findChildren(QWidget):
+            widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+
+        root_layout = self.layout()
+        if root_layout is not None:
+            self._lock_layout_directions(root_layout)
+
+        for row, _key_caps in self._shortcut_rows:
+            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            self._lock_layout_directions(row.layout())
+
+        self.updateGeometry()
 
     def _add_category(self, heading, entries):
         category = QLabel(heading, self)
@@ -145,22 +176,34 @@ class ShortcutsWindow(QWidget):
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
-            icon_label = QLabel(row)
+            # Keep the icon and its text in one compact left-to-right group.
+            # The shortcut controls live in a separate group at the row's end,
+            # so an inherited RTL direction cannot insert a wide gap between
+            # the icon and the Persian labels.
+            content_widget = QWidget(row)
+            content_widget.setObjectName("shortcutsRowContent")
+            content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            content_layout = QHBoxLayout(content_widget)
+            content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            content_layout.setContentsMargins(0, 0, 0, 0)
+            content_layout.setSpacing(12)
+
+            icon_label = QLabel(content_widget)
             icon_label.setObjectName("shortcutsRowIcon")
             icon_label.setFixedSize(24, 24)
             icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(icon_label)
+            content_layout.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignVCenter)
             self._icon_specs.append((icon_label, icon_name))
 
             copy = QVBoxLayout()
             copy.setContentsMargins(0, 0, 0, 0)
             copy.setSpacing(2)
-            name_label = QLabel(title, row)
+            name_label = QLabel(title, content_widget)
             name_label.setObjectName("shortcutsRowTitle")
             name_label.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
-            desc_label = QLabel(description, row)
+            desc_label = QLabel(description, content_widget)
             desc_label.setObjectName("shortcutsRowDescription")
             desc_label.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -168,30 +211,40 @@ class ShortcutsWindow(QWidget):
             desc_label.setWordWrap(True)
             copy.addWidget(name_label)
             copy.addWidget(desc_label)
-            layout.addLayout(copy, 1)
+            content_layout.addLayout(copy, 1)
+            layout.addWidget(content_widget, 1)
+
+            actions_widget = QWidget(row)
+            actions_widget.setObjectName("shortcutsRowActions")
+            actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            actions_layout = QHBoxLayout(actions_widget)
+            actions_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            actions_layout.setContentsMargins(0, 0, 0, 0)
+            actions_layout.setSpacing(4)
 
             key_layout = QHBoxLayout()
-            key_layout.setDirection(QHBoxLayout.Direction.LeftToRight)
+            key_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             key_layout.setContentsMargins(0, 0, 0, 0)
             key_layout.setSpacing(4)
             key_caps = []
             for index, key in enumerate(keys):
                 if index:
-                    plus = QLabel("+", row)
+                    plus = QLabel("+", actions_widget)
                     plus.setObjectName("shortcutsPlus")
-                    key_layout.addWidget(plus)
-                key_cap = QLabel(key, row)
+                    plus.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    actions_layout.addWidget(plus)
+                key_cap = QLabel(key, actions_widget)
                 key_cap.setObjectName("shortcutsKeycap")
                 key_cap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 key_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                key_layout.addWidget(key_cap)
+                actions_layout.addWidget(key_cap)
                 key_caps.append(key_cap)
-            layout.addLayout(key_layout)
+            # Keep the live shortcut layout separately so it can be rebuilt.
+            self._global_shortcut_key_layout = None
             if title == "Show / hide TorProxy":
                 self._global_shortcut_row = row
-                self._global_shortcut_key_layout = key_layout
                 self._global_shortcut_key_caps = key_caps
-                self.change_shortcut_button = QPushButton("Change", row)
+                self.change_shortcut_button = QPushButton("Change", actions_widget)
                 self.change_shortcut_button.setObjectName("changeGlobalShortcut")
                 self.change_shortcut_button.setIcon(
                     qta.icon("fa6s.keyboard", color="#287db5")
@@ -200,7 +253,12 @@ class ShortcutsWindow(QWidget):
                     "Record a new global shortcut (Enter applies, Esc cancels)"
                 )
                 self.change_shortcut_button.clicked.connect(self.change_global_shortcut)
-                layout.addWidget(self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter)
+                actions_layout.addWidget(
+                    self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
+                )
+            layout.addWidget(actions_widget, 0)
+            if title == "Show / hide TorProxy":
+                self._global_shortcut_key_layout = actions_layout
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
@@ -273,6 +331,7 @@ class ShortcutsWindow(QWidget):
             key_layout.addWidget(key_cap)
             key_caps.append(key_cap)
         self._global_shortcut_key_caps = key_caps
+        self.refresh_localized_geometry()
         self.footer_label.setText(
             "Navigation shortcuts work while TorProxy is focused.  {} is global on Windows.".format(
                 shortcut

@@ -855,6 +855,21 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert "class QMessageBox:" in dialogs_source
 
 
+
+def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert 'content_widget.setObjectName("shortcutsRowContent")' in source
+    assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
+    assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
+    assert "def refresh_localized_geometry(self):" in source
+    assert "self._lock_layout_directions(root_layout)" in source
+    assert "refresh_localized_geometry()" in ui_source
+    assert "QTimer.singleShot(0, refresh_localized_geometry)" in ui_source
+
+
 def test_application_message_prompts_use_the_shared_custom_dialog():
     repository = Path(__file__).resolve().parents[1]
     paths = (

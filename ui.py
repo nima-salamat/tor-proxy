@@ -1012,6 +1012,13 @@ class Window(QMainWindow):
             self._ensure_page_theme(page)
             self.stack.removeWidget(placeholder)
             self.stack.insertWidget(index, page)
+            # Reapply page-specific geometry after QStackedWidget reparents it.
+            refresh_localized_geometry = getattr(
+                page, "refresh_localized_geometry", None
+            )
+            if callable(refresh_localized_geometry):
+                refresh_localized_geometry()
+                QTimer.singleShot(0, refresh_localized_geometry)
             self._page_placeholders.pop(index, None)
             self._page_states[index] = "ready"
             placeholder.deleteLater()
