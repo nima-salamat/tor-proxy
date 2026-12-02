@@ -254,7 +254,8 @@ class ShortcutsWindow(QWidget):
         )
 
         for row, _key_caps in self._shortcut_rows:
-            row.setLayoutDirection(direction)
+            # The widget stays LTR; the row layout itself carries the RTL order.
+            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             row_layout = row.layout()
             if row_layout is not None:
                 row_layout.setDirection(horizontal)
@@ -325,7 +326,8 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
-            row.setLayoutDirection(self._page_layout_direction())
+            # Prevent the row widget's RTL mirroring from cancelling its layout direction.
+            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             layout = QHBoxLayout(row)
             layout.setDirection(self._horizontal_layout_direction())
             layout.setContentsMargins(8, 9, 8, 9)
@@ -340,6 +342,8 @@ class ShortcutsWindow(QWidget):
             content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             content_layout = QHBoxLayout(content_widget)
             content_layout.setObjectName("shortcutsRowContentLayout")
+            content_layout.setDirection(self._horizontal_layout_direction())
+            # The inner group is kept LTR; Persian reverses the icon's item position.
             content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             content_layout.setContentsMargins(0, 0, 0, 0)
             content_layout.setSpacing(12)
