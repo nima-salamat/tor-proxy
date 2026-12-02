@@ -918,7 +918,7 @@ _FA = {
     "Lifetime": "مدت نگهداری",
     "Access": "سطح دسترسی",
     "One Onion address can expose several TCP ports, each forwarded to a local loopback service. The additional rows are validated before Tor is asked to publish anything.": "یک نشانی Onion می‌تواند چند پورت TCP را در دسترس قرار دهد و هرکدام را به یک سرویس محلی هدایت کند. سطرهای اضافی پیش از انتشار توسط Tor بررسی می‌شوند.",
-    "Privacy note: Onion routing hides the host IP from visitors, but the website itself can still reveal identifying information through pages, files, analytics, or server behavior. TorProxy does not sandbox your web application.": "نکتهٔ حریم خصوصی: مسیریابی Onion نشانی IP میزبان را از بازدیدکنندگان پنهان می‌کند، اما خود وب‌سایت ممکن است از طریق صفحه‌ها، فایل‌ها، ابزارهای آمارگیری یا رفتار سرور اطلاعات شناسایی‌کننده را آشکار کند. TorProxy برنامهٔ وب شما را در محیط ایزوله اجرا نمی‌کند.",
+    "Privacy note: Onion routing hides the host IP from visitors, but the website itself can still reveal identifying information through pages, files, analytics, or server behavior. TorProxy does not sandbox your web application.": "نکتهٔ حریم خصوصی: مسیریابی Onion نشانی IP میزبان را از بازدیدکنندگان پنهان می‌کند، اما خود وب‌سایت ممکن است از طریق صفحه‌ها، فایل‌ها، ابزارهای آمارگیری یا رفتار سرور اطلاعات شناسایی‌کننده را آشکار کند. TorProxy برای برنامهٔ وب شما محیط ایزوله فراهم نمی‌کند.",
     "Service name required": "واردکردن نام سرویس الزامی است",
     "Enter a name for this Onion Service.": "برای این سرویس Onion یک نام وارد کنید.",
     "Local address required": "نشانی محلی الزامی است",
@@ -1136,9 +1136,9 @@ _FA = {
     "TorProxy does not sandbox your web application.": "TorProxy برنامهٔ وب شما را در محیط ایزوله اجرا نمی‌کند.",
     "These preferences do not modify Main Tor or Custom Tor settings.": "این گزینه‌ها تنظیمات Tor اصلی یا Tor سفارشی را تغییر نمی‌دهند.",
     "Applies after restarting Developer Tor.": "پس از راه‌اندازی دوبارهٔ Tor توسعه‌دهنده اعمال می‌شود.",
-    "The proxy host itself is resolved by the local system.": "نام میزبان پراکسی توسط سیستم محلی ترجمهٔ نام می‌شود.",
+    "The proxy host itself is resolved by the local system.": "سیستم محلی نام میزبان پراکسی را پیدا می‌کند.",
     "Remove blocked host": "حذف میزبان مسدودشده",
-    "Remove excluded host": "حذف میزبان با اتصال مستقیم",
+    "Remove excluded host": "حذف میزبان از فهرست اتصال مستقیم",
     "Port conflict": "تداخل پورت",
     "Disabled · Tor SOCKS and System Tunnel are unaffected.": "غیرفعال · SOCKS مربوط به Tor و تونل سیستم بدون تغییر به کار خود ادامه می‌دهند.",
     "Enabled · HTTP listener is not running; check the Event Log.": "فعال · شنوندهٔ HTTP اجرا نیست؛ گزارش رویدادها را بررسی کنید.",
@@ -1153,6 +1153,66 @@ _FA = {
     "Remove '{host}' from excluded hosts?": "میزبان «{host}» از فهرست میزبان‌های دارای اتصال مستقیم حذف شود؟",
     "Removed {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel reloads it on its next start.": "میزبان {host} حذف و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
     "Added {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel loads it on its next start.": "میزبان {host} اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
+    "Listener port validation failed.": "اعتبارسنجی پورت شنونده ناموفق بود.",
+    "The legacy all-time total is preserved; directional history starts with this tracking version. History records HTTP proxy traffic and cumulative TorProxy TUN adapter counters, with upload and download shown separately. Minute-level history is kept for up to 180 days; live rate and peak reset each launch. TUN counters are sampled in the background, independent of this page, and exclude unrelated system traffic.": "مجموع کل ترافیک از نسخه‌های قبلی حفظ شده است؛ ثبت جداگانهٔ بارگذاری و بارگیری از همین نسخه آغاز می‌شود. تاریخچه، ترافیک پراکسی HTTP و شمارنده‌های تجمعی آداپتور TUN مربوط به TorProxy را ثبت می‌کند و مقدار بارگذاری و بارگیری را جداگانه نشان می‌دهد. داده‌ها با تفکیک دقیقه‌ای تا ۱۸۰ روز نگهداری می‌شوند؛ نرخ لحظه‌ای و بیشینه با هر بار اجرای برنامه از نو محاسبه می‌شوند. شمارنده‌های TUN در پس‌زمینه و مستقل از این صفحه خوانده می‌شوند و ترافیک نامرتبط سیستم را شامل نمی‌شوند.",
+    "Tor proxy unavailable": "پراکسی Tor در دسترس نیست",
+    "Tor is still connecting": "اتصال Tor هنوز برقرار نشده است",
+    "Allow direct bootstrap connection?": "اجازهٔ برقراری اتصال اولیه به‌صورت مستقیم داده شود؟",
+    "Delete Tor bundle": "حذف بستهٔ Tor",
+    "Import without publisher verification?": "واردکردن بسته بدون تأیید هویت ناشر؟",
+    "Latest verified stable release: v": "جدیدترین نسخهٔ پایدارِ تأییدشده: v",
+    "The selected release is downloaded from the official SagerNet release and checked against a SHA-256 digest pinned in TorProxy. The privileged helper validates the same archive and executable before starting the TUN interface.": "نسخهٔ انتخاب‌شده از انتشار رسمی SagerNet دریافت و با مقدار SHA-256 ثبت‌شده در TorProxy بررسی می‌شود. ابزار دارای دسترسی مدیریتی نیز همان آرشیو و فایل اجرایی را پیش از راه‌اندازی رابط TUN اعتبارسنجی می‌کند.",
+    "TCP traffic is explicitly routed through Tor. Client DNS uses local FakeIP mapping, then Tor resolves the original hostname through SOCKS. UDP and unmatched traffic are blocked.": "ترافیک TCP به‌طور مشخص از مسیر Tor عبور می‌کند. درخواست‌های DNS ابتدا با نگاشت FakeIP محلی پاسخ داده می‌شوند و سپس Tor نام میزبان اصلی را از طریق SOCKS پیدا می‌کند. ترافیک UDP و ترافیکی که با این مسیر مطابقت نداشته باشد مسدود می‌شود.",
+    "Wait for the background integrity check to finish, then try again.": "صبر کنید بررسی صحت فایل در پس‌زمینه تمام شود و سپس دوباره تلاش کنید.",
+    "Connect to Tor and wait for the verified SOCKS and ControlPort state before starting the system tunnel.": "به Tor متصل شوید و پیش از راه‌اندازی تونل سیستم، تأییدشدن وضعیت SOCKS و ControlPort را صبر کنید.",
+    "Tunnel is not active": "تونل فعال نیست",
+    "Start the system tunnel before testing its traffic.": "پیش از آزمایش ترافیک، تونل سیستم را راه‌اندازی کنید.",
+    "Reconnect to Tor before testing tunnel traffic.": "پیش از آزمایش ترافیک تونل، دوباره به Tor متصل شوید.",
+    "This window reads the active Tor log file directly. New lines appear automatically; older pages can be loaded without expanding the live buffer indefinitely.": "این پنجره فایل گزارش فعال Tor را مستقیماً می‌خواند. خط‌های تازه به‌طور خودکار نمایش داده می‌شوند و می‌توانید بخش‌های قدیمی‌تر را جداگانه بارگذاری کنید، بدون آنکه حافظهٔ نگهداری گزارش زنده بی‌حد بزرگ شود.",
+    "Load older (500)": "بارگذاری ۵۰۰ خط قدیمی‌تر",
+    "Jump to latest": "رفتن به آخرین خط",
+    "Pause stream": "توقف دریافت زنده",
+    "Resume stream": "ادامهٔ دریافت زنده",
+    "Visible line limit": "حداکثر خط‌های قابل نمایش",
+    "Opening log file…": "در حال بازکردن فایل گزارش…",
+    "Waiting for Tor to create the log file.": "در انتظار ایجاد فایل گزارش توسط Tor…",
+    "No older log entries are available.": "گزارش قدیمی‌تری برای نمایش وجود ندارد.",
+    "Paused · new file data will be read when streaming resumes.": "دریافت متوقف شده است · پس از ادامه، داده‌های تازهٔ فایل خوانده می‌شوند.",
+    "Maximum reached": "به حداکثر تعداد رسیده‌اید",
+    "No older lines": "خط قدیمی‌تری وجود ندارد",
+    "Streaming": "در حال دریافت زنده",
+    "Loaded older entries": "بخش‌های قدیمی‌تر بارگذاری شد",
+    "lines visible": "خط قابل نمایش",
+    "bytes in file": "بایت در فایل",
+    "Could not refresh the upstream release information. Installed and pinned versions remain available.": "تازه‌سازی اطلاعات نسخه‌های منتشرشده ممکن نشد. نسخه‌های نصب‌شده و تأییدشده همچنان در دسترس هستند.",
+    "The exact platform archive will be downloaded from the official github.com/SagerNet/sing-box release.": "آرشیو مخصوص همین سیستم‌عامل از صفحهٔ انتشار رسمی github.com/SagerNet/sing-box دریافت می‌شود.",
+    "This release has not been independently reviewed or pinned by TorProxy. A GitHub API digest is served by the same release service and is not an independent publisher signature. Installing this version is your choice and risk. Continue?": "این نسخه به‌طور مستقل توسط TorProxy بررسی یا در فهرست نسخه‌های تأییدشده ثبت نشده است. مقدار هش دریافتی از API گیت‌هاب نیز از همان سرویس انتشار می‌آید و امضای مستقلی از ناشر محسوب نمی‌شود. نصب این نسخه با مسئولیت خودتان است. ادامه می‌دهید؟",
+    "GitHub did not publish a SHA-256 digest for this asset. TorProxy can verify the HTTPS transfer, safe archive structure and local file hash, but cannot independently authenticate the publisher.": "گیت‌هاب برای این فایل مقدار SHA-256 منتشر نکرده است. TorProxy می‌تواند انتقال HTTPS، ساختار امن آرشیو و هش فایل محلی را بررسی کند، اما نمی‌تواند هویت ناشر را به‌طور مستقل تأیید کند.",
+    "GitHub API SHA-256 available": "مقدار SHA-256 از API گیت‌هاب موجود است",
+    "HTTPS only · no API digest": "فقط HTTPS · بدون مقدار هش از API",
+    "New upstream": "نسخهٔ تازهٔ بالادستی",
+    "Latest upstream stable": "جدیدترین نسخهٔ پایدار بالادستی",
+    "Tor signing-key retrieval for local bundle verification": "دریافت کلید امضای Tor برای بررسی بستهٔ محلی",
+    "Tor bundle download": "دریافت بستهٔ Tor",
+    "Stable": "پایدار",
+    "OpenPGP verification is enabled. The detached signature must match Tor's pinned signing key; installation stops if the check fails.": "بررسی OpenPGP فعال است. امضای جداگانه باید با کلید امضای ثبت‌شدهٔ Tor مطابقت داشته باشد؛ در صورت ناموفق‌بودن بررسی، نصب متوقف می‌شود.",
+    "OpenPGP verification is disabled in Settings. TorProxy will use the official HTTPS host and safe archive checks, but will NOT authenticate the publisher's signature. This is less secure.": "بررسی OpenPGP در تنظیمات غیرفعال است. TorProxy از میزبان رسمی HTTPS و بررسی‌های ایمنی آرشیو استفاده می‌کند، اما امضای ناشر را تأیید نخواهد کرد. این روش امنیت کمتری دارد.",
+    "The matching .asc file is missing.": "فایل امضای متناظر با پسوند .asc پیدا نشد.",
+    "OpenPGP verification is disabled in Settings.": "بررسی OpenPGP در تنظیمات غیرفعال است.",
+    "Working…": "در حال انجام…",
+    "Downloading and verifying the selected sing-box release…": "در حال دریافت و بررسی نسخهٔ انتخاب‌شدهٔ sing-box…",
+    "Requesting permission and creating the TUN interface…": "در حال درخواست مجوز و ایجاد رابط TUN…",
+    "Stopping sing-box and verifying route cleanup…": "در حال متوقف‌کردن sing-box و بررسی پاک‌سازی مسیرهای شبکه…",
+    "Testing Tor SOCKS and traffic through the active TUN…": "در حال آزمایش SOCKS مربوط به Tor و ترافیک عبوری از TUN فعال…",
+    "Start cancelled · administrator approval was not granted; the tunnel was not started.": "شروع لغو شد · مجوز مدیر سیستم صادر نشد و تونل راه‌اندازی نشد.",
+    "Stop cancelled · administrator approval was not granted; the tunnel state was left unchanged.": "توقف لغو شد · مجوز مدیر سیستم صادر نشد و وضعیت تونل تغییری نکرد.",
+    "Traffic test cancelled.": "آزمایش ترافیک لغو شد.",
+    "Installation cancelled.": "نصب لغو شد.",
+    "Tunnel engine not verified": "موتور تونل تأیید نشده است",
+    "Tor is not ready": "Tor هنوز آماده نیست",
+    "Install newer upstream sing-box release?": "نسخهٔ جدیدتر sing-box از منبع بالادستی نصب شود؟",
+    "Could not read the Tor log:": "خواندن گزارش Tor ممکن نبود:",
+    "No older lines are available.": "خط قدیمی‌تری برای نمایش وجود ندارد.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1279,6 +1339,124 @@ def _translate_dynamic(text: str, language: str) -> str:
     if started_services:
         count = started_services.group(1)
         return f"{count} سرویس مستقل Tor شروع به کار کرد."
+
+    # Downloader and system-tunnel dialogs include runtime purpose, version,
+    # archive name and error details. Translate the explanation, not these values.
+    if text.startswith("Tor reports READY, but its SOCKS endpoint could not be validated: "):
+        detail = text.split(": ", 1)[1]
+        return "Tor وضعیت READY را گزارش می‌کند، اما اعتبار نشانی SOCKS تأیید نشد: " + detail
+
+    wait_match = re.fullmatch(
+        r"(.+?) was not started\. Wait until Tor reaches READY(?:; TorProxy will not bypass a connecting Tor instance)?\.",
+        text,
+    )
+    if wait_match:
+        purpose = translate_text(wait_match.group(1), language)
+        return f"{purpose} شروع نشد. تا آماده‌شدن Tor منتظر بمانید؛ TorProxy هنگام اتصال Tor از مسیر جایگزین استفاده نمی‌کند."
+
+    direct_prefix = "Tor is not connected. "
+    if text.startswith(direct_prefix) and " needs to contact " in text and " Allow " in text:
+        purpose, remainder = text[len(direct_prefix):].split(" needs to contact ", 1)
+        if "Tor distribution service. Allow this operation to connect directly, outside Tor?" in remainder:
+            ending = (
+                "سرویس رسمی توزیع Tor باید در دسترس باشد. اجازه می‌دهید این عملیات خارج از Tor و مستقیم انجام شود؟ "
+                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. اگر اتصال Tor ناموفق شود، "
+                "مسیر مستقیم به‌طور خودکار جایگزین نخواهد شد."
+            )
+        elif "official SagerNet release service. Allow this download to connect directly, outside Tor?" in remainder:
+            ending = (
+                "سرویس رسمی انتشار SagerNet باید در دسترس باشد. اجازه می‌دهید این دریافت خارج از Tor و مستقیم انجام شود؟ "
+                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. اگر دریافت از مسیر Tor شکست بخورد، "
+                "TorProxy به‌طور خودکار از مسیر مستقیم استفاده نمی‌کند."
+            )
+        else:
+            ending = ""
+        if ending:
+            purpose_fa = translate_text(purpose, language)
+            return f"Tor متصل نیست. برای {purpose_fa} باید {ending}"
+
+    delete_bundle = re.fullmatch(
+        r"Delete this verified local bundle and its downloaded archive\?\n\n(.+)",
+        text,
+        re.DOTALL,
+    )
+    if delete_bundle:
+        return f"بستهٔ محلی تأییدشده و آرشیو دریافت‌شدهٔ آن حذف شوند؟\n\n{delete_bundle.group(1)}"
+
+    unsigned_import = re.fullmatch(
+        r"(.+?) The archive will be marked LOCAL · UNSIGNED\. Its publisher identity will not be authenticated\. Only continue if you trust the source of this file\.\n\n(.+)",
+        text,
+        re.DOTALL,
+    )
+    if unsigned_import:
+        reason, filename = unsigned_import.groups()
+        reason_fa = translate_text(reason, language)
+        return (
+            f"{reason_fa} این آرشیو با برچسب LOCAL · UNSIGNED ثبت می‌شود و هویت ناشر آن تأیید نخواهد شد. "
+            f"فقط زمانی ادامه دهید که به منبع این فایل اعتماد دارید.\n\n{filename}"
+        )
+
+    download_bundle = re.fullmatch(
+        r"Download the (.+) release for this device\?\n\n(.+)\n\n(.+)",
+        text,
+        re.DOTALL,
+    )
+    if download_bundle:
+        channel, archive, trust_note = download_bundle.groups()
+        channel_fa = translate_text(channel, language)
+        trust_fa = translate_text(trust_note, language)
+        return (
+            f"نسخهٔ {channel_fa} برای این دستگاه دریافت شود؟\n\n{archive}\n\n{trust_fa}"
+        )
+
+    latest_verified = re.fullmatch(r"Latest verified stable release: v(.+)", text)
+    if latest_verified:
+        return f"جدیدترین نسخهٔ پایدارِ تأییدشده: v{latest_verified.group(1)}"
+
+    upstream_supported = re.fullmatch(
+        r"Latest upstream stable: v(.+) · TorProxy-pinned and selectable", text
+    )
+    if upstream_supported:
+        return f"جدیدترین نسخهٔ پایدار بالادستی: v{upstream_supported.group(1)} · در TorProxy تأیید و قابل انتخاب است"
+
+    upstream_unpinned = re.fullmatch(
+        r"New upstream stable v(.+) found \((.+)\)\. It can be installed after you review the warning and explicitly accept the risk\. No TorProxy update is required\.",
+        text,
+    )
+    if upstream_unpinned:
+        version, date = upstream_unpinned.groups()
+        return (
+            f"نسخهٔ پایدار جدید v{version} در تاریخ {date} منتشر شده است. پس از خواندن هشدار و پذیرش آگاهانهٔ خطر "
+            "می‌توانید آن را نصب کنید. برای نصب این نسخه نیازی به به‌روزرسانی TorProxy نیست."
+        )
+    upstream_missing_asset = re.fullmatch(
+        r"New upstream stable v(.+) found \((.+)\), but GitHub does not publish a matching Windows/Linux x64 asset for this device\.",
+        text,
+    )
+    if upstream_missing_asset:
+        version, date = upstream_missing_asset.groups()
+        return f"نسخهٔ پایدار جدید v{version} در تاریخ {date} منتشر شده، اما گیت‌هاب فایل سازگار Windows/Linux x64 برای این دستگاه ارائه نکرده است."
+
+    # The live Tor log viewer keeps file offsets and line counts as technical data.
+    log_status = re.fullmatch(
+        r"(Streaming|paused|Loaded older entries · streaming) · ([\d,]+)/([\d,]+) lines visible · ([\d,]+) bytes in file",
+        text,
+    )
+    if log_status:
+        state, visible, limit, size = log_status.groups()
+        state_fa = {
+            "Streaming": "دریافت زنده",
+            "paused": "متوقف‌شده",
+            "Loaded older entries · streaming": "بخش‌های قدیمی‌تر بارگذاری شد · دریافت زنده",
+        }[state]
+        return f"{state_fa} · {visible} از {limit} خط قابل نمایش · {size} بایت در فایل"
+    cannot_read_log = re.fullmatch(r"Cannot read the Tor log: (.+)", text, re.DOTALL)
+    if cannot_read_log:
+        return "خواندن گزارش Tor ممکن نبود: " + cannot_read_log.group(1)
+
+    # Live dashboard explanations contain measurements and changing IDs.
+    if text.startswith("Could not save "):
+        return "ذخیرهٔ تنظیمات ممکن نبود: " + text[len("Could not save "):]
 
     # The help-page footer embeds the user's configured global key combination.
     footer_prefix = "Navigation shortcuts work while TorProxy is focused.  "
