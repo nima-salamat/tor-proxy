@@ -992,6 +992,18 @@ _FA = {
     "Privacy: visitor IPs, headers, request bodies and query strings are not stored. HTTPS paths stay encrypted; HTTPS entries show connection and traffic details only. For plaintext HTTP, only the first HTTP request line on each TCP connection is detected; later keep-alive requests are not counted individually.": "حریم خصوصی: نشانی IP بازدیدکنندگان، سرآیندها، محتوای درخواست و پارامترهای نشانی ذخیره نمی‌شوند. مسیرهای HTTPS رمزگذاری‌شده باقی می‌مانند و فقط جزئیات اتصال و ترافیک آن‌ها نمایش داده می‌شود. در HTTP بدون رمزگذاری، فقط نخستین خط درخواست هر اتصال TCP شناسایی می‌شود؛ درخواست‌های بعدی در همان اتصال جداگانه شمرده نمی‌شوند.",
     "Version unavailable": "نسخه در دسترس نیست",
     "Settings saved": "تنظیمات ذخیره شد",
+
+    # Remaining form labels and state captions.
+    "Edit Onion Service": "ویرایش سرویس Onion",
+    "SOCKS5 proxy": "پراکسی SOCKS5",
+    "HTTP CONNECT proxy": "پراکسی HTTP CONNECT",
+    "Proxy type": "نوع پراکسی",
+    "Starting": "در حال شروع",
+    "Failed": "ناموفق",
+    "Unknown": "نامشخص",
+    "No services match the current search or state filter.": "با جست‌وجو یا فیلتر وضعیت فعلی، سرویسی پیدا نشد.",
+    "The active Developer Tor process is unchanged. Restart Developer Tor to apply the new network settings.": "پردازهٔ فعال Tor توسعه‌دهنده تغییری نکرده است. برای اعمال تنظیمات جدید شبکه، آن را دوباره راه‌اندازی کنید.",
+    "Export/share a fresh client authorization line.": "یک خط تازهٔ مجوز دسترسی کاربر را صادر یا به اشتراک بگذارید.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1146,6 +1158,23 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.endswith(" could not be loaded"):
         page = text[:-len(" could not be loaded")]
         return f"بارگذاری {translate_text(page, language)} ممکن نبود"
+    if text.startswith("Delete '") and text.endswith("' and remove its stored identity keys? This cannot be undone."):
+        service_name = text[len("Delete '"):-len("' and remove its stored identity keys? This cannot be undone.")]
+        return f"سرویس «{service_name}» حذف شود و کلیدهای هویت ذخیره‌شدهٔ آن پاک شوند؟ این کار برگشت‌پذیر نیست."
+    if text.startswith("Share · "):
+        return "اشتراک‌گذاری · " + text[len("Share · "):]
+    if text.startswith("New Onion address created: "):
+        remainder = text[len("New Onion address created: "):]
+        private_suffix = " Export/share a fresh client authorization line."
+        has_private_key = remainder.endswith(private_suffix)
+        if has_private_key:
+            remainder = remainder[:-len(private_suffix)]
+        share_suffix = ". Share the new address with visitors."
+        address = remainder[:-len(share_suffix)] if remainder.endswith(share_suffix) else remainder
+        result = f"نشانی Onion جدید ساخته شد: {address}. نشانی تازه را با بازدیدکنندگان به اشتراک بگذارید."
+        if has_private_key:
+            result += " یک خط تازهٔ مجوز دسترسی کاربر را نیز صادر یا به اشتراک بگذارید."
+        return result
     if text.startswith("System proxy active at "):
         return "پراکسی سیستم فعال است: " + text[len("System proxy active at "):]
     if text.startswith("v") and " · " in text:
