@@ -2017,6 +2017,109 @@ class ProxyWindow(QWidget):
 
     def _on_system_proxy_mode_changed(self, index):
         """Apply an immediate manual Set/Clear action when automatic mode is off."""
+        mode = self.system_proxy_mode.itemData(index)
+        if mode not in {"set", "unchanged", "clear"}:
+            return
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            self._sync_system_proxy_control_state()
+            return
+
+        previous_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
+        if mode == "set":
+            if not bool(CONFIG["http_proxy_enabled"]):
+                previous = self.system_proxy_mode.findData(previous_mode)
+                self.system_proxy_mode.blockSignals(True)
+                if previous >= 0:
+                    self.system_proxy_mode.setCurrentIndex(previous)
+                self.system_proxy_mode.blockSignals(False)
+                set_localized_text(
+                    self.proxy_status_label,
+                    "Enable the local HTTP proxy in Settings → Ports before applying the system proxy."
+                )
+                return
+            if not self.running or not self.connected or self._stopping:
+                previous = self.system_proxy_mode.findData(previous_mode)
+                self.system_proxy_mode.blockSignals(True)
+                if previous >= 0:
+                    self.system_proxy_mode.setCurrentIndex(previous)
+                self.system_proxy_mode.blockSignals(False)
+                set_localized_text(
+                    self.proxy_status_label,
+                    "Connect to Tor first, then choose Set system proxy. Manual mode will not apply it later."
+                )
+                return
+
+        try:
+            CONFIG["system_proxy_mode"] = mode
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save system proxy mode.")
+            QMessageBox.warning(self, "System proxy setting", str(exc))
+            return
+
+        if mode == "set":
+            self.logs_widget.update_log("Manually setting the system proxy.")
+            self.set_proxy_clicked(automatic=False)
+        elif mode == "clear":
+            self.logs_widget.update_log("Manually restoring the previous system proxy settings.")
+            if self.proxy_set:
+                self.clear_proxy_clicked(automatic=False)
+            else:
+                set_localized_text(
+                    self.proxy_status_label,
+                    "TorProxy has no active system proxy to restore; existing external settings were left untouched."
+                )
+                self._update_proxy_mode_status()
+        else:
+            self.logs_widget.update_log(
+                "Manual system proxy mode selected; the operating-system setting was left unchanged."
+            )
+            self._update_proxy_mode_status()
+
+    def _update_proxy_mode_status(self):
+        mode = CONFIG.get("system_proxy_mode", "unchanged")
+        automatic = bool(CONFIG.get("system_proxy_auto", True))
+        if automatic:
+            if self._system_proxy_action_busy:
+                status = (
+                    "Applying the automatic system proxy…"
+                    if self._system_proxy_set_automatic else
+                    "Restoring the previous system proxy settings…"
+                )
+            elif self.proxy_set and self.running and self.connected:
+                status = "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
+            elif not bool(CONFIG.get("http_proxy_enabled", True)):
+                status = (
+                    "Automatic system proxy unavailable · enable the local HTTP proxy in Settings → Ports."
+                )
+            else:
+                status = (
+                    "System proxy will be set when Tor connects and restored when Tor disconnects."
+                )
+        elif mode == "set":
+            status = (
+                "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
+                if self.proxy_set else
+                "Manual mode · connect to Tor, then choose Set system proxy."
+            )
+        elif mode == "clear":
+            if self._system_proxy_action_busy:
+                status = "Restoring the previous system proxy settings…"
+            elif self._system_proxy_clear_failed:
+                status = "Could not restore the previous system proxy settings."
+            elif not self.proxy_set:
+                status = "No TorProxy-managed system proxy is active."
+            else:
+                status = (
+                    "Manual mode · choose Clear system proxy to restore the previous settings."
+                )
+        else:
+            status = (
+                "System proxy remains active; choose Clear to restore it manually."
+                if self.proxy_set else
+                "Manual mode · choose Set or Clear to manage the system proxy yourself."
+            )
+        set_localized_text(self.proxy_status_label, status)
+
     def change_identity_(self):
         if self._identity_busy or not self.connected:
             return

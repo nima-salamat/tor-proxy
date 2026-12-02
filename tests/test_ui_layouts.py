@@ -488,8 +488,8 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'if action not in {"set", "clear", "disable"}' in proxy_manager_source
     assert "def disable_windows_proxy(self)" in proxy_manager_source
     assert "def disable_linux_proxy(self)" in proxy_manager_source
-    assert "self._system_proxy_is_cleared = True" in home_source
-    assert "Could not clear the system proxy; it may still be enabled." in home_source
+    assert "self.proxy_set = False" in home_source
+    assert "Original proxy settings could not be safely restored" in home_source
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
     assert 'self.clear_proxy_clicked(automatic=True)' in home_source
     assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
