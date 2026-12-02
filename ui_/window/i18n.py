@@ -1386,6 +1386,42 @@ def _translate_dynamic(text: str, language: str) -> str:
     if language != "fa":
         return text
 
+    # Handle compound live status text before any generic separator splitting.
+    primary_header, primary_separator, primary_detail = text.partition("\n")
+    if not primary_separator and "\\n" in text:
+        primary_header, primary_detail = text.split("\\n", 1)
+        primary_separator = "\\n"
+    primary_match = re.fullmatch(
+        r"Primary connection · (\d+)/(\d+) usable instances", primary_header
+    )
+    if primary_match and primary_separator:
+        ready, total = primary_match.groups()
+        translated_lines = []
+        for detail_line in primary_detail.splitlines():
+            instance_line = re.fullmatch(r"Instance (\d+): (.+)", detail_line, re.DOTALL)
+            if instance_line:
+                index, instance_detail_text = instance_line.groups()
+                translated_lines.append(
+                    f"نمونهٔ {index}: {translate_text(instance_detail_text, language)}"
+                )
+            else:
+                translated_lines.append(translate_text(detail_line, language))
+        return (
+            f"اتصال اصلی · {ready}/{total} نمونهٔ قابل استفاده\n"
+            + "\n".join(translated_lines)
+        )
+
+    bridge_prefix = "One or more bridge records are invalid. "
+    if text.startswith(bridge_prefix):
+        details = text[len(bridge_prefix):]
+        item_match = re.fullmatch(r"Item (\d+): (.+)", details, re.DOTALL)
+        if item_match:
+            index, detail = item_match.groups()
+            return (
+                "یک یا چند رکورد پل معتبر نیستند. "
+                f"رکورد {index}: {translate_text(detail, language)}"
+            )
+
     # Navigation buttons append a keyboard shortcut to the tooltip label.
     # Translate the label independently so the shortcut remains unchanged.
     shortcut_match = re.fullmatch(
@@ -1791,25 +1827,6 @@ def _translate_dynamic(text: str, language: str) -> str:
         translated_parts = [translate_text(part, language) for part in parts]
         if translated_parts != parts:
             return "  |  ".join(translated_parts)
-    primary_pool = re.fullmatch(
-        r"Primary connection · (\d+)/(\d+) usable instances\n(.*)",
-        text,
-        re.DOTALL,
-    )
-    if primary_pool:
-        ready, total, detail = primary_pool.groups()
-        translated_lines = []
-        for detail_line in detail.splitlines():
-            instance_line = re.fullmatch(r"Instance (\d+): (.+)", detail_line, re.DOTALL)
-            if instance_line:
-                index, instance_detail_text = instance_line.groups()
-                translated_lines.append(
-                    f"نمونهٔ {index}: {translate_text(instance_detail_text, language)}"
-                )
-            else:
-                translated_lines.append(translate_text(detail_line, language))
-        translated_detail = "\n".join(translated_lines)
-        return f"اتصال اصلی · {ready}/{total} نمونهٔ قابل استفاده\n{translated_detail}"
     socks_capacity = re.fullmatch(
         r"SOCKS gateway: (\d+)/(\d+) active sessions; (\d+) rejected by the capacity limit\.",
         text,
