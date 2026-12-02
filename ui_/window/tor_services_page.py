@@ -192,7 +192,7 @@ class TorServicesSettingsPage(QWidget):
             if callable(setter):
                 setter(value)
             CONFIG[key] = value
-            set_localized_text(self._status., 
+            set_localized_text(self._status, 
                 "Saved backend selection strategy. It applies immediately to new connections."
             )
         except Exception as exc:
@@ -207,7 +207,7 @@ class TorServicesSettingsPage(QWidget):
             if old_index >= 0:
                 control.setCurrentIndex(old_index)
             control.blockSignals(blocked)
-            set_localized_text(self._status., f"Could not save {key.replace('_', ' ')}: {exc}")
+            set_localized_text(self._status, f"Could not save {key.replace('_', ' ')}: {exc}")
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
     def _save_setting(self, key: str, value: int, control: NoWheelSpinBox) -> None:
@@ -224,7 +224,7 @@ class TorServicesSettingsPage(QWidget):
                 if callable(set_stop_limit):
                     set_stop_limit(int(value))
             CONFIG[key] = int(value)
-            set_localized_text(self._status., f"Saved {key.replace('_', ' ')}: {value}.")
+            set_localized_text(self._status, f"Saved {key.replace('_', ' ')}: {value}.")
         except Exception as exc:
             # The runtime pool and the on-disk preference are one logical setting.
             # If config persistence fails after the pool changes, restore both.
@@ -241,7 +241,7 @@ class TorServicesSettingsPage(QWidget):
             blocked = control.blockSignals(True)
             control.setValue(previous)
             control.blockSignals(blocked)
-            set_localized_text(self._status., f"Could not save {key.replace('_', ' ')}: {exc}")
+            set_localized_text(self._status, f"Could not save {key.replace('_', ' ')}: {exc}")
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
     def _update_primary_health(self, health) -> None:
