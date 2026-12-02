@@ -1310,6 +1310,18 @@ _FA = {
     " bridge(s) saved in TorProxy format — one complete record per line.": " پل با قالب TorProxy ذخیره شد — هر خط یک رکورد کامل.",
     "System · Light": "سیستم · روشن",
     "System · Dark": "سیستم · تیره",
+    "Primary connection": "اتصال اصلی",
+    "starting": "در حال شروع",
+    "Started": "شروع شد",
+    "Force-stopped": "به‌اجبار متوقف شد",
+    "Stopped profile": "پروفایل متوقف شد",
+    "Service": "سرویس",
+    "tor service workers": "پردازه‌های سرویس Tor",
+    "primary tor instances": "نمونه‌های اصلی Tor",
+    "bridge probe workers": "پردازه‌های بررسی پل",
+    "Could not restore saved Tor profiles": "بازیابی پروفایل‌های ذخیره‌شدهٔ Tor ممکن نشد",
+    "Unknown saved Tor service": "سرویس ذخیره‌شدهٔ Tor ناشناخته است",
+    "Service is not registered": "سرویس ثبت نشده است",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1633,6 +1645,69 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith(footer_prefix) and text.endswith(footer_suffix):
         shortcut = text[len(footer_prefix):-len(footer_suffix)]
         return f"میانبرهای پیمایش هنگام فعال‌بودن پنجرهٔ TorProxy کار می‌کنند. میانبر {shortcut} در ویندوز سراسری است."
+
+    profile_count = re.fullmatch(r"(\d+) profiles?", text)
+    if profile_count:
+        return f"{profile_count.group(1)} پروفایل"
+    profile_saved = re.fullmatch(r"Saved profile '(.+)'\.", text)
+    if profile_saved:
+        return f"پروفایل «{profile_saved.group(1)}» ذخیره شد."
+    profile_removed = re.fullmatch(
+        r"Removed profile '(.+)'\. Its DataDirectory and logs were preserved\.", text
+    )
+    if profile_removed:
+        return f"پروفایل «{profile_removed.group(1)}» حذف شد؛ پوشهٔ داده‌ها و گزارش‌های آن حفظ شدند."
+    if "  |  " in text:
+        parts = text.split("  |  ")
+        translated_parts = [translate_text(part, language) for part in parts]
+        if translated_parts != parts:
+            return "  |  ".join(translated_parts)
+    primary_pool = re.fullmatch(
+        r"Primary connection · (\d+)/(\d+) usable instances\n(.*)",
+        text,
+        re.DOTALL,
+    )
+    if primary_pool:
+        ready, total, detail = primary_pool.groups()
+        translated_detail = translate_text(detail, language)
+        return f"اتصال اصلی · {ready}/{total} نمونهٔ قابل استفاده\n{translated_detail}"
+    socks_capacity = re.fullmatch(
+        r"SOCKS gateway: (\d+)/(\d+) active sessions; (\d+) rejected by the capacity limit\.",
+        text,
+    )
+    if socks_capacity:
+        active, maximum, rejected = socks_capacity.groups()
+        return f"درگاه SOCKS: {active}/{maximum} نشست فعال؛ {rejected} نشست به‌دلیل محدودیت ظرفیت رد شد."
+    bridge_pool = re.fullmatch(
+        r"Bridge pool: (\d+) unique records in (\d+) groups; (\d+) group\(s\) are reused because the pool is small or to share verified coverage across workers\.",
+        text,
+    )
+    if bridge_pool:
+        records, groups, shared = bridge_pool.groups()
+        return f"مجموعهٔ پل: {records} رکورد یکتا در {groups} گروه؛ به‌دلیل کوچک‌بودن مجموعه یا توزیع پوشش تأییدشده میان پردازه‌ها، {shared} گروه دوباره استفاده می‌شود."
+    bridge_pool_isolated = re.fullmatch(
+        r"Bridge pool: (\d+) unique records in (\d+) groups; assignments are isolated between instances\.",
+        text,
+    )
+    if bridge_pool_isolated:
+        records, groups = bridge_pool_isolated.groups()
+        return f"مجموعهٔ پل: {records} رکورد یکتا در {groups} گروه؛ تخصیص‌ها میان نمونه‌ها مستقل است."
+    bridge_records = re.fullmatch(r"(\d+) bridge record\(s\)", text)
+    if bridge_records:
+        return f"{bridge_records.group(1)} رکورد پل"
+    active_connections = re.fullmatch(r"(\d+) active connection\(s\)", text)
+    if active_connections:
+        return f"{active_connections.group(1)} اتصال فعال"
+    gateway_failures = re.fullmatch(r"(\d+) recent gateway failure\(s\)", text)
+    if gateway_failures:
+        return f"{gateway_failures.group(1)} خطای اخیر درگاه"
+    cooldown = re.fullmatch(r"fallback cooldown (\d+(?:\.\d+)?)s", text)
+    if cooldown:
+        return f"مهلت انتظار مسیر جایگزین {cooldown.group(1)} ثانیه"
+    if text == "PID unavailable":
+        return "PID در دسترس نیست"
+    if text.startswith("Could not save "):
+        return "ذخیرهٔ تنظیمات ممکن نشد: " + text[len("Could not save "):]
 
     bridge_count = re.fullmatch(r"(\d+) bridges?", text)
     if bridge_count:
