@@ -891,6 +891,45 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert "background: transparent; border: none;" in source
 
 
+
+def test_help_rows_keep_physical_icon_text_shortcut_order_after_rtl_change(qt_app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLabel, QBoxLayout, QWidget
+    from ui_.window.shortcuts_window import ShortcutsWindow
+
+    original_direction = qt_app.layoutDirection()
+    page = ShortcutsWindow()
+    page.resize(900, 600)
+    page.show()
+    try:
+        # Simulate the inherited RTL direction that previously reversed the
+        # shortcut row, then let its direction-change guard run.
+        page.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        QTest.qWait(20)
+        qt_app.processEvents()
+
+        assert page.layoutDirection() == Qt.LayoutDirection.LeftToRight
+        for row, _key_caps in page._shortcut_rows:
+            assert row.layout().direction() == QBoxLayout.Direction.LeftToRight
+            content = row.findChild(QWidget, "shortcutsRowContent")
+            actions = row.findChild(QWidget, "shortcutsRowActions")
+            icon = content.findChild(QLabel, "shortcutsRowIcon")
+            title = content.findChild(QLabel, "shortcutsRowTitle")
+
+            icon_x = icon.mapTo(row, QPoint(0, 0)).x()
+            title_x = title.mapTo(row, QPoint(0, 0)).x()
+            content_x = content.mapTo(row, QPoint(0, 0)).x()
+            actions_x = actions.mapTo(row, QPoint(0, 0)).x()
+            assert icon_x < title_x
+            assert content_x < actions_x
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
+        qt_app.setLayoutDirection(original_direction)
+
+
 def test_application_message_prompts_use_the_shared_custom_dialog():
     repository = Path(__file__).resolve().parents[1]
     paths = (
