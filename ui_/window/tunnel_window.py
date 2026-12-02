@@ -240,7 +240,7 @@ class TunnelManagerWindow(QWidget):
 
     def _populate_versions(self) -> None:
         if self.manager is None:
-            self.status.setText("The system tunnel manager is unavailable.")
+            set_localized_text(self.status, "The system tunnel manager is unavailable.")
             return
         installed = self.manager.installed_version
         installed_asset = getattr(self.manager, "installed_release_asset", None)
@@ -323,7 +323,7 @@ class TunnelManagerWindow(QWidget):
                 self.manager.select_version(version)
                 self._selected_release_asset = None
         except SystemTunnelError as exc:
-            self.status.setText(str(exc))
+            set_localized_text(self.status, str(exc))
             return
 
         if version in self.manager.supported_versions():
@@ -342,13 +342,13 @@ class TunnelManagerWindow(QWidget):
                 "GitHub API SHA-256" if asset.get("sha256")
                 else "HTTPS only · no publisher digest"
             ) if version not in self.manager.supported_versions() else "TorProxy-pinned SHA-256"
-            self.version_meta.setText(
+            set_localized_text(self.version_meta, 
                 f"{self._format_date(metadata.get('published_at', ''))}  ·  {platform_name}  ·  "
                 f"{size / (1024 * 1024):.1f} MiB  ·  {trust}"
             )
             self._platform_supported = True
         except SystemTunnelError as exc:
-            self.version_meta.setText(str(exc))
+            set_localized_text(self.version_meta, str(exc))
             self._platform_supported = False
         self._refresh_state()
 
@@ -474,7 +474,7 @@ class TunnelManagerWindow(QWidget):
         self._integrity_check_in_progress = False
         self._integrity_check_worker = None
         self._integrity_check_result = False
-        self.status.setText(f"Could not verify the local sing-box installation: {error}")
+        set_localized_text(self.status, f"Could not verify the local sing-box installation: {error}")
         logger.warning("Background sing-box integrity check failed: %s", error)
         if self.isVisible():
             self._refresh_state()
@@ -604,7 +604,7 @@ class TunnelManagerWindow(QWidget):
             or getattr(self.proxy, "_stopping", False)
             or getattr(self.proxy, "_connect_operation_busy", False)
         ):
-            self.status.setText("Wait for the current Tor or tunnel recovery operation to finish.")
+            set_localized_text(self.status, "Wait for the current Tor or tunnel recovery operation to finish.")
             self._refresh_state()
             return
         state = self.manager.status()
@@ -670,7 +670,7 @@ class TunnelManagerWindow(QWidget):
         self.progress.show()
         self.progress.setRange(0, 0)
         self.progress.setFormat("Working…")
-        self.status.setText({
+        set_localized_text(self.status, {
             "install": "Downloading and verifying the selected sing-box release…",
             "start": "Requesting permission and creating the TUN interface…",
             "stop": "Stopping sing-box and verifying route cleanup…",
@@ -687,7 +687,7 @@ class TunnelManagerWindow(QWidget):
     def _on_progress(self, stage: str, current: int, total: int, message: str) -> None:
         if not self._busy or self._operation != "install":
             return
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if total > 0:
             self.progress.setRange(0, 100)
             self.progress.setValue(min(100, int(current * 100 / total)))
@@ -705,7 +705,7 @@ class TunnelManagerWindow(QWidget):
             self._apply_latest_result(result)
             return
         message = str(result or "Operation completed.")
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation}: {message}", level="success")
         self._populate_versions()
@@ -724,7 +724,7 @@ class TunnelManagerWindow(QWidget):
             "install": "Installation cancelled.",
         }
         message = messages.get(operation, f"{operation.title()} cancelled.")
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(
                 f"System tunnel {operation} cancelled: {reason}",
@@ -739,7 +739,7 @@ class TunnelManagerWindow(QWidget):
             self._integrity_check_result = None
         self._finish_operation()
         detail = str(error or "Unknown system tunnel error.")
-        self.status.setText(f"{operation.title()} failed: {detail}")
+        set_localized_text(self.status, f"{operation.title()} failed: {detail}")
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation} failed: {detail}", level="error")
         QMessageBox.warning(self, "System tunnel", detail)
@@ -765,7 +765,7 @@ class TunnelManagerWindow(QWidget):
             return
         proxy_url, allow_direct = route
         self.btn_check_latest.setEnabled(False)
-        self.latest_label.setText("Checking the official sing-box stable release…")
+        set_localized_text(self.latest_label, "Checking the official sing-box stable release…")
         worker = Worker(
             self.manager.check_latest_release,
             proxy_url,
@@ -784,10 +784,10 @@ class TunnelManagerWindow(QWidget):
     def _on_latest_check_failed(self, error: str) -> None:
         self._latest_worker = None
         self.btn_check_latest.setEnabled(True)
-        self.latest_label.setText(
+        set_localized_text(self.latest_label, 
             "Could not refresh the upstream release information. Installed and pinned versions remain available."
         )
-        self.status.setText(str(error))
+        set_localized_text(self.status, str(error))
 
     def _apply_latest_result(self, result) -> None:
         # Worker normalizes its result signal to text; decode the literal safely.
@@ -797,7 +797,7 @@ class TunnelManagerWindow(QWidget):
             except (ValueError, SyntaxError):
                 result = None
         if not isinstance(result, dict):
-            self.latest_label.setText("The upstream release response was not valid.")
+            set_localized_text(self.latest_label, "The upstream release response was not valid.")
             return
         latest = str(result.get("version", "unknown"))
         published = self._format_date(str(result.get("published_at", "")))
@@ -833,7 +833,7 @@ class TunnelManagerWindow(QWidget):
                 f"New upstream stable v{latest} found ({published}), but GitHub does not publish a "
                 "matching Windows/Linux x64 asset for this device."
             )
-        self.latest_label.setText(message)
+        set_localized_text(self.latest_label, message)
         self._latest_info = result
 
     def open_release_page(self) -> None:
