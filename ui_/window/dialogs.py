@@ -9,8 +9,8 @@ from enum import IntFlag
 
 import qtawesome as qta
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette
 from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractSpinBox,
