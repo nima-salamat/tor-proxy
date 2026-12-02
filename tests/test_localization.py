@@ -336,5 +336,5 @@ def test_dynamic_host_and_port_messages_are_translated_naturally():
         "بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
     )
     assert translate_text("Port 9050 is already assigned to enabled setting 'tor_port'.", "fa") == (
-        "پورت 9050 از قبل به تنظیم فعال «tor port» اختصاص یافته است."
+        "پورت 9050 از قبل به تنظیم فعال «پورت SOCKS مربوط به Tor» اختصاص یافته است."
     )
