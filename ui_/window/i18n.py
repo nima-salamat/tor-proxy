@@ -1293,6 +1293,9 @@ _FA = {
     "Applications (*)": "برنامه‌ها (*)",
     "The selected executable does not exist.": "فایل اجرایی انتخاب‌شده وجود ندارد.",
     "Tor Browser manages its own Tor process and browser profile. Launch it separately instead of routing it through this generic launcher.": "Tor Browser پردازهٔ Tor و پروفایل مرورگر خودش را مدیریت می‌کند. آن را جداگانه اجرا کنید و از این راه‌انداز عمومی برای عبور ترافیکش استفاده نکنید.",
+    "Preparing this section. It will appear here automatically when it is ready.": "این بخش در حال آماده‌سازی است و پس از تکمیل، به‌طور خودکار همین‌جا نمایش داده می‌شود.",
+    "No Tor bundle is configured. Open Bundles or review the notification bell.": "هنوز بستهٔ Tor پیکربندی نشده است. از بخش بسته‌ها یا اعلان‌ها راهنمایی بگیرید.",
+    "Tor bootstrap failed.": "راه‌اندازی اولیهٔ Tor ناموفق بود.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
