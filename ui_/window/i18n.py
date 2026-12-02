@@ -1370,6 +1370,10 @@ _FA = {
     "A QR code was found, but it doesn't contain recognizable Tor bridge lines.": "یک کد QR پیدا شد، اما خط قابل‌شناساییِ پل Tor در آن وجود ندارد.",
     "Only bridge payloads are imported. Nothing has been changed in your settings.": "فقط داده‌های مربوط به پل وارد می‌شوند. هیچ تغییری در تنظیمات شما ایجاد نشده است.",
     "The detected frame is frozen. Open the details below to review the bridge lines before importing.": "تصویر شناسایی‌شده ثابت شده است. پیش از واردکردن پل‌ها، جزئیات زیر را باز کنید و خط‌ها را بررسی کنید.",
+    "CONNECTING…": "در حال اتصال…",
+    "CONNECT": "اتصال",
+    "CONNECTED": "متصل",
+    "DISCONNECT": "قطع اتصال",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
