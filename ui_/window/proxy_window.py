@@ -1503,7 +1503,7 @@ class ProxyWindow(QWidget):
         dialog.exec()
 
     def change_data_usage(self):
-        self.lbl_data_usage.setText(
+        set_localized_text(self.lbl_data_usage, 
             f"Proxy traffic  ·  {max(0, int(CONFIG['data_usage'] or 0)) / 1024**2:.2f} MiB"
         )
 
