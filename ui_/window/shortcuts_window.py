@@ -143,9 +143,17 @@ class ShortcutsWindow(QWidget):
             layout.setDirection(QBoxLayout.Direction.TopToBottom)
 
         for index in range(layout.count()):
-            child_layout = layout.itemAt(index).layout()
+            item = layout.itemAt(index)
+            child_layout = item.layout()
             if child_layout is not None:
                 ShortcutsWindow._lock_layout_directions(child_layout)
+                continue
+            child_widget = item.widget()
+            if child_widget is not None:
+                child_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                widget_layout = child_widget.layout()
+                if widget_layout is not None:
+                    ShortcutsWindow._lock_layout_directions(widget_layout)
 
     def refresh_localized_geometry(self):
         """Restore the physical help-row order after language/stack changes."""
