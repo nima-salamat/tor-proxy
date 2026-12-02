@@ -312,7 +312,7 @@ class TorServicesSettingsPage(QWidget):
                 except (TypeError, ValueError):
                     pass
             details.append(f"Instance {index}: {state}")
-        set_localized_text(self.primary_health., 
+        set_localized_text(self.primary_health, 
             f"{ready}/{total} usable primary Tor instance(s)\n" + "  |  ".join(details)
         )
 
@@ -487,7 +487,7 @@ class TorServiceEditorDialog(_FramelessDialog):
         form.addRow("Data directory", path_row)
 
         self.btn_advanced_network = QToolButton(self)
-        set_localized_text(self.btn_advanced_network., "Advanced network options")
+        set_localized_text(self.btn_advanced_network, "Advanced network options")
         self.btn_advanced_network.setCheckable(True)
         self.btn_advanced_network.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_advanced_network.setIcon(qta.icon("fa6s.sliders"))
@@ -639,7 +639,7 @@ class TorServiceEditorDialog(_FramelessDialog):
 
     def _toggle_network_options(self, expanded: bool) -> None:
         self.network_options_container.setVisible(bool(expanded))
-        set_localized_text(self.btn_advanced_network., 
+        set_localized_text(self.btn_advanced_network, 
             "Hide advanced network options" if expanded else "Advanced network options"
         )
         # Do not resize the dialog to its full content height. The scroll area's
@@ -804,7 +804,7 @@ class TorServiceEditorDialog(_FramelessDialog):
         try:
             self.profile = self._validated_profile()
         except (TypeError, ValueError, OSError) as exc:
-            set_localized_text(self.lbl_error., str(exc))
+            set_localized_text(self.lbl_error, str(exc))
             return
         super().accept()
 
@@ -1166,7 +1166,7 @@ class TorServicesPage(QWidget):
         except (TypeError, ValueError):
             return
         if total <= 0:
-            set_localized_text(self.lbl_primary_pool_health., "Primary Tor pool is not running.")
+            set_localized_text(self.lbl_primary_pool_health, "Primary Tor pool is not running.")
             return
 
         labels = []
@@ -1257,7 +1257,7 @@ class TorServicesPage(QWidget):
                         f"\nBridge pool: {records} unique records in {groups} groups; "
                         "assignments are isolated between instances."
                     )
-        set_localized_text(self.lbl_primary_pool_health., 
+        set_localized_text(self.lbl_primary_pool_health, 
             f"Primary connection · {ready}/{total} usable instances\n{detail}{distribution_note}"
         )
 
@@ -1397,7 +1397,7 @@ class TorServicesPage(QWidget):
 
         if self._proxy is not None:
             getattr(self._proxy, "tor_service_profile_errors", {}).pop(service_id, None)
-        set_localized_text(self.lbl_runtime_status., f"Saved profile '{profile.get('display_name') or service_id}'.")
+        set_localized_text(self.lbl_runtime_status, f"Saved profile '{profile.get('display_name') or service_id}'.")
         self.refresh_services()
         return True
 
@@ -1444,7 +1444,7 @@ class TorServicesPage(QWidget):
             logger.exception("Could not remove saved proxy credentials for deleted profile '%s'.", service_id)
         if self._proxy is not None:
             getattr(self._proxy, "tor_service_profile_errors", {}).pop(service_id, None)
-        set_localized_text(self.lbl_runtime_status., f"Removed profile '{service_id}'. Its DataDirectory and logs were preserved.")
+        set_localized_text(self.lbl_runtime_status, f"Removed profile '{service_id}'. Its DataDirectory and logs were preserved.")
         self.refresh_services()
 
     def _run_operation(self, operation_key: str, function, *args) -> None:
@@ -1475,7 +1475,7 @@ class TorServicesPage(QWidget):
         else:
             self._busy_services.discard(operation_key)
         if result:
-            set_localized_text(self.lbl_runtime_status., result[:500])
+            set_localized_text(self.lbl_runtime_status, result[:500])
         self.refresh_services()
 
     def _on_operation_failed(self, operation_key: str, error: str) -> None:
@@ -1484,7 +1484,7 @@ class TorServicesPage(QWidget):
             self._busy_all = False
         else:
             self._busy_services.discard(operation_key)
-        set_localized_text(self.lbl_runtime_status., error)
+        set_localized_text(self.lbl_runtime_status, error)
         self.refresh_services()
         QMessageBox.warning(self, "Tor service operation failed", error)
 
@@ -1504,7 +1504,7 @@ class TorServicesPage(QWidget):
         pool = self._pool()
         if pool is None:
             self._request_pool_restore()
-            set_localized_text(self.lbl_runtime_status., 
+            set_localized_text(self.lbl_runtime_status, 
                 "Restoring saved isolated Tor profiles. Try Start again when the list is ready."
             )
             return
@@ -1517,7 +1517,7 @@ class TorServicesPage(QWidget):
                 return
             self._run_operation(service_id, pool.start_service, service_id)
         except Exception as exc:
-            set_localized_text(self.lbl_runtime_status., str(exc))
+            set_localized_text(self.lbl_runtime_status, str(exc))
             QMessageBox.warning(self, "Tor service", str(exc))
             self.refresh_services()
 
@@ -1547,13 +1547,13 @@ class TorServicesPage(QWidget):
             )
             workers[service_id] = worker
             (self._pending_force_stops if force else self._pending_stops).add(service_id)
-            set_localized_text(self.lbl_runtime_status., 
+            set_localized_text(self.lbl_runtime_status, 
                 f"{'Force-stopping' if force else 'Stopping'} '{service_id}'…"
             )
             self.refresh_services()
             self._stop_thread_pool.start(worker)
         except Exception as exc:
-            set_localized_text(self.lbl_runtime_status., str(exc))
+            set_localized_text(self.lbl_runtime_status, str(exc))
             QMessageBox.warning(self, "Tor service stop", str(exc))
             self.refresh_services()
 
@@ -1561,7 +1561,7 @@ class TorServicesPage(QWidget):
         workers = self._force_stop_workers if force else self._stop_workers
         workers.pop(service_id, None)
         (self._pending_force_stops if force else self._pending_stops).discard(service_id)
-        set_localized_text(self.lbl_runtime_status., 
+        set_localized_text(self.lbl_runtime_status, 
             f"{'Force-stopped' if force else 'Stopped'} '{service_id}'."
         )
         self.refresh_services()
@@ -1570,7 +1570,7 @@ class TorServicesPage(QWidget):
         workers = self._force_stop_workers if force else self._stop_workers
         workers.pop(service_id, None)
         (self._pending_force_stops if force else self._pending_stops).discard(service_id)
-        set_localized_text(self.lbl_runtime_status., error)
+        set_localized_text(self.lbl_runtime_status, error)
         self.refresh_services()
         QMessageBox.warning(self, "Tor service force-stop failed" if force else "Tor service stop failed", error)
 
@@ -1590,17 +1590,17 @@ class TorServicesPage(QWidget):
 
     def start_all(self) -> None:
         if not self._profiles():
-            set_localized_text(self.lbl_runtime_status., "Create an isolated Tor profile before using Start all.")
+            set_localized_text(self.lbl_runtime_status, "Create an isolated Tor profile before using Start all.")
             return
         pool = self._pool()
         if pool is None:
             self._request_pool_restore()
-            set_localized_text(self.lbl_runtime_status., "Restoring saved profiles before starting them…")
+            set_localized_text(self.lbl_runtime_status, "Restoring saved profiles before starting them…")
             return
         if pool is None:
             # The only pool creation path is the background restore worker.
             self._request_pool_restore()
-            set_localized_text(self.lbl_runtime_status., "Restoring saved profiles before starting them…")
+            set_localized_text(self.lbl_runtime_status, "Restoring saved profiles before starting them…")
             return
 
         def start_registered():
@@ -1643,7 +1643,7 @@ class TorServicesPage(QWidget):
         self._pool_restore_worker = None
         self._pool_restore_in_progress = False
         self._update_global_actions()
-        set_localized_text(self.lbl_runtime_status., f"Could not restore saved Tor profiles: {error}")
+        set_localized_text(self.lbl_runtime_status, f"Could not restore saved Tor profiles: {error}")
         logger.warning("Could not restore saved Custom Tor profiles: %s", error)
 
     def refresh_services(self) -> None:
@@ -1674,7 +1674,7 @@ class TorServicesPage(QWidget):
         self._service_force_stop_buttons.clear()
         self._service_logs_buttons.clear()
         restore_errors = getattr(self._proxy, "tor_service_profile_errors", {}) if self._proxy else {}
-        set_localized_text(self.lbl_runtime_status., 
+        set_localized_text(self.lbl_runtime_status, 
             pool_error or (
                 "The primary Tor bundle is ready. Additional profiles use independent Tor processes."
                 if pool is not None
@@ -1682,7 +1682,7 @@ class TorServicesPage(QWidget):
             )
         )
         if hasattr(self, "profile_count_label"):
-            set_localized_text(self.profile_count_label., 
+            set_localized_text(self.profile_count_label, 
                 f"{len(profiles)} profile" + ("" if len(profiles) == 1 else "s")
             )
 
@@ -1751,7 +1751,7 @@ class TorServicesPage(QWidget):
         for service_id, status in statuses.items():
             health_label = self._service_health_labels.get(service_id)
             if health_label is not None:
-                set_localized_text(health_label., self._service_health_text(status))
+                set_localized_text(health_label, self._service_health_text(status))
             state_label = self._service_state_labels.get(service_id)
             if state_label is None:
                 continue
@@ -1773,31 +1773,31 @@ class TorServicesPage(QWidget):
             if force_button is not None:
                 force_button.setEnabled(bool(pool) and can_stop and not pending_force)
             if manager_state == "ready" and health_state == "healthy":
-                set_localized_text(state_label., "TOR VERIFIED")
+                set_localized_text(state_label, "TOR VERIFIED")
                 service_state = "ready"
             elif manager_state == "ready" and health_state == "reachable_unverified":
-                set_localized_text(state_label., "SOCKS REACHABLE · UNVERIFIED")
+                set_localized_text(state_label, "SOCKS REACHABLE · UNVERIFIED")
                 service_state = "ready"
             elif manager_state == "ready" and health_state == "unhealthy":
-                set_localized_text(state_label., "NO TOR EGRESS")
+                set_localized_text(state_label, "NO TOR EGRESS")
                 service_state = "failed"
             elif manager_state == "ready" and health_state == "degraded":
-                set_localized_text(state_label., "DEGRADED")
+                set_localized_text(state_label, "DEGRADED")
                 service_state = "ready"
             elif manager_state == "ready":
-                set_localized_text(state_label., "CHECKING NETWORK")
+                set_localized_text(state_label, "CHECKING NETWORK")
                 service_state = "ready"
             elif manager_state == "failed":
-                set_localized_text(state_label., "PROCESS EXITED · STOP TO RECONCILE")
+                set_localized_text(state_label, "PROCESS EXITED · STOP TO RECONCILE")
                 service_state = "failed"
             elif manager_state == "orphaned":
-                set_localized_text(state_label., "PREVIOUS SESSION PROCESS · STOP TO RECONCILE")
+                set_localized_text(state_label, "PREVIOUS SESSION PROCESS · STOP TO RECONCILE")
                 service_state = "failed"
             elif manager_state == "process-identity-unverified":
-                set_localized_text(state_label., "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
+                set_localized_text(state_label, "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
                 service_state = "failed"
             else:
-                set_localized_text(state_label., manager_state.replace("_", " ").upper())
+                set_localized_text(state_label, manager_state.replace("_", " ").upper())
                 service_state = manager_state
             state_label.setProperty("serviceState", service_state)
             state_label.style().unpolish(state_label)
@@ -1818,9 +1818,9 @@ class TorServicesPage(QWidget):
         state_label.setObjectName("torServiceStatus")
         health_state = str(status.get("network_health") or "unchecked").lower()
         if state == "process-identity-unverified":
-            set_localized_text(state_label., "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
+            set_localized_text(state_label, "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
         if state == "ready":
-            set_localized_text(state_label., {
+            set_localized_text(state_label, {
                 "healthy": "TOR VERIFIED",
                 "reachable_unverified": "SOCKS REACHABLE · UNVERIFIED",
                 "degraded": "DEGRADED",
