@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from torproxy.tor_manager import TorManagerError
 from torproxy.log_reader import READ_CHUNK_SIZE, read_log_page_before, read_log_tail
 from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
+from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
@@ -177,12 +178,12 @@ class TorLogDialog(_FramelessDialog):
         self._render_all(scroll_to_end=True)
         self._update_pagination_state()
         if self.path.exists():
-            self.status_label.setText(
+            set_localized_text(self.status_label, 
                 f"Streaming · {len(self._visible_lines):,} visible lines · "
                 f"{self.max_visible_lines:,} line buffer limit"
             )
         else:
-            self.status_label.setText("Waiting for Tor to create the log file.")
+            set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
         self._timer.start()
 
     @staticmethod
@@ -307,7 +308,7 @@ class TorLogDialog(_FramelessDialog):
         exhausted = self._older_offset <= 0
         full = len(self._visible_lines) >= self.max_visible_lines
         self.load_older_button.setEnabled(not exhausted and not full)
-        self.load_older_button.setText(
+        set_localized_text(self.load_older_button, 
             "Maximum reached" if full else "No older lines" if exhausted else "Load older (500)"
         )
 
@@ -318,7 +319,7 @@ class TorLogDialog(_FramelessDialog):
             file_size = self.path.stat().st_size
         except OSError:
             pass
-        self.status_label.setText(
+        set_localized_text(self.status_label, 
             f"{state} · {len(self._visible_lines):,}/{self.max_visible_lines:,} lines visible · "
             f"{file_size:,} bytes in file"
         )
@@ -330,10 +331,10 @@ class TorLogDialog(_FramelessDialog):
         try:
             file_size = self.path.stat().st_size
         except FileNotFoundError:
-            self.status_label.setText("Waiting for Tor to create the log file.")
+            set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
             return
         except OSError as exc:
-            self.status_label.setText(f"Cannot read the Tor log: {exc}")
+            set_localized_text(self.status_label, f"Cannot read the Tor log: {exc}")
             return
 
         if file_size < self._stream_offset:
@@ -357,7 +358,7 @@ class TorLogDialog(_FramelessDialog):
                 chunk = handle.read(READ_CHUNK_SIZE * 4)
                 new_offset = handle.tell()
         except OSError as exc:
-            self.status_label.setText(f"Cannot read the Tor log: {exc}")
+            set_localized_text(self.status_label, f"Cannot read the Tor log: {exc}")
             return
         if not chunk:
             self._update_status()
@@ -420,7 +421,7 @@ class TorLogDialog(_FramelessDialog):
             if not older:
                 self._older_offset = 0
                 self._update_pagination_state()
-                self.status_label.setText("No older log entries are available.")
+                set_localized_text(self.status_label, "No older log entries are available.")
                 return
             scrollbar = self.log_view.verticalScrollBar()
             horizontal = self.log_view.horizontalScrollBar()
@@ -457,11 +458,11 @@ class TorLogDialog(_FramelessDialog):
         self._paused = not self._paused
         if self._paused:
             self._timer.stop()
-            self.stream_button.setText("Resume stream")
-            self.status_label.setText("Paused · new file data will be read when streaming resumes.")
+            set_localized_text(self.stream_button, "Resume stream")
+            set_localized_text(self.status_label, "Paused · new file data will be read when streaming resumes.")
         else:
             self._timer.start()
-            self.stream_button.setText("Pause stream")
+            set_localized_text(self.stream_button, "Pause stream")
             self._poll_file()
             self._update_status()
 
