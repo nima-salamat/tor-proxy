@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui_.window.dialogs import _FramelessDialog
-from ui_.window.i18n import set_localized_text, translate_text
+from ui_.window.i18n import get_language_manager, set_localized_text, translate_text
 
 logger = logging.getLogger(__name__)
 
@@ -569,6 +569,12 @@ class QrCodeFloatingWindow(_FramelessDialog):
         super().showEvent(event)
         QTimer.singleShot(0, self.start_scanning)
 
+    @staticmethod
+    def _localized_message(message: str) -> str:
+        manager = get_language_manager()
+        language = manager.language if manager is not None else "en"
+        return translate_text(message, language)
+
     def _set_status(self, message: str, *, level: str = "working"):
         palette = {
             "working": ("#f4b860", "CONNECTING", "rgba(244, 184, 96, 0.10)", "rgba(244, 184, 96, 0.35)"),
@@ -608,7 +614,7 @@ class QrCodeFloatingWindow(_FramelessDialog):
             "Your QR data is checked locally. TorProxy only imports recognized bridge lines."
         )
         self.scan_overlay.clear_detection()
-        self.scan_overlay.set_placeholder(translate_text("Opening camera…", "fa"))
+        self.scan_overlay.set_placeholder(self._localized_message("Opening camera…"))
         self._set_status("Connecting to your camera…", level="working")
 
         self._scanner = _QrScannerThread(0, self)
