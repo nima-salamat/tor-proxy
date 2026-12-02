@@ -1388,23 +1388,21 @@ def _translate_dynamic(text: str, language: str) -> str:
     direct_prefix = "Tor is not connected. "
     if text.startswith(direct_prefix) and " needs to contact " in text and " Allow " in text:
         purpose, remainder = text[len(direct_prefix):].split(" needs to contact ", 1)
+        purpose_fa = translate_text(purpose, language)
         if "Tor distribution service. Allow this operation to connect directly, outside Tor?" in remainder:
-            ending = (
-                "سرویس رسمی توزیع Tor باید در دسترس باشد. اجازه می‌دهید این عملیات خارج از Tor و مستقیم انجام شود؟ "
-                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. اگر اتصال Tor ناموفق شود، "
-                "مسیر مستقیم به‌طور خودکار جایگزین نخواهد شد."
+            return (
+                f"Tor متصل نیست. برای {purpose_fa} باید به سرویس رسمی توزیع Tor متصل شوید. "
+                "اجازه می‌دهید این عملیات خارج از مسیر Tor و به‌صورت مستقیم انجام شود؟ "
+                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. "
+                "اگر اتصال Tor ناموفق شود، مسیر مستقیم به‌طور خودکار جایگزین نخواهد شد."
             )
-        elif "official SagerNet release service. Allow this download to connect directly, outside Tor?" in remainder:
-            ending = (
-                "سرویس رسمی انتشار SagerNet باید در دسترس باشد. اجازه می‌دهید این دریافت خارج از Tor و مستقیم انجام شود؟ "
-                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. اگر دریافت از مسیر Tor شکست بخورد، "
-                "TorProxy به‌طور خودکار از مسیر مستقیم استفاده نمی‌کند."
+        if "official SagerNet release service. Allow this download to connect directly, outside Tor?" in remainder:
+            return (
+                f"Tor متصل نیست. برای {purpose_fa} باید به سرویس رسمی انتشار SagerNet متصل شوید. "
+                "اجازه می‌دهید این دریافت خارج از مسیر Tor و به‌صورت مستقیم انجام شود؟ "
+                "ارائه‌دهندهٔ اینترنت شما ممکن است مقصد و فرادادهٔ ترافیک را ببیند. "
+                "اگر دریافت از مسیر Tor شکست بخورد، TorProxy به‌طور خودکار از مسیر مستقیم استفاده نمی‌کند."
             )
-        else:
-            ending = ""
-        if ending:
-            purpose_fa = translate_text(purpose, language)
-            return f"Tor متصل نیست. برای {purpose_fa} باید {ending}"
 
     delete_bundle = re.fullmatch(
         r"Delete this verified local bundle and its downloaded archive\?\n\n(.+)",
