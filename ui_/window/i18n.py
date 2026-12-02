@@ -1004,6 +1004,16 @@ _FA = {
     "No services match the current search or state filter.": "با جست‌وجو یا فیلتر وضعیت فعلی، سرویسی پیدا نشد.",
     "The active Developer Tor process is unchanged. Restart Developer Tor to apply the new network settings.": "پردازهٔ فعال Tor توسعه‌دهنده تغییری نکرده است. برای اعمال تنظیمات جدید شبکه، آن را دوباره راه‌اندازی کنید.",
     "Export/share a fresh client authorization line.": "یک خط تازهٔ مجوز دسترسی کاربر را صادر یا به اشتراک بگذارید.",
+
+    # Remaining Custom Tor and Onion Service feedback.
+    "Configure how the primary Tor connection and custom Tor services use system resources.": "نحوهٔ استفادهٔ اتصال اصلی Tor و سرویس‌های Tor سفارشی از منابع سیستم را تنظیم کنید.",
+    "Could not restore previous Custom Tor proxy credentials.": "بازیابی اطلاعات ورود پراکسی قبلی برای Tor سفارشی ممکن نشد.",
+    "Could not roll back failed Tor profile save.": "بازگرداندن تغییرات پس از ناموفق‌بودن ذخیرهٔ پروفایل Tor ممکن نشد.",
+    "Could not restore the previous Tor profile after an edit failure.": "پس از ناموفق‌بودن ویرایش، بازیابی پروفایل قبلی Tor ممکن نشد.",
+    "Could not create Onion Service": "ساخت سرویس Onion ممکن نشد",
+    "Could not update Onion Service": "اعمال تغییرات روی سرویس Onion ممکن نشد",
+    "Profile could not be removed": "حذف پروفایل ممکن نشد",
+    "Tor profile could not be saved": "ذخیرهٔ پروفایل Tor ممکن نشد",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1158,6 +1168,12 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.endswith(" could not be loaded"):
         page = text[:-len(" could not be loaded")]
         return f"بارگذاری {translate_text(page, language)} ممکن نبود"
+    if text.startswith("Could not remove saved proxy credentials for deleted profile '") and text.endswith("'."):
+        profile_id = text[len("Could not remove saved proxy credentials for deleted profile '"):-2]
+        return f"حذف اطلاعات ورود ذخیره‌شده برای پروفایل «{profile_id}» ممکن نشد."
+    if text.startswith("Could not obtain the manager for Tor profile '") and text.endswith("'."):
+        profile_id = text[len("Could not obtain the manager for Tor profile '"):-2]
+        return f"دریافت مدیر سرویس برای پروفایل Tor با شناسهٔ «{profile_id}» ممکن نشد."
     if text.startswith("Delete '") and text.endswith("' and remove its stored identity keys? This cannot be undone."):
         service_name = text[len("Delete '"):-len("' and remove its stored identity keys? This cannot be undone.")]
         return f"سرویس «{service_name}» حذف شود و کلیدهای هویت ذخیره‌شدهٔ آن پاک شوند؟ این کار برگشت‌پذیر نیست."
