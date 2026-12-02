@@ -136,3 +136,42 @@ def test_persian_translations_avoid_ambiguous_literal_host_rule_wording():
     assert translate_text("4 rules", "fa") == "4 قانون"
     assert translate_text("Check for updates", "fa") == "بررسی نسخهٔ جدید"
     assert translate_text("No updates available.", "fa") == "نسخهٔ جدیدی در دسترس نیست."
+
+
+def test_custom_tor_and_developer_tor_copy_uses_natural_persian_labels():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("Port", "fa") == "پورت"
+    assert translate_text("Ports", "fa") == "پورت‌ها"
+    assert translate_text("SOCKS port", "fa") == "پورت SOCKS"
+    assert translate_text("Proxy port", "fa") == "پورت پراکسی"
+    assert translate_text("No isolated Tor profiles yet. Add one to create a separate Tor instance.", "fa") == (
+        "هنوز هیچ پروفایل Tor سفارشی نساخته‌اید. برای شروع، یک پروفایل جدید بسازید."
+    )
+    assert translate_text("No Onion Services yet. Create one to publish a local web application.", "fa") == (
+        "هنوز هیچ سرویس Onion نساخته‌اید. برای انتشار برنامهٔ محلی خود، یک سرویس بسازید."
+    )
+    assert translate_text("No services match the current search or state filter.", "fa") == (
+        "با جست‌وجو یا فیلتر وضعیت فعلی، سرویسی پیدا نشد."
+    )
+
+
+def test_numeric_control_suffixes_are_localized_without_changing_values():
+    from PySide6.QtWidgets import QApplication, QSpinBox
+    from ui_.window.i18n import LanguageManager
+
+    app = QApplication.instance() or QApplication([])
+    previous_font = app.font()
+    previous_direction = app.layoutDirection()
+    manager = LanguageManager(app, "fa")
+    spin = QSpinBox()
+    spin.setSuffix(" instances")
+    try:
+        manager.translate_tree(spin)
+        assert spin.suffix() == " نمونه"
+        manager.set_language("en")
+        assert spin.suffix() == " instances"
+    finally:
+        app.removeEventFilter(manager)
+        app.setFont(previous_font)
+        app.setLayoutDirection(previous_direction)

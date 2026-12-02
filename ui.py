@@ -41,7 +41,7 @@ from qdarkstyle.light.palette import LightPalette
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
-from ui_.window.theme import resolve_system_theme
+from ui_.window.theme import resolve_system_theme, system_animations_enabled
 from ui_.window.i18n import set_application_language, translate_text
 from utils import resource_path
 import logging
@@ -2878,6 +2878,7 @@ class Window(QMainWindow):
             and self.width() > 0
             and self.height() > 0
             and CONFIG.get("mode") != mode
+            and system_animations_enabled()
         )
         old_snapshot = None
         reveal_origin = None
@@ -2891,6 +2892,9 @@ class Window(QMainWindow):
             old_snapshot = self.grab()
             snapshot_ms = (time.perf_counter() - capture_started) * 1000.0
             reveal_origin = self._theme_reveal_origin()
+        else:
+            # Do not leave an in-flight overlay when the OS disables motion.
+            self._cancel_theme_reveal()
 
         persist_started = time.perf_counter()
         try:

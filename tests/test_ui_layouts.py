@@ -4761,3 +4761,29 @@ def test_dynamic_tunnel_and_statistics_states_use_stable_localized_text():
     assert 'set_localized_text(self.btn_start_stop, "TorProxy is busy")' in tunnel_source
     assert 'set_localized_text(self.connection_state, label)' in stats_source
     assert '_torproxy_i18n_source_text' in stats_source
+
+
+def test_system_animation_preference_is_read_before_theme_reveal(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setattr(theme, "_windows_animations_enabled", lambda: False)
+    assert theme.system_animations_enabled("win32") is False
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: "false")
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    assert theme.system_animations_enabled("linux") is False
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: "true")
+    assert theme.system_animations_enabled("linux") is True
+
+
+def test_theme_reveal_is_gated_by_system_animation_preference():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    start = source.index("def _set_theme(self, mode, *, preference=None):")
+    end = source.index("def _set_language(self, language):", start)
+    method = source[start:end]
+
+    assert "and system_animations_enabled()" in method
+    assert "self._cancel_theme_reveal()" in method
