@@ -42,7 +42,7 @@ from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoin
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
 from ui_.window.theme import resolve_system_theme, system_animations_enabled
-from ui_.window.i18n import set_application_language, set_localized_text, translate_text
+from ui_.window.i18n import set_application_language, set_localized_text, set_localized_tooltip, translate_text
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
@@ -2659,13 +2659,14 @@ class Window(QMainWindow):
         else:
             status, state_key = "Stopped", "stopped"
         self._set_global_state_display(status, state_key)
-        self.global_state.setToolTip(
+        tooltip_source = (
             getattr(tor, "last_error", None)
             or ("No Tor bundle is configured. Open Bundles or review the notification bell. "
                 if tor is not None and not getattr(tor, "path_set", False) else "")
             + "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
             "A running local HTTP proxy alone is not shown as Tor-ready."
         )
+        set_localized_tooltip(self.global_state, tooltip_source)
 
     def _prewarm_theme_stylesheets(self):
         """Compatibility hook: warm QSS strings without touching the widget tree."""
