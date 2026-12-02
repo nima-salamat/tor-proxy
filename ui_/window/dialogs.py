@@ -893,7 +893,7 @@ class ShortcutCaptureDialog(_FramelessDialog):
         self._listening = False
         set_localized_text(self.capture_value, normalized)
         set_localized_text(self.badge, "✓  COMBINATION CAPTURED")
-        self._listening_note.setText(
+        set_localized_text(self._listening_note, 
             "Press Enter or Apply shortcut to save. Use Listen again or Backspace to record another combination."
         )
         self.apply_button.setEnabled(True)
