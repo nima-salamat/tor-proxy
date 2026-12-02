@@ -475,7 +475,7 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'addItem("Clear system proxy", "clear")' in home_source
     assert 'CONFIG["system_proxy_mode"] = mode' in home_source
     assert "self._apply_system_proxy_mode()" in home_source
-    assert 'CONFIG["system_proxy_mode"] == "set"' in home_source
+    assert 'CONFIG.get("system_proxy_mode") == "set"' in home_source
     assert "self.setFixedSize(self._diameter, self._diameter)" in pulse_source
     assert 'QPropertyAnimation(self, b"pulseRadius"' in pulse_source
     assert "drawEllipse(center" in pulse_source
@@ -490,7 +490,10 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert "def disable_linux_proxy(self)" in proxy_manager_source
     assert "self._system_proxy_is_cleared = True" in home_source
     assert "Could not clear the system proxy; it may still be enabled." in home_source
-    assert "QTimer.singleShot(0, self._clear_system_proxy_mode)" in home_source
+    assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
+    assert 'self.clear_proxy_clicked(automatic=True)' in home_source
+    assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
+    assert 'self.system_proxy_mode.setEnabled(not automatic and not busy)' in home_source
 
 
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
