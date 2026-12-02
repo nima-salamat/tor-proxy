@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (
     QListWidget,
     QFrame,
     QScrollArea,
-    QProgressBar
+    QProgressBar,
+    QSpinBox
 )
 from PySide6.QtCore import Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QPalette
@@ -514,6 +515,42 @@ class SettingWindow(QWidget):
         mode_layout.addWidget(self.theme_mode_selector, 0, Qt.AlignmentFlag.AlignVCenter)
         self._sync_theme_preference_controls()
         self.first_page_layout.addWidget(theme_row)
+
+        border_row = QFrame(self)
+        border_row.setObjectName("settingsRowCard")
+        border_layout = QHBoxLayout(border_row)
+        border_layout.setContentsMargins(14, 10, 14, 10)
+        border_layout.setSpacing(12)
+
+        border_copy = QVBoxLayout()
+        border_copy.setSpacing(3)
+        border_title = QLabel("Window border thickness")
+        border_title.setObjectName("settingsFieldLabel")
+        border_description = self._description(
+            "Adjust the visible outline around the entire TorProxy window. Set to 0 to hide it."
+        )
+        border_copy.addWidget(border_title)
+        border_copy.addWidget(border_description)
+        border_layout.addLayout(border_copy, 1)
+
+        self.window_border_width_input = QSpinBox(border_row)
+        self.window_border_width_input.setObjectName("windowBorderWidth")
+        self.window_border_width_input.setRange(0, 8)
+        self.window_border_width_input.setValue(
+            int(CONFIG.get("window_border_width", 2))
+        )
+        self.window_border_width_input.setSuffix(" px")
+        self.window_border_width_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.window_border_width_input.setFixedWidth(104)
+        self.window_border_width_input.setMinimumHeight(32)
+        self.window_border_width_input.setToolTip("Set to 0 to hide the window border.")
+        self.window_border_width_input.valueChanged.connect(
+            self._set_window_border_width
+        )
+        border_layout.addWidget(
+            self.window_border_width_input, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.first_page_layout.addWidget(border_row)
 
         language_row = QFrame(self)
         language_row.setObjectName("settingsRowCard")
@@ -2094,6 +2131,25 @@ class SettingWindow(QWidget):
             self.chk_confirm_exit.setChecked(bool(CONFIG["confirm_exit"]))
             self.chk_confirm_exit.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
+
+    def _set_window_border_width(self, width: int) -> None:
+        """Persist the selected outline width and repaint the main window."""
+        width = max(0, min(8, int(width)))
+        try:
+            CONFIG["window_border_width"] = width
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the window border thickness.")
+            self.window_border_width_input.blockSignals(True)
+            self.window_border_width_input.setValue(
+                int(CONFIG.get("window_border_width", 2))
+            )
+            self.window_border_width_input.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        apply_border = getattr(self._parent, "_apply_window_frame_border", None)
+        if callable(apply_border):
+            apply_border()
 
     # small utility
     @staticmethod

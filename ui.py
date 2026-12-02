@@ -505,6 +505,73 @@ class TrayPopupFrame(QFrame):
         painter.drawPath(path)
 
 
+class WindowFrameOverlay(QWidget):
+    """Paint a configurable outline over the complete application client surface."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._border_width = 0
+        self._border_color = QColor("#66768b")
+        self._corner_radius = 8.0
+        self.setObjectName("windowFrameOverlay")
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setGeometry(parent.rect())
+        parent.installEventFilter(self)
+        self.raise_()
+        self.show()
+
+    def set_border(self, width: int, mode: str, *, rounded: bool) -> None:
+        """Update the outline without changing the layout or window geometry."""
+        self._border_width = max(0, min(8, int(width)))
+        dark = str(mode).strip().lower() == "dark"
+        color = QColor("#66768b" if dark else "#78869a")
+        radius = 8.0 if rounded else 0.0
+        changed = (
+            self._border_width != getattr(self, "_last_border_width", None)
+            or color != self._border_color
+            or radius != self._corner_radius
+        )
+        self._border_color = color
+        self._corner_radius = radius
+        self._last_border_width = self._border_width
+        if self._border_width:
+            self.show()
+            self.raise_()
+        else:
+            self.hide()
+        if changed:
+            self.update()
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+            self.raise_()
+        return super().eventFilter(watched, event)
+
+    def paintEvent(self, event):
+        if self._border_width <= 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen_width = float(self._border_width)
+        painter.setPen(QPen(self._border_color, pen_width))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        half_width = pen_width / 2.0
+        rect = QRectF(self.rect()).adjusted(
+            half_width, half_width, -half_width, -half_width
+        )
+        radius = min(
+            self._corner_radius,
+            max(0.0, min(rect.width(), rect.height()) / 2.0),
+        )
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.end()
+
+
 class Window(QMainWindow):
     PAGE_HOME = 0
     PAGE_SETTINGS = 1
@@ -600,6 +667,10 @@ class Window(QMainWindow):
         # Pages fill the central surface directly; no extra card/frame around Home,
         # Settings, or the other stacked pages.
         self.main_layout.addWidget(self.stack, 1)
+        # The overlay sits above the title bar and every stacked page without
+        # consuming layout space or intercepting mouse/resize input.
+        self.window_frame_overlay = WindowFrameOverlay(self.main_widget)
+        self._apply_window_frame_border()
         # Select the first page after the stack has real geometry in the root layout.
         self._show_page(self.PAGE_HOME)
 
@@ -1670,6 +1741,21 @@ class Window(QMainWindow):
 
         return super().nativeEvent(event_type, message)
 
+    def _apply_window_frame_border(self) -> None:
+        """Apply the saved outline width and current theme to the whole window."""
+        overlay = getattr(self, "window_frame_overlay", None)
+        if overlay is None:
+            return
+        try:
+            width = int(CONFIG.get("window_border_width", 2))
+        except (TypeError, ValueError):
+            width = 2
+        overlay.set_border(
+            width,
+            CONFIG.get("mode", "dark"),
+            rounded=not self.isMaximized() and not self.isFullScreen(),
+        )
+
     def _refresh_layout_after_restore(self):
         if self.isMinimized() or not hasattr(self, "stack"):
             return
@@ -1694,6 +1780,7 @@ class Window(QMainWindow):
         self._ensure_visible_theme_pages()
         # Recheck in case Qt recreated the native HWND after a window-flag change.
         self._enable_native_snap_support()
+        self._apply_window_frame_border()
         # DWM draws the subtle rounded frame itself, without changing our client area.
         QTimer.singleShot(0, self._apply_native_window_corners)
         QTimer.singleShot(0, self._refresh_layout_after_restore)
@@ -1710,6 +1797,7 @@ class Window(QMainWindow):
             titlebar = getattr(self, "title_bar", None)
             if titlebar is not None:
                 titlebar._sync_maximize_button()
+            self._apply_window_frame_border()
             # DWM suppresses rounding while maximized; re-apply the small
             # restored-window preference after every maximize/restore transition.
             QTimer.singleShot(0, self._apply_native_window_corners)
@@ -2927,6 +3015,7 @@ class Window(QMainWindow):
 
         local_started = time.perf_counter()
         self._apply_local_theme_styles(mode, visible_only=True)
+        self._apply_window_frame_border()
         local_styles_ms = (time.perf_counter() - local_started) * 1000.0
 
         overlay_ms = 0.0

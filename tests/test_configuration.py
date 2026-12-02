@@ -393,3 +393,19 @@ def test_application_language_persists_across_configuration_reload(tmp_path):
     reloaded = AppConfig()
     reloaded.path = store.path
     assert reloaded.load()["language"] == "fa"
+
+
+
+def test_window_border_width_defaults_to_two_and_accepts_zero_through_eight():
+    assert DEFAULT_DATA["window_border_width"] == 2
+
+    for width in range(9):
+        data = dict(DEFAULT_DATA)
+        data["window_border_width"] = width
+        AppConfig._validate(data)
+
+    for invalid in (-1, 9, 2.5, True, "2", None):
+        data = dict(DEFAULT_DATA)
+        data["window_border_width"] = invalid
+        with pytest.raises(AppConfigError, match="window_border_width"):
+            AppConfig._validate(data)

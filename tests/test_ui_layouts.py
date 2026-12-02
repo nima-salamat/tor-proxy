@@ -4911,3 +4911,49 @@ def test_maximize_restore_icons_survive_localized_tooltip_updates(qt_app):
         titlebar.deleteLater()
         parent.deleteLater()
         qt_app.processEvents()
+
+
+
+def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app):
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(420, 300)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        assert overlay.geometry() == parent.rect()
+
+        overlay.set_border(4, "light", rounded=False)
+        assert overlay._border_width == 4
+        assert overlay._border_color.name() == "#78869a"
+        assert overlay._corner_radius == 0.0
+
+        parent.resize(640, 360)
+        qt_app.processEvents()
+        assert overlay.geometry() == parent.rect()
+
+        overlay.set_border(0, "dark", rounded=True)
+        assert overlay._border_width == 0
+        assert overlay.isHidden()
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_border_setting_is_persisted_and_applied_to_the_main_overlay():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    main_window = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert 'self.window_border_width_input.setRange(0, 8)' in settings
+    assert 'self.window_border_width_input.valueChanged.connect(' in settings
+    assert 'CONFIG["window_border_width"] = width' in settings
+    assert 'apply_border()' in settings
+    assert 'class WindowFrameOverlay(QWidget):' in main_window
+    assert 'Qt.WidgetAttribute.WA_TransparentForMouseEvents' in main_window
+    assert 'self.main_widget)' in main_window
+    assert 'self._apply_window_frame_border()' in main_window

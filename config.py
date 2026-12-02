@@ -42,6 +42,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "webtunnel_use_default_tls": True,
     "mode": "dark",
     "theme_preference": "system",
+    "window_border_width": 2,
     "language": "en",
     "tor_port": None,
     "tor_port_checked": False,
@@ -138,6 +139,9 @@ class Config:
             raise ConfigError("theme_preference must be 'system', 'dark', or 'light'.")
         if data.get("language", "en") not in {"en", "fa"}:
             raise ConfigError("language must be 'en' or 'fa'.")
+        window_border_width = data.get("window_border_width", 2)
+        if type(window_border_width) is not int or not 0 <= window_border_width <= 8:
+            raise ConfigError("window_border_width must be an integer between 0 and 8.")
         if data.get("system_proxy_mode", "unchanged") not in {"set", "unchanged", "clear"}:
             raise ConfigError("system_proxy_mode must be 'set', 'unchanged', or 'clear'.")
 
