@@ -501,7 +501,7 @@ class TrayPopupFrame(QFrame):
 
 
 class WindowFrameOverlay(QWidget):
-    """Paint a configurable outline with individually squareable snapped edges."""
+    """Paint a border with one consistent corner mode and radius on all sides."""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -522,15 +522,21 @@ class WindowFrameOverlay(QWidget):
         self.raise_()
         self.show()
 
+    @staticmethod
+    def _normalize_square_edges(square_edges):
+        """Use one global corner mode: DWM cannot mix rounded and square corners."""
+        valid_edges = {
+            edge for edge in square_edges
+            if edge in {"left", "right", "top", "bottom"}
+        }
+        return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
+
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the outline without changing layout or intercepting input."""
         width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
-        edges = frozenset(
-            edge for edge in square_edges
-            if edge in {"left", "right", "top", "bottom"}
-        )
+        edges = self._normalize_square_edges(square_edges)
         changed = (
             width != getattr(self, "_last_border_width", None)
             or color != self._border_color
@@ -578,38 +584,14 @@ class WindowFrameOverlay(QWidget):
             max(0.0, min(rect.width(), rect.height()) / 2.0),
         )
 
-        # A corner is squared whenever either adjoining edge touches the
-        # monitor work area. Other corners retain the normal rounded shape.
-        tl = 0.0 if {"top", "left"} & self._square_edges else radius
-        tr = 0.0 if {"top", "right"} & self._square_edges else radius
-        br = 0.0 if {"bottom", "right"} & self._square_edges else radius
-        bl = 0.0 if {"bottom", "left"} & self._square_edges else radius
-
-        left, top = rect.left(), rect.top()
-        right, bottom = rect.right(), rect.bottom()
+        # DWM applies one corner preference to the whole HWND. Keep the
+        # custom outline equally global and use Qt's standard rounded rectangle
+        # primitive so all four curves have exactly the same geometry.
         path = QPainterPath()
-        path.moveTo(left + tl, top)
-        path.lineTo(right - tr, top)
-        if tr:
-            path.quadTo(right, top, right, top + tr)
+        if self._square_edges:
+            path.addRect(rect)
         else:
-            path.lineTo(right, top)
-        path.lineTo(right, bottom - br)
-        if br:
-            path.quadTo(right, bottom, right - br, bottom)
-        else:
-            path.lineTo(right, bottom)
-        path.lineTo(left + bl, bottom)
-        if bl:
-            path.quadTo(left, bottom, left, bottom - bl)
-        else:
-            path.lineTo(left, bottom)
-        path.lineTo(left, top + tl)
-        if tl:
-            path.quadTo(left, top, left + tl, top)
-        else:
-            path.lineTo(left, top)
-        path.closeSubpath()
+            path.addRoundedRect(rect, radius, radius)
         painter.drawPath(path)
         painter.end()
 
@@ -1869,9 +1851,10 @@ class Window(QMainWindow):
             return None
 
     @staticmethod
-    def _window_frame_hard_edges(snapped_edges):
-        """DWM rounds all corners or none, so keep the custom frame equally global."""
-        return {"left", "right", "top", "bottom"} if snapped_edges else set()
+    def _window_frame_hard_edges(native_edges, logical_edges=()):
+        """Combine native and Qt geometry before choosing one global corner mode."""
+        detected_edges = set(native_edges or ()) | set(logical_edges or ())
+        return {"left", "right", "top", "bottom"} if detected_edges else set()
 
     @staticmethod
     def _native_snap_edge_tolerance(dpi_scale: float) -> int:
@@ -1893,20 +1876,23 @@ class Window(QMainWindow):
             return 1
 
     def _window_frame_square_edges(self):
-        """Return all square corners for maximized, snapped, or full-screen windows."""
+        """Return a single square-corner mode for maximized, snapped, or full-screen windows."""
         if self.isMaximized() or self.isFullScreen():
             return self._window_frame_hard_edges({"maximized"})
+
+        # GetWindowRect is the preferred Windows source, but it can miss some
+        # Snap placements because its invisible resize frame and monitor work
+        # area do not always line up. Always cross-check Qt's logical geometry;
+        # an empty native result must not suppress a positive Qt edge match.
         native_edges = self._native_window_square_edges()
-        if native_edges is not None:
-            return self._window_frame_hard_edges(native_edges)
         frame = self.frameGeometry()
         screen = self._screen_for_geometry(frame)
-        if screen is None:
-            return set()
-        detected_edges = self._snapped_window_edges(
-            frame, screen.availableGeometry()
-        )
-        return self._window_frame_hard_edges(detected_edges)
+        logical_edges = set()
+        if screen is not None:
+            logical_edges = self._snapped_window_edges(
+                frame, screen.availableGeometry(), tolerance=10
+            )
+        return self._window_frame_hard_edges(native_edges, logical_edges)
 
     def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
         """Apply one coherent rounded/fixed-edge policy to DWM and the custom outline."""

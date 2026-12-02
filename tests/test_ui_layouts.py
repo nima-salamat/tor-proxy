@@ -5051,7 +5051,8 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         assert overlay._border_width == 4
         assert overlay._border_color.name() == "#78869a"
         assert overlay._corner_radius == 8.0
-        assert overlay._square_edges == frozenset({"left", "top"})
+        # One detected hard edge makes all four overlay corners square, matching DWM.
+        assert overlay._square_edges == frozenset({"left", "right", "top", "bottom"})
 
         parent.resize(640, 360)
         qt_app.processEvents()
@@ -5069,6 +5070,66 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         parent.close()
         parent.deleteLater()
         qt_app.processEvents()
+
+
+
+
+def test_window_frame_overlay_uses_identical_curve_geometry_at_all_four_corners(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(420, 300)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        overlay.set_border(4, "dark", square_edges=())
+        qt_app.processEvents()
+
+        image = QImage(
+            parent.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        overlay.render(image)
+
+        # The four corner patches must be exact mirror images, not merely
+        # share a nominal radius while being drawn with separate path segments.
+        for y in range(16):
+            for x in range(16):
+                pixel = image.pixelColor(x, y)
+                assert pixel == image.pixelColor(image.width() - 1 - x, y)
+                assert pixel == image.pixelColor(x, image.height() - 1 - y)
+                assert pixel == image.pixelColor(
+                    image.width() - 1 - x,
+                    image.height() - 1 - y,
+                )
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_frame_overlay_normalizes_any_hard_edge_to_all_four_corners(qt_app):
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    overlay = WindowFrameOverlay(parent)
+    all_edges = frozenset({"left", "right", "top", "bottom"})
+    try:
+        overlay.set_border(2, "dark", square_edges={"right"})
+        assert overlay._square_edges == all_edges
+        overlay.set_border(2, "dark", square_edges={"top", "left"})
+        assert overlay._square_edges == all_edges
+        overlay.set_border(2, "dark", square_edges=())
+        assert overlay._square_edges == frozenset()
+    finally:
+        parent.close()
+        parent.deleteLater()
 
 
 def test_window_border_setting_is_persisted_and_applied_to_the_main_overlay():
@@ -5107,6 +5168,9 @@ def test_window_frame_switches_between_global_hard_edges_and_rounded_floating_ed
     assert Window._window_frame_hard_edges({"left"}) == all_edges
     assert Window._window_frame_hard_edges({"right", "top"}) == all_edges
     assert Window._window_frame_hard_edges({"left", "right", "top", "bottom"}) == all_edges
+    # A missed native edge must not mask Qt's positive logical-geometry match.
+    assert Window._window_frame_hard_edges(set(), {"bottom"}) == all_edges
+    assert Window._window_frame_hard_edges({"left"}, {"bottom"}) == all_edges
 
     assert Window._native_snap_edge_tolerance(1.0) == 12
     assert Window._native_snap_edge_tolerance(1.25) == 15
@@ -5254,7 +5318,8 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "GetMonitorInfoW" in helper
     assert "rcWork" in helper
     assert "native_edges = self._native_window_square_edges()" in helper
-    assert "return self._window_frame_hard_edges(native_edges)" in helper
+    assert "logical_edges = self._snapped_window_edges(" in helper
+    assert "return self._window_frame_hard_edges(native_edges, logical_edges)" in helper
     assert "use_native_square = bool(square_edges)" in dwm
 
 
