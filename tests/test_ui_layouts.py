@@ -5125,11 +5125,14 @@ def test_bridge_editor_normalization_preserves_caret_selection_and_scroll(qt_app
     editor = QTextEdit()
     editor.resize(340, 110)
     old_text = "\n".join(
-        f"obfs4 192.0.2.{index}:443 "
-        "0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0"
+        (
+            f"obfs4 192.0.2.{index}:443 "
+            "0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0   "
+        )
         for index in range(1, 16)
     )
     new_text = "\n".join(line.rstrip() for line in old_text.splitlines())
+    assert new_text != old_text
     editor.setPlainText(old_text)
     editor.show()
     qt_app.processEvents()

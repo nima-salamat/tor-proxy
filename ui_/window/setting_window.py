@@ -316,6 +316,9 @@ class SettingWindow(QWidget):
         # All Settings tabs are descendants of this widget. Their horizontal
         # rows mirror with the language, including tabs that were built lazily.
         for layout in self.findChildren(QHBoxLayout):
+            parent_widget = layout.parentWidget()
+            if parent_widget is not None and parent_widget.isWindow():
+                continue
             layout.setDirection(horizontal)
 
         technical_editors = (QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox)
