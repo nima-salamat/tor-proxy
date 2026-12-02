@@ -5404,7 +5404,8 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "GetMonitorInfoW" in helper
     assert "rcWork" in helper
     assert "_DWMWA_EXTENDED_FRAME_BOUNDS" in helper
-    assert "DwmGetWindowAttribute" in helper
+    assert "self._native_dwm_get_window_attribute" in helper
+    assert "dwmapi = ctypes.WinDLL" not in helper
     assert "native_edges = self._native_window_square_edges()" in helper
     assert "logical_edges = self._snapped_window_edges(" in helper
     assert "return self._window_frame_hard_edges(native_edges, logical_edges)" in helper

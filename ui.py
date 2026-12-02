@@ -647,6 +647,8 @@ class Window(QMainWindow):
         self._constraining_move = False
         self._native_snap_hwnd = 0
         self._native_user32 = None
+        self._native_dwmapi = None
+        self._native_dwm_get_window_attribute = None
         self._native_map_window_points = None
         self._native_dpi_scale = 1.0
         self._native_move_loop_active = False
@@ -1398,6 +1400,23 @@ class Window(QMainWindow):
             # resizing/hovering near the frame; DLL lookup and ctypes signature
             # setup must not happen in the interactive hit-test path.
             self._native_user32 = user32
+            try:
+                self._native_dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+                self._native_dwm_get_window_attribute = (
+                    self._native_dwmapi.DwmGetWindowAttribute
+                )
+                self._native_dwm_get_window_attribute.argtypes = (
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                )
+                self._native_dwm_get_window_attribute.restype = ctypes.c_long
+            except (AttributeError, OSError):
+                self._native_dwmapi = None
+                self._native_dwm_get_window_attribute = None
+                logger.debug("DWM frame-bound queries are unavailable.", exc_info=True)
+
             map_window_points = user32.MapWindowPoints
             map_window_points.argtypes = (
                 wintypes.HWND, wintypes.HWND,
@@ -1866,21 +1885,17 @@ class Window(QMainWindow):
             # the visible frame too, then use its exact screen-space bounds as
             # an independent Snap signal (with a smaller tolerance).
             try:
-                dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
-                get_window_attribute = dwmapi.DwmGetWindowAttribute
-                get_window_attribute.argtypes = (
-                    ctypes.c_void_p,
-                    ctypes.c_uint,
-                    ctypes.c_void_p,
-                    ctypes.c_uint,
-                )
-                get_window_attribute.restype = ctypes.c_long
+                get_window_attribute = self._native_dwm_get_window_attribute
                 visible_rect = wintypes.RECT()
-                result = get_window_attribute(
+                result = (
+                    get_window_attribute(
                     ctypes.c_void_p(hwnd),
                     _DWMWA_EXTENDED_FRAME_BOUNDS,
                     ctypes.byref(visible_rect),
                     ctypes.sizeof(visible_rect),
+                    )
+                    if get_window_attribute is not None
+                    else -1
                 )
                 if result == 0:
                     visible_tolerance = max(4, round(6 * max(
