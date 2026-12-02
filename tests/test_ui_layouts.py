@@ -5199,8 +5199,15 @@ def test_settings_and_help_follow_language_without_changing_global_app_direction
     assert "for layout in self.findChildren(QHBoxLayout):" in settings
     assert "QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox" in settings
     assert "widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in settings
+    assert 'scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in settings
+    assert 'scroll.verticalScrollBar().setLayoutDirection(' in settings
+    assert "if isinstance(widget, QScrollArea):" in settings
     assert "def refresh_localized_geometry(self):" in help_page
     assert "self.setLayoutDirection(direction)" in help_page
+    assert "for layout in self.findChildren(QHBoxLayout):" in help_page
+    assert 'layout.objectName() == "shortcutsKeycapsLayout"' in help_page
+    assert 'scroll.verticalScrollBar().setLayoutDirection(' in help_page
+    assert "for label in self.findChildren(QLabel):" in help_page
     assert "app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in i18n
     assert "for page in (settings, getattr(self, \"shortcutsWidget\", None)):" in app
     assert "refresh_direction()" in app

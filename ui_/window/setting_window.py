@@ -194,10 +194,14 @@ class SettingWindow(QWidget):
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         scroll = QScrollArea(self.page_setting)
         scroll.setObjectName("settingsScrollArea")
+        # Keep the scroll-area shell LTR so its vertical scrollbar remains on
+        # the physical right edge; the page content itself follows the language.
+        scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
+        scroll.verticalScrollBar().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.page_setting.addWidget(scroll)
         return scroll, layout
 
@@ -326,12 +330,26 @@ class SettingWindow(QWidget):
             # Floating QR/help dialogs are separate surfaces, not Settings content.
             if widget.isWindow():
                 continue
+            if isinstance(widget, QScrollArea):
+                # RTL belongs to the scroll content, never to the scroll-area shell.
+                widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                widget.verticalScrollBar().setLayoutDirection(
+                    Qt.LayoutDirection.LeftToRight
+                )
+                continue
             if isinstance(widget, technical_editors + (QAbstractButton,)):
                 # Keep hostnames, bridge records, credentials, numeric values and
                 # button icon/caption placement LTR even inside an RTL Settings page.
                 widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             else:
                 widget.setLayoutDirection(direction)
+
+        # Reassert the physical scrollbar side after descendant direction updates.
+        for scroll in self.findChildren(QScrollArea):
+            scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            scroll.verticalScrollBar().setLayoutDirection(
+                Qt.LayoutDirection.LeftToRight
+            )
 
         for label in self.findChildren(QLabel):
             name = label.objectName()
@@ -640,7 +658,7 @@ class SettingWindow(QWidget):
         language_title = QLabel("Language")
         language_title.setObjectName("settingsFieldLabel")
         language_description = self._description(
-            "Choose the language used by TorProxy. The layout direction remains unchanged."
+            "Choose the language used by TorProxy. Settings and Help follow the selected language's reading direction; other pages remain left-to-right."
         )
         language_copy.addWidget(language_title)
         language_copy.addWidget(language_description)

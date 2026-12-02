@@ -65,7 +65,7 @@ _FA = {
     "Always use the dark theme": "همیشه از تم تیره استفاده شود",
     "Language": "زبان",
     "Application language": "زبان برنامه",
-    "Choose the language used by TorProxy. The layout direction remains unchanged.": "زبان مورد استفاده در TorProxy را انتخاب کنید. جهت چیدمان برنامه تغییر نمی‌کند.",
+    "Choose the language used by TorProxy. Settings and Help follow the selected language's reading direction; other pages remain left-to-right.": "زبان مورد استفاده در TorProxy را انتخاب کنید. جهت چیدمان تنظیمات و راهنما با زبان انتخابی هماهنگ می‌شود؛ سایر صفحه‌ها چپ‌به‌راست باقی می‌مانند.",
     "English": "انگلیسی",
     "Persian": "فارسی",
     "فارسی": "فارسی",
