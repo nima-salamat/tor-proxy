@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui_.window.dialogs import _FramelessDialog
+from ui_.window.i18n import set_localized_text
 from utils import resource_path
 
 
@@ -195,13 +196,15 @@ class QrCodeDisplayDialog(_FramelessDialog):
         self.setObjectName("qrCodeDisplayDialog")
         self.resize(530, 610)
 
-        eyebrow = QLabel("SCAN TO OPEN", self.body_host)
+        eyebrow = QLabel(self.body_host)
+        set_localized_text(eyebrow, "SCAN TO OPEN")
         eyebrow.setObjectName("qrDisplayEyebrow")
         eyebrow.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         eyebrow.setAutoFillBackground(False)
         self.body_layout.addWidget(eyebrow)
 
-        message = QLabel(str(description or ""), self.body_host)
+        message = QLabel(self.body_host)
+        set_localized_text(message, str(description or ""))
         message.setObjectName("dialogHint")
         message.setWordWrap(True)
         self.body_layout.addWidget(message)
@@ -281,12 +284,12 @@ class QrCodeDisplayDialog(_FramelessDialog):
     def copy_payload(self) -> None:
         QApplication.clipboard().setText(self.payload)
         self._copy_timer.stop()
-        self.copy_button.setText("Copied")
+        set_localized_text(self.copy_button, "Copied")
         self.copy_button.setIcon(qta.icon("fa6s.check", color="#31b981"))
         self._copy_timer.start()
 
     def _restore_copy_button(self) -> None:
-        self.copy_button.setText("Copy link")
+        set_localized_text(self.copy_button, "Copy link")
         self.copy_button.setIcon(qta.icon("fa6s.copy", color=self._colors["text"]))
 
 
