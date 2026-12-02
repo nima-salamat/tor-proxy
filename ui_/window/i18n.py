@@ -1544,6 +1544,22 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith("Could not save "):
         return "ذخیرهٔ تنظیمات ممکن نبود: " + text[len("Could not save "):]
 
+    # The global Tor status tooltip is composed from a changing error followed
+    # by a stable lifecycle explanation. Translate that stable suffix every time.
+    global_status_suffix = (
+        "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
+        "A running local HTTP proxy alone is not shown as Tor-ready."
+    )
+    if text.endswith(global_status_suffix):
+        error_prefix = text[:-len(global_status_suffix)].rstrip()
+        status_explanation = (
+            "وضعیت بر اساس چرخهٔ اجرای TorRunner و بررسی اتصال اولیه و درگاه کنترل تعیین می‌شود؛ "
+            "فعال بودن پراکسی HTTP محلی به‌تنهایی به معنای آماده بودن Tor نیست."
+        )
+        if error_prefix:
+            return translate_text(error_prefix, language) + " " + status_explanation
+        return status_explanation
+
     # Shortcut capture labels retain the actual key names while translating
     # their changing status and explanatory text.
     current_shortcut = re.fullmatch(r"CURRENT\s+·\s+(.+)", text)
@@ -1892,6 +1908,23 @@ def _display_text(obj: QObject, value: str, language: str) -> str:
         if language == "fa" and value:
             return "\u2067" + value + "\u2069"
     return value
+
+
+def set_localized_tooltip(obj: QWidget, source_text: Any) -> None:
+    """Set a changing tooltip from its source text and retain it for language switches."""
+    source = str(source_text or "")
+    source_name = "_torproxy_i18n_source_toolTip"
+    rendered_name = "_torproxy_i18n_rendered_toolTip"
+    setattr(obj, source_name, source)
+    manager = get_language_manager()
+    language = manager.language if manager is not None else "en"
+    rendered = translate_text(source, language)
+    try:
+        if str(obj.toolTip()) != rendered:
+            obj.setToolTip(rendered)
+        setattr(obj, rendered_name, rendered)
+    except (AttributeError, RuntimeError, TypeError):
+        return
 
 
 def set_localized_text(obj: QWidget, source_text: Any) -> None:
