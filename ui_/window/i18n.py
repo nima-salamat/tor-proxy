@@ -753,19 +753,25 @@ def _translate_dynamic(text: str, language: str) -> str:
         return f"میانبرهای پیمایش هنگام فعال‌بودن پنجرهٔ تورپراکسی کار می‌کنند. میانبر {shortcut} در ویندوز سراسری است."
 
     # Connection and Settings statuses contain runtime endpoints or counts.
+    remote_suffix = " · remote clients require SOCKS5 username/password."
+    needs_remote_auth = text.endswith(remote_suffix)
+    if needs_remote_auth:
+        text = text[:-len(remote_suffix)]
+    remote_auth_fa = " · برای دسترسی راه‌دور، نام کاربری و گذرواژهٔ SOCKS5 لازم است."
+
+    def with_remote_auth(value: str) -> str:
+        return value + (remote_auth_fa if needs_remote_auth else "")
+
     if text.startswith("Ready · "):
-        return "آماده · " + text[len("Ready · "):]
+        return with_remote_auth("آماده · " + text[len("Ready · "):])
     if text.startswith("Configured · "):
         parts = text.split(" · ", 2)
         if len(parts) == 3:
-            return f"پیکربندی‌شده · {parts[1]} · این شنونده در شروع بعدی Tor اصلی اعمال می‌شود."
+            return with_remote_auth(f"پیکربندی‌شده · {parts[1]} · این شنونده در شروع بعدی Tor اصلی اعمال می‌شود.")
     not_connected_prefix = "Not connected · next Main Tor start will bind "
     if text.startswith(not_connected_prefix):
         endpoint = text[len(not_connected_prefix):].rstrip(".")
-        return f"اتصال برقرار نیست · در شروع بعدی Tor اصلی روی {endpoint} فعال می‌شود."
-    remote_suffix = " · remote clients require SOCKS5 username/password."
-    if text.endswith(remote_suffix):
-        return text[:-len(remote_suffix)] + " · برای دسترسی راه‌دور، نام کاربری و گذرواژهٔ SOCKS5 لازم است."
+        return with_remote_auth(f"اتصال برقرار نیست · در شروع بعدی Tor اصلی روی {endpoint} فعال می‌شود.")
     credentials_prefix = "Saved credentials could not be loaded; remote access is blocked. "
     if text.startswith(credentials_prefix):
         return "بارگذاری اطلاعات ورود ذخیره‌شده ممکن نبود؛ دسترسی راه‌دور مسدود است. " + text[len(credentials_prefix):]
@@ -1036,7 +1042,10 @@ class LanguageManager(QObject):
         self._translating = True
         try:
             if isinstance(obj, QLabel):
-                self._translate_property(obj, "text", "setText")
+                # The Home connection status performs its own localized text
+                # measurement and elision; translating it here would unclip it.
+                if not getattr(obj, "_torproxy_i18n_managed_text", False):
+                    self._translate_property(obj, "text", "setText")
             elif isinstance(obj, QAbstractButton):
                 self._translate_property(obj, "text", "setText")
             elif isinstance(obj, QGroupBox):

@@ -128,6 +128,7 @@ class ConnectionStatusPill(QWidget):
             label.setText(display_text)
         # Keep the unlocalized source available to LanguageManager so switching
         # back to English restores the original status before re-eliding it.
+        setattr(label, "_torproxy_i18n_managed_text", True)
         setattr(label, "_torproxy_i18n_source_text", source_text)
         setattr(label, "_torproxy_i18n_rendered_text", display_text)
         if label.width() != target_label_width:
@@ -2427,12 +2428,14 @@ class ProxyWindow(QWidget):
         home_width = max(0, self.home_content.width() or self.width())
         max_frame_width = 900 if home_width <= 0 else min(900, max(96, home_width - 36))
         full_text = getattr(self, "_home_status_full_text", self.btn_status.text())
-        font_key = self.btn_status.font().toString()
+        font_key = "{}|{}".format(
+            self.btn_status.font().toString(), CONFIG.get("language", "en")
+        )
         text_or_font_changed = (
             full_text != getattr(self, "_home_status_rendered_text", None)
             or font_key != getattr(self, "_home_status_rendered_font", None)
         )
-        currently_elided = bool(full_text) and self.btn_status.toolTip() == full_text
+        currently_elided = bool(full_text) and bool(self.btn_status.toolTip())
         must_shrink = max_frame_width < self.connection_status_frame.width()
         if not (text_or_font_changed or currently_elided or must_shrink):
             return
