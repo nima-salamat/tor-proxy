@@ -529,3 +529,22 @@ def test_main_navigation_hover_tooltips_translate_labels_but_preserve_shortcuts(
     }
     for source, expected in pairs.items():
         assert translate_text(source, "fa") == expected
+
+
+def test_qr_display_and_live_bridge_camera_scanner_are_localized():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("SCAN TO OPEN", "fa") == "برای بازکردن اسکن کنید"
+    assert translate_text("CONNECTING", "fa") == "در حال اتصال"
+    assert translate_text("QR FOUND", "fa") == "کد QR پیدا شد"
+    assert translate_text("NOT A BRIDGE", "fa") == "کد پل نیست"
+    assert translate_text(
+        "Found 2 Tor bridge lines. Review the result below.", "fa"
+    ) == "2 خط پل Tor پیدا شد. نتیجه را در بخش زیر بررسی کنید."
+    assert translate_text("2 verified bridge line(s)", "fa") == "2 خط پل تأییدشده"
+    assert translate_text(
+        "Detected bridges · 2", "fa"
+    ) == "پل‌های شناسایی‌شده · 2"
+    assert translate_text(
+        "MSMF · Live preview. Center the QR code in the frame.", "fa"
+    ) == "MSMF · پیش‌نمایش زنده. کد QR را در مرکز کادر قرار دهید."
