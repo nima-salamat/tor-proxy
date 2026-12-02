@@ -462,9 +462,7 @@ class DeferredPagePlaceholder(QWidget):
         if len(detail) > 260:
             detail = detail[:257] + "..."
         set_localized_text(self.title_label, f"{self._page_title} could not be loaded")
-        self.detail_label.setText(
-            f"{detail}\nYou can retry without restarting TorProxy."
-        )
+        set_localized_text(self.detail_label, f"{detail}\nYou can retry without restarting TorProxy.")
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.show()
