@@ -2659,12 +2659,17 @@ class Window(QMainWindow):
         else:
             status, state_key = "Stopped", "stopped"
         self._set_global_state_display(status, state_key)
-        tooltip_source = (
-            getattr(tor, "last_error", None)
-            or ("No Tor bundle is configured. Open Bundles or review the notification bell. "
-                if tor is not None and not getattr(tor, "path_set", False) else "")
-            + "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
+        last_error = str(getattr(tor, "last_error", None) or "").strip()
+        setup_hint = (
+            "No Tor bundle is configured. Open Bundles or review the notification bell. "
+            if tor is not None and not getattr(tor, "path_set", False) else ""
+        )
+        status_explanation = (
+            "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
             "A running local HTTP proxy alone is not shown as Tor-ready."
+        )
+        tooltip_source = " ".join(
+            part for part in (last_error, setup_hint, status_explanation) if part
         )
         set_localized_tooltip(self.global_state, tooltip_source)
 
