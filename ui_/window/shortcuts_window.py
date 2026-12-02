@@ -25,6 +25,10 @@ class ShortcutsWindow(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # Keep the help page's visual order stable in every language. Persian
+        # labels remain Persian, but icons, copy and shortcut keys retain the
+        # same left-to-right placement as the rest of the application.
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._parent = parent
         self._shortcut_rows = []
         self._icon_specs = []
@@ -37,6 +41,7 @@ class ShortcutsWindow(QWidget):
         root.setSpacing(16)
 
         header = QHBoxLayout()
+        header.setDirection(QHBoxLayout.Direction.LeftToRight)
         header.setSpacing(14)
 
         self.page_icon = QLabel(self)
@@ -78,6 +83,7 @@ class ShortcutsWindow(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(scroll)
         content.setObjectName("shortcutsContent")
+        content.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(0, 0, 8, 0)
         self.content_layout.setSpacing(2)
@@ -133,7 +139,9 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
+            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             layout = QHBoxLayout(row)
+            layout.setDirection(QHBoxLayout.Direction.LeftToRight)
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
@@ -149,14 +157,21 @@ class ShortcutsWindow(QWidget):
             copy.setSpacing(2)
             name_label = QLabel(title, row)
             name_label.setObjectName("shortcutsRowTitle")
+            name_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
             desc_label = QLabel(description, row)
             desc_label.setObjectName("shortcutsRowDescription")
+            desc_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
             desc_label.setWordWrap(True)
             copy.addWidget(name_label)
             copy.addWidget(desc_label)
             layout.addLayout(copy, 1)
 
             key_layout = QHBoxLayout()
+            key_layout.setDirection(QHBoxLayout.Direction.LeftToRight)
             key_layout.setContentsMargins(0, 0, 0, 0)
             key_layout.setSpacing(4)
             key_caps = []
@@ -167,6 +182,7 @@ class ShortcutsWindow(QWidget):
                     key_layout.addWidget(plus)
                 key_cap = QLabel(key, row)
                 key_cap.setObjectName("shortcutsKeycap")
+                key_cap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 key_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 key_layout.addWidget(key_cap)
                 key_caps.append(key_cap)
@@ -248,9 +264,11 @@ class ShortcutsWindow(QWidget):
             if index:
                 plus = QLabel("+", row)
                 plus.setObjectName("shortcutsPlus")
+                plus.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 key_layout.addWidget(plus)
             key_cap = QLabel(key, row)
             key_cap.setObjectName("shortcutsKeycap")
+            key_cap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             key_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
             key_layout.addWidget(key_cap)
             key_caps.append(key_cap)
