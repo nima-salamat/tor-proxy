@@ -1213,6 +1213,29 @@ _FA = {
     "Install newer upstream sing-box release?": "نسخهٔ جدیدتر sing-box از منبع بالادستی نصب شود؟",
     "Could not read the Tor log:": "خواندن گزارش Tor ممکن نبود:",
     "No older lines are available.": "خط قدیمی‌تری برای نمایش وجود ندارد.",
+    "SNI must be a DNS hostname, not a URL.": "SNI باید نام میزبان باشد، نه نشانی وب.",
+    "SNI must be a hostname only (for example, www.example.com).": "برای SNI فقط نام میزبان وارد کنید؛ مانند www.example.com.",
+    "SNI imitation must be a DNS hostname, not an IP address.": "مقدار شبیه‌سازی SNI باید نام میزبان DNS باشد، نه نشانی IP.",
+    "SNI hostname contains an invalid internationalized domain name.": "نام میزبان SNI شامل نام دامنهٔ بین‌المللی نامعتبر است.",
+    "SNI hostname is too long.": "نام میزبان SNI بیش از حد طولانی است.",
+    "SNI must be a valid fully qualified DNS hostname (for example, www.example.com).": "برای SNI یک نام میزبان کامل و معتبر DNS وارد کنید؛ مانند www.example.com.",
+    "A bridge must be a single non-empty record.": "هر پل باید در یک رکورد مستقل و غیرخالی نوشته شود.",
+    "A bridge must contain an address and port.": "رکورد پل باید نشانی و پورت داشته باشد.",
+    "A bridge needs a transport and address:port.": "رکورد پل باید نوع انتقال و نشانی به‌همراه پورت داشته باشد.",
+    "This bridge has transport options but no transport label. For WebTunnel, include 'webtunnel' before the address, or provide both url= and ver= so it can be detected.": "این پل گزینه‌های مربوط به نوع انتقال دارد، اما نوع انتقال مشخص نشده است. برای WebTunnel، واژهٔ «webtunnel» را پیش از نشانی بنویسید یا هر دو گزینهٔ url= و ver= را وارد کنید تا نوع آن شناسایی شود.",
+    "The bridge contains an invalid IPv6 address.": "نشانی IPv6 این پل معتبر نیست.",
+    "Bridge addresses must be IPv4:port or bracketed IPv6:port, optionally preceded by a supported transport.": "نشانی پل باید به‌شکل IPv4:port یا IPv6 داخل کروشه به‌همراه پورت باشد و در صورت نیاز، نوع انتقال پشتیبانی‌شده پیش از آن بیاید.",
+    "The bridge contains an invalid IPv4 address.": "نشانی IPv4 این پل معتبر نیست.",
+    "Bridge ports must be between 1 and 65535.": "شمارهٔ پورت پل باید بین ۱ تا ۶۵۵۳۵ باشد.",
+    "This bridge record contains a second, different address:port after its main endpoint. Keep one complete bridge record per line.": "این رکورد پس از نشانی اصلی، یک نشانی و پورت متفاوت دیگر هم دارد. هر خط باید فقط شامل یک رکورد کامل پل باشد.",
+    "The bridge fingerprint must be exactly 40 hexadecimal characters. Copy the complete bridge line; do not use a nickname, partial fingerprint, or hashed fingerprint.": "اثر انگشت پل باید دقیقاً ۴۰ نویسهٔ هگزادسیمال باشد. خط کامل پل را کپی کنید؛ از نام مستعار، اثر انگشت ناقص یا مقدار هش‌شده استفاده نکنید.",
+    "Unexpected extra text after the bridge fingerprint. Bridge options must use key=value format.": "پس از اثر انگشت پل، متن اضافه وجود دارد. گزینه‌های پل باید با قالب key=value نوشته شوند.",
+    "The fingerprint= bridge option must contain exactly 40 hexadecimal characters.": "مقدار گزینهٔ fingerprint= باید دقیقاً ۴۰ نویسهٔ هگزادسیمال باشد.",
+    "The sni-imitation= bridge option cannot be empty.": "مقدار گزینهٔ sni-imitation= نمی‌تواند خالی باشد.",
+    "One or more bridge records are invalid.": "یک یا چند رکورد پل معتبر نیستند.",
+    "Correct the invalid records before saving:": "پیش از ذخیره، رکوردهای نامعتبر را اصلاح کنید:",
+    "Enter a port between 1 and 65535 before marking this listener as Fixed.": "پیش از انتخاب حالت ثابت، پورتی بین ۱ تا ۶۵۵۳۵ وارد کنید.",
+    "Invalid listener port": "پورت شنونده معتبر نیست",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1516,6 +1539,56 @@ def _translate_dynamic(text: str, language: str) -> str:
         translated_parts = [translate_text(part, language) for part in parts]
         if translated_parts != parts:
             return with_remote_auth(" · ".join(translated_parts))
+
+    # Parser errors are shown with stable item numbers and should not leak
+    # English validation details into Settings, Custom Tor, or Developer Tor.
+    def translate_bridge_details(raw: str) -> str:
+        extra = 0
+        extra_match = re.search(r"(?:^| )Plus (\d+) more item\(s\)\.$", raw)
+        if extra_match:
+            extra = int(extra_match.group(1))
+            raw = raw[:extra_match.start()].rstrip()
+        items = re.findall(r"Item (\d+): (.*?)(?= Item \d+: |$)", raw, re.DOTALL)
+        if not items:
+            return translate_text(raw, language)
+        translated_items = [
+            f"رکورد {index}: {translate_text(detail, language)}"
+            for index, detail in items
+        ]
+        if extra:
+            translated_items.append(f"و {extra} رکورد دیگر")
+        return "؛ ".join(translated_items)
+
+    bridge_invalid = re.fullmatch(
+        r"Could not use (\d+) bridge item\(s\)\. (.+?) Copy the complete bridge line from Tor's bridge source\. "
+        r"Fingerprints, when present, must be 40 hex characters\. A direct bridge without a transport label is accepted, "
+        r"and IPv6 endpoints are normalized automatically\. The last valid saved bridge list remains active until the input is fixed\.",
+        text,
+        re.DOTALL,
+    )
+    if bridge_invalid:
+        count, details = bridge_invalid.groups()
+        return (
+            f"استفاده از {count} رکورد پل ممکن نیست. {translate_bridge_details(details)}. "
+            "خط کامل پل را از منبع رسمی پل‌های Tor کپی کنید. اگر اثر انگشت وجود دارد، باید دقیقاً ۴۰ نویسهٔ هگزادسیمال باشد. "
+            "پل مستقیم بدون برچسب نوع انتقال هم پذیرفته می‌شود و نشانی‌های IPv6 به‌طور خودکار یکسان‌سازی می‌شوند. "
+            "تا زمان اصلاح ورودی، فهرست آخرین پل‌های معتبر ذخیره‌شده فعال می‌ماند."
+        )
+
+    if text.startswith("One or more bridge records are invalid. "):
+        details = text[len("One or more bridge records are invalid. "):]
+        return "یک یا چند رکورد پل معتبر نیستند. " + translate_bridge_details(details)
+    if text.startswith("Correct the invalid records before saving: "):
+        details = text[len("Correct the invalid records before saving: "):]
+        return "پیش از ذخیره، رکوردهای نامعتبر را اصلاح کنید: " + translate_bridge_details(details)
+
+    service_workers = re.fullmatch(r"Saved tor service workers: (\d+)\.", text)
+    if service_workers:
+        return f"تعداد پردازه‌های هم‌زمان سرویس‌های Tor روی {service_workers.group(1)} تنظیم شد."
+    if text.startswith("Could not save tor service workers: "):
+        return "ذخیرهٔ تعداد پردازه‌های هم‌زمان سرویس‌های Tor ممکن نشد: " + text[len("Could not save tor service workers: "):]
+    if text.startswith("Could not save backend selection strategy: "):
+        return "ذخیرهٔ راهبرد انتخاب موتور ممکن نشد: " + text[len("Could not save backend selection strategy: "):]
 
     # Bridge-editor validation messages include counts and must remain natural in Persian.
     if text.startswith("Detected ") and " bridge(s)." in text:
