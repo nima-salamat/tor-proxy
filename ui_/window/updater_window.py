@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from config import BUNDLE_DIR, CONFIG, TOR_BUNDLE_BASE_URL
 from ui_.window.dialogs import QMessageBox
+from ui_.window.i18n import set_localized_text
 from torproxy.bundle import BundleProgress
 from updater import (
     delete_bundle,
@@ -346,7 +347,7 @@ class UpdaterWindow(QWidget):
     def _copy_bundle_source_url(self) -> None:
         """Copy the official Tor release index without adding another page row."""
         QApplication.clipboard().setText(TOR_BUNDLE_BASE_URL)
-        self.lbl_status.setText("Copied the official Tor release index URL to the clipboard.")
+        set_localized_text(self.lbl_status, "Copied the official Tor release index URL to the clipboard.")
 
     def _parse_result(self, data, expected_type):
         try:
@@ -455,8 +456,8 @@ class UpdaterWindow(QWidget):
 
     def _update_install_state(self) -> None:
         if self._bundle_scan_in_progress and not self._verified_bundles_cache:
-            self.lbl_install_state.setText("CHECKING LOCAL BUNDLES")
-            self.lbl_default.setText(
+            set_localized_text(self.lbl_install_state, "CHECKING LOCAL BUNDLES")
+            set_localized_text(self.lbl_default, 
                 "Checking bundle metadata and archive digests; OpenPGP is "
                 + ("enabled." if CONFIG["verify_tor_signatures"] else "disabled in Settings.")
             )
@@ -471,16 +472,16 @@ class UpdaterWindow(QWidget):
                 if os.path.normcase(str(Path(path).resolve())) == target
             ), None)
         if active_path:
-            self.lbl_install_state.setText(
+            set_localized_text(self.lbl_install_state, 
                 "SIGNED DEFAULT" if self._bundle_signature_verified(active_path)
                 else self._bundle_trust_label(active_path) + " DEFAULT"
             )
         elif available:
-            self.lbl_install_state.setText("{} installed bundle(s)".format(len(available)))
+            set_localized_text(self.lbl_install_state, "{} installed bundle(s)".format(len(available)))
         elif self._bundle_scan_in_progress:
-            self.lbl_install_state.setText("CHECKING LOCAL BUNDLES")
+            set_localized_text(self.lbl_install_state, "CHECKING LOCAL BUNDLES")
         else:
-            self.lbl_install_state.setText("No compatible bundle installed")
+            set_localized_text(self.lbl_install_state, "No compatible bundle installed")
         if selected:
             method = self._bundle_verification_method(selected)
             trust = (
@@ -489,9 +490,9 @@ class UpdaterWindow(QWidget):
                 else "HTTPS only; publisher signature not checked" if method == "https_only"
                 else "signature not checked / external path"
             )
-            self.lbl_default.setText("Default: {} · {}".format(Path(selected).name, trust))
+            set_localized_text(self.lbl_default, "Default: {} · {}".format(Path(selected).name, trust))
         else:
-            self.lbl_default.setText("Default: not configured")
+            set_localized_text(self.lbl_default, "Default: not configured")
 
     def refresh_version(self) -> None:
         if self._bundle_scan_in_progress:
@@ -501,8 +502,8 @@ class UpdaterWindow(QWidget):
         self.btn_refresh_version.setEnabled(False)
         self.list_tor_versions.setEnabled(False)
         self.updates_list.setEnabled(False)
-        self.lbl_install_state.setText("CHECKING LOCAL BUNDLES")
-        self.lbl_default.setText("Checking installed bundle metadata and archive digests…")
+        set_localized_text(self.lbl_install_state, "CHECKING LOCAL BUNDLES")
+        set_localized_text(self.lbl_default, "Checking installed bundle metadata and archive digests…")
         self._bundle_scan_worker = Worker(get_own_bundles)
         self._bundle_scan_worker.signals.finished.connect(self._on_bundle_scan_finished)
         self._bundle_scan_worker.signals.error.connect(self._on_bundle_scan_failed)
@@ -557,8 +558,8 @@ class UpdaterWindow(QWidget):
         self.list_tor_versions.setEnabled(not self._busy)
         self.updates_list.setEnabled(not self._busy)
         if not self._verified_bundles_cache:
-            self.lbl_install_state.setText("Bundle inspection failed")
-            self.lbl_default.setText("Could not verify local bundle metadata. Rescan or inspect the application log.")
+            set_localized_text(self.lbl_install_state, "Bundle inspection failed")
+            set_localized_text(self.lbl_default, "Could not verify local bundle metadata. Rescan or inspect the application log.")
 
     def set_default_version(self) -> None:
         item = self.list_tor_versions.currentItem()
@@ -600,7 +601,7 @@ class UpdaterWindow(QWidget):
             if tor_runner is not None and not tor_runner.update_path(path):
                 raise ValueError("The selected bundle failed a fresh executable and integrity check.")
             CONFIG["tor_path"] = path
-            self.lbl_status.setText("Default bundle saved. Restart Tor if a process is already running.")
+            set_localized_text(self.lbl_status, "Default bundle saved. Restart Tor if a process is already running.")
             self.refresh_version()
         except (OSError, ValueError, KeyError) as exc:
             logger.exception("Could not select the default Tor bundle.")
@@ -629,7 +630,7 @@ class UpdaterWindow(QWidget):
                     tor_runner.update_path(None)
             delete_bundle(path)
             self.refresh_version()
-            self.lbl_status.setText("Bundle deleted.")
+            set_localized_text(self.lbl_status, "Bundle deleted.")
         except (OSError, ValueError) as exc:
             logger.exception("Could not delete Tor bundle.")
             QMessageBox.warning(self, "Could not delete bundle", str(exc))
@@ -681,8 +682,8 @@ class UpdaterWindow(QWidget):
         proxy_url, allow_direct = route
         self.cancel_event = Event()
         self._set_busy(True, cancellable=True)
-        self.lbl_status.setText("Importing local Tor bundle…")
-        self.lbl_progress_details.setText(trust_text)
+        set_localized_text(self.lbl_status, "Importing local Tor bundle…")
+        set_localized_text(self.lbl_progress_details, trust_text)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setFormat("Importing local archive…")
         self.worker = Worker(
@@ -718,8 +719,8 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
         self.progress_bar.setFormat("Imported")
-        self.lbl_status.setText(message)
-        self.lbl_progress_details.setText(
+        set_localized_text(self.lbl_status, message)
+        set_localized_text(self.lbl_progress_details, 
             "Detached signature matched the pinned Tor key."
             if "OpenPGP-verified" in message else
             "Local archive imported and safely extracted; publisher signature was not checked."
@@ -734,8 +735,8 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Import failed")
-        self.lbl_status.setText("The local bundle was not installed.")
-        self.lbl_progress_details.setText(str(error))
+        set_localized_text(self.lbl_status, "The local bundle was not installed.")
+        set_localized_text(self.lbl_progress_details, str(error))
         QMessageBox.warning(self, "Local Tor bundle import failed", str(error))
 
     def get_available_versions(self) -> None:
@@ -746,11 +747,11 @@ class UpdaterWindow(QWidget):
             return
         proxy_url, allow_direct = route
         self._set_busy(True)
-        self.lbl_discovery.setText("Contacting the official Tor distribution index…")
-        self.lbl_status.setText("Discovering release directories. Artifact checks happen only when a release is selected.")
+        set_localized_text(self.lbl_discovery, "Contacting the official Tor distribution index…")
+        set_localized_text(self.lbl_status, "Discovering release directories. Artifact checks happen only when a release is selected.")
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setFormat("Discovering releases…")
-        self.lbl_progress_details.setText("")
+        set_localized_text(self.lbl_progress_details, "")
         self.worker = Worker(get_tor_versions, proxy_url=proxy_url, allow_direct=allow_direct)
         self.worker.signals.finished.connect(self.set_tor_versions)
         self.worker.signals.error.connect(self._on_discovery_error)
@@ -775,7 +776,7 @@ class UpdaterWindow(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, version)
             item.setToolTip("Release directory found. Select to check a compatible Expert Bundle using the current Advanced signature-verification setting.")
             self.updates_list.addItem(item)
-        self.lbl_discovery.setText(
+        set_localized_text(self.lbl_discovery, 
             "{} recognized release directories found. Stable releases appear before alpha prereleases.".format(
                 len(valid_versions)
             )
@@ -785,7 +786,7 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Idle")
         self._set_busy(False)
-        self.lbl_status.setText("Choose a release to check compatible artifact availability and the selected trust method.")
+        set_localized_text(self.lbl_status, "Choose a release to check compatible artifact availability and the selected trust method.")
 
     def _on_discovery_error(self, error: str) -> None:
         # Keep installed bundles intact: discovery needs the network, local bundles do not.
@@ -793,8 +794,8 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Discovery failed")
-        self.lbl_discovery.setText("The official release list could not be retrieved.")
-        self.lbl_status.setText(
+        set_localized_text(self.lbl_discovery, "The official release list could not be retrieved.")
+        set_localized_text(self.lbl_status, 
             "Discovery failed. Installed bundles remain available; check the network route and retry."
         )
         QMessageBox.warning(self, "Tor release discovery failed", error)
@@ -811,11 +812,11 @@ class UpdaterWindow(QWidget):
         proxy_url, allow_direct = route
         verify_signature = bool(CONFIG["verify_tor_signatures"])
         self._set_busy(True)
-        self.lbl_status.setText(
+        set_localized_text(self.lbl_status, 
             "Checking for a compatible Expert Bundle"
             + (" and detached signature…" if verify_signature else "…")
         )
-        self.lbl_progress_details.setText("A release directory alone does not mean a compatible archive is available.")
+        set_localized_text(self.lbl_progress_details, "A release directory alone does not mean a compatible archive is available.")
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setFormat("Checking artifact…")
         self.worker = Worker(self._check_selected_release, version, verify_signature, proxy_url, allow_direct)
@@ -850,10 +851,10 @@ class UpdaterWindow(QWidget):
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(100)
             self.progress_bar.setFormat("Already installed")
-            self.lbl_status.setText(
+            set_localized_text(self.lbl_status, 
                 "Tor Expert Bundle {} is already installed on this device.".format(version)
             )
-            self.lbl_progress_details.setText(
+            set_localized_text(self.lbl_progress_details, 
                 "No download was started. Select the installed bundle on the right to make it the default."
             )
             return
@@ -862,7 +863,7 @@ class UpdaterWindow(QWidget):
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(0)
             self.progress_bar.setFormat("Unavailable")
-            self.lbl_status.setText(
+            set_localized_text(self.lbl_status, 
                 "{} has no compatible Expert Bundle{} for this OS/CPU.".format(
                     version, " with a listed detached signature" if verify_signature else ""
                 )
@@ -904,7 +905,7 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Ready")
         if reply != QMessageBox.StandardButton.Yes:
-            self.lbl_status.setText("Download cancelled before starting.")
+            set_localized_text(self.lbl_status, "Download cancelled before starting.")
             return
         self._start_download(bundle, version, verify_signature)
 
@@ -919,8 +920,8 @@ class UpdaterWindow(QWidget):
         self.cancel_event = Event()
         self._last_download = (bundle, version, verify_signature)
         self._set_busy(True, cancellable=True)
-        self.lbl_status.setText("Preparing Tor bundle download…")
-        self.lbl_progress_details.setText(
+        set_localized_text(self.lbl_status, "Preparing Tor bundle download…")
+        set_localized_text(self.lbl_progress_details, 
             "Publisher signature will be checked before extraction."
             if verify_signature else
             "OpenPGP is off: HTTPS transport and safe extraction are used, but publisher identity is not authenticated."
@@ -991,7 +992,7 @@ class UpdaterWindow(QWidget):
             "installation_complete": "Installation complete",
             "already_verified": "Existing archive verified",
         }
-        self.lbl_status.setText(labels.get(event.stage, event.message or event.stage.replace("_", " ").title()))
+        set_localized_text(self.lbl_status, labels.get(event.stage, event.message or event.stage.replace("_", " ").title()))
         self.lbl_status.setToolTip(event.message)
         if event.stage in {"checking_verification_runtime", "verifying_signature", "extracting_archive"}:
             self.btn_cancel.setEnabled(False)
@@ -1019,7 +1020,7 @@ class UpdaterWindow(QWidget):
             details.append("~{} remaining".format(self._format_duration(event.eta_seconds)))
         if event.message:
             details.append(event.message)
-        self.lbl_progress_details.setText(" · ".join(details))
+        set_localized_text(self.lbl_progress_details, " · ".join(details))
 
     @staticmethod
     def _format_bytes(value: float | int) -> str:
@@ -1043,8 +1044,8 @@ class UpdaterWindow(QWidget):
         if self.cancel_event is not None:
             self.cancel_event.set()
             self.btn_cancel.setEnabled(False)
-            self.lbl_status.setText("Cancellation requested; waiting for the current network read to return.")
-            self.lbl_progress_details.setText("The partial archive will not be installed or marked as verified.")
+            set_localized_text(self.lbl_status, "Cancellation requested; waiting for the current network read to return.")
+            set_localized_text(self.lbl_progress_details, "The partial archive will not be installed or marked as verified.")
 
     def _on_download_finished(self, message: str) -> None:
         self._set_busy(False)
@@ -1054,8 +1055,8 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
         self.progress_bar.setFormat("Complete")
-        self.lbl_status.setText(message)
-        self.lbl_progress_details.setText(
+        set_localized_text(self.lbl_status, message)
+        set_localized_text(self.lbl_progress_details, 
             "Detached OpenPGP signature checked against Tor's pinned key."
             if "OpenPGP-verified" in message else
             "Downloaded from the official HTTPS host and safely extracted; publisher signature was not checked."
@@ -1074,13 +1075,13 @@ class UpdaterWindow(QWidget):
         message = str(error)
         if "cancelled" in message.lower():
             self._operation_route = None
-            self.lbl_status.setText("Operation cancelled. Temporary download files were removed; no bundle was installed.")
-            self.lbl_progress_details.setText(message)
+            set_localized_text(self.lbl_status, "Operation cancelled. Temporary download files were removed; no bundle was installed.")
+            set_localized_text(self.lbl_progress_details, message)
             self.btn_retry.setVisible(self._last_download is not None)
             return
         self._operation_route = None
-        self.lbl_status.setText("Download or installation failed. The bundle was not reported as installed.")
-        self.lbl_progress_details.setText(message)
+        set_localized_text(self.lbl_status, "Download or installation failed. The bundle was not reported as installed.")
+        set_localized_text(self.lbl_progress_details, message)
         self.btn_retry.setVisible(self._last_download is not None)
         if "gnupg" in message.lower() and any(
             term in message.lower() for term in ("could not be found", "could not be started", "install gnu")
