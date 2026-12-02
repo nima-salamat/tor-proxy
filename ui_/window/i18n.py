@@ -904,7 +904,6 @@ _FA = {
     "All states": "همهٔ وضعیت‌ها",
     "Create Onion Service": "ساخت سرویس Onion",
     "No Onion Services yet. Create one to publish a local web application.": "هنوز هیچ سرویس Onion نساخته‌اید. برای انتشار برنامهٔ محلی خود، یک سرویس بسازید.",
-    "Developer Tor has its own process and settings, independent of Main Tor and Custom Tor. Closing the app window sends TorProxy to the system tray; Developer Tor keeps running in the background. Choose Exit TorProxy from the tray menu to stop it.": "Tor توسعه‌دهنده پردازه و تنظیمات مستقل خود را دارد و جدا از Tor اصلی و Tor سفارشی اجرا می‌شود. با بستن پنجرهٔ برنامه، TorProxy به سینی سیستم می‌رود و Tor توسعه‌دهنده در پس‌زمینه به کار ادامه می‌دهد. برای متوقف‌کردنش، از منوی سینی گزینهٔ «خروج از TorProxy» را انتخاب کنید.",
     "Publish a local development service through its own v3 Onion address. Only loopback targets are accepted; start your web server before enabling the service.": "سرویس محلی خود را با یک نشانی مستقل Onion نسخهٔ ۳ منتشر کنید. فقط نشانی‌های loopback پذیرفته می‌شوند؛ پیش از فعال‌کردن سرویس، وب‌سرور محلی را اجرا کنید.",
     "My local website": "وب‌سایت محلی من",
     "Optional additional mappings, one per line:\n443=8443  (same loopback host, local port 8443)\n8443=127.0.0.1:9443  or  [::1]:9443": "نگاشت‌های اضافی (اختیاری)، هر مورد در یک سطر:\n443=8443  (همان میزبان محلی، پورت 8443)\n8443=127.0.0.1:9443  یا  [::1]:9443",

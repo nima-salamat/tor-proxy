@@ -4843,19 +4843,18 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     assert "self.apply_theme(CONFIG[\"mode\"])" in settings_source
 
 
-def test_developer_tor_footer_is_right_aligned_in_persian():
+def test_developer_tor_has_no_permanent_explanatory_footer():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
 
-    assert "def refresh_localized_geometry(self) -> None:" in source
-    assert "self.status_label.setLayoutDirection(" in source
-    assert "Qt.LayoutDirection.RightToLeft" in source
-    assert "Qt.AlignmentFlag.AlignRight" in source
-    assert "self.refresh_localized_geometry()" in source
-    assert "Closing the app window sends TorProxy to the system tray" in source
-    assert "Developer Tor keeps running in the background" in source
-    assert "Exit TorProxy from the tray menu" in source
-    assert "Closing the window to the tray keeps it running" not in source
+    assert 'self.status_label = QLabel("", self)' in source
+    assert "self.status_label.hide()" in source
+    assert "def _set_status_message(self, message: str) -> None:" in source
+    assert "self.status_label.setVisible(bool(value))" in source
+    assert "Developer Tor has its own process and settings" not in source
+    assert "Developer Tor has its own process and settings" not in translations
+    assert "def refresh_localized_geometry(self) -> None:" not in source
 
 
 def test_system_tunnel_action_reserves_width_for_every_status_and_language():

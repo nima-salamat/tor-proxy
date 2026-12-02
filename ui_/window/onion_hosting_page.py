@@ -36,7 +36,6 @@ from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.window.qr_display import QrCodeButton
 from ui_.window.tor_log_dialog import TorLogDialog
-from ui_.window.i18n import get_language_manager
 
 logger = logging.getLogger(__name__)
 
@@ -906,16 +905,13 @@ class OnionHostingPage(QWidget):
         self.services_layout.addWidget(self.empty_label)
         self.services_layout.addStretch(1)
 
-        self.status_label = QLabel(
-            "Developer Tor has its own process and settings, independent of Main Tor and Custom Tor. "
-            "Closing the app window sends TorProxy to the system tray; Developer Tor keeps running "
-            "in the background. Choose Exit TorProxy from the tray menu to stop it.",
-            self,
-        )
+        # Operation feedback is hidden until an action produces a message.
+        # The permanent explanatory footer is intentionally removed.
+        self.status_label = QLabel("", self)
         self.status_label.setObjectName("onionMuted")
         self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
-        self.refresh_localized_geometry()
+        self.status_label.hide()
 
         self._apply_theme(CONFIG["mode"])
         self._timer = QTimer(self)
@@ -933,18 +929,11 @@ class OnionHostingPage(QWidget):
         self._timer.start()
         self.refresh_dashboard()
 
-    def refresh_localized_geometry(self) -> None:
-        """Keep the small Developer Tor footer readable in the selected language."""
-        manager = get_language_manager(QApplication.instance())
-        is_persian = bool(manager is not None and manager.language == "fa")
-        self.status_label.setLayoutDirection(
-            Qt.LayoutDirection.RightToLeft
-            if is_persian else Qt.LayoutDirection.LeftToRight
-        )
-        self.status_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            if is_persian else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        )
+    def _set_status_message(self, message: str) -> None:
+        """Show operation feedback only when there is something to report."""
+        value = str(message or "")
+        self.status_label.setText(value)
+        self.status_label.setVisible(bool(value))
 
     def hideEvent(self, event) -> None:
         self._timer.stop()
@@ -1142,7 +1131,7 @@ class OnionHostingPage(QWidget):
     @Slot(str, str)
     def _on_worker_error(self, key: str, error: str):
         self._release_worker(key)
-        self.status_label.setText(error)
+        self._set_status_message(error)
         logger.warning("Developer Tor operation '%s' failed: %s", key, error)
         self.refresh_dashboard()
         self._update_action_states()
@@ -1151,7 +1140,7 @@ class OnionHostingPage(QWidget):
     @Slot(str, str)
     def _on_worker_cancelled(self, key: str, detail: str):
         self._release_worker(key)
-        self.status_label.setText(detail or "Developer Tor operation cancelled.")
+        self._set_status_message(detail or "Developer Tor operation cancelled.")
         self.refresh_dashboard()
         self._update_action_states()
 
@@ -1171,34 +1160,34 @@ class OnionHostingPage(QWidget):
         self.runtime_progress.emit((state, progress, message))
 
     def start_runtime(self):
-        self.status_label.setText("Starting the independent Developer Tor process…")
+        self._set_status_message("Starting the independent Developer Tor process…")
         self._run(
             "runtime",
             self._manager().start_runtime,
             self._runtime_callback,
-            finished=lambda _result: self.status_label.setText("Developer Tor is ready."),
+            finished=lambda _result: self._set_status_message("Developer Tor is ready."),
         )
 
     def stop_runtime(self):
         snapshot = self._manager().runtime_snapshot()
         if snapshot["state"] == "stopped":
             return
-        self.status_label.setText("Stopping Onion Services and Developer Tor…")
+        self._set_status_message("Stopping Onion Services and Developer Tor…")
         self._run(
             "runtime",
             self._manager().stop_runtime,
-            finished=lambda _result: self.status_label.setText("Developer Tor has stopped."),
+            finished=lambda _result: self._set_status_message("Developer Tor has stopped."),
         )
 
     def restart_runtime(self):
         manager = self._manager()
-        self.status_label.setText("Restarting Developer Tor…")
+        self._set_status_message("Restarting Developer Tor…")
         def restart():
             manager.stop_runtime()
             manager.start_runtime(self._runtime_callback)
         self._run(
             "runtime", restart,
-            finished=lambda _result: self.status_label.setText("Developer Tor restarted."),
+            finished=lambda _result: self._set_status_message("Developer Tor restarted."),
         )
 
     def _update_action_states(self):
@@ -1224,9 +1213,9 @@ class OnionHostingPage(QWidget):
             manager.save_settings(dialog.values())
             state = manager.runtime_snapshot()["state"]
             if state == "stopped":
-                self.status_label.setText("Developer Tor settings saved. They will apply on the next start.")
+                self._set_status_message("Developer Tor settings saved. They will apply on the next start.")
             else:
-                self.status_label.setText("Developer Tor settings saved. Restart the runtime to apply them.")
+                self._set_status_message("Developer Tor settings saved. Restart the runtime to apply them.")
                 QMessageBox.information(
                     self,
                     "Settings saved",
@@ -1243,7 +1232,7 @@ class OnionHostingPage(QWidget):
         values = dialog.values()
         try:
             service_id = self._manager().create_service(**values)
-            self.status_label.setText("Onion Service profile saved.")
+            self._set_status_message("Onion Service profile saved.")
             self.refresh_dashboard()
             if values.get("auto_start") and self._manager().runtime_snapshot()["state"] == "ready":
                 self._run(f"service:{service_id}", self._manager().start_service, service_id)
@@ -1259,7 +1248,7 @@ class OnionHostingPage(QWidget):
             return
         try:
             self._manager().update_service(service["id"], **dialog.values())
-            self.status_label.setText("Onion Service settings saved.")
+            self._set_status_message("Onion Service settings saved.")
             self.refresh_dashboard()
         except Exception as exc:
             QMessageBox.warning(self, "Could not update Onion Service", str(exc))
@@ -1272,7 +1261,7 @@ class OnionHostingPage(QWidget):
                 "Start Developer Tor and wait for bootstrap to reach 100% before starting an Onion Service.",
             )
             return
-        self.status_label.setText("Checking the local web server and creating the Onion Service…")
+        self._set_status_message("Checking the local web server and creating the Onion Service…")
         self._run(f"service:{service_id}", manager.start_service, service_id)
 
     def stop_service(self, service_id: str):
@@ -1316,15 +1305,15 @@ class OnionHostingPage(QWidget):
                     " Export/share a fresh client authorization line."
                     if service.get("access_mode") == "private" else ""
                 )
-                self.status_label.setText(
+                self._set_status_message(
                     f"New Onion address created: {address}. Share the new address with visitors.{extra}"
                 )
             else:
-                self.status_label.setText(
+                self._set_status_message(
                     "The old identity was removed. Start the service to create its new Onion address."
                 )
 
-        self.status_label.setText("Rotating the Onion Service identity…")
+        self._set_status_message("Rotating the Onion Service identity…")
         self._run(f"service:{service_id}", rotate_and_restart, finished=completed)
 
     def open_service_activity(self, service: dict):
@@ -1346,13 +1335,13 @@ class OnionHostingPage(QWidget):
         if not address:
             return
         QApplication.clipboard().setText("http://" + address)
-        self.status_label.setText("Onion URL copied.")
+        self._set_status_message("Onion URL copied.")
 
     def copy_client_auth(self, service_id: str):
         try:
             value = self._manager().client_auth_private_file(service_id)
             QApplication.clipboard().setText(value)
-            self.status_label.setText(
+            self._set_status_message(
                 "Private client authorization key copied. Treat it like a password and share it only with the intended visitor."
             )
         except Exception as exc:

@@ -216,7 +216,6 @@ def test_custom_tor_and_developer_tor_tooltips_have_persian_translations():
         "Rotate the identity. A running service is stopped and republished with a short interruption.": "هویت سرویس را عوض می‌کند. سرویس در حال اجرا برای مدت کوتاهی متوقف و سپس با نشانی تازه منتشر می‌شود.",
         "Switch between dark and light themes": "تغییر بین تم روشن و تیره",
         "Check GitHub for the latest stable sing-box release.": "بررسی GitHub برای یافتن جدیدترین نسخهٔ پایدار sing-box",
-        "Developer Tor has its own process and settings, independent of Main Tor and Custom Tor. Closing the app window sends TorProxy to the system tray; Developer Tor keeps running in the background. Choose Exit TorProxy from the tray menu to stop it.": "Tor توسعه‌دهنده پردازه و تنظیمات مستقل خود را دارد و جدا از Tor اصلی و Tor سفارشی اجرا می‌شود. با بستن پنجرهٔ برنامه، TorProxy به سینی سیستم می‌رود و Tor توسعه‌دهنده در پس‌زمینه به کار ادامه می‌دهد. برای متوقف‌کردنش، از منوی سینی گزینهٔ «خروج از TorProxy» را انتخاب کنید.",
     }
     for source, expected in pairs.items():
         assert translate_text(source, "fa") == expected
