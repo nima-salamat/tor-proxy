@@ -548,3 +548,127 @@ def test_qr_display_and_live_bridge_camera_scanner_are_localized():
     assert translate_text(
         "MSMF · Live preview. Center the QR code in the frame.", "fa"
     ) == "MSMF · پیش‌نمایش زنده. کد QR را در مرکز کادر قرار دهید."
+
+
+def test_missing_settings_descriptions_and_long_security_copy_are_translated():
+    from ui_.window.i18n import translate_text
+
+    bridge_cleanup = translate_text(
+        "OFF by default. When enabled, TorProxy checks multiple bridges independently before connecting, "
+        "and may run one fresh check if the real Tor bootstrap times out. Startup can take longer. "
+        "Only explicit per-bridge dial failures are eligible for removal, and only if at least one other "
+        "bridge completes Tor bootstrap. Unsupported Lyrebird/TLS options, generic SOCKS errors, DNS-leak "
+        "warnings, missing relay descriptors, and inconclusive results preserve the list. If every check "
+        "fails or is uncertain, nothing is deleted and the list remains intact.",
+        "fa",
+    )
+    assert bridge_cleanup.startswith("این قابلیت به‌طور پیش‌فرض خاموش است.")
+    assert "هر پل را جداگانه بررسی می‌کند" in bridge_cleanup
+    assert "هیچ پلی حذف نمی‌شود" in bridge_cleanup
+    assert "OFF by default" not in bridge_cleanup
+
+    http_description = translate_text(
+        "When enabled, TorProxy starts an HTTP proxy with the primary Tor session. It is loopback-only "
+        "unless LAN access is explicitly enabled below. HTTPS and raw TCP applications use HTTP CONNECT; "
+        "the listener is not a direct Internet proxy.",
+        "fa",
+    )
+    assert http_description.startswith("با فعال‌بودن این گزینه، TorProxy")
+    assert "HTTP CONNECT" in http_description
+    assert "پراکسی مستقیم اینترنت نیست" in http_description
+
+    assert translate_text(
+        "Allow HTTP proxy connections from the local network (0.0.0.0)", "fa"
+    ) == "اجازهٔ اتصال دستگاه‌های شبکهٔ محلی به پراکسی HTTP (0.0.0.0)"
+    assert translate_text(
+        "Security: this proxy has no username/password authentication. When enabled, any reachable "
+        "device may send traffic through your Tor connection. Do not expose it to the public Internet.",
+        "fa",
+    ).endswith("آن را در معرض اینترنت عمومی قرار ندهید.")
+
+    listener_ports = translate_text(
+        "TorProxy automatically selects and remembers distinct loopback ports. The displayed values are "
+        "reused on later launches. Use Fixed only when you want to pin a listener to a manual port; a busy "
+        "fixed port is reported instead of silently changed. Port changes are applied on the next connection.",
+        "fa",
+    )
+    assert "پورت‌های محلیِ متمایز" in listener_ports
+    assert "از اتصال بعدی اعمال خواهد شد" in listener_ports
+    assert "Port changes" not in listener_ports
+
+
+def test_main_socks_and_openpgp_settings_copy_are_translated():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text(
+        "This stable port belongs to TorProxy's failover gateway, not to a Tor process. Each Main Tor "
+        "worker has its own randomly allocated private SOCKS port. LAN mode binds the gateway to 0.0.0.0 "
+        "and requires SOCKS5 username/password authentication for non-local clients.",
+        "fa",
+    ).startswith("این پورت ثابت متعلق به درگاه جایگزین TorProxy است")
+    assert translate_text(
+        "Allow Main SOCKS connections from the local network (0.0.0.0)", "fa"
+    ) == "اجازهٔ اتصال دستگاه‌های شبکهٔ محلی به درگاه SOCKS اصلی (0.0.0.0)"
+    assert translate_text(
+        "Verify Tor bundle signatures with OpenPGP (GnuPG)", "fa"
+    ) == "بررسی امضای بسته‌های Tor با OpenPGP (GnuPG)"
+
+    signature_details = (
+        "OFF (default): TorProxy downloads from the official HTTPS host and safely extracts the archive, "
+        "but does not authenticate the publisher's cryptographic signature.\n\n"
+        "ON: TorProxy requires the matching detached .asc signature and checks it against Tor's pinned "
+        "signing key. A working GnuPG installation is required; missing or invalid signatures stop "
+        "installation.\n\n"
+        "The same preference applies to manually imported bundles when a matching .asc file is available."
+    )
+    localized = translate_text(signature_details, "fa")
+    assert localized.startswith("خاموش (پیش‌فرض)")
+    assert "روشن:" in localized
+    assert "نصب GnuPG" in localized
+    assert "OFF (default)" not in localized
+    assert "ON:" not in localized
+
+
+def test_system_tunnel_recovery_copy_and_dynamic_main_socks_status_are_fa():
+    from ui_.window.i18n import translate_text
+
+    recovery = translate_text(
+        "Check for a sing-box process or TUN session left behind by an interrupted TorProxy run. "
+        "Cleanup is limited to a process whose saved PID, executable, start time and config identity match. "
+        "An untracked adapter or unknown process is never terminated or removed automatically.",
+        "fa",
+    )
+    assert recovery.startswith("وجود پردازهٔ sing-box یا نشست TUN")
+    assert "هرگز به‌صورت خودکار متوقف یا حذف نمی‌شود" in recovery
+    assert translate_text("No cleanup has been requested.", "fa") == (
+        "هنوز درخواستی برای پاک‌سازی ثبت نشده است."
+    )
+    assert translate_text("Check / clean up", "fa") == "بررسی و پاک‌سازی"
+
+    assert translate_text(
+        "Not connected · next Main Tor start will bind 127.0.0.1:9155.", "fa"
+    ) == (
+        "هنوز اتصال برقرار نیست؛ با راه‌اندازی بعدی Tor اصلی، درگاه 127.0.0.1:9155 فعال می‌شود."
+    )
+    assert translate_text(
+        "Enabled · the listener starts automatically when you connect to Tor.", "fa"
+    ) == "فعال است؛ با اتصال به Tor، شنونده به‌طور خودکار راه‌اندازی می‌شود."
+
+
+def test_theme_is_consistently_called_tem_in_persian():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Color theme": "تم",
+        "Always use the light theme": "همیشه از تم روشن استفاده شود",
+        "Always use the dark theme": "همیشه از تم تیره استفاده شود",
+        "Follow your operating system appearance, or choose a fixed light or dark theme.": (
+            "از ظاهر سیستم‌عامل پیروی کنید یا تم روشن یا تیرهٔ دلخواه را انتخاب کنید."
+        ),
+        "Theme preference": "تنظیم تم",
+        "Toggle light/dark appearance": "تغییر تم روشن/تیره",
+    }
+    for source, expected in pairs.items():
+        translated = translate_text(source, "fa")
+        assert translated == expected
+        assert "پوسته" not in translated
