@@ -224,7 +224,7 @@ _FA = {
     "Hide window": "پنهان‌کردن پنجره",
     "SYSTEM PROXY": "پراکسی سیستم",
     "Blocked Hosts": "میزبان‌های مسدودشده",
-    "Excluded Hosts": "میزبان‌های مستثناشده",
+    "Excluded Hosts": "میزبان‌های با اتصال مستقیم",
     "Manage Tor bundles and the system tunnel": "مدیریت بسته‌های Tor و تونل سیستم",
     "UPDATES": "نسخه‌ها",
     "Download and manage Tor Expert Bundles": "دریافت و مدیریت بسته‌های تخصصی Tor",
@@ -561,11 +561,11 @@ _FA = {
     "Enter a hostname first.": "ابتدا نام میزبان را وارد کنید.",
     "Invalid host rule": "قانون میزبان معتبر نیست",
     "Rules for destinations that should bypass the TorProxy routing policy.": "قوانین مربوط به مقصدهایی که باید مستقیماً و خارج از مسیر تورپراکسی متصل شوند.",
-    "Search excluded hosts…": "جست‌وجوی میزبان‌های مستثناشده…",
-    "No excluded hosts yet. Add a hostname below to create your first rule.": "هنوز میزبانی از مسیر Tor مستثنا نشده است. برای افزودن اولین قانون، نام میزبان را در پایین وارد کنید.",
+    "Search excluded hosts…": "جست‌وجوی میزبان‌های با اتصال مستقیم…",
+    "No excluded hosts yet. Add a hostname below to create your first rule.": "هنوز میزبانی برای اتصال مستقیم تعریف نشده است. برای افزودن اولین میزبان، نام آن را وارد کنید.",
     "Add an exclusion": "افزودن استثنا",
     "Direct bypass (outside Tor). Patterns: *.ir, *.x.com, *-api.example.com; =host is exact.": "عبور مستقیم (خارج از Tor). الگوها: ‎*.ir، ‎*.x.com، ‎*-api.example.com؛ ‎=host فقط میزبان دقیق است.",
-    "Excluded rules connect directly outside Tor. host.com: host and subdomains; =host.com: exact; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "میزبان‌های مستثناشده مستقیماً و خارج از Tor متصل می‌شوند. host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط همین میزبان؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش از نام دامنه.",
+    "Excluded rules connect directly outside Tor. host.com: host and subdomains; =host.com: exact; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "میزبان‌های این فهرست مستقیماً و خارج از Tor متصل می‌شوند. host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط همین میزبان؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش از نام دامنه.",
     "Onion URL copied.": "نشانی Onion کپی شد.",
     "Direct mode does not configure Bridge records.": "حالت مستقیم، رکوردهای Bridge را پیکربندی نمی‌کند.",
     "Bridge list required": "فهرست پل الزامی است",
@@ -710,7 +710,7 @@ _FA = {
     "Configure Tor and application behavior": "پیکربندی رفتار Tor و برنامه",
     "Block Host": "مسدودسازی میزبان",
     "Manage blocked host rules": "مدیریت قوانین میزبان‌های مسدودشده",
-    "Exclude Host": "مستثناکردن میزبان",
+    "Exclude Host": "اتصال مستقیم میزبان",
     "Manage bypass rules": "مدیریت قوانین عبور مستقیم",
     "Browse Tor releases and local bundles": "مشاهدهٔ نسخه‌های Tor و بسته‌های محلی",
     "Open this reference page": "بازکردن این صفحهٔ راهنما",
@@ -1791,10 +1791,14 @@ class LanguageManager(QObject):
             # only that widget immediately before it is painted; no polling
             # timer or repeated full-window traversal is required.
             if isinstance(watched, (
-                QLabel, QAbstractButton, QGroupBox, QLineEdit,
-                QTextEdit, QPlainTextEdit, QProgressBar,
+                QLabel, QAbstractButton, QGroupBox, QLineEdit, QComboBox,
+                QAbstractSpinBox, QTextEdit, QPlainTextEdit, QProgressBar,
             )):
                 self._translate_object(watched)
+            elif isinstance(watched, QWidget) and self._read(watched, "toolTip"):
+                # Frames and other non-text widgets can also own actionable
+                # tooltips; reconcile these when a runtime tooltip is repainted.
+                self._translate_property(watched, "toolTip", "setToolTip")
         return False
 
 

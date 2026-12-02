@@ -230,3 +230,24 @@ def test_excluded_hosts_use_common_direct_connection_wording():
     assert "مستثنا" not in translate_text(
         "No excluded hosts yet. Add a hostname below to create your first rule.", "fa"
     )
+
+
+def test_runtime_tooltips_are_reconciled_for_combo_spin_and_non_text_widgets():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    assert "QAbstractSpinBox, QTextEdit, QPlainTextEdit, QProgressBar," in source
+    assert 'self._translate_property(watched, "toolTip", "setToolTip")' in source
+    assert 'self._read(watched, "toolTip")' in source
+
+
+def test_direct_connect_wording_has_no_obsolete_exclusion_term():
+    from ui_.window.i18n import translate_text
+
+    for source in (
+        "Exclude Host",
+        "Excluded Hosts",
+        "Search excluded hosts…",
+        "No excluded hosts yet. Add a hostname below to create your first rule.",
+    ):
+        assert "مستثنا" not in translate_text(source, "fa")
