@@ -1327,7 +1327,7 @@ class ProxyWindow(QWidget):
         success = "#45c98b" if dark else "#16834f"
         set_localized_text(button, "Copied")
         button.setIcon(qta.icon("fa6s.check", color=success))
-        set_localized_tooltip(button, 
+        set_localized_tooltip(button, f"{copied_item.capitalize()} copied to the clipboard")
         timer = controls.get("copy_timer")
         if timer is not None:
             timer.start(1100)
