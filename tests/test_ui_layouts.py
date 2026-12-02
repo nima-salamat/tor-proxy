@@ -870,6 +870,27 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     assert "QTimer.singleShot(0, refresh_localized_geometry)" in ui_source
 
 
+
+def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt_direction_changes():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert "QEvent.Type.LayoutDirectionChange" in source
+    assert "QEvent.Type.ParentChange" in source
+    assert "def _schedule_direction_refresh(self):" in source
+    assert "def showEvent(self, event):" in source
+    assert "self._lock_layout_directions(row.layout())" in source
+    assert (
+        "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
+        in source
+    )
+    assert (
+        "QFrame#shortcutsRow:hover QWidget#shortcutsRowContent,"
+        in source
+    )
+    assert "background: transparent; border: none;" in source
+
+
 def test_application_message_prompts_use_the_shared_custom_dialog():
     repository = Path(__file__).resolve().parents[1]
     paths = (

@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 
 import qtawesome as qta
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import (
     QBoxLayout,
     QFrame,
@@ -36,6 +36,7 @@ class ShortcutsWindow(QWidget):
         self._global_shortcut_row = None
         self._global_shortcut_key_layout = None
         self._global_shortcut_key_caps = []
+        self._direction_refresh_pending = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 24, 28, 22)
@@ -132,7 +133,35 @@ class ShortcutsWindow(QWidget):
         root.addWidget(self.footer_label)
 
         self.apply_theme(CONFIG["mode"])
+        self._install_layout_direction_guards()
         self.refresh_localized_geometry()
+
+    def _install_layout_direction_guards(self):
+        """Watch for parent/application RTL propagation and restore this page's LTR layout."""
+        for widget in [self, *self.findChildren(QWidget)]:
+            widget.installEventFilter(self)
+
+    def _schedule_direction_refresh(self):
+        if self._direction_refresh_pending:
+            return
+        self._direction_refresh_pending = True
+        QTimer.singleShot(0, self._finish_direction_refresh)
+
+    def _finish_direction_refresh(self):
+        self._direction_refresh_pending = False
+        self.refresh_localized_geometry()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (
+            QEvent.Type.LayoutDirectionChange,
+            QEvent.Type.ParentChange,
+        ):
+            self._schedule_direction_refresh()
+        return super().eventFilter(watched, event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_direction_refresh()
 
     @staticmethod
     def _lock_layout_directions(layout):
@@ -169,6 +198,15 @@ class ShortcutsWindow(QWidget):
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             self._lock_layout_directions(row.layout())
 
+        root_layout = self.layout()
+        if root_layout is not None:
+            root_layout.invalidate()
+            root_layout.activate()
+        for row, _key_caps in self._shortcut_rows:
+            row_layout = row.layout()
+            if row_layout is not None:
+                row_layout.invalidate()
+                row_layout.activate()
         self.updateGeometry()
 
     def _add_category(self, heading, entries):
@@ -365,6 +403,11 @@ class ShortcutsWindow(QWidget):
             QLabel#shortcutsCategory {{ color: {accent}; background: transparent; font-size: 10px; font-weight: 850; padding: 14px 8px 4px; }}
             QFrame#shortcutsRow {{ background: transparent; border: none; border-bottom: 1px solid {border}; border-radius: 6px; }}
             QFrame#shortcutsRow:hover {{ background: {hover}; }}
+            QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,
+            QFrame#shortcutsRow:hover QWidget#shortcutsRowContent,
+            QFrame#shortcutsRow:hover QWidget#shortcutsRowActions {{
+                background: transparent; border: none;
+            }}
             QLabel#shortcutsRowIcon, QFrame#shortcutsRow:hover QLabel#shortcutsRowIcon {{ background: transparent; border: none; }}
             QLabel#shortcutsRowTitle {{ color: {text}; background: transparent; font-size: 12px; font-weight: 700; }}
             QLabel#shortcutsRowDescription {{ color: {muted}; background: transparent; font-size: 10px; }}
