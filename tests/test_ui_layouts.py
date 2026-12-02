@@ -2490,6 +2490,13 @@ def test_native_resize_hit_width_remains_eight_logical_pixels_across_dpi_scales(
         ) is None
 
 
+def test_theme_changes_use_the_unified_window_frame_policy():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    assert "self._apply_window_frame_border(force_native=True)" in source
+    assert "self._apply_native_window_corners(border)" not in source
+
+
 def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")

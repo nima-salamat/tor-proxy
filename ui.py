@@ -2841,7 +2841,9 @@ class Window(QMainWindow):
         if hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
             self.proxyWidget._apply_home_theme()
         if IS_WINDOWS and self.isVisible():
-            self._apply_native_window_corners(border)
+            # Theme changes must use the same snap/rounding policy as the frame
+            # overlay, not the retired border-color-only DWM call.
+            self._apply_window_frame_border(force_native=True)
 
     def _open_event_log(self):
         self._show_home()
