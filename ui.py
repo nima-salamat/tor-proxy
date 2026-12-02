@@ -514,6 +514,8 @@ class WindowFrameOverlay(QWidget):
         self._border_color = QColor("#66768b")
         self._corner_radius = 8.0
         self.setObjectName("windowFrameOverlay")
+        # Override application-wide widget surfaces so the overlay stays transparent.
+        self.setStyleSheet("background: transparent; border: none;")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
