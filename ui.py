@@ -1886,30 +1886,33 @@ class Window(QMainWindow):
             # an independent Snap signal (with a smaller tolerance).
             try:
                 get_window_attribute = self._native_dwm_get_window_attribute
-                visible_rect = wintypes.RECT()
-                result = (
-                    get_window_attribute(
-                    ctypes.c_void_p(hwnd),
-                    _DWMWA_EXTENDED_FRAME_BOUNDS,
-                    ctypes.byref(visible_rect),
-                    ctypes.sizeof(visible_rect),
+                if get_window_attribute is not None:
+                    visible_rect = wintypes.RECT()
+                    result = get_window_attribute(
+                        ctypes.c_void_p(hwnd),
+                        _DWMWA_EXTENDED_FRAME_BOUNDS,
+                        ctypes.byref(visible_rect),
+                        ctypes.sizeof(visible_rect),
                     )
-                    if get_window_attribute is not None
-                    else -1
-                )
-                if result == 0:
-                    visible_tolerance = max(4, round(6 * max(
-                        1.0, float(getattr(self, "_native_dpi_scale", 1.0))
-                    )))
-                    if abs(visible_rect.left - work.left) <= visible_tolerance:
-                        edges.add("left")
-                    if abs(visible_rect.right - work.right) <= visible_tolerance:
-                        edges.add("right")
-                    if abs(visible_rect.top - work.top) <= visible_tolerance:
-                        edges.add("top")
-                    if abs(visible_rect.bottom - work.bottom) <= visible_tolerance:
-                        edges.add("bottom")
-            except (AttributeError, OSError, TypeError, ValueError):
+                    if result == 0:
+                        visible_tolerance = max(
+                            4,
+                            round(
+                                6 * max(
+                                    1.0,
+                                    float(getattr(self, "_native_dpi_scale", 1.0)),
+                                )
+                            ),
+                        )
+                        if abs(visible_rect.left - work.left) <= visible_tolerance:
+                            edges.add("left")
+                        if abs(visible_rect.right - work.right) <= visible_tolerance:
+                            edges.add("right")
+                        if abs(visible_rect.top - work.top) <= visible_tolerance:
+                            edges.add("top")
+                        if abs(visible_rect.bottom - work.bottom) <= visible_tolerance:
+                            edges.add("bottom")
+            except (AttributeError, OSError, TypeError, ValueError, OverflowError):
                 logger.debug("Could not read the DWM visible frame bounds.", exc_info=True)
 
             return edges
