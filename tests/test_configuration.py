@@ -11,7 +11,7 @@ def test_missing_configuration_creates_defaults_atomically(tmp_path):
     store = ConfigStore(path)
     config = store.load()
     assert config.proxy_host == "127.0.0.1"
-    assert config.system_proxy_auto is True
+    assert config.system_proxy_auto is False
     assert store.load() == config
     assert json.loads(path.read_text())["schema_version"] == 1
 
@@ -450,6 +450,8 @@ def test_schema_four_preserves_an_explicit_manual_system_proxy_preference(tmp_pa
 
 
 def test_system_proxy_automatic_preference_requires_a_boolean():
+    assert DEFAULT_DATA["system_proxy_auto"] is True
+
     for value in (True, False):
         data = dict(DEFAULT_DATA)
         data["system_proxy_auto"] = value
