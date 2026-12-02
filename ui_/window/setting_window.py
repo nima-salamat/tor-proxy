@@ -48,6 +48,7 @@ from ui_.worker.worker import Worker
 from ui_.window.qrcode_widget import QrCodeFloatingWindow
 from ui_.window.theme import resolve_system_theme
 from ui_.window.i18n import set_application_language
+from ui_.window.i18n import set_localized_text
 from ui_.emojis import WRONG, CORRECT
 
 class _BridgeTextEdit(QTextEdit):
@@ -806,7 +807,7 @@ class SettingWindow(QWidget):
 
         records = tuple(records)
         self._bridge_status_labels = {}
-        self.bridge_count_label.setText(f"{len(records)} bridge{'s' if len(records) != 1 else ''}")
+        set_localized_text(self.bridge_count_label, f"{len(records)} bridge{'s' if len(records) != 1 else ''}")
         if not records:
             empty = QLabel(
                 "No bridge addresses saved yet. Paste one or more complete bridge records above.",
@@ -922,7 +923,7 @@ class SettingWindow(QWidget):
                 else:
                     message = "Tor is ready · active bridge not yet identified"
                     state = "waiting"
-            label.setText(message)
+            set_localized_text(label, message)
             label.setProperty("usageState", state)
             label.style().unpolish(label)
             label.style().polish(label)
@@ -930,13 +931,13 @@ class SettingWindow(QWidget):
     def copy_bridge_record(self, record):
         QApplication.clipboard().setText(str(record))
         if hasattr(self, "bridge_status_label"):
-            self.bridge_status_label.setText("Copied one complete bridge record to the clipboard.")
+            set_localized_text(self.bridge_status_label, "Copied one complete bridge record to the clipboard.")
 
     def remove_bridge_record(self, record):
         current_text = self.inp_bridges.toPlainText()
         parsed = parse_bridge_text(current_text)
         if parsed.invalid_records:
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 "Fix the incomplete or unsupported text above before removing saved bridge cards. "
                 "Your last valid saved list is still preserved."
             )
@@ -947,7 +948,7 @@ class SettingWindow(QWidget):
         except ValueError:
             return
         self.inp_bridges.setPlainText("\n".join(remaining))
-        self.bridge_status_label.setText(
+        set_localized_text(self.bridge_status_label, 
             f"Removed one bridge. {len(remaining)} bridge{'s' if len(remaining) != 1 else ''} remain."
         )
 
@@ -1176,7 +1177,7 @@ class SettingWindow(QWidget):
                 editor.blockSignals(previous)
             status = self._listener_port_status_labels.get(port)
             if status is not None:
-                status.setText("AUTO")
+                set_localized_text(status, "AUTO")
 
     def _load_tor_socks_credentials(self) -> None:
         self._socks_credentials_load_error = ""
@@ -1209,7 +1210,7 @@ class SettingWindow(QWidget):
             status = "Saved credentials could not be loaded; remote access is blocked. " + self._socks_credentials_load_error
         if detail:
             status = str(detail)
-        self.lbl_tor_socks_status.setText(status)
+        set_localized_text(self.lbl_tor_socks_status, status)
         self.socks_credentials_row.setVisible(enabled)
         self.lbl_tor_socks_security.setVisible(enabled)
 
@@ -1303,7 +1304,7 @@ class SettingWindow(QWidget):
             status = "Enabled · HTTP listener is not running; check the Event Log."
         else:
             status = "Enabled · the listener starts automatically when you connect to Tor."
-        self.lbl_http_proxy_status.setText(status)
+        set_localized_text(self.lbl_http_proxy_status, status)
         busy = self._http_proxy_toggle_pending or self._http_proxy_test_busy
         self.btn_test_http_connect.setEnabled(bool(enabled and listener_ready and tor_ready and not busy))
 
@@ -1364,7 +1365,7 @@ class SettingWindow(QWidget):
         self._http_proxy_toggle_pending = True
         self.chk_http_proxy_enabled.setEnabled(False)
         self.btn_test_http_connect.setEnabled(False)
-        self.lbl_http_proxy_status.setText(
+        set_localized_text(self.lbl_http_proxy_status, 
             "Starting the local HTTP listener…" if enabled else "Stopping the local HTTP listener…"
         )
         worker = Worker(runner.set_http_enabled, enabled)
@@ -1379,7 +1380,7 @@ class SettingWindow(QWidget):
         self.chk_http_proxy_enabled.setEnabled(True)
         self._refresh_http_proxy_status()
         if result:
-            self.lbl_http_proxy_status.setText(str(result))
+            set_localized_text(self.lbl_http_proxy_status, str(result))
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         refresh = getattr(proxy_widget, "refresh_home_endpoint_display", None)
         if callable(refresh):
@@ -1398,7 +1399,7 @@ class SettingWindow(QWidget):
         self.chk_http_proxy_enabled.blockSignals(False)
         self.chk_http_proxy_enabled.setEnabled(True)
         detail = str(error or "Unknown HTTP proxy listener error.")
-        self.lbl_http_proxy_status.setText("HTTP listener change failed · " + detail)
+        set_localized_text(self.lbl_http_proxy_status, "HTTP listener change failed · " + detail)
         logger.warning("Could not apply HTTP proxy preference: %s", detail)
         QMessageBox.warning(self, "HTTP proxy", detail)
         self._refresh_http_proxy_status()
@@ -1445,7 +1446,7 @@ class SettingWindow(QWidget):
             self._refresh_http_proxy_status()
             return
         if result:
-            self.lbl_http_proxy_status.setText(str(result))
+            set_localized_text(self.lbl_http_proxy_status, str(result))
         self._refresh_http_proxy_status()
         refresh = getattr(proxy_widget, "refresh_home_endpoint_display", None)
         if callable(refresh):
@@ -1462,12 +1463,12 @@ class SettingWindow(QWidget):
             or not bool(getattr(runner, "is_running", False))
             or not bool(getattr(proxy_widget, "connected", False))
         ):
-            self.lbl_http_proxy_status.setText("Connect to Tor and start the HTTP proxy before running this test.")
+            set_localized_text(self.lbl_http_proxy_status, "Connect to Tor and start the HTTP proxy before running this test.")
             self._refresh_http_proxy_status()
             return
 
         self._http_proxy_test_busy = True
-        self.btn_test_http_connect.setText("Testing…")
+        set_localized_text(self.btn_test_http_connect, "Testing…")
         self._refresh_http_proxy_status()
         self.btn_test_http_connect.setEnabled(False)
         proxy_url = f"http://127.0.0.1:{int(runner.port)}"
@@ -1480,7 +1481,7 @@ class SettingWindow(QWidget):
     def _finish_http_connect_test(self) -> None:
         self._http_proxy_test_busy = False
         self._http_proxy_test_worker = None
-        self.btn_test_http_connect.setText("Test HTTP CONNECT")
+        set_localized_text(self.btn_test_http_connect, "Test HTTP CONNECT")
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         runner = getattr(proxy_widget, "proxy", None)
         ready = bool(
@@ -1494,14 +1495,14 @@ class SettingWindow(QWidget):
     def _on_http_connect_test_finished(self, result: str) -> None:
         value = str(result or "").strip()
         if value and value.casefold() != "none":
-            self.lbl_http_proxy_status.setText("Verified · HTTP CONNECT reached an external HTTPS endpoint through Tor.")
+            set_localized_text(self.lbl_http_proxy_status, "Verified · HTTP CONNECT reached an external HTTPS endpoint through Tor.")
         else:
-            self.lbl_http_proxy_status.setText("Test incomplete · no Tor exit response was verified.")
+            set_localized_text(self.lbl_http_proxy_status, "Test incomplete · no Tor exit response was verified.")
         self._finish_http_connect_test()
 
     def _on_http_connect_test_failed(self, error: str) -> None:
         detail = str(error or "Unknown CONNECT test failure.")
-        self.lbl_http_proxy_status.setText("HTTP CONNECT test failed · " + detail)
+        set_localized_text(self.lbl_http_proxy_status, "HTTP CONNECT test failed · " + detail)
         logger.warning("HTTP CONNECT diagnostic failed: %s", detail)
         self._finish_http_connect_test()
 
@@ -1614,7 +1615,7 @@ class SettingWindow(QWidget):
             if callable(refresh_home):
                 refresh_home()
         self.btn_tunnel_recovery.setEnabled(False)
-        self.lbl_tunnel_recovery_status.setText("Inspecting saved process identity and TUN state…")
+        set_localized_text(self.lbl_tunnel_recovery_status, "Inspecting saved process identity and TUN state…")
         worker = Worker(manager.cleanup_previous_session)
         worker.signals.finished.connect(self._on_tunnel_recovery_finished)
         worker.signals.cancelled.connect(self._on_tunnel_recovery_cancelled)
@@ -1644,7 +1645,7 @@ class SettingWindow(QWidget):
     def _on_tunnel_recovery_finished(self, result):
         self._finish_tunnel_recovery()
         message = str(result or "No previous TorProxy tunnel state needed cleanup.")
-        self.lbl_tunnel_recovery_status.setText(message)
+        set_localized_text(self.lbl_tunnel_recovery_status, message)
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1655,7 +1656,7 @@ class SettingWindow(QWidget):
         """Restore Settings after the administrator prompt is declined."""
         self._finish_tunnel_recovery()
         message = "Recovery cancelled; no system-tunnel changes were made."
-        self.lbl_tunnel_recovery_status.setText(message)
+        set_localized_text(self.lbl_tunnel_recovery_status, message)
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1668,7 +1669,7 @@ class SettingWindow(QWidget):
     def _on_tunnel_recovery_failed(self, error):
         self._finish_tunnel_recovery()
         detail = str(error or "Unknown sing-box recovery error.")
-        self.lbl_tunnel_recovery_status.setText("Cleanup could not be verified. See Event Log.")
+        set_localized_text(self.lbl_tunnel_recovery_status, "Cleanup could not be verified. See Event Log.")
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1814,13 +1815,13 @@ class SettingWindow(QWidget):
                     self._parent.proxyWidget.timer.setInterval(interval)
                 except Exception:
                     pass
-                self.newnym_lbl_stat.setText(f"({interval//1000} sec)  " + CORRECT )
+                set_localized_text(self.newnym_lbl_stat, f"({interval//1000} sec)  " + CORRECT )
                 CONFIG["newnym_interval"] = interval
             except OverflowError:
                 logger.error("newnym interval overflow: %s", text)
-                self.newnym_lbl_stat.setText(WRONG)
+                set_localized_text(self.newnym_lbl_stat, WRONG)
         else:
-            self.newnym_lbl_stat.setText(WRONG)
+            set_localized_text(self.newnym_lbl_stat, WRONG)
 
     def MaxCircuitDirtiness_changed(self):
         text = self.inp_MaxCircuitDirtiness.text().strip()
@@ -1873,7 +1874,7 @@ class SettingWindow(QWidget):
             details = " ".join(parsed.errors[:3])
             if len(parsed.errors) > 3:
                 details += f" Plus {len(parsed.errors) - 3} more item(s)."
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"Could not use {invalid_count} bridge item(s). {details} "
                 "Copy the complete bridge line from Tor's bridge source. Fingerprints, when present, must be 40 hex characters. "
                 "A direct bridge without a transport label is accepted, and IPv6 endpoints are normalized automatically. "
@@ -1892,7 +1893,7 @@ class SettingWindow(QWidget):
                 CONFIG["bridges"] = normalized
         except (ValueError, OSError, KeyError) as exc:
             logger.warning("Could not save bridge records: %s", exc)
-            self.bridge_status_label.setText("Bridge records could not be saved. Your previous settings were preserved.")
+            set_localized_text(self.bridge_status_label, "Bridge records could not be saved. Your previous settings were preserved.")
             if not self._bridge_input_invalid:
                 self._refresh_bridge_cards(self._saved_bridge_records, removable=False)
             self._bridge_input_invalid = True
@@ -1911,13 +1912,13 @@ class SettingWindow(QWidget):
             self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
         if normalized != text and not self._bridge_normalizing:
             self._bridge_normalize_timer.start()
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"Detected {len(parsed.records)} bridge(s). Standardizing spacing and separating each record…"
             )
         elif not parsed.records:
-            self.bridge_status_label.setText("No bridge addresses saved.")
+            set_localized_text(self.bridge_status_label, "No bridge addresses saved.")
         else:
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"{len(parsed.records)} bridge(s) saved in TorProxy format — one complete record per line."
             )
 
@@ -1937,14 +1938,14 @@ class SettingWindow(QWidget):
         try:
             value = normalize_sni_hostname(value)
         except (TypeError, ValueError) as exc:
-            self.webtunnel_sni_status.setText(str(exc))
+            set_localized_text(self.webtunnel_sni_status, str(exc))
             logger.warning("Rejected invalid WebTunnel SNI hostname: %s", exc)
             return False
 
         try:
             CONFIG["webtunnel_sni_imitation"] = value
         except (TypeError, ValueError, OSError, KeyError) as exc:
-            self.webtunnel_sni_status.setText("SNI setting could not be saved. The previous setting remains active.")
+            set_localized_text(self.webtunnel_sni_status, "SNI setting could not be saved. The previous setting remains active.")
             logger.exception("Could not save the WebTunnel SNI preference.")
             return False
 
@@ -1954,11 +1955,11 @@ class SettingWindow(QWidget):
             tor_runner.webtunnel_sni_imitation = value
 
         if value:
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 f"Saved SNI override: {value}. Applies to WebTunnel bridges on the next Tor start."
             )
         else:
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 "SNI override disabled. Lyrebird will use each WebTunnel bridge's url= hostname."
             )
         return True
@@ -1973,11 +1974,11 @@ class SettingWindow(QWidget):
             self.chk_webtunnel_default_tls.blockSignals(True)
             self.chk_webtunnel_default_tls.setChecked(bool(CONFIG["webtunnel_use_default_tls"]))
             self.chk_webtunnel_default_tls.blockSignals(False)
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 "WebTunnel TLS preference could not be saved. The previous setting remains active."
             )
             return False
-        self.webtunnel_sni_status.setText(
+        set_localized_text(self.webtunnel_sni_status, 
             "Go-native TLS mode saved (utls=none). Applies after restarting Main Tor."
             if value else
             "Go-native TLS compatibility mode disabled. Explicit utls= Bridge options are preserved."
@@ -2013,8 +2014,9 @@ class SettingWindow(QWidget):
         for value, button in getattr(self, "language_buttons", {}).items():
             button.setChecked(value == language)
         if hasattr(self, "language_value_label"):
-            self.language_value_label.setText(
-                "Persian" if language == "fa" else "English"
+            set_localized_text(
+                self.language_value_label,
+                "Persian" if language == "fa" else "English",
             )
 
     def change_language(self, language, *_args):
@@ -2047,7 +2049,7 @@ class SettingWindow(QWidget):
         for value, button in getattr(self, "theme_mode_buttons", {}).items():
             button.setChecked(value == preference)
         if hasattr(self, "theme_mode_label"):
-            self.theme_mode_label.setText(self._theme_mode_status_text())
+            set_localized_text(self.theme_mode_label, self._theme_mode_status_text())
 
     def set_theme_mode(self, mode):
         """Refresh the active appearance label without losing System selection."""
