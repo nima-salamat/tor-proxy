@@ -476,3 +476,56 @@ def test_notification_count_and_deferred_page_states_translate_dynamically():
     )
     assert "راه‌اندازی اولیهٔ Tor ناموفق بود." in tooltip
     assert "آماده بودن Tor نیست" in tooltip
+
+
+def test_custom_tor_live_pool_health_and_profile_labels_stay_persian():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("TOR VERIFIED", "fa") == "اتصال Tor تأیید شد"
+    assert translate_text("NO TOR EGRESS", "fa") == "خروجی Tor وجود ندارد"
+    assert translate_text("4 profiles", "fa") == "4 پروفایل"
+    assert translate_text("4 services", "fa") == "4 سرویس"
+
+    details = translate_text(
+        "Primary connection · 1/2 usable instances\\n"
+        "Instance 1: Tor Check verified · P50 45 ms · PID 231 (verified) · "
+        "1 bridge record(s) · 2 active connection(s)",
+        "fa",
+    )
+    assert details.startswith("اتصال اصلی · 1/2 نمونهٔ قابل استفاده")
+    assert "نمونهٔ 1" in details
+    assert "میانهٔ تأخیر (P50) 45 میلی‌ثانیه" in details
+    assert "PID 231 · هویت تأییدشده" in details
+    assert "1 رکورد پل" in details
+
+
+def test_onion_hosting_and_home_runtime_counters_translate_dynamically():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("3 services", "fa") == "3 سرویس"
+    assert translate_text("Proxy traffic  ·  12.50 MiB", "fa") == (
+        "ترافیک پراکسی  ·  12.50 مگابایت"
+    )
+    assert translate_text(
+        "System proxy active at 127.0.0.1:9050", "fa"
+    ) == "پراکسی سیستم روی 127.0.0.1:9050 فعال است."
+    assert translate_text(
+        "No services match the current search or state filter.", "fa"
+    ) == "هیچ سرویسی با جست‌وجو یا فیلتر وضعیت فعلی مطابقت ندارد."
+
+
+def test_main_navigation_hover_tooltips_translate_labels_but_preserve_shortcuts():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Home (Ctrl+H)": "خانه (Ctrl+H)",
+        "Settings (Ctrl+S)": "تنظیمات (Ctrl+S)",
+        "Host Onion Services with an isolated Tor runtime (Ctrl+Alt+D)": (
+            "میزبانی سرویس‌های Onion در محیط اجرای مستقل Tor (Ctrl+Alt+D)"
+        ),
+        "Manage independent Tor services and profiles (Ctrl+Alt+T)": (
+            "مدیریت سرویس‌ها و پروفایل‌های مستقل Tor (Ctrl+Alt+T)"
+        ),
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected
