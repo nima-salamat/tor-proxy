@@ -40,6 +40,7 @@ from set_proxy import has_proxy_snapshot, manage_proxy
 from tor import TorRunner, Runner
 from proxy import get_traffic_direction_snapshot, load_blocked, load_exclude
 
+from ui_.window.design import desktop_palette
 from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
@@ -191,21 +192,15 @@ class ConnectionStatusPill(QWidget):
         # the transparent corner areas.
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
+        p = desktop_palette("dark" if self._dark else "light")
+        background, border = QColor(p.surface), QColor(p.border)
         if self._state == "connected":
-            # A clearer success treatment without turning the pill into a large
-            # notification banner. Use contrast-safe text/icon colors per theme.
-            if self._dark:
-                background = QColor(46, 174, 105, 42)
-                border = QColor(69, 201, 139, 185)
-            else:
-                background = QColor(22, 131, 79, 20)
-                border = QColor(22, 131, 79, 150)
+            background, border = QColor(p.success), QColor(p.success)
+            background.setAlpha(28)
+            border.setAlpha(160)
         elif self._state == "connecting":
-            background = QColor(71, 163, 242, 26)
-            border = QColor(71, 163, 242, 97)
-        else:
-            background = QColor("#202630" if self._dark else "#ffffff")
-            border = QColor("#3b4552" if self._dark else "#d7dee7")
+            background, border = QColor(p.selected), QColor(p.accent)
+            border.setAlpha(135)
 
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if rect.width() > 0 and rect.height() > 0:
@@ -1830,25 +1825,21 @@ class ProxyWindow(QWidget):
             self._start_logs_animation(b"maximumWidth", target_width)
 
     def _apply_home_theme(self):
-        dark = CONFIG["mode"] == "dark"
-        border = "#3b4552" if dark else "#d7dee7"
-        muted = "#aab4c1" if dark else "#667386"
-        accent = "#47a3f2" if dark else "#1876bf"
-        connected = "#5bd69a" if dark else "#16834f"
-        surface = "#202630" if dark else "#ffffff"
+        mode = CONFIG["mode"]
+        p = desktop_palette(mode)
+        dark = mode == "dark"
+        self.connect_btn.set_appearance(mode)
+        border, muted, accent, connected, surface = p.border, p.muted, p.accent, p.success, p.surface
         self.connection_status_frame.set_theme_mode(CONFIG["mode"])
         self._update_home_connection_status_icon()
-        field = "transparent"
-        hover = "#2b3643" if dark else "#eaf0f5"
-        text = "#e8edf3" if dark else "#253041"
+        field, hover, text = p.field, p.hover, p.text
         self.home_content.setStyleSheet(f"""
             QWidget#homeContent {{ background: transparent; }}
             QPushButton#connectPulseButton {{
                 background: transparent; border: none; padding: 0; margin: 0;
             }}
             QPushButton#connectPulseButton:hover,
-            QPushButton#connectPulseButton:pressed,
-            QPushButton#connectPulseButton:focus {{
+            QPushButton#connectPulseButton:pressed {{
                 background: transparent; border: none;
             }}
             QLabel#connectionStatusIcon {{
@@ -1892,7 +1883,7 @@ class ProxyWindow(QWidget):
                 background: transparent; border: none;
             }}
             QFrame#homeMetricsPanel {{
-                background: transparent; border: none; border-radius: 0;
+                background: {surface}; border: 1px solid {border}; border-radius: 8px;
             }}
             QFrame#homeEndpointCard, QFrame#homeExitIpCard {{
                 background: {surface}; border: 1px solid {border};
@@ -1923,7 +1914,7 @@ class ProxyWindow(QWidget):
                 font-size: 9px; text-align: center;
             }}
             QPushButton#homeEndpointCopy:hover {{
-                background: rgba(71, 163, 242, 0.12); border-color: {accent};
+                background: {p.selected}; border-color: {accent};
             }}
             QPushButton#homeEndpointCopy:disabled {{
                 color: {muted}; background: transparent; border-color: {border};
@@ -1957,7 +1948,7 @@ class ProxyWindow(QWidget):
             QComboBox#systemProxyMode:hover {{ border-color: {accent}; }}
             QComboBox#systemProxyMode QAbstractItemView {{
                 background: {surface}; color: {text};
-                selection-background-color: {accent}; selection-color: #ffffff;
+                selection-background-color: {p.selected}; selection-color: {text};
                 outline: none; border: 1px solid {border};
             }}
             QComboBox#systemProxyMode QAbstractItemView::item {{
@@ -1965,7 +1956,7 @@ class ProxyWindow(QWidget):
                 padding: 8px 10px; min-height: 22px;
             }}
             QComboBox#systemProxyMode QAbstractItemView::item:selected {{
-                background: {accent}; color: #ffffff;
+                background: {p.selected}; color: {text};
             }}
             QPushButton#secondaryAction {{
                 min-height: 38px; max-height: 46px; padding: 0 11px;
@@ -1981,15 +1972,16 @@ class ProxyWindow(QWidget):
                 background: {hover}; border-color: {accent};
             }}
             QPushButton#secondaryAction:pressed {{
-                background: rgba(71, 163, 242, 0.20); border-color: {accent};
+                background: {p.pressed}; border-color: {accent};
             }}
             QPushButton#secondaryAction:checked {{
-                background: rgba(71, 163, 242, 0.14);
+                background: {p.selected};
                 border-color: {accent}; color: {accent};
             }}
             QPushButton#secondaryAction:disabled {{
                 background: {field}; color: {muted}; border-color: {border};
             }}
+            QComboBox#systemProxyMode:focus {{ border-color: {accent}; }}
             QFrame#systemTunnelHint {{
                 background: {surface}; border: 1px solid {border}; border-radius: 9px;
             }}
@@ -1998,7 +1990,7 @@ class ProxyWindow(QWidget):
             }}
             QPushButton#systemTunnelAction {{
                 min-height: 27px; padding: 0 11px; border-radius: 7px;
-                background: {accent}; color: #ffffff; border: 1px solid {accent};
+                background: {p.primary}; color: #ffffff; border: 1px solid {p.primary};
                 font-size: 10px; font-weight: 750;
             }}
             QPushButton#systemTunnelAction:hover {{

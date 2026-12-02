@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox, ShortcutCaptureDialog
 from ui_.window.i18n import get_language_manager
@@ -40,7 +41,7 @@ class ShortcutsWindow(QWidget):
         self._direction_refresh_pending = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 22)
+        root.setContentsMargins(16, 12, 16, 12)
         root.setSpacing(16)
 
         header = QHBoxLayout()
@@ -49,7 +50,7 @@ class ShortcutsWindow(QWidget):
 
         self.page_icon = QLabel(self)
         self.page_icon.setObjectName("shortcutsPageIcon")
-        self.page_icon.setFixedSize(50, 50)
+        self.page_icon.setFixedSize(38, 38)
         self.page_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self.page_icon)
 
@@ -465,19 +466,14 @@ class ShortcutsWindow(QWidget):
         self.updateGeometry()
 
     def apply_theme(self, mode):
-        dark = mode == "dark"
-        accent = "#287db5"
-        border = "#3b4552" if dark else "#d7dee7"
-        surface = "#272c33" if dark else "#ffffff"
-        panel = "#202630" if dark else "#f4f7fb"
-        text = "#e8edf3" if dark else "#253041"
-        muted = "#9ba7b5" if dark else "#657386"
-        hover = "rgba(71, 163, 242, 0.10)" if dark else "rgba(24, 118, 191, 0.07)"
+        p = desktop_palette(mode)
+        accent, border, surface, panel = p.accent, p.border, p.canvas, p.field
+        text, muted, hover = p.text, p.muted, p.hover
         self.setStyleSheet(f"""
             QWidget {{ background: {surface}; color: {text}; }}
-            QLabel#shortcutsPageTitle {{ color: {text}; background: transparent; font-size: 23px; font-weight: 800; }}
-            QLabel#shortcutsPageSubtitle {{ color: {muted}; background: transparent; font-size: 12px; }}
-            QLabel#shortcutsPageIcon {{ background: rgba(40, 125, 181, 0.14); border: 1px solid {border}; border-radius: 14px; }}
+            QLabel#shortcutsPageTitle {{ color: {text}; background: transparent; font-size: 14pt; font-weight: 700; }}
+            QLabel#shortcutsPageSubtitle {{ color: {muted}; background: transparent; font-size: 9pt; }}
+            QLabel#shortcutsPageIcon {{ background: {p.selected}; border-radius: 8px; }}
             QLabel#shortcutsHeaderHint {{ color: {accent}; background: {panel}; border: 1px solid {border}; border-radius: 8px; padding: 8px 12px; font-size: 10px; font-weight: 800; }}
             QFrame#shortcutsDivider {{ background: {border}; border: none; }}
             QScrollArea#shortcutsScroll, QWidget#shortcutsContent {{ background: transparent; border: none; }}
@@ -498,6 +494,6 @@ class ShortcutsWindow(QWidget):
             QLabel#shortcutsPlus {{ color: {muted}; background: transparent; font-size: 10px; }}
             QLabel#shortcutsFooter {{ color: {muted}; background: transparent; font-size: 10px; padding-top: 3px; }}
         """)
-        self.page_icon.setPixmap(qta.icon("fa6s.keyboard", color=accent).pixmap(26, 26))
+        self.page_icon.setPixmap(qta.icon("fa6s.keyboard", color=accent).pixmap(20, 20))
         for label, icon_name in self._icon_specs:
             label.setPixmap(qta.icon(icon_name, color=accent).pixmap(18, 18))

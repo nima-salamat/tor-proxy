@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QBoxLayout,
+    QGridLayout,
     QPushButton,
     QCheckBox,
     QComboBox,
@@ -24,9 +25,9 @@ from PySide6.QtCore import Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QPalette, QTextCursor
 import qtawesome as qta
 
-import qdarkstyle
-from qdarkstyle.dark.palette import DarkPalette
-from qdarkstyle.light.palette import LightPalette
+from ui_.window.design import (
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
+)
 
 import logging
 from functools import partial
@@ -89,14 +90,17 @@ class SettingWindow(QWidget):
         # resolved listener ports before that page has ever been opened.
         self._listener_port_inputs: dict[str, QLineEdit] = {}
         self._listener_port_status_labels: dict[str, QLabel] = {}
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 8, 10, 8)
-        main_layout.setSpacing(8)
+        main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        main_layout.setContentsMargins(12, 10, 12, 10)
+        main_layout.setSpacing(10)
 
-        navigation = QHBoxLayout()
+        self._settings_navigation = QWidget(self)
+        self._settings_navigation.setObjectName("settingsNavigation")
+        navigation = QGridLayout(self._settings_navigation)
         self._settings_navigation_layout = navigation
-        navigation.setContentsMargins(0, 0, 0, 2)
-        navigation.setSpacing(6)
+        navigation.setContentsMargins(5, 5, 5, 5)
+        navigation.setSpacing(3)
+        self._settings_nav_is_rail = None
         self.settings_nav_group = QButtonGroup(self)
         self.settings_nav_group.setExclusive(True)
         self.settings_nav_buttons = []
@@ -129,10 +133,8 @@ class SettingWindow(QWidget):
             button.setCheckable(True)
             button.clicked.connect(lambda _checked=False, page=index: self._set_settings_page(page))
             self.settings_nav_group.addButton(button, index)
-            navigation.addWidget(button)
             self.settings_nav_buttons.append(button)
-        navigation.addStretch(1)
-        main_layout.addLayout(navigation)
+        main_layout.addWidget(self._settings_navigation)
 
         self.page_setting = QStackedWidget(self)
         self.page_setting.setObjectName("settingsPages")
@@ -184,6 +186,32 @@ class SettingWindow(QWidget):
         self._ensure_settings_page_initialized(0)
         self.apply_theme(CONFIG["mode"])
         self.refresh_localized_geometry()
+
+    def _reflow_settings_navigation(self) -> None:
+        # Use a rail where it leaves ample room for form rows; at smaller
+        # widths keep the full translated navigation above the scrolled page.
+        rail = self.width() >= 990
+        direction = self.layoutDirection()
+        self.layout().setDirection(
+            QBoxLayout.Direction.LeftToRight if rail else QBoxLayout.Direction.TopToBottom
+        )
+        self._settings_navigation.setLayoutDirection(direction)
+        if rail == self._settings_nav_is_rail:
+            return
+        self._settings_nav_is_rail = rail
+        grid = self._settings_navigation_layout
+        for button in self.settings_nav_buttons:
+            grid.removeWidget(button)
+        columns = 1 if rail else 4
+        for index, button in enumerate(self.settings_nav_buttons):
+            grid.addWidget(button, index // columns, index % columns)
+        for column in range(4):
+            grid.setColumnStretch(column, int(column < columns))
+        grid.setAlignment(Qt.AlignmentFlag.AlignTop if rail else Qt.AlignmentFlag(0))
+
+    def resizeEvent(self, event):
+        self._reflow_settings_navigation()
+        super().resizeEvent(event)
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -314,9 +342,7 @@ class SettingWindow(QWidget):
         self.setLayoutDirection(direction)
         self.page_setting.setLayoutDirection(direction)
 
-        navigation = getattr(self, "_settings_navigation_layout", None)
-        if navigation is not None:
-            navigation.setDirection(horizontal)
+        self._reflow_settings_navigation()
         # All Settings tabs are descendants of this widget. Their horizontal
         # rows mirror with the language, including tabs that were built lazily.
         for layout in self.findChildren(QHBoxLayout):
@@ -384,29 +410,21 @@ class SettingWindow(QWidget):
 
     def _sync_settings_nav_icons(self, mode=None):
         """Keep every Settings navigation icon in sync with its label state."""
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        icon_color = "#f3f6fa" if dark else "#243143"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
         for button, icon_name in zip(self.settings_nav_buttons, self.settings_nav_icon_names):
-            color = "#ffffff" if button.isChecked() else icon_color
-            button.setIcon(qta.icon(icon_name, color=color))
+            button.setIcon(qta.icon(icon_name, color=p.accent if button.isChecked() else p.text))
 
     def apply_theme(self, mode):
-        dark = mode == "dark"
-        border = "#3b4552" if dark else "#d9e0e8"
-        accent = "#287db5"
-        hover = "rgba(71, 163, 242, 0.14)" if dark else "rgba(24, 118, 191, 0.08)"
-        icon_color = "#f3f6fa" if dark else "#243143"
-        panel = "#202630" if dark else "#ffffff"
-        field = "#171c23" if dark else "#f8fafc"
-        text = "#f0f3f7" if dark else "#263344"
-        muted = "#aab5c4" if dark else "#667487"
-        placeholder = "#8996a8" if dark else "#7b8797"
-        disabled = "#768294" if dark else "#9aa5b2"
+        p = desktop_palette(mode)
+        border, accent, hover = p.border, p.accent, p.hover
+        icon_color, panel, field = p.text, p.surface, p.field
+        text, muted, placeholder, disabled = p.text, p.muted, p.muted, p.disabled
         self.setStyleSheet(f"""
             QWidget#settingsPageContent {{ background: transparent; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
-            QLabel#settingsSectionTitle {{ font-size: 14px; font-weight: 750; color: {text}; padding: 1px 0; }}
-            QLabel#settingsDescription {{ color: {muted}; font-size: 11px; padding: 0; }}
+            QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
+            QLabel#settingsSectionTitle {{ font-size: 11pt; font-weight: 700; color: {text}; padding: 2px 0; }}
+            QLabel#settingsDescription {{ color: {muted}; font-size: 9pt; padding: 0; }}
             QLabel#settingsFieldLabel {{ color: {text}; font-weight: 650; }}
             QLabel#signatureVerificationDetails {{ color: {muted}; background: transparent; padding: 3px 0; }}
             QLabel#globalShortcutStatus {{ background: transparent; font-size: 10px; }}
@@ -418,13 +436,13 @@ class SettingWindow(QWidget):
             QFrame#torServiceCard {{ background: {panel}; border: 1px solid {border}; border-radius: 9px; }}
             QFrame#torServiceCard:hover {{ border-color: {accent}; }}
             QLabel#torServiceStatus {{ color: {muted}; background: {field}; border: 1px solid {border}; border-radius: 6px; padding: 3px 7px; font-size: 8px; font-weight: 800; }}
-            QLabel#torServiceStatus[serviceState="ready"] {{ color: #31b981; border-color: rgba(49, 185, 129, 0.35); }}
-            QLabel#torServiceStatus[serviceState="failed"] {{ color: #e36b75; border-color: rgba(227, 107, 117, 0.35); }}
+            QLabel#torServiceStatus[serviceState="ready"] {{ color: {p.success}; }}
+            QLabel#torServiceStatus[serviceState="failed"] {{ color: {p.danger}; }}
             QLabel#bridgeTransportBadge {{ color: {accent}; background: {hover}; border: 1px solid {border}; border-radius: 5px; padding: 3px 7px; font-size: 8px; font-weight: 800; }}
             QLabel#bridgeEndpoint {{ color: {text}; background: transparent; font-family: Consolas, monospace; font-size: 10pt; font-weight: 700; }}
             QLabel#bridgeRecordOptions {{ color: {muted}; background: transparent; font-family: Consolas, monospace; font-size: 8pt; }}
             QLabel#bridgeUsageStatus {{ color: {muted}; background: transparent; font-size: 9px; font-weight: 600; padding-top: 2px; }}
-            QLabel#bridgeUsageStatus[usageState="active"] {{ color: #31b981; font-weight: 800; }}
+            QLabel#bridgeUsageStatus[usageState="active"] {{ color: {p.success}; font-weight: 800; }}
             QLabel#bridgeUsageStatus[usageState="waiting"] {{ color: {accent}; }}
             QLabel#bridgeUsageStatus[usageState="inactive"] {{ color: {muted}; }}
             QPushButton#bridgeCardAction, QPushButton#bridgeCardRemove {{ min-height: 30px; min-width: 32px; padding: 0; border: 1px solid {border}; border-radius: 7px; background: transparent; }}
@@ -441,22 +459,14 @@ class SettingWindow(QWidget):
                 color: {muted}; background: transparent; border: 1px solid transparent;
                 border-radius: 7px; font-size: 9px; font-weight: 700;
             }}
-            QPushButton#themeModeOption:hover {{
-                color: {text}; background: {hover};
-            }}
-            QPushButton#themeModeOption:checked {{
-                color: #ffffff; background: {accent}; border-color: {accent};
-            }}
+            {navigation_styles(p, "QPushButton#themeModeOption")}
             QCheckBox#confirmExitPreference {{ color: {text}; background: transparent; spacing: 8px; font-weight: 650; }}
             QPushButton#settingsNavButton {{
                 min-height: 34px; padding: 0 6px; spacing: 6px; font-size: 9pt;
                 border: 1px solid transparent; border-radius: 7px;
                 background: transparent; color: {text}; font-weight: 650;
             }}
-            QPushButton#settingsNavButton:hover {{ background: {hover}; border-color: {border}; }}
-            QPushButton#settingsNavButton:checked {{
-                background: {accent}; color: #ffffff; border-color: {accent}; font-weight: 750;
-            }}
+            {navigation_styles(p, "QPushButton#settingsNavButton")}
             QStackedWidget#settingsPages {{ border: none; background: transparent; }}
             QScrollArea#settingsScrollArea {{ background: transparent; border: none; }}
             QFrame#settingsRowCard {{
@@ -465,7 +475,7 @@ class SettingWindow(QWidget):
             QLineEdit, QTextEdit, QComboBox, QAbstractSpinBox {{
                 min-height: 31px; background: {field}; color: {text};
                 border: 1px solid {border}; border-radius: 7px; padding: 5px 9px;
-                selection-background-color: {accent}; selection-color: #ffffff;
+                selection-background-color: {p.primary}; selection-color: #ffffff;
             }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
                 border: 1px solid {accent};
@@ -480,14 +490,13 @@ class SettingWindow(QWidget):
             }}
             QComboBox QAbstractItemView, QAbstractItemView {{
                 background: {panel}; color: {text};
-                border: 1px solid {border}; outline: none;
-                selection-background-color: {accent}; selection-color: #ffffff;
+                selection-background-color: {p.selected}; selection-color: {text};
             }}
             QComboBox QAbstractItemView::item, QAbstractItemView::item {{
                 min-height: 26px; padding: 5px 9px;
             }}
             QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
-                background: {accent}; color: #ffffff;
+                background: {p.selected}; color: {text};
             }}
             QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
                 width: 17px; background: {field}; border: none;
@@ -519,7 +528,7 @@ class SettingWindow(QWidget):
             palette.setColor(QPalette.ColorRole.Text, QColor(text))
             palette.setColor(QPalette.ColorRole.ButtonText, QColor(text))
             palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(placeholder))
-            palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+            palette.setColor(QPalette.ColorRole.Highlight, QColor(p.primary))
             palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(disabled))
@@ -534,12 +543,12 @@ class SettingWindow(QWidget):
                 popup.setStyleSheet(f"""
                     QAbstractItemView {{
                         background-color: {panel}; color: {text};
-                        selection-background-color: {accent};
-                        selection-color: #ffffff;
+                        selection-background-color: {p.selected};
+                        selection-color: {text};
                     }}
                     QAbstractItemView::item {{ background-color: {panel}; color: {text}; }}
                     QAbstractItemView::item:selected {{
-                        background-color: {accent}; color: #ffffff;
+                        background-color: {p.selected}; color: {text};
                     }}
                 """)
         self._sync_settings_nav_icons(mode)
@@ -572,7 +581,7 @@ class SettingWindow(QWidget):
 
         theme_copy = QVBoxLayout()
         theme_copy.setSpacing(3)
-        theme_label = QLabel("Color theme")
+        theme_label = QLabel("Light and dark mode")
         theme_label.setObjectName("settingsFieldLabel")
         theme_description = self._description("System follows your desktop setting and updates when it changes.")
         theme_copy.addWidget(theme_label)
@@ -610,6 +619,32 @@ class SettingWindow(QWidget):
         mode_layout.addWidget(self.theme_mode_selector, 0, Qt.AlignmentFlag.AlignVCenter)
         self._sync_theme_preference_controls()
         self.first_page_layout.addWidget(theme_row)
+
+        visual_row = QFrame(self)
+        visual_row.setObjectName("settingsRowCard")
+        visual_layout = QHBoxLayout(visual_row)
+        visual_layout.setContentsMargins(14, 10, 14, 10)
+        visual_layout.setSpacing(12)
+        visual_copy = QVBoxLayout()
+        visual_copy.setSpacing(3)
+        visual_label = QLabel("Visual theme", visual_row)
+        visual_label.setObjectName("settingsFieldLabel")
+        visual_copy.addWidget(visual_label)
+        visual_copy.addWidget(self._description(
+            "Choose a color palette and Connect animation. Works in light and dark mode."
+        ))
+        visual_layout.addLayout(visual_copy, 1)
+        self.visual_theme_selector = QComboBox(visual_row)
+        self.visual_theme_selector.setObjectName("visualThemeSelector")
+        self.visual_theme_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        visual_label.setBuddy(self.visual_theme_selector)
+        self.visual_theme_selector.setAccessibleName("Visual theme")
+        for key, theme in VISUAL_THEMES.items():
+            self.visual_theme_selector.addItem(theme.name, key)
+        self._sync_visual_theme_control()
+        self.visual_theme_selector.activated.connect(self.change_visual_theme)
+        visual_layout.addWidget(self.visual_theme_selector)
+        self.first_page_layout.addWidget(visual_row)
 
         border_row = QFrame(self)
         border_row.setObjectName("settingsRowCard")
@@ -2279,11 +2314,38 @@ class SettingWindow(QWidget):
         if hasattr(self, "theme_mode_label"):
             set_localized_text(self.theme_mode_label, self._theme_mode_status_text())
 
+    def _sync_visual_theme_control(self):
+        selector = getattr(self, "visual_theme_selector", None)
+        if selector is not None:
+            selector.setCurrentIndex(selector.findData(visual_theme_key()))
+
+    def change_visual_theme(self, index):
+        theme = self.visual_theme_selector.itemData(index)
+        if theme not in VISUAL_THEMES or theme == visual_theme_key():
+            return
+        if self._parent is not None and hasattr(self._parent, "_set_visual_theme"):
+            if not self._parent._set_visual_theme(theme):
+                QMessageBox.warning(self, "Visual theme", "Settings could not be saved")
+            self._sync_visual_theme_control()
+            return
+        try:
+            CONFIG["visual_theme"] = theme
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the visual theme.")
+            QMessageBox.warning(self, "Visual theme", str(exc))
+            self._sync_visual_theme_control()
+            return
+        mode = CONFIG.get("mode", "dark")
+        QApplication.instance().setStyleSheet(desktop_stylesheet(mode))
+        self.apply_theme(mode)
+        self._sync_visual_theme_control()
+
     def set_theme_mode(self, mode):
         """Refresh the active appearance label without losing System selection."""
         if mode not in {"dark", "light"}:
             return
         self._sync_theme_preference_controls()
+        self._sync_visual_theme_control()
 
     def change_mode(self, preference, *_args):
         """Persist System, Light, or Dark as the user's theme preference."""
@@ -2307,8 +2369,7 @@ class SettingWindow(QWidget):
             self._sync_theme_preference_controls()
             return
         if app is not None:
-            palette = LightPalette() if mode == "light" else DarkPalette()
-            app.setStyleSheet(qdarkstyle.load_stylesheet(palette=palette))
+            app.setStyleSheet(desktop_stylesheet(mode))
         self.apply_theme(mode)
         self.set_theme_mode(mode)
 

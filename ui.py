@@ -14,8 +14,12 @@ from PySide6.QtWidgets import (
     QLabel,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QToolButton,
     QButtonGroup,
     QFrame,
@@ -35,9 +39,9 @@ from PySide6.QtGui import (
     QPen,
     QMouseEvent,
 )
-import qdarkstyle
-from qdarkstyle.dark.palette import DarkPalette
-from qdarkstyle.light.palette import LightPalette
+from ui_.window.design import (
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
+)
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
@@ -207,10 +211,148 @@ def _theme_stylesheet(mode):
     """Build each QDarkStyle stylesheet once, outside the first theme interaction."""
     cached = _THEME_STYLESHEET_CACHE.get(mode)
     if cached is None:
-        palette = DarkPalette() if mode == "dark" else LightPalette()
-        cached = qdarkstyle.load_stylesheet(palette=palette)
+        cached = desktop_stylesheet(mode)
         _THEME_STYLESHEET_CACHE[mode] = cached
     return cached
+
+
+class TopMenuBar(QWidget):
+    """Keep navigation and controls on one row until their contents need two."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("topMenuBar")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(10, 5, 10, 5)
+        self._grid.setSpacing(6)
+        self._grid.setColumnStretch(0, 1)
+        self.navigation = QWidget(self)
+        self.navigation_layout = QHBoxLayout(self.navigation)
+        self.navigation_layout.setContentsMargins(0, 0, 0, 0)
+        self.navigation_layout.setSpacing(3)
+        self._grid.addWidget(self.navigation, 0, 0, Qt.AlignmentFlag.AlignLeft)
+        self._corner = None
+        self._wrapped = None
+
+    def set_corner(self, corner):
+        self._corner = corner
+        # LayoutRequest covers translated captions and font/theme changes, even
+        # if the window width itself stays the same.
+        self.navigation.installEventFilter(self)
+        corner.installEventFilter(self)
+        self._sync_rows()
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        if self._corner is not None:
+            margins = self._grid.contentsMargins()
+            hint.setWidth(max(self.navigation.minimumSizeHint().width(),
+                              self._corner.minimumSizeHint().width())
+                          + margins.left() + margins.right())
+        return hint
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_rows()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._sync_rows()
+        return super().eventFilter(watched, event)
+
+    def _sync_rows(self):
+        corner = self._corner
+        if corner is None:
+            return
+        required = (self.navigation.sizeHint().width()
+                    + corner.minimumSizeHint().width()
+                    + self._grid.horizontalSpacing())
+        margins = self._grid.contentsMargins()
+        wrapped = self.width() - margins.left() - margins.right() < required
+        if wrapped == self._wrapped:
+            return
+        self._wrapped = wrapped
+        self._grid.removeWidget(corner)
+        alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        if wrapped:
+            self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
+        else:
+            self._grid.addWidget(corner, 0, 1, alignment)
+        self.updateGeometry()
+
+
+class TopStatusButton(QPushButton):
+    """Reserve room for localized lifecycle captions without forcing the window wider."""
+
+    _MIN_WIDTH = 32
+    _HEIGHT = 28
+    _ICON_SIZE = 12
+    _ICON_GAP = 6
+    _INSET = 7  # Horizontal padding plus border in the shell stylesheet.
+    _TEXT_ROOM = 12  # Breathing room beyond the longest caption.
+    CAPTIONS = {
+        "initializing": "Initializing",
+        "stopped": "Stopped",
+        "starting": "Starting",
+        "bootstrapping": "Bootstrapping",
+        "ready": "Ready",
+        "stopping": "Stopping",
+        "failed": "Failed",
+    }
+    _GLYPHS = {
+        "initializing": "fa6s.clock",
+        "stopped": "fa6s.circle-minus",
+        "starting": "fa6s.circle-notch",
+        "bootstrapping": "fa6s.circle-notch",
+        "ready": "fa6s.circle-check",
+        "stopping": "fa6s.circle-pause",
+        "failed": "fa6s.circle-xmark",
+    }
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("globalState")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self._status_language = "en"
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(self._HEIGHT)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_status_language(self, language):
+        if language != self._status_language:
+            self._status_language = language
+            self.updateGeometry()
+
+    def minimumSizeHint(self):
+        return QSize(self._MIN_WIDTH, self._HEIGHT)
+
+    def sizeHint(self):
+        metrics = self.fontMetrics()
+        longest = max(
+            metrics.horizontalAdvance(translate_text(caption, self._status_language))
+            for caption in self.CAPTIONS.values()
+        )
+        width = longest + self._ICON_SIZE + self._ICON_GAP + 2 * self._INSET + self._TEXT_ROOM
+        return QSize(max(self._MIN_WIDTH, width), self._HEIGHT)
+
+    def _display_text(self, option):
+        contents = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self)
+        available = contents.width() - self._ICON_SIZE - self._ICON_GAP
+        if available < self.fontMetrics().horizontalAdvance("…") + 4:
+            return ""
+        return self.fontMetrics().elidedText(option.text, Qt.TextElideMode.ElideRight, available)
+
+    def paintEvent(self, event):
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        glyph = self._GLYPHS.get(self.property("torState"), self._GLYPHS["initializing"])
+        option.icon = qta.icon(glyph, color=option.palette.buttonText().color())
+        option.iconSize = QSize(self._ICON_SIZE, self._ICON_SIZE)
+        option.text = self._display_text(option)
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
 class UpdatesMenuButton(QToolButton):
@@ -420,11 +562,8 @@ class DeferredPagePlaceholder(QWidget):
         self.set_queued()
 
     def apply_theme(self, mode: str) -> None:
-        dark = str(mode).strip().lower() == "dark"
-        title = "#edf3fa" if dark else "#202b38"
-        detail = "#9eacbc" if dark else "#627184"
-        track = "#303b49" if dark else "#e2e8f0"
-        accent = "#47a3f2" if dark else "#1876bf"
+        p = desktop_palette(mode)
+        title, detail, track, accent = p.text, p.muted, p.surface, p.accent
         self.content.setStyleSheet("background: transparent;")
         self.title_label.setStyleSheet(
             f"background: transparent; color: {title}; font-size: 16px; font-weight: 700;"
@@ -436,9 +575,9 @@ class DeferredPagePlaceholder(QWidget):
         self.retry_button.setStyleSheet(
             f"QPushButton#deferredPageRetry {{ color: {title}; background: {track}; "
             f"border: 1px solid {accent}; border-radius: 8px; padding: 0 16px; }}"
-            f"QPushButton#deferredPageRetry:hover {{ background: {accent}; color: #ffffff; }}"
+            f"QPushButton#deferredPageRetry:hover {{ background: {p.hover}; }}"
         )
-        self._torproxy_theme_mode = "dark" if dark else "light"
+        self._torproxy_theme_signature = (mode, visual_theme_key())
 
     def set_queued(self) -> None:
         set_localized_text(self.title_label, f"{self._page_title} is queued")
@@ -1249,25 +1388,9 @@ class Window(QMainWindow):
         if menu is None:
             return
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        if dark:
-            surface = "#171e29"
-            border = "#303b4c"
-            text = "#e8edf6"
-            muted = "#94a2b5"
-            hover = "#29384d"
-            divider = "#303b4c"
-            danger = "#ef7777"
-            icon_color = "#edf2f9"
-        else:
-            surface = "#ffffff"
-            border = "#dfe6ef"
-            text = "#253246"
-            muted = "#7b8798"
-            hover = "#edf3fb"
-            divider = "#e7ecf2"
-            danger = "#c94343"
-            icon_color = "#344258"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        surface, border, text, muted = p.surface, p.border, p.text, p.disabled
+        hover, divider, danger, icon_color = p.selected, p.border, p.danger, p.text
 
         menu.setStyleSheet(f"""
             QMenu#windowSystemMenu {{
@@ -2123,10 +2246,6 @@ class Window(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, "window_frame_overlay"):
             self._apply_window_frame_border()
-        if hasattr(self, "global_state"):
-            # Let the root layout allocate the new remaining width first, then
-            # elide the status against the width the button actually received.
-            QTimer.singleShot(0, self._refresh_global_state_button_text)
 
     def moveEvent(self, event):
         super().moveEvent(event)
@@ -2355,11 +2474,8 @@ class Window(QMainWindow):
     def _createMenuBar(self):
         # Use regular buttons: their icons and labels render consistently on every
         # platform, unlike native menu items whose icon/text style is OS-dependent.
-        menu_bar = QWidget(self.main_widget)
-        menu_bar.setObjectName("topMenuBar")
-        menu_layout = QHBoxLayout(menu_bar)
-        menu_layout.setContentsMargins(6, 3, 6, 3)
-        menu_layout.setSpacing(2)
+        menu_bar = TopMenuBar(self.main_widget)
+        menu_layout = menu_bar.navigation_layout
         self.menu_bar = menu_bar
         self.main_layout.addWidget(menu_bar)
 
@@ -2422,7 +2538,7 @@ class Window(QMainWindow):
             button.setIconSize(QSize(17, 17))
             button.setCheckable(True)
             button.setToolTip("{} ({})".format(tooltip, shortcut))
-            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.clicked.connect(callback)
             menu_layout.addWidget(button)
             self.page_nav_group.addButton(button, page_index)
@@ -2453,7 +2569,7 @@ class Window(QMainWindow):
         self.updates_nav_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.updates_nav_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.updates_nav_button.setCheckable(True)
-        self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.updates_nav_button.setToolTip("Manage Tor bundles and the system tunnel")
         self.updates_menu = QMenu(self.updates_nav_button)
         self.updates_menu.setObjectName("updatesMenu")
@@ -2510,24 +2626,14 @@ class Window(QMainWindow):
         self.exit_nav_button.setObjectName("topNavExitButton")
         self.exit_nav_button.setIconSize(QSize(17, 17))
         self.exit_nav_button.setToolTip("Exit TorProxy (Ctrl+Q)")
-        self.exit_nav_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.exit_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.exit_nav_button.clicked.connect(self.ask_close)
-        menu_layout.addWidget(self.exit_nav_button)
 
-        self.global_state = QPushButton("● Checking Tor state…", self)
-        self.global_state.setObjectName("globalState")
-        self.global_state.setFlat(True)
-        # The layout gives this chip the space left after navigation and the
-        # two fixed utility buttons. Do not assign a width derived from the
-        # whole window: the actual remaining space is the responsive measure.
-        self.global_state.setMinimumWidth(112)
-        self.global_state.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        self.global_state = TopStatusButton(menu_bar)
         self.global_state.setProperty("torState", "initializing")
         self.global_state.setToolTip("Open the Home Event Log when Tor reports a failure.")
         self.global_state.clicked.connect(self._open_event_log)
-        self.global_state.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.global_state.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._notification_entries = []
         self.notifications_menu = QMenu(self)
         self.notifications_menu.setObjectName("notificationsMenu")
@@ -2573,32 +2679,28 @@ class Window(QMainWindow):
         self.notification_btn = QPushButton(self)
         self.notification_btn.setObjectName("notificationButton")
         self.notification_btn.setToolTip("Notifications")
-        self.notification_btn.setFixedSize(38, 30)
+        self.notification_btn.setAccessibleName(translate_text("Notifications"))
+        self.notification_btn.setFixedSize(44, 30)
+        self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.notification_btn.clicked.connect(self._show_notifications)
 
         self.toggle_btn = QPushButton(self)
         self.toggle_btn.setObjectName("themeToggle")
         self.toggle_btn.setToolTip("Toggle light/dark appearance")
         self.toggle_btn.setFixedSize(34, 30)
-        self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.toggle_btn.clicked.connect(self._toggle_theme)
 
         corner = QWidget(menu_bar)
         corner.setObjectName("menuBarCorner")
-        corner.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
         corner_layout = QHBoxLayout(corner)
         corner_layout.setContentsMargins(0, 0, 0, 0)
-        corner_layout.setSpacing(3)
-        corner_layout.addWidget(self.global_state, 1)
+        corner_layout.setSpacing(6)
+        corner_layout.addWidget(self.global_state, alignment=Qt.AlignmentFlag.AlignVCenter)
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
-        # Let the utility group consume only the actual free space after the
-        # navigation buttons. Its status child expands; Notifications and Theme
-        # retain their fixed dimensions inside the group.
-        menu_layout.addWidget(corner, 1)
-        QTimer.singleShot(0, self._refresh_global_state_button_text)
+        corner_layout.addWidget(self.exit_nav_button)
+        menu_bar.set_corner(corner)
 
     def _show_notifications(self):
         self.notifications_menu.exec(
@@ -2629,11 +2731,8 @@ class Window(QMainWindow):
             action.deleteLater()
         self._notification_menu_actions = []
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        text = "#e8edf6" if dark else "#253246"
-        muted = "#94a2b5" if dark else "#7b8798"
-        accent = "#5797ed" if dark else "#2878d0"
-        warning = "#e5b45b" if dark else "#b87818"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        muted, accent, warning = p.muted, p.accent, p.warning
 
         count = len(self._notification_entries)
         self.notification_count_label.setText(str(count if count < 100 else "99+"))
@@ -2710,41 +2809,31 @@ class Window(QMainWindow):
 
     def _sync_updates_nav_icon(self, mode=None):
         """Make the Updates text, cloud icon, and dropdown chevron share one state."""
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
         selected = self.stack.currentWidget() in (
             getattr(self, "updater_window", None),
             getattr(self, "tunnel_window", None),
         )
         self.updates_nav_button.setChecked(selected)
-        color = "#ffffff" if selected else ("#eff1f4" if dark else "#202832")
+        color = p.accent if selected else p.text
         self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))
         self.updates_nav_button.setMenuIndicatorColor(color)
+
     def _apply_shell_styles(self, mode=None):
-        dark = (mode or CONFIG["mode"]) == "dark"
-        border = "#3b4552" if dark else "#d7dee7"
-        surface = "#272c33" if dark else "#ffffff"
-        menu_surface = "#202630" if dark else "#edf1f6"
-        text = "#eff1f4" if dark else "#202832"
-        accent = "#287db5"
-        hover = "rgba(71, 163, 242, 0.15)" if dark else "rgba(24, 118, 191, 0.11)"
+        mode = mode or CONFIG["mode"]
+        dark = mode == "dark"
+        p = desktop_palette(mode)
+        border, surface, menu_surface = p.border, p.canvas, p.header
+        text, accent, hover = p.text, p.accent, p.hover
         self.setStyleSheet(f"""
             QWidget#topMenuBar, QWidget#menuBarCorner {{ background-color: {menu_surface}; }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
-                min-height: 32px; padding: 0 8px; margin: 0 1px; border: 1px solid transparent;
-                border-bottom: 2px solid transparent; border-radius: 7px;
-                color: {text}; background: transparent; font-size: 9pt; font-weight: 650;
+                min-height: 32px; padding: 0 7px; margin: 0; border: 1px solid transparent;
+                border-radius: 7px; color: {text}; background: transparent; font-size: 9pt; font-weight: 600;
             }}
-            QPushButton#topNavButton:hover, QToolButton#updatesNavButton:hover {{
-                color: {text}; background: {hover}; border-color: {border};
-            }}
-            QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{
-                background: {accent}; color: #ffffff; border: 1px solid {accent};
-                border-bottom: 2px solid #9bd8ff; font-weight: 750;
-            }}
-            QPushButton#topNavButton:checked:hover, QToolButton#updatesNavButton:checked:hover {{
-                background: {accent}; color: #ffffff; border-color: {accent};
-            }}
+            {navigation_styles(p, "QPushButton#topNavButton")}
+            {navigation_styles(p, "QToolButton#updatesNavButton")}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
             QToolButton#updatesNavButton {{ padding-right: 22px; }}
             QToolButton#updatesNavButton::menu-indicator {{
@@ -2758,15 +2847,13 @@ class Window(QMainWindow):
                 min-height: 32px; padding: 0 9px; margin: 0 1px; border: 1px solid {border};
                 border-radius: 7px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
             }}
-            QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #b83336; border-color: #b83336; }}
-            QWidget#menuBarCorner {{ border-bottom: 1px solid {border}; }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton {{ border: 1px solid {border}; padding: 0 7px; }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #a62d49; border-color: #a62d49; }}
             QWidget#menuBarCorner QLabel {{ background: transparent; color: {text}; border: none; padding: 0 4px; }}
             QWidget#menuBarCorner QPushButton#globalState {{
-                background: {"rgba(112, 126, 146, 0.13)" if dark else "#f0f3f7"};
-                color: {"#aab4c1" if dark else "#667386"};
-                border: 1px solid {"rgba(112, 126, 146, 0.25)" if dark else "#dce3eb"};
-                border-radius: 9px; padding: 3px 10px; min-height: 22px;
-                font-size: 9px; font-weight: 750;
+                background: {p.field}; color: {p.muted}; border: 1px solid {border};
+                border-radius: 14px; padding: 0 6px; margin: 0;
+                font-size: 9pt; font-weight: 600;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
                 background: {"rgba(46, 174, 105, 0.15)" if dark else "#eaf7ef"};
@@ -2775,9 +2862,7 @@ class Window(QMainWindow):
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
-                background: {"rgba(71, 163, 242, 0.15)" if dark else "#edf5fd"};
-                color: {"#78bcf4" if dark else "#1876bf"};
-                border-color: {"rgba(71, 163, 242, 0.36)" if dark else "#c9e0f7"};
+                background: {p.selected}; color: {p.accent}; border-color: {border};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
                 background: {"rgba(226, 164, 64, 0.15)" if dark else "#fff6e8"};
@@ -2789,8 +2874,8 @@ class Window(QMainWindow):
                 color: {"#ff858a" if dark else "#b4232c"};
                 border-color: {"rgba(232, 103, 109, 0.4)" if dark else "#f0c4c6"};
             }}
-            QWidget#menuBarCorner QPushButton#globalState:hover {{ background: {hover}; }}
-            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: none; border-radius: 7px; }}
+            QWidget#menuBarCorner QPushButton#globalState:hover {{ border-color: {accent}; }}
+            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: 1px solid transparent; border-radius: 7px; }}
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
@@ -2804,7 +2889,7 @@ class Window(QMainWindow):
             QPushButton#titleBarButton:pressed {{ background: rgba(90, 105, 125, 0.24); }}
             QPushButton#titleBarCloseButton:hover {{ background: #c42b1c; }}
             QPushButton#titleBarCloseButton:pressed {{ background: #a61f16; }}
-            QPushButton#themeToggle, QPushButton#notificationButton {{ background: transparent; min-height: 28px; border: none; border-radius: 7px; padding: 0 7px; }}
+            QPushButton#themeToggle, QPushButton#notificationButton {{ background: transparent; border-radius: 7px; padding: 0 3px; }}
             QPushButton#themeToggle:hover, QPushButton#notificationButton:hover {{ background: {hover}; }}
             QPushButton#notificationButton {{ font-weight: 700; }}
             QStackedWidget#pageStack {{ border: none; outline: none; background: {surface}; padding: 0; margin: 0; }}
@@ -2812,9 +2897,8 @@ class Window(QMainWindow):
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
             QMenu::item:selected {{ background: {hover}; }}
             QMenu#updatesMenu, QMenu#notificationsMenu {{
-                background: {"#171e29" if dark else "#ffffff"};
-                color: {text};
-                border: 1px solid {"#303b4c" if dark else "#dfe6ef"};
+                background: {p.surface}; color: {text};
+                border: 1px solid {border};
                 border-radius: 13px;
                 padding: 7px;
             }}
@@ -2828,7 +2912,7 @@ class Window(QMainWindow):
             }}
             QMenu#updatesMenu::item:selected, QMenu#notificationsMenu::item:selected {{
                 color: {text};
-                background: {"#29384d" if dark else "#edf3fb"};
+                background: {p.selected};
             }}
             QMenu#updatesMenu::item:disabled, QMenu#notificationsMenu::item:disabled {{
                 color: {"#94a2b5" if dark else "#7b8798"};
@@ -2867,8 +2951,7 @@ class Window(QMainWindow):
             }}
             QLabel#notificationCountBadge {{
                 color: {accent};
-                background: {"#263c55" if dark else "#eaf2fc"};
-                border: 1px solid {"#385574" if dark else "#d8e7f8"};
+                background: {p.selected}; border: 1px solid {border};
                 border-radius: 9px;
                 min-width: 22px;
                 min-height: 19px;
@@ -2897,7 +2980,7 @@ class Window(QMainWindow):
         """)
         icon_color = text
         for index, (action, icon_name) in enumerate(zip(self.page_actions, self.page_icon_names)):
-            color = "#ffffff" if action.isChecked() else icon_color
+            color = p.accent if action.isChecked() else icon_color
             action.setIcon(qta.icon(icon_name, color=color))
             if index < len(self.page_nav_buttons):
                 self.page_nav_buttons[index].setIcon(qta.icon(icon_name, color=color))
@@ -2911,7 +2994,7 @@ class Window(QMainWindow):
         self.notification_btn.setText(
             str(len(self._notification_entries) if len(self._notification_entries) < 100 else "99+")
         )
-        self.notification_btn.setFixedSize(44, 30)
+        self.notification_btn.setIconSize(QSize(15, 15))
         self._rebuild_notifications_menu(mode)
         if IS_WINDOWS and hasattr(self, "title_bar"):
             self.title_bar.update_theme(icon_color)
@@ -2956,7 +3039,7 @@ class Window(QMainWindow):
                     self.updates_nav_button.setChecked(index in updates_pages)
                     self._sync_updates_nav_icon()
             if hasattr(self, "page_nav_buttons"):
-                neutral_icon = "#eff1f4" if CONFIG["mode"] == "dark" else "#202832"
+                p = desktop_palette(CONFIG["mode"])
                 # Updates is a separate menu destination, not one of the regular
                 # top-level pages. Temporarily disable exclusivity so the old
                 # Home/Settings button can actually become unchecked.
@@ -2967,12 +3050,13 @@ class Window(QMainWindow):
                     ):
                         selected = page_index == index
                         button.setChecked(selected)
-                        button.setIcon(qta.icon(icon_name, color="#ffffff" if selected else neutral_icon))
+                        button.setIcon(qta.icon(icon_name, color=p.accent if selected else p.text))
                 finally:
                     self.page_nav_group.setExclusive(True)
             self._update_global_state()
+
     def _refresh_global_state_button_text(self) -> None:
-        """Elide status text only after the chip receives its responsive width."""
+        """Keep the full localized caption; the chip elides only when painting."""
         button = getattr(self, "global_state", None)
         if button is None:
             return
@@ -2989,23 +3073,14 @@ class Window(QMainWindow):
             if manager is not None
             else ("fa" if str(CONFIG.get("language", "en")).lower() == "fa" else "en")
         )
-        source_text = "●  {}".format(status)
+        button.set_status_language(language)
+        source_text = status
         rendered_text = translate_text(source_text, language)
+        accessible_name = translate_text("Tor status: {status}", language).format(status=rendered_text)
+        if button.accessibleName() != accessible_name:
+            button.setAccessibleName(accessible_name)
         if language == "fa":
             rendered_text = "\u2067" + rendered_text + "\u2069"
-        button.setAccessibleName("Tor status: {}".format(status))
-        button.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-
-        # The notification and theme buttons keep fixed slots. Only this status
-        # caption is elided, so a narrow menu bar never lets text overlap them.
-        available_width = max(0, button.width() - 24)
-        dot_width = button.fontMetrics().horizontalAdvance("●")
-        if available_width <= dot_width + 2:
-            rendered_text = "●"
-        else:
-            rendered_text = button.fontMetrics().elidedText(
-                rendered_text, Qt.TextElideMode.ElideRight, available_width
-            )
         if button.text() != rendered_text:
             button.setText(rendered_text)
 
@@ -3026,7 +3101,7 @@ class Window(QMainWindow):
     def _update_global_state(self):
         proxy_widget = getattr(self, "proxyWidget", None)
         if proxy_widget is None:
-            self._set_global_state_display("Initializing", "initializing")
+            self._set_global_state_display(TopStatusButton.CAPTIONS["initializing"], "initializing")
             return
         self._sample_traffic_session()
         refresh_tunnel = getattr(proxy_widget, "_update_tunnel_hint", None)
@@ -3036,21 +3111,22 @@ class Window(QMainWindow):
         if tor is not None and not getattr(tor, "path_set", False):
             # The notification bell carries actionable setup warnings; keep the
             # persistent top-bar status short and visually unobtrusive.
-            status, state_key = "Stopped", "stopped"
+            state_key = "stopped"
         elif getattr(proxy_widget, "failed", False) or getattr(tor, "state", "") == "FAILED":
-            status, state_key = "Failed", "failed"
+            state_key = "failed"
         elif getattr(tor, "state", "") == "STOPPING" or getattr(proxy_widget, "_stopping", False):
-            status, state_key = "Stopping", "stopping"
+            state_key = "stopping"
         elif getattr(tor, "state", "") == "STARTING":
-            status, state_key = "Starting", "starting"
+            state_key = "starting"
         elif getattr(tor, "state", "") in {"BOOTSTRAPPING", "CONNECTING"}:
-            status, state_key = "Bootstrapping", "bootstrapping"
+            state_key = "bootstrapping"
         elif getattr(proxy_widget, "connected", False):
-            status, state_key = "Ready", "ready"
+            state_key = "ready"
         elif getattr(proxy_widget, "running", False):
-            status, state_key = "Bootstrapping", "bootstrapping"
+            state_key = "bootstrapping"
         else:
-            status, state_key = "Stopped", "stopped"
+            state_key = "stopped"
+        status = TopStatusButton.CAPTIONS[state_key]
         self._set_global_state_display(status, state_key)
         last_error = str(getattr(tor, "last_error", None) or "").strip()
         setup_hint = (
@@ -3076,7 +3152,8 @@ class Window(QMainWindow):
         if page is None:
             return False
         mode = mode or CONFIG.get("mode", "dark")
-        if getattr(page, "_torproxy_theme_mode", None) == mode:
+        signature = (mode, visual_theme_key())
+        if getattr(page, "_torproxy_theme_signature", None) == signature:
             return False
 
         apply_theme = getattr(page, "_apply_local_styles", None)
@@ -3086,7 +3163,7 @@ class Window(QMainWindow):
             return False
 
         apply_theme(mode)
-        page._torproxy_theme_mode = mode
+        page._torproxy_theme_signature = signature
         return True
 
     def _ensure_visible_theme_pages(self):
@@ -3140,23 +3217,9 @@ class Window(QMainWindow):
         if menu is None:
             return
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        if dark:
-            surface = "#171e29"
-            border = "#303b4c"
-            text = "#e8edf6"
-            muted = "#94a2b5"
-            hover = "#29384d"
-            divider = "#303b4c"
-            danger = "#ef7777"
-        else:
-            surface = "#ffffff"
-            border = "#dfe6ef"
-            text = "#253246"
-            muted = "#7b8798"
-            hover = "#edf3fb"
-            divider = "#e7ecf2"
-            danger = "#c94343"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        surface, border, text, muted = p.surface, p.border, p.text, p.muted
+        hover, divider, danger = p.hover, p.border, p.danger
 
         # The root surface is painted by TrayPopupFrame; styling its background
         # here would leave transparent pixels in the frameless native popup.
@@ -3214,7 +3277,7 @@ class Window(QMainWindow):
             }}
         """)
 
-        icon_color = "#edf2f9" if dark else "#344258"
+        icon_color = p.text
         hidden = self.isHidden() or self.isMinimized()
         self.tray_toggle_action.setIcon(
             qta.icon("fa6s.eye" if hidden else "fa6s.eye-slash", color=icon_color)
@@ -3226,8 +3289,8 @@ class Window(QMainWindow):
             "clear": "fa6s.link-slash",
         }
         proxy_icon_colors = {
-            "set": "#43b982" if dark else "#168653",
-            "unchanged": "#94a2b5" if dark else "#758397",
+            "set": p.success,
+            "unchanged": p.muted,
             "clear": danger,
         }
         for proxy_mode, row in self.tray_system_proxy_mode_rows.items():
@@ -3263,11 +3326,16 @@ class Window(QMainWindow):
         if getattr(self, "_theme_reveal", None) is overlay:
             self._theme_reveal = None
 
-    def _set_theme(self, mode, *, preference=None):
+    def _set_visual_theme(self, visual_theme):
+        return self._set_theme(CONFIG.get("mode", "dark"), visual_theme=visual_theme)
+
+    def _set_theme(self, mode, *, preference=None, visual_theme=None):
         if mode not in {"dark", "light"}:
-            return
+            return False
         if preference is not None and preference not in {"system", "dark", "light"}:
-            return
+            return False
+        if visual_theme is not None and visual_theme not in VISUAL_THEMES:
+            return False
 
         theme_started = time.perf_counter()
         app = QApplication.instance()
@@ -3276,7 +3344,7 @@ class Window(QMainWindow):
             and self.isVisible()
             and self.width() > 0
             and self.height() > 0
-            and CONFIG.get("mode") != mode
+            and (CONFIG.get("mode") != mode or visual_theme not in (None, visual_theme_key()))
             and system_animations_enabled()
         )
         old_snapshot = None
@@ -3297,14 +3365,18 @@ class Window(QMainWindow):
 
         persist_started = time.perf_counter()
         try:
-            if preference is None:
-                if CONFIG.get("mode") != mode:
-                    CONFIG["mode"] = mode
-            else:
-                CONFIG.update_many({"mode": mode, "theme_preference": preference})
+            updates = {}
+            if CONFIG.get("mode") != mode:
+                updates["mode"] = mode
+            if preference is not None:
+                updates["theme_preference"] = preference
+            if visual_theme is not None:
+                updates["visual_theme"] = visual_theme
+            if updates:
+                CONFIG.update_many(updates)
         except (ValueError, OSError, KeyError):
             logger.exception("Could not persist the selected theme preference.")
-            return
+            return False
         persist_ms = (time.perf_counter() - persist_started) * 1000.0
 
         app_stylesheet_ms = 0.0
@@ -3359,6 +3431,7 @@ class Window(QMainWindow):
             local_styles_ms,
             overlay_ms,
         )
+        return True
 
     def _set_language(self, language):
         """Persist the UI language and refresh visible controls immediately."""
@@ -3377,6 +3450,7 @@ class Window(QMainWindow):
             return
 
         set_application_language(language)
+        self._refresh_global_state_button_text()
         settings = getattr(self, "settingWidget", None)
         if settings is not None and hasattr(settings, "_sync_language_controls"):
             settings._sync_language_controls()

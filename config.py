@@ -42,6 +42,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "webtunnel_use_default_tls": True,
     "mode": "dark",
     "theme_preference": "system",
+    "visual_theme": "violet",
     "window_border_width": 1,
     "language": "en",
     "tor_port": None,
@@ -137,6 +138,8 @@ class Config:
             raise ConfigError("mode must be 'dark' or 'light'.")
         if data.get("theme_preference", "system") not in {"system", "dark", "light"}:
             raise ConfigError("theme_preference must be 'system', 'dark', or 'light'.")
+        if data.get("visual_theme", "violet") not in ("violet", "lagoon", "ember", "glacier"):
+            raise ConfigError("Unknown visual theme.")
         if data.get("language", "en") not in {"en", "fa"}:
             raise ConfigError("language must be 'en' or 'fa'.")
         window_border_width = data.get("window_border_width", 1)

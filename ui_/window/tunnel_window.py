@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from ui_.window.i18n import set_localized_text
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
@@ -841,14 +842,9 @@ class TunnelManagerWindow(QWidget):
 
     def _apply_local_styles(self, mode: str = "dark") -> None:
         """Use the compact surfaces and visual language of the Tor bundle manager."""
-        dark = mode == "dark"
-        accent = "#3daee9" if dark else "#287db5"
-        border = "#414a56" if dark else "#d5dbe2"
-        surface = "#20252b" if dark else "#ffffff"
-        field = "#171c23" if dark else "#f8fafc"
-        text = "#eff1f4" if dark else "#202832"
-        muted = "#a6afb9" if dark else "#647080"
-        icon_color = "#dce8f4" if dark else "#334155"
+        p = desktop_palette(mode)
+        accent, border, surface, field = p.accent, p.border, p.surface, p.field
+        text, muted, icon_color = p.text, p.muted, p.text
         self._style_icon_color = icon_color
         self.setStyleSheet(f"""
             QLabel#pageTitle {{ color: {text}; font-size: 20px; font-weight: 750; background: transparent; }}
@@ -861,8 +857,8 @@ class TunnelManagerWindow(QWidget):
             QFrame#infoCard, QFrame#contentCard {{ background: {surface}; border: 1px solid {border}; border-radius: 9px; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; outline: none; }}
             QListWidget#releaseList::item {{ min-height: 34px; padding: 6px 8px; border-radius: 5px; }}
-            QListWidget#releaseList::item:hover {{ background: rgba(61, 174, 233, 0.10); }}
-            QListWidget#releaseList::item:selected {{ background: {accent}; color: #ffffff; }}
+            QListWidget#releaseList::item:hover {{ background: {p.hover}; }}
+            QListWidget#releaseList::item:selected {{ background: {p.selected}; color: {text}; }}
             QPushButton {{ min-height: 28px; padding: 0 9px; border-radius: 6px; }}
             QPushButton#primaryButton {{ font-weight: 650; color: {text}; }}
             QPushButton#quietButton {{ min-height: 25px; }}

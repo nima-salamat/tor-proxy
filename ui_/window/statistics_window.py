@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from ui_.window.i18n import set_localized_text
 from config import CONFIG
 from proxy import get_traffic_direction_snapshot
@@ -398,7 +399,7 @@ class StatisticsWindow(QWidget):
         self.metric_values: dict[str, QLabel] = {}
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 22, 28, 20)
+        root.setContentsMargins(16, 12, 16, 12)
         root.setSpacing(12)
 
         header = QHBoxLayout()
@@ -722,13 +723,8 @@ class StatisticsWindow(QWidget):
         self.volume_chart.apply_theme(mode)
 
     def _apply_theme_styles(self) -> None:
-        dark = self._dark
-        border = "#3b4552" if dark else "#d7dee7"
-        surface = "#252c36" if dark else "#ffffff"
-        text = "#e8edf3" if dark else "#253041"
-        muted = "#aab4c1" if dark else "#68778a"
-        accent = "#52a8f5" if dark else "#167ac6"
-        ok = "#55d49a" if dark else "#188b68"
+        p = desktop_palette("dark" if self._dark else "light")
+        border, surface, text, muted, accent, ok = p.border, p.surface, p.text, p.muted, p.accent, p.success
         tooltip_palette = QToolTip.palette()
         tooltip_palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(surface))
         tooltip_palette.setColor(QPalette.ColorRole.ToolTipText, QColor(text))
@@ -737,14 +733,14 @@ class StatisticsWindow(QWidget):
         self.setStyleSheet(f"""
             QWidget#statisticsPage {{ background: transparent; }}
             QWidget#statisticsPage QLabel {{ color: {text}; background: transparent; border: none; }}
-            QLabel#statisticsTitle {{ font-size: 20px; font-weight: 750; }}
+            QLabel#statisticsTitle {{ font-size: 14pt; font-weight: 700; }}
             QLabel#statisticsSubtle, QLabel#statisticsChartDetail {{ color: {muted}; font-size: 10px; }}
             QLabel#statisticsMetricCaption, QLabel#statisticsChartTitle {{ color: {muted}; font-size: 10px; font-weight: 750; letter-spacing: 1px; }}
             QLabel#statisticsMetricValue {{ color: {accent}; font-size: 18px; font-weight: 750; }}
             QLabel#statisticsMetricHint {{ color: {muted}; font-size: 9px; }}
             QFrame#statisticsMetricCard, QFrame#statisticsChartPanel {{ background: {surface}; border: 1px solid {border}; border-radius: 12px; }}
             QPushButton#statisticsBackButton {{ color: {text}; background: transparent; border: 1px solid {border}; border-radius: 8px; padding: 8px 11px; font-weight: 650; }}
-            QPushButton#statisticsBackButton:hover {{ border-color: {accent}; background: rgba(71, 163, 242, 0.10); }}
+            QPushButton#statisticsBackButton:hover {{ border-color: {accent}; background: {p.hover}; }}
             QToolTip {{ color: {text}; background: {surface}; border: 1px solid {border}; border-radius: 7px; padding: 7px 9px; }}
             QLabel#statisticsConnectionState {{ color: {muted}; font-size: 10px; font-weight: 750; padding: 5px 8px; border-radius: 6px; }}
             QLabel#statisticsConnectionState[connectionState="connected"] {{ color: {ok}; }}
@@ -752,7 +748,7 @@ class StatisticsWindow(QWidget):
             QLabel#statisticsConnectionState[connectionState="disconnected"] {{ color: {muted}; }}
             QComboBox#statisticsHistoryRange {{ min-height: 28px; padding: 2px 9px; border: 1px solid {border}; border-radius: 7px; background: {surface}; color: {text}; }}
             QComboBox#statisticsHistoryRange:hover {{ border-color: {accent}; }}
-            QComboBox#statisticsHistoryRange QAbstractItemView {{ background: {surface}; color: {text}; border: 1px solid {border}; selection-background-color: {accent}; selection-color: #ffffff; }}
+            QComboBox#statisticsHistoryRange QAbstractItemView {{ background: {surface}; color: {text}; border: 1px solid {border}; selection-background-color: {p.selected}; selection-color: {text}; }}
         """)
 
 

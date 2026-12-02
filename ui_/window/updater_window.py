@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import BUNDLE_DIR, CONFIG, TOR_BUNDLE_BASE_URL
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text
@@ -287,15 +288,9 @@ class UpdaterWindow(QWidget):
 
     def _apply_local_styles(self, mode: str | None = None) -> None:
         """Compact bundle-manager styles with high-contrast controls in both themes."""
-        dark = (mode or CONFIG["mode"]) == "dark"
-        accent = "#3daee9" if dark else "#287db5"
-        border = "#414a56" if dark else "#d5dbe2"
-        surface = "#20252b" if dark else "#ffffff"
-        field = "#171c23" if dark else "#f8fafc"
-        text = "#eff1f4" if dark else "#202832"
-        muted = "#a6afb9" if dark else "#647080"
-        placeholder = "#8593a5" if dark else "#758295"
-        icon_color = "#dce8f4" if dark else "#334155"
+        p = desktop_palette(mode or CONFIG["mode"])
+        accent, border, surface, field = p.accent, p.border, p.surface, p.field
+        text, muted, placeholder, icon_color = p.text, p.muted, p.muted, p.text
         self.setStyleSheet(f"""
             QLabel#pageTitle {{ color: {text}; font-size: 20px; font-weight: 750; background: transparent; }}
             QLabel#bundlePageIcon {{ background: transparent; border: none; }}
@@ -310,16 +305,16 @@ class UpdaterWindow(QWidget):
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; }}
             QListWidget#releaseList::item {{ min-height: 34px; padding: 6px 8px; border-radius: 5px; }}
-            QListWidget#releaseList::item:hover {{ background: rgba(61, 174, 233, 0.10); }}
-            QListWidget#releaseList::item:selected {{ background: {accent}; color: #ffffff; }}
+            QListWidget#releaseList::item:hover {{ background: {p.hover}; }}
+            QListWidget#releaseList::item:selected {{ background: {p.selected}; color: {text}; }}
             QPushButton {{ min-height: 28px; padding: 0 9px; border-radius: 6px; }}
             QPushButton#primaryButton {{ font-weight: 650; color: {text}; }}
-            QPushButton#dangerButton {{ color: #d94c4c; }}
+            QPushButton#dangerButton {{ color: {p.danger}; }}
             QPushButton#quietButton {{ min-height: 25px; }}
             QLineEdit {{
                 min-height: 29px; padding: 0 9px; border: 1px solid {border};
                 border-radius: 6px; color: {text}; background: {field};
-                selection-background-color: {accent}; selection-color: #ffffff;
+                selection-background-color: {p.primary}; selection-color: #ffffff;
             }}
             QCheckBox {{ color: {text}; background: transparent; spacing: 6px; font-size: 11px; }}
             QProgressBar {{ min-height: 7px; max-height: 7px; border: none; border-radius: 4px; background: {border}; }}
@@ -339,7 +334,7 @@ class UpdaterWindow(QWidget):
         self.btn_import_bundle.setIcon(qta.icon("fa6s.file-import", color=icon_color))
         self.btn_refresh_version.setIcon(qta.icon("fa6s.rotate", color=icon_color))
         self.btn_set_default_version.setIcon(qta.icon("fa6s.check", color=text))
-        self.btn_delete_version.setIcon(qta.icon("fa6s.trash", color="#d94c4c"))
+        self.btn_delete_version.setIcon(qta.icon("fa6s.trash", color=p.danger))
         self.btn_cancel.setIcon(qta.icon("fa6s.xmark", color=icon_color))
         self.btn_retry.setIcon(qta.icon("fa6s.rotate-right", color=text))
         self.btn_gpg_help.setIcon(qta.icon("fa6s.download", color=icon_color))

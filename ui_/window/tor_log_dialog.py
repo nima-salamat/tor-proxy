@@ -18,8 +18,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from config import CONFIG
 from torproxy.tor_manager import TorManagerError
 from torproxy.log_reader import READ_CHUNK_SIZE, read_log_page_before, read_log_tail
+from ui_.window.design import desktop_palette
 from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.i18n import set_localized_text
 
@@ -40,7 +42,7 @@ class TorLogDialog(_FramelessDialog):
             parent,
             "Live Tor log",
             "fa6s.file-lines",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=680,
         )
         self.path = Path(path)
@@ -130,7 +132,7 @@ class TorLogDialog(_FramelessDialog):
         # Give the log viewport its own quiet surface in both themes. A
         # permanently dark editor inside the light dialog looked like a foreign
         # panel, even though the individual log severity colors were already themed.
-        log_background = "#111820" if self._dark else "#f6f8fb"
+        log_background = self._colors["panel"]
         self.setStyleSheet(self.styleSheet() + f"""
             QLabel#torLogPath {{
                 color: {self._colors["muted"]}; background: {self._colors["panel"]};

@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
 import re
 
 import qtawesome as qta
+
+from ui_.window.design import desktop_palette
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -141,16 +143,10 @@ class LogWindow(QWidget):
         self.update()
 
     def apply_theme(self, mode):
-        dark = mode == "dark"
-        self._dark_mode = dark
-        surface = "#202630" if dark else "#f7f9fc"
-        border = "#394352" if dark else "#dce3eb"
-        text = "#e8edf3" if dark else "#253041"
-        muted = "#9ba7b5" if dark else "#657386"
-        editor = "#171c23" if dark else "#ffffff"
-        overlay_surface = "#263342" if dark else "#f5f8fc"
-        overlay_border = "#607b99" if dark else "#b8c9dc"
-        accent = "#47a3f2" if dark else "#1876bf"
+        self._dark_mode = mode == "dark"
+        p = desktop_palette(mode)
+        surface, border, text, muted, editor = p.header, p.border, p.text, p.muted, p.field
+        overlay_surface, overlay_border, accent = p.surface, p.border, p.accent
         self._overlay_surface_color = overlay_surface
         self._overlay_border_color = overlay_border
         self._overlay_accent_color = accent
@@ -168,7 +164,7 @@ class LogWindow(QWidget):
             QLabel#logSubtitle {{ background: transparent; color: {muted}; font-size: 10px; }}
             QTextEdit#logText {{ background: {editor}; color: {text}; border: 1px solid {border}; border-radius: 8px; padding: 8px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10px; }}
             QPushButton#logIconButton {{ background: transparent; border: 1px solid {border}; border-radius: 7px; }}
-            QPushButton#logIconButton:hover {{ background: rgba(71, 163, 242, 0.14); border-color: #47a3f2; }}
+            QPushButton#logIconButton:hover {{ background: {p.hover}; border-color: {accent}; }}
         """)
         self.btn_open_tor_log.setIcon(qta.icon("fa6s.file-lines", color=text))
         self.btn_clear.setIcon(qta.icon("fa6s.trash", color=text))

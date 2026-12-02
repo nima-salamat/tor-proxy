@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import CONFIG
 from torproxy.bridges import normalize_sni_hostname, parse_bridge_text
 from torproxy.onion_hosting import OnionHostingError, validate_loopback_target
@@ -947,21 +948,17 @@ class OnionHostingPage(QWidget):
         return self._proxy._ensure_onion_hosting_manager()
 
     def _apply_theme(self, mode):
-        dark = str(mode).lower() == "dark"
-        border = "#344254" if dark else "#dbe4ef"
-        panel = "#202a38" if dark else "#ffffff"
-        text = "#edf3fa" if dark else "#243247"
-        muted = "#9eacbd" if dark else "#66778d"
-        field = "#182230" if dark else "#f5f8fc"
-        accent = "#4b9fe7" if dark else "#2878c8"
-        hover = "rgba(75, 159, 231, 0.15)" if dark else "rgba(40, 120, 200, 0.09)"
+        p = desktop_palette(mode)
+        dark = mode == "dark"
+        border, panel, text, muted = p.border, p.surface, p.text, p.muted
+        field, accent, hover = p.field, p.accent, p.hover
         self._theme_accent = accent
         self.settings_button.setIcon(qta.icon("fa6s.sliders", color=text))
         self.setStyleSheet(f"""
             QWidget {{ color: {text}; background: transparent; }}
-            QFrame#onionPageHero, QFrame#onionRuntimeCard, QFrame#onionServiceCard,
-            QFrame#onionTrafficSummary {{
-                background: {panel}; border: 1px solid {border}; border-radius: 12px;
+            QFrame#onionPageHero {{ background: transparent; border: none; }}
+            QFrame#onionRuntimeCard, QFrame#onionServiceCard, QFrame#onionTrafficSummary {{
+                background: {panel}; border: 1px solid {border}; border-radius: 8px;
             }}
             QFrame#onionTrafficMetric {{
                 background: {field}; border: 1px solid {border}; border-radius: 8px;
@@ -983,10 +980,10 @@ class OnionHostingPage(QWidget):
                 border-color: {accent};
             }}
             QLabel#onionHeroIcon {{
-                background: {accent}; border: 1px solid {accent}; border-radius: 10px;
+                background: {p.primary}; border: 1px solid {p.primary}; border-radius: 8px;
             }}
-            QLabel#onionPageTitle {{ color: {text}; font-size: 17px; font-weight: 800; }}
-            QLabel#onionHeroDescription {{ color: {muted}; font-size: 9px; }}
+            QLabel#onionPageTitle {{ color: {text}; font-size: 14pt; font-weight: 700; }}
+            QLabel#onionHeroDescription {{ color: {muted}; font-size: 9pt; }}
             QLabel#onionSectionTitle {{ color: {text}; font-size: 13px; font-weight: 800; }}
             QLabel#onionMuted {{ color: {muted}; font-size: 9px; }}
             QFrame#onionRuntimeCard {{ border-left: 3px solid {accent}; }}
@@ -996,10 +993,10 @@ class OnionHostingPage(QWidget):
                 border-radius: 7px; padding: 3px 8px; font-size: 8px; font-weight: 800;
             }}
             QLabel#onionRuntimeState[runtimeState="ready"] {{
-                color: #31b981; border-color: rgba(49,185,129,0.45); background: rgba(49,185,129,0.08);
+                color: {p.success}; border-color: {p.success};
             }}
             QLabel#onionRuntimeState[runtimeState="failed"] {{
-                color: #e36b75; border-color: rgba(227,107,117,0.45); background: rgba(227,107,117,0.08);
+                color: {p.danger}; border-color: {p.danger};
             }}
             QLabel#onionRuntimeMessage {{ color: {text}; font-size: 10px; font-weight: 650; }}
             QLabel#onionRuntimeMetrics {{
@@ -1014,10 +1011,10 @@ class OnionHostingPage(QWidget):
                 border-color: {accent}; background: {hover};
             }}
             QPushButton#onionActionPrimary {{
-                min-height: 32px; padding: 0 12px; border: 1px solid {accent};
-                border-radius: 8px; background: {accent}; color: #ffffff; font-weight: 800;
+                min-height: 32px; padding: 0 12px; border: 1px solid {p.primary};
+                border-radius: 7px; background: {p.primary}; color: #ffffff; font-weight: 700;
             }}
-            QPushButton#onionActionPrimary:hover {{ background: #176b9f; }}
+            QPushButton#onionActionPrimary:hover {{ background: {p.primary_hover}; }}
             QPushButton#onionActionButton:disabled, QPushButton#onionActionPrimary:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}

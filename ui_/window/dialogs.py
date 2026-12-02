@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from torproxy.hotkeys import parse_hotkey
+from ui_.window.design import desktop_palette
 from ui_.window.i18n import set_localized_text
 
 
@@ -97,8 +98,8 @@ class DialogTitleBar(QWidget):
         self.setObjectName("dialogTitleBar")
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 12, 12, 10)
-        layout.setSpacing(10)
+        layout.setContentsMargins(14, 7, 8, 7)
+        layout.setSpacing(8)
 
         self.icon = QLabel(self)
         self.icon.setObjectName("dialogTitleIcon")
@@ -120,6 +121,7 @@ class DialogTitleBar(QWidget):
         self.close_button.setFixedSize(30, 28)
         self.close_button.setIcon(qta.icon("fa6s.xmark", color=accent))
         self.close_button.setToolTip("Close")
+        self.close_button.setAccessibleName("Close dialog")
         self.close_button.clicked.connect(dialog.reject)
         layout.addWidget(self.close_button)
 
@@ -164,16 +166,14 @@ class _FramelessDialog(QDialog):
         width: int = 480,
     ):
         super().__init__(parent)
-        dark = CONFIG["mode"] == "dark"
-        self._dark = dark
+        self._dark = CONFIG["mode"] == "dark"
         self._accent = accent
+        p = desktop_palette(CONFIG["mode"])
         self._colors = {
-            "surface": "#202630" if dark else "#ffffff",
-            "panel": "#252c36" if dark else "#f6f8fb",
-            "border": "#3b4552" if dark else "#d7dee7",
-            "text": "#e8edf3" if dark else "#253041",
-            "muted": "#9ba7b5" if dark else "#657386",
-            "hover": "rgba(71, 163, 242, 0.13)" if dark else "rgba(24, 118, 191, 0.09)",
+            "surface": p.surface, "panel": p.field, "header": p.header,
+            "border": p.border, "text": p.text, "muted": p.muted,
+            "hover": p.hover, "focus": p.accent, "primary": p.primary,
+            "primary_hover": p.primary_hover, "pressed": p.pressed,
         }
         self.setWindowTitle(title)
         self.setWindowModality(Qt.WindowModality.WindowModal if parent is not None else Qt.WindowModality.ApplicationModal)
@@ -210,14 +210,14 @@ class _FramelessDialog(QDialog):
         self.body_host = QWidget(self.surface)
         self.body_host.setObjectName("dialogBody")
         self.body_layout = QVBoxLayout(self.body_host)
-        self.body_layout.setContentsMargins(22, 18, 22, 16)
-        self.body_layout.setSpacing(12)
+        self.body_layout.setContentsMargins(16, 14, 16, 14)
+        self.body_layout.setSpacing(10)
         surface_layout.addWidget(self.body_host, 1)
 
         self.footer = QWidget(self.surface)
         self.footer.setObjectName("dialogFooter")
         self.footer_layout = QHBoxLayout(self.footer)
-        self.footer_layout.setContentsMargins(20, 10, 20, 16)
+        self.footer_layout.setContentsMargins(14, 8, 14, 10)
         self.footer_layout.setSpacing(9)
         surface_layout.addWidget(self.footer)
 
@@ -226,13 +226,13 @@ class _FramelessDialog(QDialog):
             QFrame#dialogSurface {{
                 background: {self._colors["surface"]};
                 border: 1px solid {self._colors["border"]};
-                border-radius: 14px;
+                border-radius: 10px;
             }}
             QWidget#dialogTitleBar {{
-                background: {self._colors["surface"]};
+                background: {self._colors["header"]};
                 border-bottom: 1px solid {self._colors["border"]};
-                border-top-left-radius: 14px;
-                border-top-right-radius: 14px;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
             }}
             QLabel#dialogTitleIcon {{ background: transparent; border: none; }}
             QLabel#dialogTitle {{
@@ -244,7 +244,7 @@ class _FramelessDialog(QDialog):
             QPushButton#dialogCloseButton {{
                 background: transparent;
                 color: {self._colors["text"]};
-                border: none;
+                border: 1px solid transparent;
                 border-radius: 7px;
             }}
             QPushButton#dialogCloseButton:hover {{ background: {self._colors["hover"]}; }}
@@ -253,11 +253,11 @@ class _FramelessDialog(QDialog):
                 min-height: 30px; background: {self._colors["panel"]};
                 color: {self._colors["text"]}; border: 1px solid {self._colors["border"]};
                 border-radius: 7px; padding: 4px 8px;
-                selection-background-color: {self._accent}; selection-color: #ffffff;
+                selection-background-color: {self._colors["primary"]}; selection-color: #ffffff;
             }}
             QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
             QComboBox:focus, QAbstractSpinBox:focus {{
-                border-color: {self._accent};
+                border-color: {self._colors["focus"]};
             }}
             QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
             QComboBox:disabled, QAbstractSpinBox:disabled {{
@@ -272,13 +272,13 @@ class _FramelessDialog(QDialog):
             QComboBox QAbstractItemView, QAbstractItemView {{
                 background: {self._colors["panel"]}; color: {self._colors["text"]};
                 border: 1px solid {self._colors["border"]}; outline: none;
-                selection-background-color: {self._accent}; selection-color: #ffffff;
+                selection-background-color: {self._colors["primary"]}; selection-color: #ffffff;
             }}
             QComboBox QAbstractItemView::item, QAbstractItemView::item {{
                 min-height: 26px; padding: 5px 9px;
             }}
             QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
-                background: {self._accent}; color: #ffffff;
+                background: {self._colors["primary"]}; color: #ffffff;
             }}
             QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
                 width: 17px; background: {self._colors["panel"]}; border: none;
@@ -289,8 +289,8 @@ class _FramelessDialog(QDialog):
             QWidget#dialogFooter {{
                 background: {self._colors["surface"]};
                 border-top: 1px solid {self._colors["border"]};
-                border-bottom-left-radius: 14px;
-                border-bottom-right-radius: 14px;
+                border-bottom-left-radius: 10px;
+                border-bottom-right-radius: 10px;
             }}
             QLabel#dialogMessage {{ color: {self._colors["text"]}; background: transparent; font-size: 9pt; }}
             QLabel#dialogHint {{ color: {self._colors["muted"]}; background: transparent; font-size: 8.25pt; }}
@@ -315,17 +315,20 @@ class _FramelessDialog(QDialog):
                 font-weight: 750;
             }}
             QPushButton#dialogPrimaryButton {{
-                background: {self._accent}; color: #ffffff;
-                border: 1px solid {self._accent}; border-radius: 8px;
-                min-height: 34px; padding: 0 18px; font-weight: 750;
+                background: {self._colors["primary"]}; color: #ffffff;
+                border: 1px solid {self._colors["primary"]}; border-radius: 7px;
+                min-height: 30px; padding: 0 14px; font-weight: 700;
             }}
-            QPushButton#dialogPrimaryButton:hover {{ background: #236b9b; }}
+            QPushButton#dialogPrimaryButton:hover {{ background: {self._colors["primary_hover"]}; }}
             QPushButton#dialogSecondaryButton {{
                 background: {self._colors["panel"]}; color: {self._colors["text"]};
                 border: 1px solid {self._colors["border"]}; border-radius: 8px;
-                min-height: 34px; padding: 0 16px; font-weight: 650;
+                min-height: 30px; padding: 0 14px; font-weight: 650;
             }}
             QPushButton#dialogSecondaryButton:hover {{ background: {self._colors["hover"]}; }}
+            QPushButton#dialogPrimaryButton:disabled, QPushButton#dialogSecondaryButton:disabled {{
+                background: {self._colors["panel"]}; color: {self._colors["muted"]}; border-color: {self._colors["border"]};
+            }}
             QScrollArea#dialogScroll {{ background: transparent; border: none; }}
             QScrollArea#dialogScroll QWidget {{ background: transparent; }}
             QCheckBox#dontAskAgain {{ color: {self._colors["text"]}; background: transparent; spacing: 8px; font-size: 8.25pt; }}
@@ -364,7 +367,7 @@ class _FramelessDialog(QDialog):
         border = self._colors["border"]
         text = self._colors["text"]
         muted = self._colors["muted"]
-        accent = self._accent
+        accent = self._colors["primary"]
         self.setStyleSheet(self.styleSheet() + f"""
             QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
                 background-color: {panel}; color: {text};
@@ -606,10 +609,10 @@ class MessageDialog(_FramelessDialog):
     """A consistent, themed replacement for QMessageBox."""
 
     _LEVELS = {
-        "info": ("fa6s.circle-info", "#287db5"),
-        "warning": ("fa6s.triangle-exclamation", "#d97706"),
-        "critical": ("fa6s.circle-xmark", "#dc3545"),
-        "question": ("fa6s.circle-question", "#287db5"),
+        "info": ("fa6s.circle-info", "accent"),
+        "warning": ("fa6s.triangle-exclamation", "warning"),
+        "critical": ("fa6s.circle-xmark", "danger"),
+        "question": ("fa6s.circle-question", "accent"),
     }
 
     def __init__(
@@ -622,7 +625,8 @@ class MessageDialog(_FramelessDialog):
         question=False,
         default_button=StandardButton.No,
     ):
-        icon_name, accent = self._LEVELS.get(level, self._LEVELS["info"])
+        icon_name, role = self._LEVELS.get(level, self._LEVELS["info"])
+        accent = getattr(desktop_palette(CONFIG["mode"]), role)
         super().__init__(parent, str(title), icon_name, accent, width=460)
         self.choice = StandardButton.No if question else StandardButton.Ok
         self._question = question
@@ -753,7 +757,7 @@ class ShortcutCaptureDialog(_FramelessDialog):
             parent,
             "Change global shortcut",
             "fa6s.keyboard",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=520,
         )
         self.shortcut: str | None = None

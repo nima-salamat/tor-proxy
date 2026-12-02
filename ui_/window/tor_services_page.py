@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import CONFIG
 from torproxy.bridges import parse_bridge_text
 from torproxy.service_pool import TorServicePoolError
@@ -1067,28 +1068,21 @@ class TorServicesPage(QWidget):
         self._stop_thread_pool.setMaxThreadCount(max(1, min(8, int(value))))
 
     def apply_theme(self, mode: str) -> None:
-        dark = str(mode).lower() == "dark"
-        border = "#344254" if dark else "#dbe4ef"
-        accent = "#4b9fe7" if dark else "#2878c8"
-        panel = "#202a38" if dark else "#ffffff"
-        field = "#182230" if dark else "#f5f8fc"
-        text = "#edf3fa" if dark else "#243247"
-        muted = "#9eacbd" if dark else "#66778d"
-        hover = "rgba(75, 159, 231, 0.15)" if dark else "rgba(40, 120, 200, 0.09)"
+        p = desktop_palette(mode)
+        border, accent, panel, field = p.border, p.accent, p.surface, p.field
+        text, muted, hover = p.text, p.muted, p.hover
         self._theme_icon_color = text
         self.setStyleSheet(f"""
             QWidget#customTorContent {{ background: transparent; }}
-            QFrame#customTorHero {{
-                background: {panel}; border: 1px solid {border}; border-radius: 12px;
-            }}
+            QFrame#customTorHero {{ background: transparent; border: none; }}
             QLabel#customTorHeroIcon {{
-                background: {accent}; border: 1px solid {accent}; border-radius: 10px;
+                background: {p.primary}; border: 1px solid {p.primary}; border-radius: 8px;
             }}
             QLabel#customTorPageTitle {{
-                color: {text}; background: transparent; font-size: 17px; font-weight: 800;
+                color: {text}; background: transparent; font-size: 14pt; font-weight: 700;
             }}
             QLabel#customTorHeroSubtitle {{
-                color: {muted}; background: transparent; font-size: 9px;
+                color: {muted}; background: transparent; font-size: 9pt;
             }}
             QLabel#customTorProfileCount {{
                 color: {accent}; background: {field}; border: 1px solid {border};
@@ -1106,10 +1100,10 @@ class TorServicesPage(QWidget):
                 border-radius: 7px; padding: 3px 8px; font-size: 8px; font-weight: 800;
             }}
             QLabel#torServiceStatus[serviceState="ready"] {{
-                color: #31b981; background: rgba(49,185,129,0.08); border-color: rgba(49,185,129,0.4);
+                color: {p.success}; border-color: {p.success};
             }}
             QLabel#torServiceStatus[serviceState="failed"] {{
-                color: #e36b75; background: rgba(227,107,117,0.08); border-color: rgba(227,107,117,0.4);
+                color: {p.danger}; border-color: {p.danger};
             }}
             QPushButton#settingsActionButton, QPushButton#customTorPrimaryButton {{
                 min-height: 31px; padding: 0 10px; border: 1px solid {border};
@@ -1119,9 +1113,9 @@ class TorServicesPage(QWidget):
                 background: {hover}; border-color: {accent};
             }}
             QPushButton#customTorPrimaryButton {{
-                background: {accent}; color: #ffffff; border-color: {accent}; font-weight: 800;
+                background: {p.primary}; color: #ffffff; border-color: {p.primary}; font-weight: 700;
             }}
-            QPushButton#customTorPrimaryButton:hover {{ background: #176b9f; }}
+            QPushButton#customTorPrimaryButton:hover {{ background: {p.primary_hover}; }}
             QPushButton#settingsActionButton:disabled, QPushButton#customTorPrimaryButton:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}
@@ -1133,7 +1127,7 @@ class TorServicesPage(QWidget):
             (getattr(self, "btn_refresh", None), "fa6s.rotate"),
         ):
             if button is not None:
-                button.setIcon(qta.icon(name, color=text))
+                button.setIcon(qta.icon(name, color="#ffffff" if button is self.btn_add else text))
         for button in self.findChildren(QPushButton):
             if button.property("themeIconRole") == "copy":
                 button.setIcon(qta.icon("fa6s.copy", color=text))

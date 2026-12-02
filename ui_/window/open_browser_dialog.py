@@ -33,6 +33,8 @@ from torproxy.browsers import (
     BrowserLauncher,
 )
 from ui_.worker.browser_discovery import BrowserDiscoveryWorker
+from config import CONFIG
+from ui_.window.design import desktop_palette
 from ui_.window.dialogs import _FramelessDialog
 from ui_.window.i18n import set_localized_text
 
@@ -112,7 +114,7 @@ class _BrowserEngineDialog(_FramelessDialog):
             parent,
             "Add a browser",
             "fa6s.plus",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=420,
         )
         prompt = QLabel(
@@ -163,7 +165,7 @@ class OpenBrowserDialog(_FramelessDialog):
             parent,
             "Open Browser",
             "fa6s.globe",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=620,
         )
         self.setMinimumSize(560, 460)
@@ -306,17 +308,14 @@ class OpenBrowserDialog(_FramelessDialog):
         QTimer.singleShot(0, self._start_scan)
 
     def _extra_styles(self) -> str:
-        # Keep the primary action vivid in dark mode, but avoid a white label
-        # on the pale surface used by the light theme.
-        open_button_background = self._accent if self._dark else "#eaf3fc"
-        open_button_foreground = "#ffffff" if self._dark else self._accent
-        open_button_hover = "#236b9b" if self._dark else "#dcecfb"
-        open_button_border = self._accent if self._dark else "#c7def3"
+        p = desktop_palette("dark" if self._dark else "light")
+        open_button_background, open_button_foreground = p.selected, p.accent
+        open_button_hover, open_button_border = p.pressed, p.border
         return f"""
             QLabel#browserReadyBadge {{
-                color: #1f9d68;
-                background: rgba(31, 157, 104, 0.12);
-                border: 1px solid rgba(31, 157, 104, 0.28);
+                color: {p.success};
+                background: {p.field};
+                border: 1px solid {p.border};
                 border-radius: 8px;
                 padding: 3px 7px;
                 font-size: 7.5pt;
@@ -339,7 +338,7 @@ class OpenBrowserDialog(_FramelessDialog):
                 border-radius: 8px;
                 padding: 5px 8px;
                 min-height: 25px;
-                selection-background-color: {self._accent};
+                selection-background-color: {p.primary}; selection-color: #ffffff;
             }}
             QLineEdit#browserSearch:focus, QLineEdit#browserStartPage:focus {{
                 border-color: {self._accent};

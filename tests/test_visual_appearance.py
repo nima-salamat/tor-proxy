@@ -1,0 +1,154 @@
+"""Offline regressions for the desktop appearance; no services are started."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+def test_visual_theme_preference_round_trips_independently_of_light_dark_mode(tmp_path):
+    from config import Config, ConfigError, DEFAULT_DATA
+    from ui_.window.design import VISUAL_THEMES
+
+    config = Config()
+    config.path = tmp_path / "appearance.json"
+    config.load()
+    assert config["visual_theme"] == "violet"
+    for key in VISUAL_THEMES:
+        config.update_many({"mode": "light", "theme_preference": "system", "visual_theme": key})
+        reloaded = config.load()
+        assert (reloaded["theme_preference"], reloaded["mode"], reloaded["visual_theme"]) == (
+            "system", "light", key,
+        )
+    with pytest.raises(ConfigError, match="visual theme"):
+        Config._validate({**DEFAULT_DATA, "visual_theme": "unknown"})
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_app, mode):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QButtonGroup, QPushButton, QStyle, QVBoxLayout, QWidget
+    from ui_.window.button_focus import has_keyboard_focus, install_button_focus_policy
+    from ui_.window.design import desktop_stylesheet
+
+    install_button_focus_policy(qt_app)
+    panel = QWidget()
+    panel.setStyleSheet(desktop_stylesheet(mode, "lagoon"))
+    layout = QVBoxLayout(panel)
+    action = QPushButton("Action")
+    action.setIcon(panel.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
+    layout.addWidget(action)
+    group = QButtonGroup(panel)
+    home, settings = QPushButton("Home"), QPushButton("Settings")
+    for button in (home, settings):
+        button.setCheckable(True)
+        group.addButton(button)
+        layout.addWidget(button)
+    home.setChecked(True)
+    clicks = []
+    action.clicked.connect(lambda: clicks.append(True))
+    panel.show()
+    panel.activateWindow()
+    qt_app.processEvents()
+    try:
+        settings.setFocus(Qt.FocusReason.TabFocusReason)
+        QTest.mouseMove(panel, panel.rect().bottomRight())
+        qt_app.processEvents()
+        idle_action = action.grab().toImage()
+
+        QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+        QTest.mouseMove(panel, panel.rect().bottomRight())
+        qt_app.processEvents()
+        assert clicks == [True]
+        assert not has_keyboard_focus(action)
+        assert action.grab().toImage() == idle_action
+        assert home.isChecked() and not settings.isChecked()
+
+        QTest.mouseClick(settings, Qt.MouseButton.LeftButton)
+        assert not home.isChecked() and settings.isChecked()
+        assert not has_keyboard_focus(settings)
+
+        action.setFocus(Qt.FocusReason.TabFocusReason)
+        assert has_keyboard_focus(action)
+        assert action._keyboard_focus_ring.isVisible()
+        assert action.grab().toImage() != idle_action
+        QTest.keyClick(action, Qt.Key.Key_Space)
+        assert clicks == [True, True]
+        assert not home.isChecked() and settings.isChecked()
+        QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+        assert not action._keyboard_focus_ring.isVisible()
+    finally:
+        panel.close()
+        panel.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_connection_button_renders_four_distinct_motions_and_respects_reduced_motion(
+    qt_app, monkeypatch, mode,
+):
+    from PySide6.QtCore import QAbstractAnimation
+    from ui_.btn import pulse_button
+    from ui_.window.design import VISUAL_THEMES, desktop_palette
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    # Hold colors constant so different pixels prove the animation shapes differ.
+    palette = desktop_palette(mode, "violet")
+    monkeypatch.setattr(pulse_button, "desktop_palette", lambda *_: palette)
+    button = pulse_button.PulseButton()
+    button.show()
+    frames = []
+    durations = set()
+    try:
+        for key, theme in VISUAL_THEMES.items():
+            monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: key)
+            button.set_appearance(mode)
+            button.set_connected(False)
+            idle_duration = button.outer_anim.duration()
+            button.set_connecting()  # Presentation only; no clicked signal or service.
+            assert button.motion == theme.motion
+            assert button.state == "connecting"
+            assert button.outer_anim.state() == QAbstractAnimation.State.Running
+            duration = button.outer_anim.duration()
+            assert duration < idle_duration
+            durations.add(duration)
+            button.outer_anim.pause()
+            if button.halo_anim.state() == QAbstractAnimation.State.Running:
+                button.halo_anim.pause()
+                button.halo_anim.setCurrentTime(button.halo_anim.duration() // 3)
+            button.outer_anim.setCurrentTime(duration // 4)
+            first = button.grab().toImage()
+            button.outer_anim.setCurrentTime(duration // 2)
+            assert first != button.grab().toImage()
+            assert all(first != frame for frame in frames)
+            frames.append(first)
+        assert len(durations) == len(VISUAL_THEMES)
+
+        button.set_connected(True)
+        assert button.state == "connected"
+        success_duration = button.outer_anim.duration()
+        button._finish_connected_feedback()
+        assert button.state == "disconnect"
+        assert button.outer_anim.duration() > success_duration
+
+        monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: False)
+        button.set_appearance(mode)
+        assert button.outer_anim.state() == QAbstractAnimation.State.Stopped
+        assert button.halo_anim.state() == QAbstractAnimation.State.Stopped
+        still = button.grab().toImage()
+        button.outer_anim.setCurrentTime(100)
+        assert button.grab().toImage() == still
+        button.hide()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Stopped
+    finally:
+        button.close()
+        button.deleteLater()

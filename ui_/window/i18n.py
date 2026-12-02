@@ -41,6 +41,13 @@ _FA = {
     "Settings": "تنظیمات",
     "Appearance": "ظاهر",
     "Color theme": "تم",
+    "Light and dark mode": "حالت روشن و تیره",
+    "Visual theme": "تم ظاهری",
+    "Choose a color palette and Connect animation. Works in light and dark mode.": "ترکیب رنگ و پویانمایی دکمهٔ اتصال را انتخاب کنید. در هر دو حالت روشن و تیره کار می‌کند.",
+    "Violet": "بنفش",
+    "Lagoon": "تالاب",
+    "Ember": "اخگر",
+    "Glacier": "یخچال طبیعی",
     "Window border thickness": "ضخامت حاشیهٔ پنجره",
     "Automatic system proxy": "پراکسی سیستم خودکار",
     "Set the system proxy when Tor connects and restore the previous settings when Tor disconnects. Turn this off to use the manual Set and Clear controls on Home or in the tray menu. Turning it off does not change a proxy that is already active.": "با اتصال Tor پراکسی سیستم را فعال و با قطع اتصال، تنظیمات قبلی را بازیابی می‌کند. برای کنترل دستی از دکمه‌های Set و Clear در صفحهٔ خانه یا منوی System Tray استفاده کنید. خاموش‌کردن این گزینه پراکسی فعال را تغییر نمی‌دهد.",
@@ -247,6 +254,7 @@ _FA = {
     "Exit TorProxy": "خروج از TorProxy",
     "Exit TorProxy (Ctrl+Q)": "خروج از TorProxy (Ctrl+Q)",
     "● Checking Tor state…": "● در حال بررسی وضعیت Tor…",
+    "Tor status: {status}": "وضعیت Tor: {status}",
     "Open the Home Event Log when Tor reports a failure.": "هنگام گزارش خطا از سوی Tor، گزارش رویدادهای خانه را باز کنید.",
     "Notifications": "اعلان‌ها",
     "Clear all": "پاک‌کردن همه",
@@ -2403,9 +2411,8 @@ class LanguageManager(QObject):
                     self._translate_property(obj, "text", "setText")
             elif isinstance(obj, QAbstractButton):
                 if obj.objectName() == "globalState":
-                    # The main window owns both language rendering and elision
-                    # for this dynamic status chip. Keep the generic translator
-                    # from replacing its compact display with the full caption.
+                    # The main window owns the localized caption; the chip
+                    # keeps that caption intact and elides it only when painted.
                     refresh_status = getattr(
                         obj.window(), "_refresh_global_state_button_text", None
                     )
@@ -2666,9 +2673,8 @@ class LanguageManager(QObject):
             elif isinstance(watched, QWidget) and watched.isWindow():
                 self.translate_tree(watched)
         elif event_type == QEvent.Type.Paint and self._language == "fa":
-            # The compact top-bar status has a dedicated owner which updates it
-            # when its state or language changes. Re-translating on every Paint
-            # would undo its elision and create a visible text flicker.
+            # The status chip paints from a localized caption owned by the
+            # main window. Leave it alone so Paint cannot trigger a text update.
             if isinstance(watched, QAbstractButton) and watched.objectName() == "globalState":
                 return False
             # Other text-bearing widgets may receive runtime text after being

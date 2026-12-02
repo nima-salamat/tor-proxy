@@ -981,7 +981,7 @@ def test_theme_switch_is_animated_and_exit_confirmation_is_persistent():
     assert 'button.clicked.connect(' in settings_source
     assert 'self._parent._set_theme_preference(preference)' in settings_source
     assert '"theme_preference": "system"' in config_source
-    assert 'CONFIG.update_many({"mode": mode, "theme_preference": preference})' in ui_source
+    assert 'updates["theme_preference"] = preference' in ui_source
     assert 'self._system_theme_hints.colorSchemeChanged.connect(' in ui_source
     assert 'def _on_system_color_scheme_changed(self, _scheme=None)' in ui_source
     assert 'self._set_theme(mode, preference=mode)' in ui_source
@@ -2368,8 +2368,8 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert 'QPushButton#globalState[torState="failed"]' in source
     assert 'def _set_global_state_display(self, status: str, state_key: str)' in source
     assert 'button.setProperty("torState", state_key)' in source
-    assert 'status, state_key = "Ready", "ready"' in source
-    assert 'status, state_key = "Failed", "failed"' in source
+    assert '"ready": "Ready"' in source
+    assert '"failed": "Failed"' in source
     assert '"#5bd69a" if dark else "#16834f"' in source
     assert '"#ff858a" if dark else "#b4232c"' in source
 
@@ -2391,72 +2391,61 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
     assert "would undo its elision and create a visible text flicker" in i18n_source
 
 
-def test_top_menu_status_chip_uses_remaining_layout_space():
-    repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+@pytest.mark.parametrize("language", ["en", "fa"])
+def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, language):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QStyleOptionButton, QWidget
+    from ui import TopMenuBar, TopStatusButton
+    from ui_.window.i18n import translate_text
 
-    assert "self.global_state.setMinimumWidth(112)" in source
-    assert "self.global_state.setSizePolicy(" in source
-    assert "QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed" in source
-    assert "corner.setSizePolicy(" in source
-    assert "menu_layout.addWidget(corner, 1)" in source
-    assert "menu_layout.addStretch(1)" not in source
-    assert "def _global_state_button_width(" not in source
-    assert "def _sync_global_state_button_width(" not in source
-    assert "button.fontMetrics().elidedText(" in source
-    assert "self.notification_btn.setFixedSize(38, 30)" in source
-    assert "self.toggle_btn.setFixedSize(34, 30)" in source
-
-
-def test_status_chip_expands_into_available_space_without_resizing_utility_buttons(qt_app):
-    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
-
-    bar = QWidget()
-    bar_layout = QHBoxLayout(bar)
-    bar_layout.setContentsMargins(0, 0, 0, 0)
-    bar_layout.setSpacing(2)
-
-    navigation = QWidget(bar)
-    navigation.setFixedWidth(500)
-    bar_layout.addWidget(navigation)
-
+    bar = TopMenuBar()
+    navigation = QWidget(bar.navigation)
+    navigation.setFixedSize(360, 32)
+    bar.navigation_layout.addWidget(navigation)
     corner = QWidget(bar)
-    corner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     corner_layout = QHBoxLayout(corner)
     corner_layout.setContentsMargins(0, 0, 0, 0)
-    corner_layout.setSpacing(3)
-
-    status = QPushButton("● Bootstrapping", corner)
-    status.setMinimumWidth(112)
-    status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-    notification = QPushButton("Notifications", corner)
-    notification.setFixedSize(38, 30)
-    theme = QPushButton("Theme", corner)
-    theme.setFixedSize(34, 30)
-
-    corner_layout.addWidget(status, 1)
-    corner_layout.addWidget(notification)
-    corner_layout.addWidget(theme)
-    bar_layout.addWidget(corner, 1)
+    corner_layout.setSpacing(6)
+    status = TopStatusButton(corner)
+    status.setStyleSheet("QPushButton { border: 1px solid; padding: 0 6px; font-size: 9pt; }")
+    status.set_status_language(language)
+    notification, theme = QPushButton(corner), QPushButton(corner)
+    notification.setFixedSize(44, 30)
+    theme.setFixedSize(38, 30)
+    for widget in (status, notification, theme):
+        corner_layout.addWidget(widget)
+    bar.set_corner(corner)
 
     try:
-        measured_status_widths = []
-        for width in (780, 1080, 1440):
-            bar.resize(width, 36)
-            bar.show()
+        bar.resize(860, 50)
+        bar.show()
+        qt_app.processEvents()
+        preferred_width = status.sizeHint().width()
+        for caption in status.CAPTIONS.values():
+            full_text = translate_text(caption, language)
+            if language == "fa":
+                full_text = "\u2067" + full_text + "\u2069"
+            status.setText(full_text)
             qt_app.processEvents()
+            option = QStyleOptionButton()
+            status.initStyleOption(option)
+            assert status.width() == preferred_width
+            assert status._display_text(option) == full_text
 
-            assert status.geometry().right() < notification.geometry().left()
-            assert notification.geometry().right() < theme.geometry().left()
-            assert notification.size().width() == 38
-            assert theme.size().width() == 34
-            measured_status_widths.append(status.width())
+        bar.resize(524, 50)  # The utility buttons still fit on the same row.
+        qt_app.processEvents()
+        assert not bar._wrapped
+        assert status.minimumSizeHint().width() <= status.width() < preferred_width
+        assert status.geometry().right() < notification.geometry().left()
+        assert notification.geometry().right() < theme.geometry().left()
+        assert (notification.width(), theme.width()) == (44, 38)
 
-        assert measured_status_widths[0] >= 112
-        assert measured_status_widths[1] > measured_status_widths[0]
-        assert measured_status_widths[2] > measured_status_widths[1]
+        bar.resize(410, 95)  # Narrower still, so the utility row wraps.
+        qt_app.processEvents()
+        assert bar._wrapped
+        assert status.width() == preferred_width
     finally:
         bar.close()
+        bar.deleteLater()
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
@@ -3786,11 +3775,14 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
-def test_pulse_button_pauses_and_resumes_pulses_during_live_resize(qt_app):
+def test_pulse_button_pauses_and_resumes_pulses_during_live_resize(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
-    from ui_.btn.pulse_button import PulseButton
+    from ui_.btn import pulse_button
 
-    button = PulseButton()
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    button = pulse_button.PulseButton()
+    button.show()
     try:
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
@@ -4568,12 +4560,13 @@ def test_system_size_command_does_not_reposition_pointer(monkeypatch):
     assert len(posted) == 1
     assert posted[0][2].value == ui._SC_SIZE
 
-def test_page_theme_is_applied_only_when_its_cached_mode_is_stale():
+def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypatch):
     import ui
 
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: "violet")
     applied = []
     page = SimpleNamespace(
-        _torproxy_theme_mode="dark",
+        _torproxy_theme_signature=("dark", "violet"),
         apply_theme=lambda mode: applied.append(mode),
     )
 
@@ -4583,15 +4576,19 @@ def test_page_theme_is_applied_only_when_its_cached_mode_is_stale():
 
     assert ui.Window._ensure_page_theme(owner, page, "light") is True
     assert applied == ["light"]
-    assert page._torproxy_theme_mode == "light"
+    assert page._torproxy_theme_signature == ("light", "violet")
     assert ui.Window._ensure_page_theme(owner, page, "light") is False
-    assert applied == ["light"]
+
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: "ember")
+    assert ui.Window._ensure_page_theme(owner, page, "light") is True
+    assert page._torproxy_theme_signature == ("light", "ember")
+    assert applied == ["light", "light"]
 
 
 def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    start = source.index("def _set_theme(self, mode, *, preference=None):")
+    start = source.index("def _set_theme(self, mode,")
     end = source.index("def _set_theme_preference", start)
     theme_switch = source[start:end]
 
@@ -4932,7 +4929,7 @@ def test_system_animation_preference_is_read_before_theme_reveal(monkeypatch):
 def test_theme_reveal_is_gated_by_system_animation_preference():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    start = source.index("def _set_theme(self, mode, *, preference=None):")
+    start = source.index("def _set_theme(self, mode,")
     end = source.index("def _set_language(self, language):", start)
     method = source[start:end]
 
