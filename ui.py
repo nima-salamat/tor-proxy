@@ -586,23 +586,23 @@ class WindowFrameOverlay(QWidget):
         path = QPainterPath()
         path.setFillRule(Qt.FillRule.OddEvenFill)
 
-        # On Windows, the top-level HWND/DWM clips the client surface to the
-        # real system corner shape. Draw a square ring and let that same native
-        # clip shape its four outside corners. This avoids a second, estimated
-        # curve in child-widget coordinates. Other platforms use a matching
-        # inset rounded ring, with an invariant outside radius.
-        use_manual_square_corners = bool(self._square_edges) and not IS_WINDOWS
-        if IS_WINDOWS or use_manual_square_corners:
+        # A floating Windows window gets its outside curve from DWM. Keep
+        # the outer path square so it reaches the exact native clipping edge,
+        # but round the inside edge of the ring by the same inset amount. The
+        # previous square inner cut-out made thick borders look like clipped
+        # blocks at the corners.
+        square_corners = bool(self._square_edges)
+        radius = min(
+            self._corner_radius,
+            max(0.0, min(outer.width(), outer.height()) / 2.0),
+        )
+        if IS_WINDOWS or square_corners:
             path.addRect(outer)
         else:
-            radius = min(
-                self._corner_radius,
-                max(0.0, min(outer.width(), outer.height()) / 2.0),
-            )
             path.addRoundedRect(outer, radius, radius)
 
         if inner.width() > 0.0 and inner.height() > 0.0:
-            if IS_WINDOWS or use_manual_square_corners:
+            if square_corners:
                 path.addRect(inner)
             else:
                 inner_radius = max(0.0, radius - thickness)

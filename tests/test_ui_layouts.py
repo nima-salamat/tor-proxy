@@ -5164,6 +5164,36 @@ def test_window_frame_border_thickness_does_not_change_its_outer_curve(qt_app):
         qt_app.processEvents()
 
 
+
+
+def test_window_frame_inner_corner_radius_tracks_border_inset(qt_app):
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(160, 120)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        # Rounded windows keep the outer radius constant and reduce only the
+        # inner radius as the ring becomes thicker.
+        for width, expected_inner_radius in ((1, 7.0), (4, 4.0), (8, 0.0)):
+            overlay.set_border(width, "dark", square_edges=())
+            radius = min(
+                overlay._corner_radius,
+                min(overlay.width(), overlay.height()) / 2.0,
+            )
+            assert max(0.0, radius - float(width)) == expected_inner_radius
+
+        # Hard-edge mode deliberately removes both curves.
+        overlay.set_border(8, "dark", square_edges={"left"})
+        assert overlay._square_edges == frozenset(
+            {"left", "right", "top", "bottom"}
+        )
+    finally:
+        parent.close()
+        parent.deleteLater()
+
+
 def test_window_frame_hard_edge_border_is_square_and_stays_square_when_thick(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
