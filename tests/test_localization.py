@@ -454,3 +454,25 @@ def test_global_status_tooltip_keeps_changing_error_separate_from_persian_help()
     assert translated.startswith("Tor bootstrap failed.")
     assert "وضعیت بر اساس چرخهٔ اجرای TorRunner" in translated
     assert "آماده بودن Tor نیست" in translated
+
+
+def test_notification_count_and_deferred_page_states_translate_dynamically():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("4 stored notifications", "fa") == "4 اعلان ذخیره‌شده"
+    assert translate_text(
+        "This section will prepare automatically after Home is ready.", "fa"
+    ) == "این بخش پس از آماده‌شدن صفحهٔ خانه به‌صورت خودکار آماده می‌شود."
+    assert translate_text(
+        "Preparing this section. It will appear here automatically when it is ready.", "fa"
+    ) == "این بخش در حال آماده‌سازی است و پس از تکمیل، به‌طور خودکار همین‌جا نمایش داده می‌شود."
+    assert translate_text(
+        "Settings could not be loaded", "fa"
+    ) == "بارگذاری تنظیمات ممکن نشد"
+    tooltip = translate_text(
+        "Tor bootstrap failed. State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
+        "A running local HTTP proxy alone is not shown as Tor-ready.",
+        "fa",
+    )
+    assert "راه‌اندازی اولیهٔ Tor ناموفق بود." in tooltip
+    assert "آماده بودن Tor نیست" in tooltip
