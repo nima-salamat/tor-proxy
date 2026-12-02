@@ -40,15 +40,15 @@ _FA = {
     "Home": "خانه",
     "Settings": "تنظیمات",
     "Appearance": "ظاهر",
-    "Color theme": "پوستهٔ رنگی",
-    "Follow your operating system appearance, or choose a fixed light or dark theme.": "از ظاهر سیستم‌عامل پیروی کنید یا پوستهٔ روشن یا تیره را انتخاب کنید.",
+    "Color theme": "تمٔ رنگی",
+    "Follow your operating system appearance, or choose a fixed light or dark theme.": "از ظاهر سیستم‌عامل پیروی کنید یا تمٔ روشن یا تیره را انتخاب کنید.",
     "System follows your desktop setting and updates when it changes.": "حالت سیستم با ظاهر دسکتاپ هماهنگ می‌شود و با تغییر آن، خودکار عوض می‌شود.",
     "System": "سیستم",
     "Light": "روشن",
     "Dark": "تیره",
     "Follow the operating system appearance": "پیروی از ظاهر سیستم‌عامل",
-    "Always use the light theme": "همیشه از پوستهٔ روشن استفاده شود",
-    "Always use the dark theme": "همیشه از پوستهٔ تیره استفاده شود",
+    "Always use the light theme": "همیشه از تمٔ روشن استفاده شود",
+    "Always use the dark theme": "همیشه از تمٔ تیره استفاده شود",
     "Language": "زبان",
     "Application language": "زبان برنامه",
     "Choose the language used by TorProxy. The layout direction remains unchanged.": "زبان مورد استفاده در TorProxy را انتخاب کنید. جهت چیدمان برنامه تغییر نمی‌کند.",
@@ -168,8 +168,8 @@ _FA = {
     "No updates available.": "نسخهٔ جدیدی در دسترس نیست.",
     "Settings could not be saved": "تنظیمات ذخیره نشد",
     "Settings could not be saved.": "تنظیمات ذخیره نشد.",
-    "Theme preference": "تنظیم پوسته",
-    "Could not save the theme preference.": "ذخیرهٔ تنظیم پوسته انجام نشد.",
+    "Theme preference": "تنظیم تم",
+    "Could not save the theme preference.": "ذخیرهٔ تنظیم تم انجام نشد.",
     "Could not save exit confirmation preference.": "ذخیرهٔ تنظیم تأیید خروج انجام نشد.",
     "Could not save the language preference.": "ذخیرهٔ تنظیم زبان انجام نشد.",
     "Configuration error": "خطای پیکربندی",
@@ -236,7 +236,7 @@ _FA = {
     "Open the Home Event Log when Tor reports a failure.": "هنگام گزارش خطا از سوی Tor، گزارش رویدادهای خانه را باز کنید.",
     "Notifications": "اعلان‌ها",
     "Clear all": "پاک‌کردن همه",
-    "Toggle light/dark appearance": "تغییر پوستهٔ روشن/تیره",
+    "Toggle light/dark appearance": "تغییر تمٔ روشن/تیره",
     "New TorProxy activity will appear here.": "فعالیت‌های جدید TorProxy در اینجا نمایش داده می‌شوند.",
     "No new notifications": "اعلان جدیدی وجود ندارد",
     "● Initializing": "● در حال راه‌اندازی",
@@ -316,7 +316,7 @@ _FA = {
     "OpenPGP verification is OFF by default. Enable it only when you explicitly want the additional publisher-signature check.": "بررسی OpenPGP به‌صورت پیش‌فرض خاموش است. تنها در صورت نیاز به بررسی اضافهٔ امضای ناشر آن را فعال کنید.",
     "System tunnel recovery": "بازیابی تونل سیستم",
     "Emergency sing-box cleanup": "پاک‌سازی اضطراری sing-box",
-    "Check / clean up": "بررسی / پاک‌سازی",
+    "Check / clean up": "بررسی و پاک‌سازی",
     "The system tunnel manager is unavailable.": "مدیر تونل سیستم در دسترس نیست.",
     "Inspecting saved process identity and TUN state…": "در حال بررسی هویت فرایند ذخیره‌شده و وضعیت TUN…",
     "Cleanup could not be verified. See Event Log.": "تأیید پاک‌سازی ممکن نبود. گزارش رویدادها را ببینید.",
@@ -1019,8 +1019,8 @@ _FA = {
 
     # Common control tooltips and natural wording for direct-connect host rules.
     "Follow the operating system appearance": "پیروی از ظاهر سیستم‌عامل",
-    "Always use the light theme": "همیشه از پوستهٔ روشن استفاده شود",
-    "Always use the dark theme": "همیشه از پوستهٔ تیره استفاده شود",
+    "Always use the light theme": "همیشه از تمٔ روشن استفاده شود",
+    "Always use the dark theme": "همیشه از تمٔ تیره استفاده شود",
     "How long a circuit may be reused before Tor considers building another one.": "مدت زمانی که Tor از یک مدار استفاده می‌کند و پس از آن ممکن است مدار تازه‌ای بسازد.",
     "Tor's circuit-building interval; this does not automatically request NEWNYM.": "فاصلهٔ زمانی ساخت مدارهای Tor؛ این گزینه به‌تنهایی فرمان NEWNYM را اجرا نمی‌کند.",
     "No override is sent by default. Select a suggested hostname or enter your own DNS hostname. This adds sni-imitation= to WebTunnel bridge lines in torrc; it does not change the original url= host.": "به‌طور پیش‌فرض مقداری جایگزین ارسال نمی‌شود. یک نام میزبان پیشنهادی انتخاب کنید یا نام دامنهٔ خود را وارد کنید. این مقدار، sni-imitation= را به خط پل WebTunnel در torrc اضافه می‌کند و نام میزبان اصلی url= را تغییر نمی‌دهد.",
@@ -1142,7 +1142,7 @@ _FA = {
     "Port conflict": "تداخل پورت",
     "Disabled · Tor SOCKS and System Tunnel are unaffected.": "غیرفعال · SOCKS مربوط به Tor و تونل سیستم بدون تغییر به کار خود ادامه می‌دهند.",
     "Enabled · HTTP listener is not running; check the Event Log.": "فعال · شنوندهٔ HTTP اجرا نیست؛ گزارش رویدادها را بررسی کنید.",
-    "Enabled · the listener starts automatically when you connect to Tor.": "فعال · با اتصال به Tor، شنونده به‌طور خودکار شروع به کار می‌کند.",
+    "Enabled · the listener starts automatically when you connect to Tor.": "فعال است؛ با اتصال به Tor، شنونده به‌طور خودکار راه‌اندازی می‌شود.",
     "Starting the local HTTP listener…": "در حال راه‌اندازی شنوندهٔ HTTP محلی…",
     "Stopping the local HTTP listener…": "در حال متوقف‌کردن شنوندهٔ HTTP محلی…",
     "SNI override disabled. Lyrebird will use each WebTunnel bridge's url= hostname.": "جعل SNI غیرفعال شد. Lyrebird از نام میزبان موجود در فیلد url= هر پل WebTunnel استفاده می‌کند.",
@@ -1374,6 +1374,25 @@ _FA = {
     "CONNECT": "اتصال",
     "CONNECTED": "متصل",
     "DISCONNECT": "قطع اتصال",
+    "OFF by default. When enabled, TorProxy checks multiple bridges independently before connecting, and may run one fresh check if the real Tor bootstrap times out. Startup can take longer. Only explicit per-bridge dial failures are eligible for removal, and only if at least one other bridge completes Tor bootstrap. Unsupported Lyrebird/TLS options, generic SOCKS errors, DNS-leak warnings, missing relay descriptors, and inconclusive results preserve the list. If every check fails or is uncertain, nothing is deleted and the list remains intact.": "این قابلیت به‌طور پیش‌فرض خاموش است. با فعال‌کردن آن، TorProxy پیش از اتصال هر پل را جداگانه بررسی می‌کند و اگر اتصال اولیهٔ واقعی Tor با پایان مهلت مواجه شود، ممکن است یک بررسی تازهٔ دیگر انجام دهد. در نتیجه، راه‌اندازی می‌تواند بیشتر طول بکشد. فقط خطاهای صریح برقراری اتصال به یک پل، آن هم به شرطی که دست‌کم یک پل دیگر اتصال اولیهٔ Tor را کامل کند، می‌توانند باعث حذف آن پل شوند. گزینه‌های پشتیبانی‌نشدهٔ Lyrebird/TLS، خطاهای عمومی SOCKS، هشدارهای نشت DNS، نبود توصیف‌گر رله و نتیجه‌های نامشخص، دلیلی برای حذف پل نیستند. اگر همهٔ بررسی‌ها ناموفق یا نامشخص باشند، هیچ پلی حذف نمی‌شود و فهرست بدون تغییر باقی می‌ماند.",
+    "When enabled, TorProxy starts an HTTP proxy with the primary Tor session. It is loopback-only unless LAN access is explicitly enabled below. HTTPS and raw TCP applications use HTTP CONNECT; the listener is not a direct Internet proxy.": "با فعال‌بودن این گزینه، TorProxy هم‌زمان با نشست اصلی Tor یک پراکسی HTTP راه‌اندازی می‌کند. این پراکسی فقط از طریق نشانی محلی (loopback) در دسترس است، مگر اینکه دسترسی شبکهٔ محلی را جداگانه از گزینهٔ زیر فعال کنید. برنامه‌هایی که از HTTPS یا TCP خام استفاده می‌کنند از روش HTTP CONNECT بهره می‌برند؛ این شنونده پراکسی مستقیم اینترنت نیست.",
+    "Allow HTTP proxy connections from the local network (0.0.0.0)": "اجازهٔ اتصال دستگاه‌های شبکهٔ محلی به پراکسی HTTP (0.0.0.0)",
+    "Security: this proxy has no username/password authentication. When enabled, any reachable device may send traffic through your Tor connection. Do not expose it to the public Internet.": "نکتهٔ امنیتی: این پراکسی با نام کاربری و گذرواژه احراز هویت نمی‌شود. با فعال‌کردن دسترسی شبکهٔ محلی، هر دستگاهی که بتواند به این رایانه دسترسی داشته باشد ممکن است ترافیک خود را از اتصال Tor شما عبور دهد. آن را در معرض اینترنت عمومی قرار ندهید.",
+    "TorProxy automatically selects and remembers distinct loopback ports. The displayed values are reused on later launches. Use Fixed only when you want to pin a listener to a manual port; a busy fixed port is reported instead of silently changed. Port changes are applied on the next connection.": "TorProxy پورت‌های محلیِ متمایز را به‌طور خودکار انتخاب و ذخیره می‌کند و در اجراهای بعدی دوباره از همان مقدارهای نمایش‌داده‌شده استفاده می‌کند. فقط زمانی حالت ثابت (Fixed) را انتخاب کنید که می‌خواهید پورت شنونده را دستی مشخص کنید. اگر پورت ثابت اشغال باشد، خطا گزارش می‌شود و برنامه بی‌صدا آن را تغییر نمی‌دهد. تغییر پورت از اتصال بعدی اعمال خواهد شد.",
+    "This stable port belongs to TorProxy's failover gateway, not to a Tor process. Each Main Tor worker has its own randomly allocated private SOCKS port. LAN mode binds the gateway to 0.0.0.0 and requires SOCKS5 username/password authentication for non-local clients.": "این پورت ثابت متعلق به درگاه جایگزین TorProxy است، نه یک پردازهٔ Tor. هر پردازهٔ Tor اصلی پورت SOCKS خصوصی و تصادفیِ جداگانه‌ای دارد. در حالت دسترسی شبکهٔ محلی، درگاه روی 0.0.0.0 گوش می‌دهد و اتصال‌های غیرمحلی باید با نام کاربری و گذرواژهٔ SOCKS5 احراز هویت شوند.",
+    "Allow Main SOCKS connections from the local network (0.0.0.0)": "اجازهٔ اتصال دستگاه‌های شبکهٔ محلی به درگاه SOCKS اصلی (0.0.0.0)",
+    "Verify Tor bundle signatures with OpenPGP (GnuPG)": "بررسی امضای بسته‌های Tor با OpenPGP (GnuPG)",
+    "OFF (default): TorProxy downloads from the official HTTPS host and safely extracts the archive, but does not authenticate the publisher's cryptographic signature.\n\nON: TorProxy requires the matching detached .asc signature and checks it against Tor's pinned signing key. A working GnuPG installation is required; missing or invalid signatures stop installation.\n\nThe same preference applies to manually imported bundles when a matching .asc file is available.": "خاموش (پیش‌فرض): TorProxy بسته را از میزبان رسمی HTTPS دریافت و با رعایت نکات ایمنی استخراج می‌کند، اما امضای رمزنگاری‌شدهٔ ناشر را اعتبارسنجی نمی‌کند.\n\nروشن: TorProxy به فایل امضای جداگانهٔ متناظر با پسوند .asc نیاز دارد و آن را با کلید امضای معتبر و از پیش ثبت‌شدهٔ Tor بررسی می‌کند. نصب GnuPG و در دسترس بودن آن الزامی است؛ در صورت نبودن امضا یا نامعتبر بودن آن، نصب متوقف می‌شود.\n\nاین تنظیم برای بسته‌هایی که به‌صورت دستی وارد می‌کنید نیز اعمال می‌شود، به شرط آنکه فایل .asc متناظر موجود باشد.",
+    "Check for a sing-box process or TUN session left behind by an interrupted TorProxy run. Cleanup is limited to a process whose saved PID, executable, start time and config identity match. An untracked adapter or unknown process is never terminated or removed automatically.": "وجود پردازهٔ sing-box یا نشست TUN باقی‌مانده از اجرای ناتمام TorProxy را بررسی می‌کند. پاک‌سازی فقط زمانی انجام می‌شود که PID ذخیره‌شده، فایل اجرایی، زمان شروع و شناسهٔ پیکربندی پردازه با اطلاعات ثبت‌شده مطابقت داشته باشند. آداپتور ثبت‌نشده یا پردازهٔ ناشناس هرگز به‌صورت خودکار متوقف یا حذف نمی‌شود.",
+    "No cleanup has been requested.": "هنوز درخواستی برای پاک‌سازی ثبت نشده است.",
+    "Check / clean up sing-box": "بررسی و پاک‌سازی sing-box",
+    "System tunnel manager is unavailable.": "مدیر تونل سیستم در دسترس نیست.",
+    "Wait for the current Tor or system tunnel operation to finish before starting emergency cleanup.": "پیش از شروع پاک‌سازی اضطراری، صبر کنید عملیات جاری Tor یا تونل سیستم تمام شود.",
+    "Emergency sing-box recovery:": "بازیابی اضطراری sing-box:",
+    "DNS listener": "شنوندهٔ DNS",
+    "Control interface": "درگاه کنترل",
+    "Security: SOCKS5 username/password authentication is not encrypted. Use only on a trusted private network, restrict source devices with the operating-system firewall, and never forward this port from your router to the public Internet.": "نکتهٔ امنیتی: احراز هویت SOCKS5 با نام کاربری و گذرواژه رمزگذاری نشده است. از این قابلیت فقط در شبکهٔ خصوصی و مورداعتماد استفاده کنید، دسترسی دستگاه‌های مبدأ را با دیوارهٔ آتش سیستم‌عامل محدود کنید و این پورت را از روتر به اینترنت عمومی هدایت نکنید.",
+    "SOCKS credentials saved securely. Enable LAN access to apply them.": "اطلاعات ورود SOCKS به‌صورت امن ذخیره شد. برای اعمال آن‌ها، دسترسی شبکهٔ محلی را فعال کنید.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1895,7 +1914,7 @@ def _translate_dynamic(text: str, language: str) -> str:
     not_connected_prefix = "Not connected · next Main Tor start will bind "
     if text.startswith(not_connected_prefix):
         endpoint = text[len(not_connected_prefix):].rstrip(".")
-        return with_remote_auth(f"اتصال برقرار نیست · در شروع بعدی Tor اصلی روی {endpoint} فعال می‌شود.")
+        return with_remote_auth(f"هنوز اتصال برقرار نیست؛ با راه‌اندازی بعدی Tor اصلی، درگاه {endpoint} فعال می‌شود.")
     credentials_prefix = "Saved credentials could not be loaded; remote access is blocked. "
     if text.startswith(credentials_prefix):
         return "بارگذاری اطلاعات ورود ذخیره‌شده ممکن نبود؛ دسترسی راه‌دور مسدود است. " + text[len(credentials_prefix):]
