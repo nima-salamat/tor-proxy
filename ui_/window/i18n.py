@@ -1296,6 +1296,20 @@ _FA = {
     "Preparing this section. It will appear here automatically when it is ready.": "این بخش در حال آماده‌سازی است و پس از تکمیل، به‌طور خودکار همین‌جا نمایش داده می‌شود.",
     "No Tor bundle is configured. Open Bundles or review the notification bell.": "هنوز بستهٔ Tor پیکربندی نشده است. از بخش بسته‌ها یا اعلان‌ها راهنمایی بگیرید.",
     "Tor bootstrap failed.": "راه‌اندازی اولیهٔ Tor ناموفق بود.",
+    "Bridge mode is off": "حالت استفاده از پل غیرفعال است",
+    "Waiting for Tor's verified connection": "در انتظار تأیید اتصال Tor",
+    "Tor is ready · this record has no matchable relay identity": "Tor آماده است · هویت رلهٔ این رکورد قابل تطبیق نیست",
+    "Configured · not observed in a currently built circuit": "پیکربندی شده · در هیچ‌یک از مدارهای ساخته‌شدهٔ فعلی شناسایی نشده است",
+    "Tor is ready · active bridge not yet identified": "Tor آماده است · هنوز پل فعال شناسایی نشده است",
+    "Fix the incomplete or unsupported text above before removing saved bridge cards. Your last valid saved list is still preserved.": "پیش از حذف کارت‌های پل ذخیره‌شده، متن ناقص یا پشتیبانی‌نشدهٔ بالا را اصلاح کنید. آخرین فهرست معتبر شما همچنان حفظ شده است.",
+    "Address unavailable": "نشانی در دسترس نیست",
+    "Saved. The new Main SOCKS access policy will apply on the next connection.": "ذخیره شد. سیاست دسترسی جدید SOCKS اصلی در اتصال بعدی اعمال می‌شود.",
+    "WebTunnel TLS preference could not be saved. The previous setting remains active.": "ذخیرهٔ ترجیح TLS مربوط به WebTunnel ممکن نشد. تنظیم قبلی همچنان فعال است.",
+    "Detected ": "شناسایی شد ",
+    " bridge(s). Standardizing spacing and separating each record…": " پل. فاصله‌گذاری در حال یکسان‌سازی و رکوردها در حال جداسازی هستند…",
+    " bridge(s) saved in TorProxy format — one complete record per line.": " پل با قالب TorProxy ذخیره شد — هر خط یک رکورد کامل.",
+    "System · Light": "سیستم · روشن",
+    "System · Dark": "سیستم · تیره",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1619,6 +1633,10 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith(footer_prefix) and text.endswith(footer_suffix):
         shortcut = text[len(footer_prefix):-len(footer_suffix)]
         return f"میانبرهای پیمایش هنگام فعال‌بودن پنجرهٔ TorProxy کار می‌کنند. میانبر {shortcut} در ویندوز سراسری است."
+
+    bridge_count = re.fullmatch(r"(\d+) bridges?", text)
+    if bridge_count:
+        return f"{bridge_count.group(1)} پل"
 
     # Connection and Settings statuses contain runtime endpoints or counts.
     remote_suffix = " · remote clients require SOCKS5 username/password."
