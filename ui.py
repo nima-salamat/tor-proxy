@@ -527,9 +527,9 @@ class WindowFrameOverlay(QWidget):
         self.raise_()
         self.show()
 
-    def set_border(self, width: int, mode: str, *, square_edges=()) -> None:
+    def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the outline without changing layout or intercepting input."""
-        self._border_width = max(0, min(8, int(width)))
+        width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
         edges = frozenset(
@@ -537,25 +537,33 @@ class WindowFrameOverlay(QWidget):
             if edge in {"left", "right", "top", "bottom"}
         )
         changed = (
-            self._border_width != getattr(self, "_last_border_width", None)
+            width != getattr(self, "_last_border_width", None)
             or color != self._border_color
             or edges != self._square_edges
         )
+        self._border_width = width
         self._border_color = color
         self._square_edges = edges
-        self._last_border_width = self._border_width
-        if self._border_width:
-            self.show()
-            self.raise_()
-        else:
+        self._last_border_width = width
+
+        if width:
+            # Raising a transparent overlay on every WM_SIZE repaint causes
+            # visible child repaint churn. It only needs raising on first show.
+            if self.isHidden():
+                self.show()
+                self.raise_()
+        elif not self.isHidden():
             self.hide()
+
         if changed:
             self.update()
+        return changed
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            # Geometry follows the parent automatically; do not reorder the
+            # entire child stack during the interactive resize loop.
             self.setGeometry(watched.rect())
-            self.raise_()
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
@@ -1215,8 +1223,9 @@ class Window(QMainWindow):
         )
         self.window_system_actions["minimize"].triggered.connect(self.showMinimized)
         self.window_system_actions["maximize"].triggered.connect(self.showMaximized)
-        # Match Windows Alt+F4: Close must use the explicit, confirmed app-exit path.
-        close_action.triggered.connect(self._request_exit)
+        # Windows system-menu Close dismisses the window to the tray. Full
+        # application shutdown is deliberately reserved for the Tray Exit action.
+        close_action.triggered.connect(self.hide_to_tray)
         self.window_system_menu.aboutToShow.connect(self._sync_window_system_menu_actions)
         self._window_system_menu_pending = False
 
@@ -1525,9 +1534,10 @@ class Window(QMainWindow):
             if native_message.message == _WM_SYSCOMMAND:
                 system_command = int(native_message.wParam) & 0xFFF0
                 if system_command == _SC_CLOSE:
-                    # Alt+F4 arrives as SC_CLOSE on Windows. Keep it on the
-                    # same confirmed shutdown path as the themed menu action.
-                    self._request_exit()
+                    # Taskbar Close, the native caption close and Alt+F4 are
+                    # ordinary window-dismissal actions. Keep Tor alive in the
+                    # tray; the Tray menu's explicit Exit command owns shutdown.
+                    QTimer.singleShot(0, self.hide_to_tray)
                     return True, 0
                 if system_command == _SC_KEYMENU and int(native_message.lParam) == _VK_SPACE:
                     self._queue_window_system_menu(keyboard=True)
@@ -1795,10 +1805,71 @@ class Window(QMainWindow):
             edges.add("bottom")
         return edges
 
+    def _native_window_square_edges(self):
+        """Read Win32's live window/work-area rectangles during Snap and WM_SIZING."""
+        if not IS_WINDOWS:
+            return None
+        try:
+            user32 = self._native_user32 or ctypes.WinDLL("user32", use_last_error=True)
+            hwnd = int(self.winId())
+            if not hwnd:
+                return None
+
+            native_rect = wintypes.RECT()
+            get_window_rect = user32.GetWindowRect
+            get_window_rect.argtypes = (
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+            )
+            get_window_rect.restype = wintypes.BOOL
+            if not get_window_rect(wintypes.HWND(hwnd), ctypes.byref(native_rect)):
+                return None
+
+            monitor_from_rect = user32.MonitorFromRect
+            monitor_from_rect.argtypes = (
+                ctypes.POINTER(wintypes.RECT), wintypes.DWORD
+            )
+            monitor_from_rect.restype = wintypes.HANDLE
+            monitor = monitor_from_rect(
+                ctypes.byref(native_rect), 2  # MONITOR_DEFAULTTONEAREST
+            )
+            if not monitor:
+                return None
+
+            info = _MONITORINFO()
+            info.cbSize = ctypes.sizeof(info)
+            get_monitor_info = user32.GetMonitorInfoW
+            get_monitor_info.argtypes = (
+                wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)
+            )
+            get_monitor_info.restype = wintypes.BOOL
+            if not get_monitor_info(monitor, ctypes.byref(info)):
+                return None
+
+            # Win32 rectangles and rcWork are both physical screen pixels.
+            # The slightly wider tolerance accounts for invisible resize borders.
+            tolerance = 12
+            work = info.rcWork
+            edges = set()
+            if abs(native_rect.left - work.left) <= tolerance:
+                edges.add("left")
+            if abs(native_rect.right - work.right) <= tolerance:
+                edges.add("right")
+            if abs(native_rect.top - work.top) <= tolerance:
+                edges.add("top")
+            if abs(native_rect.bottom - work.bottom) <= tolerance:
+                edges.add("bottom")
+            return edges
+        except (AttributeError, OSError, TypeError, ValueError):
+            logger.debug("Could not read the native snapped window rectangle.", exc_info=True)
+            return None
+
     def _window_frame_square_edges(self):
-        """Detect Windows Snap/edge docking using the active monitor work area."""
+        """Detect Snap edges from native Windows geometry, with a Qt fallback."""
         if self.isMaximized() or self.isFullScreen():
             return {"left", "right", "top", "bottom"}
+        native_edges = self._native_window_square_edges()
+        if native_edges is not None:
+            return native_edges
         frame = self.frameGeometry()
         screen = self._screen_for_geometry(frame)
         if screen is None:
@@ -1806,7 +1877,7 @@ class Window(QMainWindow):
         return self._snapped_window_edges(frame, screen.availableGeometry())
 
     def _apply_window_frame_border(self) -> None:
-        """Apply the saved outline width and current theme to the whole window."""
+        """Apply the saved outline and native Snap-aware corner geometry."""
         overlay = getattr(self, "window_frame_overlay", None)
         if overlay is None:
             return
@@ -1814,11 +1885,16 @@ class Window(QMainWindow):
             width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
             width = 1
-        overlay.set_border(
+        square_edges = self._window_frame_square_edges()
+        changed = overlay.set_border(
             width,
             CONFIG.get("mode", "dark"),
-            square_edges=self._window_frame_square_edges(),
+            square_edges=square_edges,
         )
+        if changed and IS_WINDOWS:
+            # Disable DWM's all-corner rounding only while the native window
+            # touches a monitor edge. The overlay then rounds unsnapped corners.
+            self._apply_native_window_corners(square_edges=square_edges)
 
     def _refresh_layout_after_restore(self):
         if self.isMinimized() or not hasattr(self, "stack"):
@@ -1868,8 +1944,8 @@ class Window(QMainWindow):
             if not self.isMinimized():
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
-    def _apply_native_window_corners(self, border_color=None):
-        """Apply native rounded corners and a theme-aware thin DWM border on Windows."""
+    def _apply_native_window_corners(self, border_color=None, *, square_edges=None):
+        """Let DWM clip snapped edges square while the overlay draws other corners."""
         # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
         if not IS_WINDOWS or not self.isVisible():
             return
@@ -1894,9 +1970,12 @@ class Window(QMainWindow):
             # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
             # Use the normal rounded radius rather than the deliberately smaller
             # variant; DWM owns the physical corner geometry on each DPI monitor.
-            preference = ctypes.c_int(
-                1 if self.isMaximized() or self.isFullScreen() else 2
+            if square_edges is None:
+                square_edges = self._window_frame_square_edges()
+            use_native_square = bool(
+                square_edges or self.isMaximized() or self.isFullScreen()
             )
+            preference = ctypes.c_int(1 if use_native_square else 2)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
                 _DWMWA_WINDOW_CORNER_PREFERENCE,

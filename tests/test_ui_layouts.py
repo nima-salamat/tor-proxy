@@ -3698,13 +3698,14 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     ]
     assert "self._home_resize_timer = QTimer(self)" in initialization
     assert "self._home_resize_timer.setSingleShot(True)" in initialization
-    assert "self._home_resize_timer.setInterval(75)" in initialization
+    assert "self._home_resize_timer.setInterval(150)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
 
     resize_event = home_source[
         home_source.index("def resizeEvent(self, event) -> None:"):
         home_source.index("def _build_home_endpoint_card", home_source.index("def resizeEvent(self, event) -> None:"))
     ]
+    assert "not self._live_resize_active" in resize_event
     assert "resize_timer.start()" in resize_event
     assert "self._apply_home_resize_update()" not in resize_event
 
@@ -4995,3 +4996,113 @@ def test_system_proxy_auto_toggle_and_manual_controls_are_wired_in_settings_and_
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home
     assert 'def _sync_tray_system_proxy_actions' in app
     assert 'row["button"].setEnabled(not automatic)' in app
+
+
+
+def test_hidden_window_gets_one_localized_connection_notification_on_readiness_transition():
+    repository = Path(__file__).resolve().parents[1]
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    transition = home[
+        home.index("def _set_home_connected_feedback"):
+        home.index("def dataValueChanged")
+    ]
+    assert 'if connected and self._parent is not None:' in transition
+    assert 'self._parent.isHidden()' in transition
+    assert 'self._parent.isMinimized()' in transition
+    assert 'notify("Connection established", "Tor is connected")' in transition
+    assert '"Connection established": "اتصال برقرار شد"' in translations
+    assert '"Tor is connected": "Tor متصل شد"' in translations
+    assert 'self._parent._notify("TorProxy", "Tor bootstrap completed")' not in home
+
+
+def test_system_proxy_home_combo_uses_tray_icons_and_temporary_automatic_hint():
+    repository = Path(__file__).resolve().parents[1]
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    tray = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert 'class SystemProxyModeComboBox(QComboBox)' in home
+    assert 'self.automatic_mode_requested.emit()' in home
+    assert '"set": "fa6s.link"' in home
+    assert '"unchanged": "fa6s.circle-minus"' in home
+    assert '"clear": "fa6s.link-slash"' in home
+    assert 'self.system_proxy_mode.setItemIcon(' in home
+    assert 'self._system_proxy_auto_hint_timer.start(3000)' in home
+    assert 'QPushButton("Go to Settings", popup)' in home
+    assert 'show_settings()' in home
+    assert '"Automatic mode is on.": "حالت خودکار روشن است."' in translations
+    assert '"Go to Settings": "رفتن به تنظیمات"' in translations
+    assert '"set": "fa6s.link"' in tray or 'proxy_icons = {' in tray
+
+
+def test_help_rows_keep_icon_and_copy_together_beside_shortcuts_in_both_directions():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert 'layout.setObjectName("shortcutsRowLayout")' in source
+    assert 'copy.setObjectName("shortcutsRowCopyLayout")' in source
+    assert 'actions_layout.setObjectName("shortcutsRowActionsLayout")' in source
+    assert 'content_layout.addLayout(copy_layout, 1)' in source
+    assert 'row_layout.addWidget(actions_widget, 0)' in source
+    assert 'row_layout.addWidget(content_widget, 1)' in source
+    assert 'row_layout.addWidget(content_widget, 1)' in source
+
+
+def test_windows_native_close_hides_to_tray_but_tray_exit_remains_explicit():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    native_close = source[
+        source.index("if native_message.message == _WM_SYSCOMMAND"):
+        source.index("if native_message.message == _WM_DPICHANGED")
+    ]
+    assert "QTimer.singleShot(0, self.hide_to_tray)" in native_close
+    assert 'close_action.triggered.connect(self.hide_to_tray)' in source
+    assert 'self.tray_exit_action.triggered.connect(self.ask_close)' in source
+
+
+def test_live_resize_pauses_responsive_reflow_and_overlay_does_not_raise_per_frame():
+    repository = Path(__file__).resolve().parents[1]
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    shell = (repository / "ui.py").read_text(encoding="utf-8")
+
+    apply_resize = home[
+        home.index("def _apply_home_resize_update"):
+        home.index("def set_live_resize_active")
+    ]
+    live_resize = home[
+        home.index("def set_live_resize_active"):
+        home.index("def _build_home_endpoint_card")
+    ]
+    overlay = shell[
+        shell.index("class WindowFrameOverlay"):
+        shell.index("class Window(QMainWindow)")
+    ]
+    assert "if self._live_resize_active:" in apply_resize
+    assert "resize_timer.stop()" in live_resize
+    assert "resize_timer.start()" in live_resize
+    assert "not self._live_resize_active" in live_resize
+    assert "self.raise_()" not in overlay[overlay.index("def eventFilter"):overlay.index("def paintEvent")]
+    assert "if self.isHidden():" in overlay
+
+
+def test_snap_corner_detection_prefers_native_windows_window_and_work_area_rectangles():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    helper = source[
+        source.index("def _native_window_square_edges"):
+        source.index("def _apply_window_frame_border")
+    ]
+    dwm = source[
+        source.index("def _apply_native_window_corners"):
+        source.index("def _screen_for_geometry")
+    ]
+    assert "GetWindowRect" in helper
+    assert "MonitorFromRect" in helper
+    assert "GetMonitorInfoW" in helper
+    assert "rcWork" in helper
+    assert "native_edges = self._native_window_square_edges()" in helper
+    assert "square_edges or self.isMaximized() or self.isFullScreen()" in dwm

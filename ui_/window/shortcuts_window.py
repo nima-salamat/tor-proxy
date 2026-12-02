@@ -191,6 +191,8 @@ class ShortcutsWindow(QWidget):
             is_ltr_layout = layout.objectName() in {
                 "shortcutsKeycapsLayout",
                 "shortcutsRowContentLayout",
+                "shortcutsRowLayout",
+                "shortcutsRowActionsLayout",
             }
             layout.setDirection(
                 QBoxLayout.Direction.LeftToRight
@@ -254,34 +256,51 @@ class ShortcutsWindow(QWidget):
         )
 
         for row, _key_caps in self._shortcut_rows:
-            # The widget stays LTR; the row layout itself carries the RTL order.
+            # Keep every physical row LTR; explicitly order its two groups so
+            # Qt cannot mirror a nested RTL layout a second time.
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             row_layout = row.layout()
-            if row_layout is not None:
-                row_layout.setDirection(horizontal)
-                self._lock_layout_directions(row.layout())
-
             content_widget = row.findChild(QWidget, "shortcutsRowContent")
             actions_widget = row.findChild(QWidget, "shortcutsRowActions")
+            if row_layout is not None:
+                row_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+
             if content_widget is not None:
-                # Keep the inner icon/text group explicitly LTR so its visual
-                # order is controlled by its item order, not Qt's inherited RTL.
                 content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 content_layout = content_widget.layout()
-                if content_layout is not None:
+                icon = content_widget.findChild(QLabel, "shortcutsRowIcon")
+                copy_layout = content_widget.findChild(QVBoxLayout, "shortcutsRowCopyLayout")
+                if content_layout is not None and icon is not None and copy_layout is not None:
                     content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
-                    icon = content_widget.findChild(QLabel, "shortcutsRowIcon")
-                    if icon is not None:
-                        content_layout.removeWidget(icon)
-                        if is_rtl:
-                            content_layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
-                        else:
-                            content_layout.insertWidget(0, icon, 0, Qt.AlignmentFlag.AlignVCenter)
+                    content_layout.removeWidget(icon)
+                    content_layout.removeItem(copy_layout)
+                    if is_rtl:
+                        content_layout.addLayout(copy_layout, 1)
+                        content_layout.addWidget(
+                            icon, 0, Qt.AlignmentFlag.AlignVCenter
+                        )
+                    else:
+                        content_layout.addWidget(
+                            icon, 0, Qt.AlignmentFlag.AlignVCenter
+                        )
+                        content_layout.addLayout(copy_layout, 1)
+
             if actions_widget is not None:
-                actions_widget.setLayoutDirection(direction)
+                actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 actions_layout = actions_widget.layout()
                 if actions_layout is not None:
-                    actions_layout.setDirection(horizontal)
+                    actions_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+
+            if row_layout is not None and content_widget is not None and actions_widget is not None:
+                row_layout.removeWidget(content_widget)
+                row_layout.removeWidget(actions_widget)
+                if is_rtl:
+                    row_layout.addWidget(actions_widget, 0)
+                    row_layout.addWidget(content_widget, 1)
+                else:
+                    row_layout.addWidget(content_widget, 1)
+                    row_layout.addWidget(actions_widget, 0)
+                row_layout.invalidate()
 
             for object_name in ("shortcutsRowTitle", "shortcutsRowDescription"):
                 label = row.findChild(QLabel, object_name)
@@ -329,7 +348,9 @@ class ShortcutsWindow(QWidget):
             # Prevent the row widget's RTL mirroring from cancelling its layout direction.
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             layout = QHBoxLayout(row)
-            layout.setDirection(self._horizontal_layout_direction())
+            layout.setObjectName("shortcutsRowLayout")
+            # The physical order is applied explicitly for each language below.
+            layout.setDirection(QBoxLayout.Direction.LeftToRight)
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
@@ -342,8 +363,6 @@ class ShortcutsWindow(QWidget):
             content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             content_layout = QHBoxLayout(content_widget)
             content_layout.setObjectName("shortcutsRowContentLayout")
-            content_layout.setDirection(self._horizontal_layout_direction())
-            # The inner group is kept LTR; Persian reverses the icon's item position.
             content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             content_layout.setContentsMargins(0, 0, 0, 0)
             content_layout.setSpacing(12)
@@ -356,6 +375,7 @@ class ShortcutsWindow(QWidget):
             self._icon_specs.append((icon_label, icon_name))
 
             copy = QVBoxLayout()
+            copy.setObjectName("shortcutsRowCopyLayout")
             copy.setContentsMargins(0, 0, 0, 0)
             copy.setSpacing(2)
             name_label = QLabel(title, content_widget)
@@ -382,7 +402,8 @@ class ShortcutsWindow(QWidget):
             actions_widget.setObjectName("shortcutsRowActions")
             actions_widget.setLayoutDirection(self._page_layout_direction())
             actions_layout = QHBoxLayout(actions_widget)
-            actions_layout.setDirection(self._horizontal_layout_direction())
+            actions_layout.setObjectName("shortcutsRowActionsLayout")
+            actions_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             actions_layout.setContentsMargins(0, 0, 0, 0)
             actions_layout.setSpacing(4)
 

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen
 
 from PySide6.QtCore import (
     QAbstractAnimation,
@@ -25,9 +25,11 @@ from PySide6.QtCore import (
     QThreadPool,
     QTimer,
     QSize,
+    QPoint,
     QRect,
     QRectF,
     Qt,
+    Signal,
 )
 from pathlib import Path
 
@@ -54,6 +56,18 @@ import time
 import qtawesome as qta
 
 logger = logging.getLogger(__name__)
+
+
+class SystemProxyModeComboBox(QComboBox):
+    """Show an explanatory popup instead of a dead disabled control in auto mode."""
+
+    automatic_mode_requested = Signal()
+
+    def showPopup(self):
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            self.automatic_mode_requested.emit()
+            return
+        super().showPopup()
 
 
 class ConnectionStatusPill(QWidget):
@@ -484,8 +498,12 @@ class ProxyWindow(QWidget):
         proxy_title.setObjectName("systemProxyTitle")
         self._home_proxy_title = proxy_title
         proxy_row.addWidget(proxy_title)
-        self.system_proxy_mode = QComboBox(proxy_controls)
+        self.system_proxy_mode = SystemProxyModeComboBox(proxy_controls)
         self.system_proxy_mode.setObjectName("systemProxyMode")
+        self.system_proxy_mode.setIconSize(QSize(15, 15))
+        self.system_proxy_mode.automatic_mode_requested.connect(
+            self._show_system_proxy_auto_hint
+        )
         self.system_proxy_mode.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -496,6 +514,12 @@ class ProxyWindow(QWidget):
         mode_index = self.system_proxy_mode.findData(current_mode)
         self.system_proxy_mode.setCurrentIndex(mode_index if mode_index >= 0 else 1)
         self.system_proxy_mode.currentIndexChanged.connect(self._on_system_proxy_mode_changed)
+        self._system_proxy_auto_hint_popup = None
+        self._system_proxy_auto_hint_timer = QTimer(self)
+        self._system_proxy_auto_hint_timer.setSingleShot(True)
+        self._system_proxy_auto_hint_timer.timeout.connect(
+            self._dismiss_system_proxy_auto_hint_if_unhovered
+        )
         self._sync_system_proxy_control_state()
         proxy_row.addWidget(self.system_proxy_mode, 1)
         proxy_controls_layout.addLayout(proxy_row)
@@ -664,9 +688,10 @@ class ProxyWindow(QWidget):
         # Coalesce the many native resize events produced while dragging a
         # window. Responsive layout work is expensive and should run once the
         # geometry settles, not on every intermediate resize frame.
+        self._live_resize_active = False
         self._home_resize_timer = QTimer(self)
         self._home_resize_timer.setSingleShot(True)
-        self._home_resize_timer.setInterval(75)
+        self._home_resize_timer.setInterval(150)
         self._home_resize_timer.timeout.connect(self._apply_home_resize_update)
         self._update_home_responsive_layout()
         QTimer.singleShot(0, self._update_home_responsive_layout)
@@ -1052,7 +1077,9 @@ class ProxyWindow(QWidget):
         self.home_layout.activate()
 
     def _apply_home_resize_update(self) -> None:
-        """Retarget the drawer and reflow Home without animating every resize tick."""
+        """Retarget the drawer and reflow once the native interactive resize has ended."""
+        if self._live_resize_active:
+            return
         animation = self._logs_animation
         animation_running = (
             animation is not None
@@ -1100,17 +1127,28 @@ class ProxyWindow(QWidget):
                 self._logs_last_docked_width = target_width
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Suspend Connect's decorative animations while Windows is in its size/move loop."""
+        """Suspend animations and responsive reflow for the full native size/move loop."""
+        active = bool(active)
+        if active != self._live_resize_active:
+            self._live_resize_active = active
+            resize_timer = getattr(self, "_home_resize_timer", None)
+            if resize_timer is not None:
+                if active:
+                    resize_timer.stop()
+                else:
+                    # One consolidated pass after Windows releases the resize loop.
+                    resize_timer.start()
         button = getattr(self, "connect_btn", None)
         if button is not None:
             button.set_live_resize_active(active)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Debounce reflow and drawer retargeting until the live resize settles.
-        # This avoids layout thrashing when the parent receives many size events.
+        # Windows sends many intermediate sizes while dragging. The native
+        # WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE pair owns the complete interaction;
+        # other platforms use this longer debounce as a safe fallback.
         resize_timer = getattr(self, "_home_resize_timer", None)
-        if resize_timer is not None:
+        if resize_timer is not None and not self._live_resize_active:
             resize_timer.start()
 
     def _build_home_endpoint_card(self, title: str, key: str) -> QFrame:
@@ -1949,6 +1987,28 @@ class ProxyWindow(QWidget):
                 background: {hover}; border-color: {accent};
             }}
         """)
+        proxy_mode_icons = {
+            "set": "fa6s.link",
+            "unchanged": "fa6s.circle-minus",
+            "clear": "fa6s.link-slash",
+        }
+        proxy_mode_colors = {
+            "set": "#43b982" if dark else "#168653",
+            "unchanged": "#94a2b5" if dark else "#758397",
+            "clear": "#ff667a" if dark else "#bd3d54",
+        }
+        for mode, icon_name in proxy_mode_icons.items():
+            item_index = self.system_proxy_mode.findData(mode)
+            if item_index >= 0:
+                self.system_proxy_mode.setItemIcon(
+                    item_index,
+                    qta.icon(icon_name, color=proxy_mode_colors[mode]),
+                )
+
+        hint_popup = getattr(self, "_system_proxy_auto_hint_popup", None)
+        if hint_popup is not None and hint_popup.isVisible():
+            self._show_system_proxy_auto_hint()
+
         self.logs_widget.apply_theme(CONFIG["mode"])
         icon_color = "#eff1f4" if dark else "#202832"
         self.btn_change_identity.setIcon(qta.icon("fa6s.arrows-rotate", color=icon_color))
@@ -1969,7 +2029,9 @@ class ProxyWindow(QWidget):
         busy = bool(getattr(self, "_system_proxy_action_busy", False))
         combo = getattr(self, "system_proxy_mode", None)
         if combo is not None:
-            combo.setEnabled(not automatic and not busy)
+            # Keep the control clickable in automatic mode so its popup can
+            # explain the active policy and offer a Settings shortcut.
+            combo.setEnabled(not busy)
             set_localized_tooltip(
                 combo,
                 "Automatic mode sets the proxy on Tor connection and restores it on disconnect."
@@ -1980,6 +2042,126 @@ class ProxyWindow(QWidget):
         sync_tray = getattr(self._parent, "_sync_tray_system_proxy_actions", None)
         if callable(sync_tray):
             sync_tray()
+
+    def _show_system_proxy_auto_hint(self) -> None:
+        """Display a temporary menu-style explanation while automatic mode is on."""
+        if not bool(CONFIG.get("system_proxy_auto", True)):
+            return
+
+        popup = self._system_proxy_auto_hint_popup
+        if popup is None:
+            popup = QFrame(
+                self,
+                Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint,
+            )
+            popup.setObjectName("systemProxyAutomaticHintPopup")
+            popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
+            popup_layout = QVBoxLayout(popup)
+            popup_layout.setContentsMargins(13, 10, 13, 10)
+            popup_layout.setSpacing(5)
+
+            message = QLabel("Automatic mode is on.", popup)
+            message.setObjectName("systemProxyAutomaticHintText")
+            message.setWordWrap(True)
+            popup_layout.addWidget(message)
+
+            settings_link = QPushButton("Go to Settings", popup)
+            settings_link.setObjectName("systemProxySettingsLink")
+            settings_link.setFlat(True)
+            settings_link.setCursor(Qt.CursorShape.PointingHandCursor)
+            settings_link.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            settings_link.clicked.connect(self._open_system_proxy_automatic_settings)
+            popup_layout.addWidget(
+                settings_link, 0, Qt.AlignmentFlag.AlignLeft
+            )
+
+            self._system_proxy_auto_hint_popup = popup
+            self._system_proxy_auto_hint_message = message
+            self._system_proxy_auto_hint_link = settings_link
+
+        dark = CONFIG.get("mode", "dark") == "dark"
+        border = "#3b4552" if dark else "#d7dee7"
+        surface = "#202630" if dark else "#ffffff"
+        text = "#e8edf3" if dark else "#253041"
+        muted = "#aab4c1" if dark else "#667386"
+        accent = "#47a3f2" if dark else "#1876bf"
+        popup.setStyleSheet(
+            "QFrame#systemProxyAutomaticHintPopup {"
+            f"background: {surface}; color: {text}; border: 1px solid {border};"
+            "border-radius: 9px;}"
+            "QLabel#systemProxyAutomaticHintText {"
+            f"color: {text}; background: transparent; border: none;"
+            "font-size: 11px; font-weight: 650;}"
+            "QPushButton#systemProxySettingsLink {"
+            f"color: {accent}; background: transparent; border: none;"
+            "padding: 2px 0; font-size: 10px; font-weight: 750;"
+            "text-align: left; text-decoration: underline;}"
+            "QPushButton#systemProxySettingsLink:hover {"
+            f"color: {text}; background: transparent; border: none; }}"
+        )
+        set_localized_text(
+            self._system_proxy_auto_hint_message,
+            "Automatic mode is on."
+        )
+        set_localized_text(
+            self._system_proxy_auto_hint_link,
+            "Go to Settings"
+        )
+        popup.adjustSize()
+
+        combo = self.system_proxy_mode
+        anchor = combo.mapToGlobal(QPoint(0, combo.height() + 5))
+        screen = combo.screen()
+        available = (
+            screen.availableGeometry()
+            if screen is not None
+            else QApplication.primaryScreen().availableGeometry()
+            if QApplication.primaryScreen() is not None
+            else QRect(anchor.x(), anchor.y(), popup.width(), popup.height())
+        )
+        x = min(
+            max(anchor.x(), available.left()),
+            max(available.left(), available.right() - popup.width() + 1),
+        )
+        y = anchor.y()
+        if y + popup.height() > available.bottom() + 1:
+            y = combo.mapToGlobal(QPoint(0, -popup.height() - 5)).y()
+        y = min(
+            max(y, available.top()),
+            max(available.top(), available.bottom() - popup.height() + 1),
+        )
+        popup.move(x, y)
+        popup.show()
+        popup.raise_()
+        self._system_proxy_auto_hint_timer.start(3000)
+
+    def _dismiss_system_proxy_auto_hint_if_unhovered(self) -> None:
+        """Keep the hint open while the pointer is over it; otherwise dismiss it."""
+        popup = self._system_proxy_auto_hint_popup
+        if popup is None or not popup.isVisible():
+            return
+        if popup.frameGeometry().contains(QCursor.pos()):
+            self._system_proxy_auto_hint_timer.start(250)
+            return
+        popup.hide()
+
+    def _open_system_proxy_automatic_settings(self) -> None:
+        self._system_proxy_auto_hint_timer.stop()
+        popup = self._system_proxy_auto_hint_popup
+        if popup is not None:
+            popup.hide()
+        if self._parent is None:
+            return
+        show_settings = getattr(self._parent, "_show_setting", None)
+        if callable(show_settings):
+            show_settings()
+        settings_page = getattr(self._parent, "settingWidget", None)
+        select_general = getattr(settings_page, "_set_settings_page", None)
+        if callable(select_general):
+            select_general(0)
+        preference = getattr(settings_page, "chk_system_proxy_auto", None)
+        if preference is not None:
+            preference.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def set_system_proxy_automatic(self, enabled: bool) -> None:
         """Apply a newly selected automatic/manual preference without surprise cleanup."""
@@ -2021,7 +2203,14 @@ class ProxyWindow(QWidget):
         if mode not in {"set", "unchanged", "clear"}:
             return
         if bool(CONFIG.get("system_proxy_auto", True)):
+            saved_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
+            saved_index = self.system_proxy_mode.findData(saved_mode)
+            if saved_index >= 0 and self.system_proxy_mode.currentIndex() != saved_index:
+                self.system_proxy_mode.blockSignals(True)
+                self.system_proxy_mode.setCurrentIndex(saved_index)
+                self.system_proxy_mode.blockSignals(False)
             self._sync_system_proxy_control_state()
+            self._show_system_proxy_auto_hint()
             return
 
         previous_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
@@ -2222,12 +2411,20 @@ class ProxyWindow(QWidget):
             raise
 
     def _set_home_connected_feedback(self, connected: bool) -> bool:
-        """Update the Home button only when aggregate Tor readiness crosses zero."""
+        """Update Home only on readiness transitions and notify when it is hidden."""
         connected = bool(connected)
         if bool(self.connected) == connected:
             return False
         self.connected = connected
         self.connect_btn.set_connected(connected)
+        if connected and self._parent is not None:
+            is_hidden = bool(
+                self._parent.isHidden()
+                or self._parent.isMinimized()
+            )
+            notify = getattr(self._parent, "_notify", None)
+            if is_hidden and callable(notify):
+                notify("Connection established", "Tor is connected")
         return True
 
     def dataValueChanged(self, v):
@@ -2247,8 +2444,6 @@ class ProxyWindow(QWidget):
                 self.lbl_percent.setText(str(v))
                 return
 
-            if self._parent is not None and self._parent.isHidden():
-                self._parent._notify("TorProxy", "Tor bootstrap completed")
             self._set_home_connected_feedback(True)
             self._set_home_status_text("CONNECTED TO TOR")
             self.set_btn_status_style("connected")
