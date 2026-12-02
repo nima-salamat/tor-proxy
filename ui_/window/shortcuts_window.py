@@ -242,6 +242,9 @@ class ShortcutsWindow(QWidget):
             scroll_content = scroll.widget()
             if scroll_content is not None:
                 scroll_content.setLayoutDirection(direction)
+                content_layout = scroll_content.layout()
+                if content_layout is not None:
+                    self._lock_layout_directions(content_layout)
 
         for label in self.findChildren(QLabel):
             name = label.objectName()

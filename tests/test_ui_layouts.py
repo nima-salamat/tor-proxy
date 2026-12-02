@@ -5204,7 +5204,7 @@ def test_settings_and_help_follow_language_without_changing_global_app_direction
     assert "if isinstance(widget, QScrollArea):" in settings
     assert "def refresh_localized_geometry(self):" in help_page
     assert "self.setLayoutDirection(direction)" in help_page
-    assert "for layout in self.findChildren(QHBoxLayout):" in help_page
+    assert "self._lock_layout_directions(content_layout)" in help_page
     assert 'layout.objectName() == "shortcutsKeycapsLayout"' in help_page
     assert 'scroll.verticalScrollBar().setLayoutDirection(' in help_page
     assert "for label in self.findChildren(QLabel):" in help_page
