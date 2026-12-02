@@ -440,3 +440,17 @@ def test_event_log_browser_picker_and_shortcut_capture_copy_are_localized():
     assert translate_text("●  LISTENING FOR INPUT", "fa") == "●  در انتظار دریافت کلید"
     assert translate_text("✓  COMBINATION CAPTURED", "fa") == "✓  ترکیب ثبت شد"
     assert translate_text("Maximize", "fa") == "بیشینه‌سازی"
+
+
+def test_global_status_tooltip_keeps_changing_error_separate_from_persian_help():
+    from ui_.window.i18n import translate_text
+
+    source = (
+        "Tor bootstrap failed. "
+        "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
+        "A running local HTTP proxy alone is not shown as Tor-ready."
+    )
+    translated = translate_text(source, "fa")
+    assert translated.startswith("Tor bootstrap failed.")
+    assert "وضعیت بر اساس چرخهٔ اجرای TorRunner" in translated
+    assert "آماده بودن Tor نیست" in translated
