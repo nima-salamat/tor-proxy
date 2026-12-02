@@ -4866,3 +4866,44 @@ def test_system_tunnel_action_reserves_width_for_every_status_and_language():
     assert "self.setFixedWidth(max(112, text_width + self.iconSize().width() + 42))" in source
     assert "if action_button.text() != action_text:" in source
     assert "if action_button._icon_name != action_icon:" in source
+
+
+def test_maximize_restore_icons_survive_localized_tooltip_updates(qt_app):
+    from PySide6.QtWidgets import QMainWindow
+    from ui_.window.custom_titlebar import CustomTitleBar
+
+    class _TitleBarHost(QMainWindow):
+        def hide_to_tray(self):
+            self.hide()
+
+    parent = _TitleBarHost()
+    titlebar = CustomTitleBar(parent)
+    try:
+        # Normal state: the maximize icon is present and the button remains icon-only.
+        titlebar._sync_maximize_button()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+        assert titlebar.btn_max.toolTip()
+
+        # Maximized state: switching to the restore glyph must not add button text.
+        parent.showMaximized()
+        titlebar._sync_maximize_button()
+        qt_app.processEvents()
+        assert parent.isMaximized()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+        assert titlebar.btn_max.toolTip()
+
+        # Returning to normal restores the maximize glyph without changing layout.
+        parent.showNormal()
+        titlebar._sync_maximize_button()
+        qt_app.processEvents()
+        assert not parent.isMaximized()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+    finally:
+        titlebar.close()
+        parent.close()
+        titlebar.deleteLater()
+        parent.deleteLater()
+        qt_app.processEvents()
