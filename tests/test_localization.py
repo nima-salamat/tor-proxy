@@ -47,7 +47,7 @@ def test_persian_translation_keeps_technical_values_and_translates_dynamic_count
 
 def test_persian_button_text_is_rtl_isolated_without_moving_its_icon():
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QPushButton
+    from PySide6.QtWidgets import QApplication, QPushButton, QWidget
     from PySide6.QtGui import QIcon
 
     from ui_.window.i18n import LanguageManager
@@ -56,11 +56,13 @@ def test_persian_button_text_is_rtl_isolated_without_moving_its_icon():
     previous_direction = app.layoutDirection()
     previous_font = app.font()
     manager = LanguageManager(app, "fa")
-    button = QPushButton("Disconnect")
+    parent = QWidget()
+    parent.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+    button = QPushButton("Disconnect", parent)
     button.setIcon(QIcon())
 
     try:
-        manager.translate_tree(button)
+        manager.translate_tree(parent)
         assert button.text() == "\u2067قطع اتصال\u2069"
         assert button.layoutDirection() == Qt.LayoutDirection.LeftToRight
 

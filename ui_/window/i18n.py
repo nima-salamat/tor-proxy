@@ -939,9 +939,14 @@ def _get_source(obj: QObject, name: str, current: str) -> str:
 
 
 def _display_text(obj: QObject, value: str, language: str) -> str:
-    """Isolate Persian button captions without changing icon placement."""
-    if language == "fa" and isinstance(obj, QAbstractButton) and value:
-        return "\u2067" + value + "\u2069"
+    """Isolate Persian captions while keeping button icons in their LTR position."""
+    if isinstance(obj, QAbstractButton):
+        # The app's controls use the same physical icon/indicator placement in
+        # both languages. Only the caption's bidirectional text flow changes.
+        if obj.layoutDirection() != Qt.LayoutDirection.LeftToRight:
+            obj.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        if language == "fa" and value:
+            return "\u2067" + value + "\u2069"
     return value
 
 
