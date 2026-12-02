@@ -5054,6 +5054,7 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         # One detected hard edge makes all four overlay corners square, matching DWM.
         assert overlay._square_edges == frozenset({"left", "right", "top", "bottom"})
 
+
         parent.resize(640, 360)
         qt_app.processEvents()
         assert overlay.geometry() == parent.rect()
@@ -5107,6 +5108,91 @@ def test_window_frame_overlay_uses_identical_curve_geometry_at_all_four_corners(
                     image.width() - 1 - x,
                     image.height() - 1 - y,
                 )
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+
+
+def test_window_frame_border_thickness_does_not_change_its_outer_curve(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QWidget
+    from ui import IS_WINDOWS, WindowFrameOverlay
+
+    if IS_WINDOWS:
+        pytest.skip("Windows delegates the outside corner contour to DWM.")
+
+    parent = QWidget()
+    parent.resize(120, 120)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        top_edges = []
+        left_edges = []
+        corner_pixels = []
+        for width in (1, 4, 8):
+            overlay.set_border(width, "dark", square_edges=())
+            qt_app.processEvents()
+            image = QImage(
+                parent.size(),
+                QImage.Format.Format_ARGB32_Premultiplied,
+            )
+            image.fill(Qt.GlobalColor.transparent)
+            overlay.render(image)
+            top_edges.append([
+                image.pixelColor(x, 0).alpha() > 0
+                for x in range(image.width())
+            ])
+            left_edges.append([
+                image.pixelColor(0, y).alpha() > 0
+                for y in range(image.height())
+            ])
+            corner_pixels.append(image.pixelColor(0, 0).alpha())
+
+        # The outer silhouette stays fixed as thickness changes; only the
+        # inner edge moves. A thick pen used to alter the outer corner radius.
+        assert top_edges[0] == top_edges[1] == top_edges[2]
+        assert left_edges[0] == left_edges[1] == left_edges[2]
+        assert corner_pixels == [0, 0, 0]
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_frame_hard_edge_border_is_square_and_stays_square_when_thick(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(120, 120)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        for width in (1, 4, 8):
+            overlay.set_border(width, "dark", square_edges={"left"})
+            qt_app.processEvents()
+            image = QImage(
+                parent.size(),
+                QImage.Format.Format_ARGB32_Premultiplied,
+            )
+            image.fill(Qt.GlobalColor.transparent)
+            overlay.render(image)
+            # At a hard edge the actual outermost corner is painted; it must
+            # not depend on border thickness or merely disappear underneath.
+            assert image.pixelColor(0, 0).alpha() > 0
+            assert image.pixelColor(image.width() - 1, 0).alpha() > 0
+            assert image.pixelColor(0, image.height() - 1).alpha() > 0
+            assert image.pixelColor(
+                image.width() - 1, image.height() - 1
+            ).alpha() > 0
     finally:
         parent.close()
         parent.deleteLater()
@@ -5317,6 +5403,8 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "MonitorFromRect" in helper
     assert "GetMonitorInfoW" in helper
     assert "rcWork" in helper
+    assert "_DWMWA_EXTENDED_FRAME_BOUNDS" in helper
+    assert "DwmGetWindowAttribute" in helper
     assert "native_edges = self._native_window_square_edges()" in helper
     assert "logical_edges = self._snapped_window_edges(" in helper
     assert "return self._window_frame_hard_edges(native_edges, logical_edges)" in helper

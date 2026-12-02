@@ -85,6 +85,7 @@ _SC_CLOSE = 0xF060
 _VK_SPACE = 0x20
 _WM_DPICHANGED = 0x02E0
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
 _DWMWA_BORDER_COLOR = 34
 _DWMWA_COLOR_NONE = 0xFFFFFFFE
 _WM_NCMOUSEMOVE = 0x00A0
@@ -572,26 +573,41 @@ class WindowFrameOverlay(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        pen_width = float(self._border_width)
-        painter.setPen(QPen(self._border_color, pen_width))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        half_width = pen_width / 2.0
-        rect = QRectF(self.rect()).adjusted(
-            half_width, half_width, -half_width, -half_width
-        )
-        radius = min(
-            self._corner_radius,
-            max(0.0, min(rect.width(), rect.height()) / 2.0),
-        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._border_color)
 
-        # DWM applies one corner preference to the whole HWND. Keep the
-        # custom outline equally global and use Qt's standard rounded rectangle
-        # primitive so all four curves have exactly the same geometry.
+        # Build a filled ring instead of stroking a centre-line. A centred
+        # QPen expands its outer curve by half its width, so changing the
+        # configured thickness used to move the visible corner away from the
+        # actual HWND contour.
+        outer = QRectF(0.0, 0.0, float(self.width()), float(self.height()))
+        thickness = float(self._border_width)
+        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
         path = QPainterPath()
-        if self._square_edges:
-            path.addRect(rect)
+        path.setFillRule(Qt.FillRule.OddEvenFill)
+
+        # On Windows, the top-level HWND/DWM clips the client surface to the
+        # real system corner shape. Draw a square ring and let that same native
+        # clip shape its four outside corners. This avoids a second, estimated
+        # curve in child-widget coordinates. Other platforms use a matching
+        # inset rounded ring, with an invariant outside radius.
+        use_manual_square_corners = bool(self._square_edges) and not IS_WINDOWS
+        if IS_WINDOWS or use_manual_square_corners:
+            path.addRect(outer)
         else:
-            path.addRoundedRect(rect, radius, radius)
+            radius = min(
+                self._corner_radius,
+                max(0.0, min(outer.width(), outer.height()) / 2.0),
+            )
+            path.addRoundedRect(outer, radius, radius)
+
+        if inner.width() > 0.0 and inner.height() > 0.0:
+            if IS_WINDOWS or use_manual_square_corners:
+                path.addRect(inner)
+            else:
+                inner_radius = max(0.0, radius - thickness)
+                path.addRoundedRect(inner, inner_radius, inner_radius)
+
         painter.drawPath(path)
         painter.end()
 
@@ -1845,6 +1861,42 @@ class Window(QMainWindow):
                 edges.add("top")
             if abs(native_rect.bottom - work.bottom) <= tolerance:
                 edges.add("bottom")
+
+            # GetWindowRect includes the invisible resize frame. Ask DWM for
+            # the visible frame too, then use its exact screen-space bounds as
+            # an independent Snap signal (with a smaller tolerance).
+            try:
+                dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+                get_window_attribute = dwmapi.DwmGetWindowAttribute
+                get_window_attribute.argtypes = (
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                )
+                get_window_attribute.restype = ctypes.c_long
+                visible_rect = wintypes.RECT()
+                result = get_window_attribute(
+                    ctypes.c_void_p(hwnd),
+                    _DWMWA_EXTENDED_FRAME_BOUNDS,
+                    ctypes.byref(visible_rect),
+                    ctypes.sizeof(visible_rect),
+                )
+                if result == 0:
+                    visible_tolerance = max(4, round(6 * max(
+                        1.0, float(getattr(self, "_native_dpi_scale", 1.0))
+                    )))
+                    if abs(visible_rect.left - work.left) <= visible_tolerance:
+                        edges.add("left")
+                    if abs(visible_rect.right - work.right) <= visible_tolerance:
+                        edges.add("right")
+                    if abs(visible_rect.top - work.top) <= visible_tolerance:
+                        edges.add("top")
+                    if abs(visible_rect.bottom - work.bottom) <= visible_tolerance:
+                        edges.add("bottom")
+            except (AttributeError, OSError, TypeError, ValueError):
+                logger.debug("Could not read the DWM visible frame bounds.", exc_info=True)
+
             return edges
         except (AttributeError, OSError, TypeError, ValueError):
             logger.debug("Could not read the native snapped window rectangle.", exc_info=True)
