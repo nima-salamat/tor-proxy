@@ -46,6 +46,23 @@ def test_persian_translation_keeps_technical_values_and_translates_dynamic_count
     assert translate_text("Disconnect", "en") == "Disconnect"
 
 
+
+def test_persian_system_tray_term_remains_english():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text(
+        "Set the system proxy when Tor connects and restore the previous settings when Tor disconnects. Turn this off to use the manual Set and Clear controls on Home or in the tray menu. Turning it off does not change a proxy that is already active.",
+        "fa",
+    ) == (
+        "با اتصال Tor پراکسی سیستم را فعال و با قطع اتصال، تنظیمات قبلی را بازیابی می‌کند. "
+        "برای کنترل دستی از دکمه‌های Set و Clear در صفحهٔ خانه یا منوی System Tray استفاده کنید. "
+        "خاموش‌کردن این گزینه پراکسی فعال را تغییر نمی‌دهد."
+    )
+    assert translate_text("Pin to tray", "fa") == "فرستادن به System Tray"
+    assert translate_text(
+        "Hide TorProxy to the system tray", "fa"
+    ) == "فرستادن TorProxy به System Tray"
+
 def test_persian_button_text_is_rtl_isolated_without_moving_its_icon():
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QPushButton, QWidget
