@@ -1566,8 +1566,10 @@ def _translate_dynamic(text: str, language: str) -> str:
     )
     if bridge_invalid:
         count, details = bridge_invalid.groups()
+        translated_details = translate_bridge_details(details)
+        detail_punctuation = "" if translated_details.endswith((".", "!", "؟")) else "."
         return (
-            f"استفاده از {count} رکورد پل ممکن نیست. {translate_bridge_details(details)}. "
+            f"استفاده از {count} رکورد پل ممکن نیست. {translated_details}{detail_punctuation} "
             "خط کامل پل را از منبع رسمی پل‌های Tor کپی کنید. اگر اثر انگشت وجود دارد، باید دقیقاً ۴۰ نویسهٔ هگزادسیمال باشد. "
             "پل مستقیم بدون برچسب نوع انتقال هم پذیرفته می‌شود و نشانی‌های IPv6 به‌طور خودکار یکسان‌سازی می‌شوند. "
             "تا زمان اصلاح ورودی، فهرست آخرین پل‌های معتبر ذخیره‌شده فعال می‌ماند."
