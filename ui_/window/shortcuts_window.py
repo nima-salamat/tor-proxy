@@ -188,10 +188,13 @@ class ShortcutsWindow(QWidget):
     def _lock_layout_directions(self, layout):
         """Apply the page direction while keeping key names LTR."""
         if isinstance(layout, QHBoxLayout):
-            is_key_layout = layout.objectName() == "shortcutsKeycapsLayout"
+            is_ltr_layout = layout.objectName() in {
+                "shortcutsKeycapsLayout",
+                "shortcutsRowContentLayout",
+            }
             layout.setDirection(
                 QBoxLayout.Direction.LeftToRight
-                if is_key_layout
+                if is_ltr_layout
                 else self._horizontal_layout_direction()
             )
         elif isinstance(layout, QVBoxLayout):
@@ -255,15 +258,24 @@ class ShortcutsWindow(QWidget):
             row_layout = row.layout()
             if row_layout is not None:
                 row_layout.setDirection(horizontal)
-                self._lock_layout_directions(row_layout)
+                self._lock_layout_directions(row.layout())
 
             content_widget = row.findChild(QWidget, "shortcutsRowContent")
             actions_widget = row.findChild(QWidget, "shortcutsRowActions")
             if content_widget is not None:
-                content_widget.setLayoutDirection(direction)
+                # Keep the inner icon/text group explicitly LTR so its visual
+                # order is controlled by its item order, not Qt's inherited RTL.
+                content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 content_layout = content_widget.layout()
                 if content_layout is not None:
-                    content_layout.setDirection(horizontal)
+                    content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+                    icon = content_widget.findChild(QLabel, "shortcutsRowIcon")
+                    if icon is not None:
+                        content_layout.removeWidget(icon)
+                        if is_rtl:
+                            content_layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+                        else:
+                            content_layout.insertWidget(0, icon, 0, Qt.AlignmentFlag.AlignVCenter)
             if actions_widget is not None:
                 actions_widget.setLayoutDirection(direction)
                 actions_layout = actions_widget.layout()
@@ -323,9 +335,12 @@ class ShortcutsWindow(QWidget):
             # language so Persian puts the icon at the far right of the text.
             content_widget = QWidget(row)
             content_widget.setObjectName("shortcutsRowContent")
-            content_widget.setLayoutDirection(self._page_layout_direction())
+            # The inner group stays LTR; its child order is flipped for Persian
+            # so the icon sits on the far right of the copy.
+            content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             content_layout = QHBoxLayout(content_widget)
-            content_layout.setDirection(self._horizontal_layout_direction())
+            content_layout.setObjectName("shortcutsRowContentLayout")
+            content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             content_layout.setContentsMargins(0, 0, 0, 0)
             content_layout.setSpacing(12)
 
