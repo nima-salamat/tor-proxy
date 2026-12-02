@@ -264,3 +264,77 @@ def test_direct_connect_wording_has_no_obsolete_exclusion_term():
         "No excluded hosts yet. Add a hostname below to create your first rule.",
     ):
         assert "مستثنا" not in translate_text(source, "fa")
+
+
+def test_main_navigation_hover_help_is_fully_persian_and_keeps_shortcuts():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Home (Ctrl+H)": "خانه (Ctrl+H)",
+        "Settings (Ctrl+S)": "تنظیمات (Ctrl+S)",
+        "Host Onion Services with an isolated Tor runtime (Ctrl+Alt+D)": (
+            "میزبانی سرویس‌های Onion در محیط اجرای مستقل Tor (Ctrl+Alt+D)"
+        ),
+        "Manage independent Tor services and profiles (Ctrl+Alt+T)": (
+            "مدیریت سرویس‌ها و پروفایل‌های مستقل Tor (Ctrl+Alt+T)"
+        ),
+        "Keyboard shortcuts (F1)": "میانبرهای صفحه‌کلید (F1)",
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected
+
+
+def test_global_tor_status_chip_translates_runtime_states():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "●  Initializing": "●  در حال راه‌اندازی",
+        "●  Bootstrapping": "●  در حال برقراری اتصال اولیه",
+        "●  Ready": "●  آماده",
+        "●  Stopped": "●  متوقف",
+        "●  Failed": "●  ناموفق",
+        "●  Stopping": "●  در حال توقف",
+        "●  Starting": "●  در حال شروع",
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected
+
+
+def test_settings_runtime_statuses_translate_without_touching_endpoints():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Listening · 127.0.0.1:9050 · waiting for a verified Tor network connection.": (
+            "در حال گوش‌دادن روی 127.0.0.1:9050 · تا تأیید اتصال Tor به شبکه منتظر بمانید."
+        ),
+        "Disabled · Tor SOCKS and System Tunnel are unaffected.": (
+            "غیرفعال · SOCKS مربوط به Tor و تونل سیستم بدون تغییر به کار خود ادامه می‌دهند."
+        ),
+        "Verified · HTTP CONNECT reached an external HTTPS endpoint through Tor.": (
+            "تأیید شد · درخواست HTTP CONNECT از طریق Tor به یک مقصد HTTPS خارجی رسید."
+        ),
+        "Test incomplete · no Tor exit response was verified.": (
+            "آزمایش کامل نشد · پاسخ خروجی Tor تأیید نشد."
+        ),
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected
+
+
+def test_dynamic_host_and_port_messages_are_translated_naturally():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("Remove 'example.org' from blocked hosts?", "fa") == (
+        "میزبان «example.org» از فهرست میزبان‌های مسدودشده حذف شود؟"
+    )
+    assert translate_text(
+        "Added example.org. Saved. New SOCKS5 and HTTP proxy connections use it immediately; "
+        "System Tunnel loads it on its next start.",
+        "fa",
+    ) == (
+        "میزبان example.org اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP "
+        "بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
+    )
+    assert translate_text("Port 9050 is already assigned to enabled setting 'tor_port'.", "fa") == (
+        "پورت 9050 از قبل به تنظیم فعال «tor port» اختصاص یافته است."
+    )
