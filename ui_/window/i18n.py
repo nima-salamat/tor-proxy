@@ -283,6 +283,8 @@ _FA = {
     "Copy full bridge record": "کپی رکورد کامل پل",
     "Remove this bridge": "حذف این پل",
     "Copied one complete bridge record to the clipboard.": "یک رکورد کامل پل در حافظهٔ موقت کپی شد.",
+    "Address": "نشانی",
+    "IP address": "نشانی IP",
     "Local HTTP proxy": "پراکسی HTTP محلی",
     "Enable local HTTP proxy": "فعال‌سازی پراکسی HTTP محلی",
     "HTTP proxy status will appear here.": "وضعیت پراکسی HTTP در اینجا نمایش داده می‌شود.",
@@ -1103,6 +1105,13 @@ _FA = {
     "Direct bypass (outside Tor). Patterns: *.ir, *.x.com, *-api.example.com; =host is exact.": "اتصال مستقیم و خارج از Tor. الگوها: *.ir، *.x.com، *-api.example.com؛ ‎=host فقط همان میزبان را مشخص می‌کند.",
     "Excluded rules connect directly outside Tor.": "میزبان‌های این فهرست مستقیماً و خارج از Tor متصل می‌شوند.",
     "Manage bypass rules": "مدیریت میزبان‌های با اتصال مستقیم",
+
+    # Remaining application and release-list tooltip copy.
+    "Installed from the official GitHub release after explicit risk confirmation. The saved asset and archive verification metadata are retained locally.": "این نسخه پس از تأیید آگاهانهٔ خطر، از انتشار رسمی GitHub نصب شده است. فایل دریافت‌شده و اطلاعات بررسی صحت آرشیو به‌صورت محلی نگهداری می‌شوند.",
+    "TorProxy application icon": "نماد برنامهٔ تورپراکسی",
+    "Show this reference page": "نمایش این صفحهٔ راهنما",
+    "No physical LAN IPv4 address was detected.": "هیچ نشانی IPv4 فیزیکی برای شبکهٔ محلی پیدا نشد.",
+    "Open the Home Event Log when Tor reports a failure.": "هنگام گزارش خطا از سوی Tor، گزارش رویدادهای خانه را باز کنید.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1235,7 +1244,9 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith("Data: "):
         return "داده‌ها: " + text[6:]
     if text.endswith(" copied to the clipboard"):
-        return text[:-len(" copied to the clipboard")] + " در حافظهٔ موقت کپی شد"
+        subject = text[:-len(" copied to the clipboard")]
+        translated_subject = translate_text(subject, language)
+        return translated_subject + " در حافظهٔ موقت کپی شد"
     if text.endswith(" is queued"):
         subject = text[:-10]
         return f"{_FA.get(subject, subject)} در صف قرار دارد"
@@ -1301,12 +1312,6 @@ def _translate_dynamic(text: str, language: str) -> str:
             return f"{version} · {translated_state}"
     if text.endswith(" · DEFAULT"):
         return text[:-len(" · DEFAULT")] + " · پیش‌فرض"
-    if text.startswith("sing-box ") and "\n" in text:
-        lines = text.splitlines()
-        if len(lines) >= 3:
-            lines[1] = lines[1].replace("Released ", "انتشار: ", 1)
-            lines[2] = lines[2].replace("TorProxy-pinned SHA-256", "SHA-256 تأییدشده توسط تورپراکسی")
-            return "\n".join(lines)
     if "% · " in text:
         progress, message = text.split("% · ", 1)
         return f"{progress}٪ · {translate_text(message, language)}"
