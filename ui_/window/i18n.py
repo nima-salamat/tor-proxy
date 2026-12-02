@@ -1020,7 +1020,7 @@ _FA = {
     # Common control tooltips and natural wording for direct-connect host rules.
     "Follow the operating system appearance": "پیروی از ظاهر سیستم‌عامل",
     "Always use the light theme": "همیشه از پوستهٔ روشن استفاده شود",
-    "Always use the dark theme": "همیشه از تم تیره استفاده شود",
+    "Always use the dark theme": "همیشه از پوستهٔ تیره استفاده شود",
     "How long a circuit may be reused before Tor considers building another one.": "مدت زمانی که Tor از یک مدار استفاده می‌کند و پس از آن ممکن است مدار تازه‌ای بسازد.",
     "Tor's circuit-building interval; this does not automatically request NEWNYM.": "فاصلهٔ زمانی ساخت مدارهای Tor؛ این گزینه به‌تنهایی فرمان NEWNYM را اجرا نمی‌کند.",
     "No override is sent by default. Select a suggested hostname or enter your own DNS hostname. This adds sni-imitation= to WebTunnel bridge lines in torrc; it does not change the original url= host.": "به‌طور پیش‌فرض مقداری جایگزین ارسال نمی‌شود. یک نام میزبان پیشنهادی انتخاب کنید یا نام دامنهٔ خود را وارد کنید. این مقدار، sni-imitation= را به خط پل WebTunnel در torrc اضافه می‌کند و نام میزبان اصلی url= را تغییر نمی‌دهد.",
