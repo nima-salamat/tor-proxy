@@ -4798,3 +4798,21 @@ def test_theme_motion_detection_supports_gnome_and_kde_preferences(monkeypatch):
     values = iter(("", "0"))
     monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: next(values))
     assert theme.system_animations_enabled("linux") is False
+
+
+def test_kde_animation_preference_takes_precedence_over_gsettings(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("KDE_FULL_SESSION", "true")
+
+    def read_preference(command):
+        if command[0] == "kreadconfig6":
+            return "0"
+        if command[0] == "gsettings":
+            return "true"
+        return ""
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", read_preference)
+    assert theme.system_animations_enabled("linux") is False

@@ -72,16 +72,10 @@ def system_animations_enabled(platform: str | None = None) -> bool:
         if gtk_override in {"1", "true", "yes"}:
             return True
 
-        gnome_setting = _read_desktop_setting(
-            ["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"]
-        )
-        if gnome_setting in {"true", "1", "yes"}:
-            return True
-        if gnome_setting in {"false", "0", "no"}:
-            return False
-
         desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
         if "KDE" in desktop or os.environ.get("KDE_FULL_SESSION"):
+            # KDE's own setting is authoritative even when gsettings is also
+            # installed and reports a different GNOME compatibility value.
             for reader in ("kreadconfig6", "kreadconfig5"):
                 factor = _read_desktop_setting(
                     [reader, "--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"]
@@ -91,6 +85,14 @@ def system_animations_enabled(platform: str | None = None) -> bool:
                         return float(factor) > 0
                     except ValueError:
                         continue
+
+        gnome_setting = _read_desktop_setting(
+            ["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"]
+        )
+        if gnome_setting in {"true", "1", "yes"}:
+            return True
+        if gnome_setting in {"false", "0", "no"}:
+            return False
         # Prefer the reduced-motion-safe behavior when the desktop setting
         # cannot be read, rather than forcing an animation on the user.
         return False
