@@ -166,6 +166,7 @@ class PulseButton(QPushButton):
         if self._state == "connected":
             self._state = "disconnect"
             self.connected = True
+            self.setText("DISCONNECT")
             set_localized_text(self, "DISCONNECT")
             self.update()
 
