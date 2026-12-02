@@ -1322,6 +1322,9 @@ _FA = {
     "Could not restore saved Tor profiles": "بازیابی پروفایل‌های ذخیره‌شدهٔ Tor ممکن نشد",
     "Unknown saved Tor service": "سرویس ذخیره‌شدهٔ Tor ناشناخته است",
     "Service is not registered": "سرویس ثبت نشده است",
+    "Could not load service activity:": "بارگذاری آمار سرویس ممکن نشد:",
+    "version unavailable": "نسخه در دسترس نیست",
+    "Http sessions": "نشست‌های HTTP",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1584,6 +1587,36 @@ def _translate_dynamic(text: str, language: str) -> str:
         if translated_title != title or translated_message != message:
             return f"{translated_title}: {translated_message}"
 
+    service_count = re.fullmatch(r"(\d+) services?", text)
+    if service_count:
+        return f"{service_count.group(1)} سرویس"
+    if text.startswith("Could not load service activity: "):
+        return "بارگذاری آمار سرویس ممکن نشد: " + text[len("Could not load service activity: "):]
+    if text.startswith("Dashboard refresh failed: "):
+        return "به‌روزرسانی داشبورد ناموفق بود: " + text[len("Dashboard refresh failed: "):]
+    if text.startswith("Invalid dashboard snapshot: "):
+        return "ساختار دادهٔ دریافتی داشبورد معتبر نیست: " + text[len("Invalid dashboard snapshot: "):]
+    activity_summary = re.fullmatch(
+        r"IN\s+(.+?)\s+OUT\s+(.+?)\s+HTTP sessions\s+([\d,]+)\s+Connections\s+([\d,]+)\s+Errors\s+([\d,]+)\s+Active\s+([\d,]+)",
+        text,
+    )
+    if activity_summary:
+        incoming, outgoing, requests, connections, errors, active = activity_summary.groups()
+        return (
+            f"دریافتی  {incoming}     ارسالی  {outgoing}     "
+            f"نشست‌های HTTP  {requests}     اتصال‌ها  {connections}     "
+            f"خطاها  {errors}     فعال  {active}"
+        )
+    runtime_metrics = re.fullmatch(
+        r"(.+?)  ·  (.+?)  ·  (\d{2}:\d{2}:\d{2})  ·  PID (\d+)(?: · (verified|unverified))?",
+        text,
+    )
+    if runtime_metrics:
+        version, memory, uptime, pid, identity = runtime_metrics.groups()
+        identity_fa = " · هویت تأییدشده" if identity == "verified" else " · هویت تأییدنشده" if identity == "unverified" else ""
+        return f"{version}  ·  حافظه {memory}  ·  زمان فعالیت {uptime}  ·  PID {pid}{identity_fa}"
+    if text.startswith("Could not read "):
+        return "خواندن اطلاعات ممکن نشد: " + text[len("Could not read "):]
     # The global Tor status tooltip is composed from a changing error followed
     # by a stable lifecycle explanation. Translate that stable suffix every time.
     global_status_suffix = (
