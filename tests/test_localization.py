@@ -338,3 +338,91 @@ def test_dynamic_host_and_port_messages_are_translated_naturally():
     assert translate_text("Port 9050 is already assigned to enabled setting 'tor_port'.", "fa") == (
         "پورت 9050 از قبل به تنظیم فعال «پورت SOCKS مربوط به Tor» اختصاص یافته است."
     )
+
+
+def test_custom_tor_bridge_validation_details_are_natural_persian():
+    from ui_.window.i18n import translate_text
+
+    source = (
+        "Could not use 1 bridge item(s). Item 1: A bridge must contain an address and port. "
+        "Copy the complete bridge line from Tor's bridge source. Fingerprints, when present, "
+        "must be 40 hex characters. A direct bridge without a transport label is accepted, "
+        "and IPv6 endpoints are normalized automatically. The last valid saved bridge list "
+        "remains active until the input is fixed."
+    )
+    translated = translate_text(source, "fa")
+    assert translated.startswith(
+        "استفاده از 1 رکورد پل ممکن نیست. رکورد 1: رکورد پل باید نشانی و پورت داشته باشد."
+    )
+    assert "اثر انگشت" in translated
+    assert "IPv6" in translated
+    assert "آخرین پل‌های معتبر ذخیره‌شده" in translated
+    assert "Could not use" not in translated
+    assert "A bridge must" not in translated
+
+
+def test_settings_bridge_errors_and_tor_socks_port_conflicts_are_localized():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text(
+        "One or more bridge records are invalid. Item 2: Bridge ports must be between 1 and 65535.",
+        "fa",
+    ) == (
+        "یک یا چند رکورد پل معتبر نیستند. رکورد 2: شمارهٔ پورت پل باید بین ۱ تا ۶۵۵۳۵ باشد."
+    )
+    assert translate_text(
+        "Port 9050 is already assigned to enabled setting 'tor_port'.", "fa"
+    ) == "پورت 9050 از قبل به تنظیم فعال «پورت SOCKS مربوط به Tor» اختصاص یافته است."
+
+
+def test_live_log_status_and_traffic_history_explanation_are_translated():
+    from ui_.window.i18n import translate_text
+
+    log_status = translate_text(
+        "Streaming · 1,250/2,000 lines visible · 64,000 bytes in file", "fa"
+    )
+    assert log_status == (
+        "دریافت زنده · 1,250 از 2,000 خط قابل نمایش · 64,000 بایت در فایل"
+    )
+    assert translate_text("Opening log file…", "fa") == "در حال بازکردن فایل گزارش…"
+    assert translate_text("Resume stream", "fa") == "ادامهٔ دریافت زنده"
+
+    note = translate_text(
+        "The legacy all-time total is preserved; directional history starts with this tracking version. "
+        "History records HTTP proxy traffic and cumulative TorProxy TUN adapter counters, with upload and "
+        "download shown separately. Minute-level history is kept for up to 180 days; live rate and peak "
+        "reset each launch. TUN counters are sampled in the background, independent of this page, and "
+        "exclude unrelated system traffic.",
+        "fa",
+    )
+    assert note.startswith("مجموع کل ترافیک از نسخه‌های قبلی حفظ شده است")
+    assert "۱۸۰ روز" in note
+    assert "TorProxy" in note
+    assert "The legacy" not in note
+
+
+def test_updater_and_system_tunnel_consent_copy_keeps_security_warning():
+    from ui_.window.i18n import translate_text
+
+    source = (
+        "Tor is not connected. Tor bundle download needs to contact the official Tor distribution service. "
+        "Allow this operation to connect directly, outside Tor? Your network provider may see the destination "
+        "and traffic metadata. No automatic direct fallback will occur if a Tor connection fails."
+    )
+    translated = translate_text(source, "fa")
+    assert translated.startswith("Tor متصل نیست. برای دریافت بستهٔ Tor باید به سرویس رسمی توزیع Tor متصل شوید.")
+    assert "ارائه‌دهندهٔ اینترنت" in translated
+    assert "به‌طور خودکار جایگزین نخواهد شد" in translated
+    assert "Allow this operation" not in translated
+
+
+def test_dynamic_download_dialogs_preserve_archive_names_and_versions():
+    from ui_.window.i18n import translate_text
+
+    source = "Delete this verified local bundle and its downloaded archive?\n\nTor Expert Bundle 15.0.2.tar.gz"
+    assert translate_text(source, "fa") == (
+        "بستهٔ محلی تأییدشده و آرشیو دریافت‌شدهٔ آن حذف شوند؟\n\nTor Expert Bundle 15.0.2.tar.gz"
+    )
+    assert translate_text(
+        "Latest verified stable release: v15.0.2", "fa"
+    ) == "جدیدترین نسخهٔ پایدارِ تأییدشده: v15.0.2"
