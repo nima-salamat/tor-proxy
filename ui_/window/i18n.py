@@ -1019,7 +1019,7 @@ _FA = {
 
     # Common control tooltips and natural wording for direct-connect host rules.
     "Follow the operating system appearance": "پیروی از ظاهر سیستم‌عامل",
-    "Always use the light theme": "همیشه از تم روشن استفاده شود",
+    "Always use the light theme": "همیشه از پوستهٔ روشن استفاده شود",
     "Always use the dark theme": "همیشه از تم تیره استفاده شود",
     "How long a circuit may be reused before Tor considers building another one.": "مدت زمانی که Tor از یک مدار استفاده می‌کند و پس از آن ممکن است مدار تازه‌ای بسازد.",
     "Tor's circuit-building interval; this does not automatically request NEWNYM.": "فاصلهٔ زمانی ساخت مدارهای Tor؛ این گزینه به‌تنهایی فرمان NEWNYM را اجرا نمی‌کند.",
@@ -1152,7 +1152,7 @@ _FA = {
     "Remove '{host}' from blocked hosts?": "میزبان «{host}» از فهرست میزبان‌های مسدودشده حذف شود؟",
     "Remove '{host}' from excluded hosts?": "میزبان «{host}» از فهرست میزبان‌های دارای اتصال مستقیم حذف شود؟",
     "Removed {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel reloads it on its next start.": "میزبان {host} حذف و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
-    "Added {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel loads it on its next start.": "میزبان {host} اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
+    "Added {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel loads it on its next start.": "میزبان {host} اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
     "Listener port validation failed.": "اعتبارسنجی پورت شنونده ناموفق بود.",
     "The legacy all-time total is preserved; directional history starts with this tracking version. History records HTTP proxy traffic and cumulative TorProxy TUN adapter counters, with upload and download shown separately. Minute-level history is kept for up to 180 days; live rate and peak reset each launch. TUN counters are sampled in the background, independent of this page, and exclude unrelated system traffic.": "مجموع کل ترافیک از نسخه‌های قبلی حفظ شده است؛ ثبت جداگانهٔ بارگذاری و بارگیری از همین نسخه آغاز می‌شود. تاریخچه، ترافیک پراکسی HTTP و شمارنده‌های تجمعی آداپتور TUN مربوط به TorProxy را ثبت می‌کند و مقدار بارگذاری و بارگیری را جداگانه نشان می‌دهد. داده‌ها با تفکیک دقیقه‌ای تا ۱۸۰ روز نگهداری می‌شوند؛ نرخ لحظه‌ای و بیشینه با هر بار اجرای برنامه از نو محاسبه می‌شوند. شمارنده‌های TUN در پس‌زمینه و مستقل از این صفحه خوانده می‌شوند و ترافیک نامرتبط سیستم را شامل نمی‌شوند.",
     "Tor proxy unavailable": "پراکسی Tor در دسترس نیست",
@@ -1285,7 +1285,7 @@ def _translate_dynamic(text: str, language: str) -> str:
         verb = "اضافه" if action == "Added" else "حذف"
         return (
             f"میزبان {host} {verb} و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP "
-            "بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
+            "بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
         )
 
     port_conflict = re.fullmatch(
