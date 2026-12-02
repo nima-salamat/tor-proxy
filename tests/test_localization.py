@@ -451,7 +451,7 @@ def test_global_status_tooltip_keeps_changing_error_separate_from_persian_help()
         "A running local HTTP proxy alone is not shown as Tor-ready."
     )
     translated = translate_text(source, "fa")
-    assert translated.startswith("Tor bootstrap failed.")
+    assert translated.startswith("راه‌اندازی اولیهٔ Tor ناموفق بود.")
     assert "وضعیت بر اساس چرخهٔ اجرای TorRunner" in translated
     assert "آماده بودن Tor نیست" in translated
 
