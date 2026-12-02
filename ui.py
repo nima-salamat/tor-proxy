@@ -445,17 +445,15 @@ class DeferredPagePlaceholder(QWidget):
         self._torproxy_theme_mode = "dark" if dark else "light"
 
     def set_queued(self) -> None:
-        self.title_label.setText(f"{self._page_title} is queued")
-        self.detail_label.setText("This section will prepare automatically after Home is ready.")
+        set_localized_text(self.title_label, f"{self._page_title} is queued")
+        set_localized_text(self.detail_label, "This section will prepare automatically after Home is ready.")
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.hide()
 
     def set_loading(self) -> None:
-        self.title_label.setText(f"Loading {self._page_title}")
-        self.detail_label.setText(
-            "Preparing this section. It will appear here automatically when it is ready."
-        )
+        set_localized_text(self.title_label, f"Loading {self._page_title}")
+        set_localized_text(self.detail_label, "Preparing this section. It will appear here automatically when it is ready.")
         self.spinner.start()
         self.retry_button.hide()
 
@@ -463,7 +461,7 @@ class DeferredPagePlaceholder(QWidget):
         detail = " ".join(str(error or "Unknown error").split())
         if len(detail) > 260:
             detail = detail[:257] + "..."
-        self.title_label.setText(f"{self._page_title} could not be loaded")
+        set_localized_text(self.title_label, f"{self._page_title} could not be loaded")
         self.detail_label.setText(
             f"{detail}\nYou can retry without restarting TorProxy."
         )
@@ -2106,7 +2104,7 @@ class Window(QMainWindow):
 
         self.updates_nav_button = UpdatesMenuButton(menu_bar)
         self.updates_nav_button.setObjectName("updatesNavButton")
-        self.updates_nav_button.setText("Updates")
+        set_localized_text(self.updates_nav_button, "Updates")
         self._sync_updates_nav_icon()
         self.updates_nav_button.setIconSize(QSize(17, 17))
         self.updates_nav_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -2262,7 +2260,7 @@ class Window(QMainWindow):
         self._notification_entries = self._notification_entries[-30:]
         count = len(self._notification_entries)
         self.notification_btn.setText(str(count if count < 100 else "99+"))
-        self.notification_btn.setToolTip("{}: {}".format(title, message))
+        set_localized_tooltip(self.notification_btn, "{}: {}".format(title, message))
         self._rebuild_notifications_menu()
 
     def _rebuild_notifications_menu(self, mode=None):
@@ -2284,9 +2282,7 @@ class Window(QMainWindow):
 
         count = len(self._notification_entries)
         self.notification_count_label.setText(str(count if count < 100 else "99+"))
-        self.notification_count_label.setToolTip(
-            "{} stored notification{}".format(count, "" if count == 1 else "s")
-        )
+        set_localized_tooltip(self.notification_count_label, "{} stored notification{}".format(count, "" if count == 1 else "s"))
         self.notification_clear_button.setEnabled(count > 0)
         self.notification_clear_button.setVisible(count > 0)
 
@@ -2295,7 +2291,7 @@ class Window(QMainWindow):
                 qta.icon("fa6s.inbox", color=muted), "You're all caught up"
             )
             empty_action.setEnabled(False)
-            empty_action.setToolTip("New TorProxy activity will appear here.")
+            set_localized_tooltip(empty_action, "New TorProxy activity will appear here.")
             self._notification_menu_actions.append(empty_action)
             return
 
@@ -2306,7 +2302,7 @@ class Window(QMainWindow):
                 color=warning if is_warning else accent,
             )
             action = menu.addAction(icon, notice["title"])
-            action.setToolTip(notice["message"])
+            set_localized_tooltip(action, notice["message"])
             action.setStatusTip(notice["message"])
             action.triggered.connect(
                 lambda _checked=False, t=notice["title"], m=notice["message"], lv=notice["level"]:
@@ -2319,7 +2315,8 @@ class Window(QMainWindow):
             description_layout = QHBoxLayout(description_widget)
             description_layout.setContentsMargins(38, 0, 14, 8)
             description_layout.setSpacing(0)
-            description_label = QLabel(notice["message"], description_widget)
+            description_label = QLabel(description_widget)
+            set_localized_text(description_label, notice["message"])
             description_label.setObjectName("notificationDescription")
             description_label.setWordWrap(True)
             description_label.setMinimumWidth(260)
@@ -2343,7 +2340,7 @@ class Window(QMainWindow):
     def _clear_notifications(self):
         self._notification_entries.clear()
         self.notification_btn.setText("0")
-        self.notification_btn.setToolTip("No new notifications")
+        set_localized_tooltip(self.notification_btn, "No new notifications")
         self._rebuild_notifications_menu()
 
     def _on_updates_menu_about_to_show(self):
