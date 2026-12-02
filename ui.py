@@ -2878,7 +2878,10 @@ class Window(QMainWindow):
         source_text = "●  {}".format(status)
         set_localized_text(button, source_text)
         full_text = button.text()
-        available_width = max(0, button.contentsRect().width() - 2)
+        button.setAccessibleName("Tor status: {}".format(status))
+        # Account for the chip's horizontal QSS padding before calculating the
+        # elided text width; the notification and theme buttons keep their slots.
+        available_width = max(0, button.width() - 24)
         dot_width = button.fontMetrics().horizontalAdvance("●")
         if available_width <= dot_width + 2:
             set_localized_text(button, "●")
@@ -2888,7 +2891,6 @@ class Window(QMainWindow):
                 full_text, Qt.TextElideMode.ElideRight, available_width
             )
         )
-        button.setAccessibleName("Tor status: {}".format(status))
 
     def _set_global_state_display(self, status: str, state_key: str) -> None:
         """Update the top-bar status chip and repolish it only when state changes."""

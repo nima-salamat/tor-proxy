@@ -1884,6 +1884,8 @@ def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_
     assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
     assert "self.data_note" not in stats_source
     assert "statisticsNote" not in stats_source
+    i18n_source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    assert "The legacy all-time total is preserved" not in i18n_source
 
 
 def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
@@ -2382,6 +2384,36 @@ def test_top_menu_status_chip_shrinks_without_overlapping_notifications():
     assert "def _refresh_global_state_button_text(self) -> None:" in source
     assert "button.fontMetrics().elidedText(" in source
     assert "self.notification_btn.setFixedSize(38, 30)" in source
+
+
+def test_status_chip_and_notification_buttons_never_overlap_at_minimum_width(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
+
+    corner = QWidget()
+    layout = QHBoxLayout(corner)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(3)
+
+    status = QPushButton("● Bootstrapping", corner)
+    status.setMinimumWidth(40)
+    status.setMaximumWidth(148)
+    status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    notification = QPushButton("Notifications", corner)
+    notification.setFixedSize(38, 30)
+    theme = QPushButton("Theme", corner)
+    theme.setFixedSize(34, 30)
+
+    layout.addWidget(status, 1)
+    layout.addWidget(notification)
+    layout.addWidget(theme)
+    corner.resize(118, 32)
+    corner.show()
+    qt_app.processEvents()
+
+    assert status.width() == 40
+    assert status.geometry().right() < notification.geometry().left()
+    assert notification.geometry().right() < theme.geometry().left()
+    corner.close()
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
