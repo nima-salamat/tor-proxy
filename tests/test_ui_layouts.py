@@ -2391,46 +2391,59 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
     assert "would undo its elision and create a visible text flicker" in i18n_source
 
 
-def test_top_menu_status_chip_shrinks_without_overlapping_notifications():
+def test_top_menu_status_chip_scales_with_window_instead_of_staying_compact():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "self.global_state.setMinimumWidth(40)" in source
-    assert "self.global_state.setMaximumWidth(148)" in source
-    assert "corner_layout.addWidget(self.global_state, 1)" in source
-    assert "def _refresh_global_state_button_text(self) -> None:" in source
+    assert "self.global_state.setMinimumWidth(112)" in source
+    assert "QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed" in source
+    assert "def _global_state_button_width(window_width: int) -> int:" in source
+    assert "self._global_state_button_width(reference_width)" in source
+    assert "self._sync_global_state_button_width" in source
     assert "button.fontMetrics().elidedText(" in source
     assert "self.notification_btn.setFixedSize(38, 30)" in source
+    assert "self.global_state.setMaximumWidth(148)" not in source
 
 
-def test_status_chip_and_notification_buttons_never_overlap_at_minimum_width(qt_app):
-    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
+def test_global_status_chip_width_tracks_window_width():
+    from ui import Window
 
-    corner = QWidget()
-    layout = QHBoxLayout(corner)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(3)
+    assert Window._global_state_button_width(500) == 112
+    assert Window._global_state_button_width(780) == 133
+    assert Window._global_state_button_width(1080) == 184
+    assert Window._global_state_button_width(1600) == 272
+    assert Window._global_state_button_width(1920) == 280
 
-    status = QPushButton("● Bootstrapping", corner)
-    status.setMinimumWidth(40)
-    status.setMaximumWidth(148)
-    status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-    notification = QPushButton("Notifications", corner)
-    notification.setFixedSize(38, 30)
-    theme = QPushButton("Theme", corner)
-    theme.setFixedSize(34, 30)
 
-    layout.addWidget(status, 1)
-    layout.addWidget(notification)
-    layout.addWidget(theme)
-    corner.resize(118, 32)
-    corner.show()
-    qt_app.processEvents()
+def test_status_chip_and_notification_buttons_keep_distinct_slots_at_responsive_widths(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+    from ui import Window
 
-    assert status.width() == 40
-    assert status.geometry().right() < notification.geometry().left()
-    assert notification.geometry().right() < theme.geometry().left()
-    corner.close()
+    for window_width in (780, 1080, 1600):
+        status_width = Window._global_state_button_width(window_width)
+        corner = QWidget()
+        layout = QHBoxLayout(corner)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+
+        status = QPushButton("● Bootstrapping", corner)
+        status.setFixedWidth(status_width)
+        notification = QPushButton("Notifications", corner)
+        notification.setFixedSize(38, 30)
+        theme = QPushButton("Theme", corner)
+        theme.setFixedSize(34, 30)
+
+        layout.addWidget(status)
+        layout.addWidget(notification)
+        layout.addWidget(theme)
+        corner.resize(status_width + 78, 32)
+        corner.show()
+        qt_app.processEvents()
+
+        assert status.width() == status_width
+        assert status.geometry().right() < notification.geometry().left()
+        assert notification.geometry().right() < theme.geometry().left()
+        corner.close()
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
