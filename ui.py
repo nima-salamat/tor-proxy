@@ -1718,6 +1718,7 @@ class Window(QMainWindow):
 
     def _apply_native_window_corners(self, border_color=None):
         """Apply native rounded corners and a theme-aware thin DWM border on Windows."""
+        # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
         if not IS_WINDOWS or not self.isVisible():
             return
 
