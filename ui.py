@@ -42,7 +42,7 @@ from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoin
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
 from ui_.window.theme import resolve_system_theme, system_animations_enabled
-from ui_.window.i18n import set_application_language, translate_text
+from ui_.window.i18n import set_application_language, set_localized_text, translate_text
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
@@ -2622,7 +2622,7 @@ class Window(QMainWindow):
         button = getattr(self, "global_state", None)
         if button is None:
             return
-        button.setText("●  {}".format(status))
+        set_localized_text(button, "●  {}".format(status))
         if getattr(self, "_global_state_key", None) != state_key:
             self._global_state_key = state_key
             button.setProperty("torState", state_key)
