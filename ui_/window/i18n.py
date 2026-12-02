@@ -6,6 +6,7 @@ remain unchanged.
 """
 from __future__ import annotations
 
+import re
 import weakref
 from typing import Any
 
@@ -1113,6 +1114,45 @@ _FA = {
     "Show this reference page": "نمایش این صفحهٔ راهنما",
     "No physical LAN IPv4 address was detected.": "هیچ نشانی IPv4 فیزیکی برای شبکهٔ محلی پیدا نشد.",
     "Open the Home Event Log when Tor reports a failure.": "هنگام گزارش خطا از سوی Tor، گزارش رویدادهای خانه را باز کنید.",
+    "Initializing": "در حال راه‌اندازی",
+    "Bootstrapping": "در حال برقراری اتصال اولیه",
+    "Stopping": "در حال توقف",
+    "Persistent": "ماندگار",
+    "Temporary": "موقت",
+    "Healthy": "سالم",
+    "reachable": "در دسترس",
+    "Host Onion Services with an isolated Tor runtime": "میزبانی سرویس‌های Onion در محیط اجرای مستقل Tor",
+    "Manage independent Tor services and profiles": "مدیریت سرویس‌ها و پروفایل‌های مستقل Tor",
+    "State is derived from TorRunner lifecycle and bootstrap/control-port checks. A running local HTTP proxy alone is not shown as Tor-ready.": "وضعیت بر اساس چرخهٔ اجرای TorRunner و بررسی اتصال اولیه و درگاه کنترل تعیین می‌شود. فعال بودن پراکسی HTTP محلی به‌تنهایی به معنای آماده بودن Tor نیست.",
+    "No Tor bundle is configured. Open Bundles or review the notification bell. State is derived from TorRunner lifecycle and bootstrap/control-port checks. A running local HTTP proxy alone is not shown as Tor-ready.": "هنوز بستهٔ Tor انتخاب نشده است. از بخش بسته‌ها یا اعلان‌ها راهنمایی بگیرید. وضعیت بر اساس چرخهٔ اجرای TorRunner و بررسی اتصال اولیه و درگاه کنترل تعیین می‌شود؛ فعال بودن پراکسی HTTP محلی به‌تنهایی به معنای آماده بودن Tor نیست.",
+    "Configure how the primary Tor connection and custom Tor services use system resources. Service profiles, listener ports, bridges and start/stop controls are managed on the separate Custom Tor page.": "نحوهٔ استفادهٔ اتصال اصلی Tor و سرویس‌های Tor سفارشی از منابع سیستم را تعیین کنید. مدیریت پروفایل‌ها، پورت‌های شنونده، پل‌ها و کنترل‌های شروع و توقف در صفحهٔ جداگانهٔ Tor سفارشی انجام می‌شود.",
+    "ControlPort cookie, log file and listener ports.": "کوکی ControlPort، فایل گزارش و پورت‌های شنونده.",
+    "The Tor runtime log is available once in the Developer Tor runtime panel.": "گزارش اجرای Tor فقط در بخش «محیط اجرای Tor» از صفحهٔ Tor توسعه‌دهنده در دسترس است.",
+    "HTTPS paths stay encrypted; HTTPS entries show connection and traffic details only. For plaintext HTTP, only the first HTTP request line on each TCP connection is detected; later keep-alive requests are not counted individually.": "مسیرهای HTTPS رمزگذاری‌شده باقی می‌مانند و برای آن‌ها فقط اطلاعات اتصال و حجم ترافیک نمایش داده می‌شود. در HTTP بدون رمزگذاری، فقط نخستین خط درخواست هر اتصال TCP شناسایی می‌شود؛ درخواست‌های بعدی در همان اتصال پایدار جداگانه شمرده نمی‌شوند.",
+    "For plaintext HTTP, only the first HTTP request line on each TCP connection is detected; later keep-alive requests are not counted individually.": "در HTTP بدون رمزگذاری، فقط نخستین خط درخواست هر اتصال TCP شناسایی می‌شود؛ درخواست‌های بعدی در همان اتصال پایدار جداگانه شمرده نمی‌شوند.",
+    "later keep-alive requests are not counted individually.": "درخواست‌های بعدی در همان اتصال پایدار جداگانه شمرده نمی‌شوند.",
+    "Only loopback targets are accepted; start your web server before enabling the service.": "فقط مقصدهای محلی (loopback) پذیرفته می‌شوند؛ پیش از فعال‌کردن سرویس، وب‌سرور را اجرا کنید.",
+    "The additional rows are validated before Tor is asked to publish anything.": "ردیف‌های اضافه پیش از درخواست انتشار به Tor اعتبارسنجی می‌شوند.",
+    "TorProxy does not sandbox your web application.": "TorProxy برنامهٔ وب شما را در محیط ایزوله اجرا نمی‌کند.",
+    "These preferences do not modify Main Tor or Custom Tor settings.": "این گزینه‌ها تنظیمات Tor اصلی یا Tor سفارشی را تغییر نمی‌دهند.",
+    "Applies after restarting Developer Tor.": "پس از راه‌اندازی دوبارهٔ Tor توسعه‌دهنده اعمال می‌شود.",
+    "The proxy host itself is resolved by the local system.": "نام میزبان پراکسی توسط سیستم محلی ترجمهٔ نام می‌شود.",
+    "Remove blocked host": "حذف میزبان مسدودشده",
+    "Remove excluded host": "حذف میزبان با اتصال مستقیم",
+    "Port conflict": "تداخل پورت",
+    "Disabled · Tor SOCKS and System Tunnel are unaffected.": "غیرفعال · SOCKS مربوط به Tor و تونل سیستم بدون تغییر به کار خود ادامه می‌دهند.",
+    "Enabled · HTTP listener is not running; check the Event Log.": "فعال · شنوندهٔ HTTP اجرا نیست؛ گزارش رویدادها را بررسی کنید.",
+    "Enabled · the listener starts automatically when you connect to Tor.": "فعال · با اتصال به Tor، شنونده به‌طور خودکار شروع به کار می‌کند.",
+    "Starting the local HTTP listener…": "در حال راه‌اندازی شنوندهٔ HTTP محلی…",
+    "Stopping the local HTTP listener…": "در حال متوقف‌کردن شنوندهٔ HTTP محلی…",
+    "SNI override disabled. Lyrebird will use each WebTunnel bridge's url= hostname.": "جعل SNI غیرفعال شد. Lyrebird از نام میزبان موجود در فیلد url= هر پل WebTunnel استفاده می‌کند.",
+    "Go-native TLS mode saved (utls=none). Applies after restarting Main Tor.": "حالت TLS بومی Go ذخیره شد (utls=none). پس از راه‌اندازی دوبارهٔ Tor اصلی اعمال می‌شود.",
+    "Go-native TLS compatibility mode disabled. Explicit utls= Bridge options are preserved.": "حالت سازگاری TLS بومی Go غیرفعال شد. گزینه‌های صریح utls= در رکوردهای پل حفظ می‌شوند.",
+    "Recovery cancelled; no system-tunnel changes were made.": "بازیابی لغو شد؛ هیچ تغییری در تونل سیستم اعمال نشد.",
+    "Remove '{host}' from blocked hosts?": "میزبان «{host}» از فهرست میزبان‌های مسدودشده حذف شود؟",
+    "Remove '{host}' from excluded hosts?": "میزبان «{host}» از فهرست میزبان‌های دارای اتصال مستقیم حذف شود؟",
+    "Removed {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel reloads it on its next start.": "میزبان {host} حذف و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
+    "Added {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel loads it on its next start.": "میزبان {host} اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1124,6 +1164,134 @@ for _source_text, _translated_text in _FA.items():
 def _translate_dynamic(text: str, language: str) -> str:
     if language != "fa":
         return text
+
+    # Navigation buttons append a keyboard shortcut to the tooltip label.
+    # Translate the label independently so the shortcut remains unchanged.
+    shortcut_match = re.fullmatch(
+        r"(.+?) (((?:Ctrl|Alt|Shift)(?:\\+[A-Za-z0-9]+)+|F\\d+)\\)", text
+    )
+    if shortcut_match:
+        label, shortcut = shortcut_match.groups()
+        translated_label = translate_text(label, language)
+        if translated_label != label:
+            return f"{translated_label} ({shortcut})"
+
+    # The global Tor status chip prefixes the changing status with a visual dot.
+    if text.startswith("●"):
+        marker = "●  " if text.startswith("●  ") else "● "
+        status = text[len(marker):] if text.startswith(marker) else ""
+        if status:
+            translated_status = translate_text(status, language)
+            if translated_status != status:
+                return marker + translated_status
+
+    # Confirmation prompts are formatted with a runtime host name before display.
+    host_prompt = re.fullmatch(r"Remove '(.+)' from (blocked|excluded) hosts\\?", text)
+    if host_prompt:
+        host, rule_type = host_prompt.groups()
+        destination = "فهرست میزبان‌های مسدودشده" if rule_type == "blocked" else "فهرست میزبان‌های دارای اتصال مستقیم"
+        return f"میزبان «{host}» از {destination} حذف شود؟"
+
+    # Host-rule updates include the actual hostname and a distinct next-start note.
+    host_update = re.fullmatch(
+        r"(Added|Removed) (.+?)\\. Saved\\. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel (loads|reloads) it on its next start\\.",
+        text,
+    )
+    if host_update:
+        action, host, _ = host_update.groups()
+        verb = "اضافه" if action == "Added" else "حذف"
+        return (
+            f"میزبان {host} {verb} و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP "
+            "بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
+        )
+
+    port_conflict = re.fullmatch(
+        r"Port (\\d+) is already assigned to enabled setting '(.+)'\\.", text
+    )
+    if port_conflict:
+        port, setting = port_conflict.groups()
+        setting_label = translate_text(setting.replace("_", " "), language)
+        return f"پورت {port} از قبل به تنظیم فعال «{setting_label}» اختصاص یافته است."
+
+    removed_bridge = re.fullmatch(r"Removed one bridge\\. (\\d+) bridges? remain\\.", text)
+    if removed_bridge:
+        count = removed_bridge.group(1)
+        return f"یک پل حذف شد؛ {count} پل باقی مانده است."
+
+    sni_saved = re.fullmatch(
+        r"Saved SNI override: (.+)\\. Applies to WebTunnel bridges on the next Tor start\\.", text
+    )
+    if sni_saved:
+        hostname = sni_saved.group(1)
+        return f"تنظیم SNI سفارشی برای «{hostname}» ذخیره شد و با اجرای بعدی Tor روی پل‌های WebTunnel اعمال می‌شود."
+
+    if text.startswith("Default: no SNI override;"):
+        return "پیش‌فرض: بدون SNI سفارشی؛ Lyrebird نام میزبان را از فیلد url= هر پل WebTunnel می‌خواند."
+
+    # The Custom Tor health dashboard includes several runtime measurements.
+    primary_count = re.fullmatch(r"(\\d+)/(\\d+) usable primary Tor instance\\(s\\)", text)
+    if primary_count:
+        ready, total = primary_count.groups()
+        return f"{ready} از {total} نمونهٔ Tor اصلی قابل استفاده است"
+    instance_detail = re.fullmatch(r"Instance (\\d+): (.+)", text, re.DOTALL)
+    if instance_detail:
+        index, detail = instance_detail.groups()
+        return f"نمونهٔ {index}: {translate_text(detail, language)}"
+    median = re.fullmatch(r"median (\\d+(?:\\.\\d+)?) ms", text)
+    if median:
+        return f"میانهٔ تأخیر {median.group(1)} میلی‌ثانیه"
+    metric = re.fullmatch(r"(P95|jitter) (\\d+(?:\\.\\d+)?) ms", text)
+    if metric:
+        name, value = metric.groups()
+        return f"{'P95' if name == 'P95' else 'نوسان تأخیر'} {value} میلی‌ثانیه"
+    ratio = re.fullmatch(r"(probe failures|recent circuit failures|recent OR connection failures) (\\d+(?:\\.\\d+)?)%", text)
+    if ratio:
+        kind, value = ratio.groups()
+        labels = {
+            "probe failures": "شکست بررسی‌ها",
+            "recent circuit failures": "خطاهای اخیر ساخت مدار",
+            "recent OR connection failures": "خطاهای اخیر اتصال OR",
+        }
+        return f"{labels[kind]} {value}٪"
+    circuits = re.fullmatch(
+        r"circuits built (\\d+) / failed (\\d+) · streams failed (\\d+)", text
+    )
+    if circuits:
+        built, failed, streams = circuits.groups()
+        return f"مدارهای ساخته‌شده {built} / ناموفق {failed} · جریان‌های ناموفق {streams}"
+
+    if text.startswith("Listening · ") and text.endswith(" · waiting for a verified Tor network connection."):
+        endpoint = text[len("Listening · "):-len(" · waiting for a verified Tor network connection.")]
+        return f"در حال گوش‌دادن روی {endpoint} · تا تأیید اتصال Tor به شبکه منتظر بمانید."
+
+    # Profile operations have runtime profile IDs but stable Persian action words.
+    profile_action = re.fullmatch(r"(Force-stopping|Stopping) '(.+)'…", text)
+    if profile_action:
+        action, profile_id = profile_action.groups()
+        verb = "در حال توقف اجباری" if action == "Force-stopping" else "در حال توقف"
+        return f"{verb} پروفایل «{profile_id}»…"
+    profile_finished = re.fullmatch(r"(Force-stopped|Stopped) '(.+)'\\.", text)
+    if profile_finished:
+        action, profile_id = profile_finished.groups()
+        verb = "به‌اجبار متوقف شد" if action == "Force-stopped" else "متوقف شد"
+        return f"پروفایل «{profile_id}» {verb}."
+    started_services = re.fullmatch(r"Started (\\d+) isolated Tor service\\(s\\)\\.", text)
+    if started_services:
+        count = started_services.group(1)
+        return f"{count} سرویس مستقل Tor شروع به کار کرد."
+
+    # Translate known pieces of compact status strings while preserving endpoints,
+    # hostnames, IDs and other technical values verbatim.
+    if "\\n" in text:
+        lines = text.splitlines()
+        translated_lines = [translate_text(line, language) for line in lines]
+        if translated_lines != lines:
+            return "\\n".join(translated_lines)
+    if " · " in text:
+        parts = text.split(" · ")
+        translated_parts = [translate_text(part, language) for part in parts]
+        if translated_parts != parts:
+            return " · ".join(translated_parts)
 
     # The help-page footer embeds the user's configured global key combination.
     footer_prefix = "Navigation shortcuts work while TorProxy is focused.  "
@@ -1147,7 +1315,10 @@ def _translate_dynamic(text: str, language: str) -> str:
         if "/" in count and all(part.isdigit() for part in count.split("/", 1)):
             return f"متصل · {count} نمونهٔ Tor آماده‌اند"
     if text.startswith("Ready · "):
-        return with_remote_auth("آماده · " + text[len("Ready · "):])
+        ready_detail = text[len("Ready · "):]
+        if ready_detail.endswith(" · HTTPS uses CONNECT."):
+            ready_detail = ready_detail[:-len(" · HTTPS uses CONNECT.")] + " · درخواست‌های HTTPS از طریق CONNECT منتقل می‌شوند."
+        return with_remote_auth("آماده · " + ready_detail)
     if text.startswith("Configured · "):
         parts = text.split(" · ", 2)
         if len(parts) == 3:
