@@ -1625,6 +1625,16 @@ def _translate_dynamic(text: str, language: str) -> str:
         if translated_title != title or translated_message != message:
             return f"{translated_title}: {translated_message}"
 
+    p50_latency = re.fullmatch(r"P50 (\d+(?:\.\d+)?) ms", text)
+    if p50_latency:
+        return f"میانهٔ تأخیر (P50) {p50_latency.group(1)} میلی‌ثانیه"
+    pid_identity = re.fullmatch(r"PID (\d+) \((verified|unverified)\)", text)
+    if pid_identity:
+        pid, identity = pid_identity.groups()
+        state_fa = "تأییدشده" if identity == "verified" else "تأییدنشده"
+        return f"PID {pid} · هویت {state_fa}"
+    if text == "PID unavailable":
+        return "PID در دسترس نیست"
     proxy_traffic = re.fullmatch(r"Proxy traffic\s+·\s+([\d.]+)\s+MiB", text)
     if proxy_traffic:
         return f"ترافیک پراکسی  ·  {proxy_traffic.group(1)} مگابایت"
