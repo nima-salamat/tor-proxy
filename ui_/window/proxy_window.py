@@ -1990,6 +1990,16 @@ class ProxyWindow(QWidget):
             self.system_proxy_mode.setCurrentIndex(unchanged_index)
             self.system_proxy_mode.blockSignals(False)
 
+        if enabled and self.proxy_set and (
+            not self.running or not self.connected or self._stopping
+        ):
+            # Re-entering automatic mode while Tor is offline must not leave
+            # Windows pointing at a stopped local listener.
+            if not self._system_proxy_action_busy:
+                self.clear_proxy_clicked(automatic=True)
+            self._sync_system_proxy_control_state()
+            return
+
         if enabled and self.proxy_set:
             # A proxy already configured by TorProxy becomes managed by the
             # automatic lifecycle; do not overwrite the saved original settings.
@@ -3124,14 +3134,12 @@ class ProxyWindow(QWidget):
 
         still_connected = bool(self.running and self.connected and not self._stopping)
         automatic_still_enabled = bool(CONFIG.get("system_proxy_auto", True))
-        manual_selection_still_active = (
-            not automatic and not automatic_still_enabled
-            and CONFIG.get("system_proxy_mode") == "set"
+        manual_mode_still_owns_proxy = (
+            not automatic_still_enabled
+            and CONFIG.get("system_proxy_mode") != "clear"
         )
         should_keep = still_connected and (
-            (automatic and automatic_still_enabled)
-            or manual_selection_still_active
-            or (not automatic and automatic_still_enabled)
+            automatic_still_enabled or manual_mode_still_owns_proxy
         )
         if not should_keep:
             self.logs_widget.update_log(
