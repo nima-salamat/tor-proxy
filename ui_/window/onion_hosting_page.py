@@ -36,6 +36,7 @@ from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.window.qr_display import QrCodeButton
 from ui_.window.tor_log_dialog import TorLogDialog
+from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
@@ -126,10 +127,10 @@ class OnionServiceActivityDialog(_FramelessDialog):
             stats = self._manager.traffic_snapshot(self._service_id)
             events = self._manager.traffic_events(self._service_id, limit=250)
         except Exception as exc:
-            self.summary.setText(f"Could not load service activity: {exc}")
+            set_localized_text(self.summary, f"Could not load service activity: {exc}")
             return
 
-        self.summary.setText(
+        set_localized_text(self.summary, 
             f"IN  {_format_bytes(stats['incoming_bytes'])}     "
             f"OUT  {_format_bytes(stats['outgoing_bytes'])}     "
             f"HTTP sessions  {stats['http_requests']:,}     "
@@ -606,17 +607,17 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
         mode = self.bridge_mode.currentData()
         self.bridge_editor.setEnabled(mode == "custom")
         if mode == "main":
-            self.bridge_hint.setText(
+            set_localized_text(self.bridge_hint, 
                 "The saved Main Tor bridge list is read when Developer Tor starts. "
                 "Main Tor must have bridge mode enabled; Main Tor's process and DataDirectory are not reused."
             )
         elif mode == "custom":
-            self.bridge_hint.setText(
+            set_localized_text(self.bridge_hint, 
                 "These records are stored separately and are used only by Developer Tor. "
                 "Supported transports: obfs4, Snowflake, WebTunnel and meek_lite."
             )
         else:
-            self.bridge_hint.setText("Direct mode does not configure Bridge records.")
+            set_localized_text(self.bridge_hint, "Direct mode does not configure Bridge records.")
 
     def _sync_proxy_fields(self, *_args):
         enabled = self.proxy_type.currentData() != "none"
@@ -932,7 +933,7 @@ class OnionHostingPage(QWidget):
     def _set_status_message(self, message: str) -> None:
         """Show operation feedback only when there is something to report."""
         value = str(message or "")
-        self.status_label.setText(value)
+        set_localized_text(self.status_label, value)
         self.status_label.setVisible(bool(value))
 
     def hideEvent(self, event) -> None:
@@ -1150,8 +1151,8 @@ class OnionHostingPage(QWidget):
         text = str(message or state.title())
         if progress is not None:
             text = f"{int(progress)}% · {text}"
-        self.runtime_message.setText(text)
-        self.runtime_state.setText(str(state).replace("_", " ").upper())
+        set_localized_text(self.runtime_message, text)
+        set_localized_text(self.runtime_state, str(state).replace("_", " ").upper())
         self.runtime_state.setProperty("runtimeState", str(state).lower())
         self.runtime_state.style().unpolish(self.runtime_state)
         self.runtime_state.style().polish(self.runtime_state)
@@ -1450,14 +1451,14 @@ class OnionHostingPage(QWidget):
         if runtime != self._last_snapshot:
             self._last_snapshot = dict(runtime)
             state = str(runtime["state"]).lower()
-            self.runtime_state.setText(state.replace("_", " ").upper())
+            set_localized_text(self.runtime_state, state.replace("_", " ").upper())
             self.runtime_state.setProperty("runtimeState", state)
             self.runtime_state.style().unpolish(self.runtime_state)
             self.runtime_state.style().polish(self.runtime_state)
-            self.runtime_message.setText(str(runtime["message"]))
-            self.runtime_network.setText(str(runtime.get("network_summary") or "Network diagnostics unavailable."))
+            set_localized_text(self.runtime_message, str(runtime["message"]))
+            set_localized_text(self.runtime_network, str(runtime.get("network_summary") or "Network diagnostics unavailable."))
             if state == "ready" and runtime.get("progress") is not None:
-                self.runtime_message.setText(f"{runtime['progress']}% · {runtime['message']}")
+                set_localized_text(self.runtime_message, f"{runtime['progress']}% · {runtime['message']}")
             version = runtime.get("version") or "version unavailable"
             memory = int(runtime.get("memory_bytes") or 0)
             memory_text = f"{memory / (1024 * 1024):.1f} MiB" if memory else "—"
@@ -1468,13 +1469,13 @@ class OnionHostingPage(QWidget):
                 process_text = f"PID {pid} · {identity}"
             else:
                 process_text = "PID —"
-            self.runtime_metrics.setText(
+            set_localized_text(self.runtime_metrics, 
                 f"{version}  ·  {memory_text}  ·  "
                 f"{uptime // 3600:02d}:{(uptime // 60) % 60:02d}:{uptime % 60:02d}  ·  {process_text}"
             )
 
         self._last_services = [dict(item) for item in services]
-        self.services_count_label.setText(
+        set_localized_text(self.services_count_label, 
             f"{len(services)} service" + ("" if len(services) == 1 else "s")
         )
         self._refresh_cached_service_cards()
@@ -1492,7 +1493,7 @@ class OnionHostingPage(QWidget):
     def _on_dashboard_snapshot_failed(self, error: str) -> None:
         self._dashboard_refresh_in_progress = False
         self._dashboard_worker = None
-        self.runtime_message.setText(f"Dashboard refresh failed: {error}")
+        set_localized_text(self.runtime_message, f"Dashboard refresh failed: {error}")
         logger.warning("Developer Tor dashboard refresh failed: %s", error)
         if self._dashboard_refresh_pending and self.isVisible():
             self._dashboard_refresh_pending = False
@@ -1520,7 +1521,7 @@ class OnionHostingPage(QWidget):
         self._service_card_widgets.clear()
         self._service_traffic_widgets.clear()
 
-        self.empty_label.setText(
+        set_localized_text(self.empty_label, 
             "No Onion Services yet. Create one to publish a local web application."
             if total_count == 0 else "No services match the current search or state filter."
         )
