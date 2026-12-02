@@ -1,3 +1,4 @@
+from ui_.window.i18n import set_localized_text, set_localized_tooltip
 from PySide6.QtWidgets import QPushButton, QWidget, QSizePolicy
 from PySide6.QtCore import (
     Qt, QPoint, QEasingCurve, QAbstractAnimation,
@@ -144,38 +145,38 @@ class PulseButton(QPushButton):
         outer_duration, halo_duration = animation_speeds.get(state, (1800, 2600))
         self.outer_anim.setDuration(outer_duration)
         self.halo_anim.setDuration(halo_duration)
-        self.setText(text)
+        set_localized_text(self, text)
         self.update()
 
     def set_connecting(self):
         self._set_state("connecting", "CONNECTING…")
-        self.setToolTip("Starting Tor and waiting for bootstrap to complete.")
+        set_localized_tooltip(self, "Starting Tor and waiting for bootstrap to complete.")
 
     def set_connected(self, connected):
         """Show a brief success acknowledgement, then leave a red Disconnect button."""
         if not connected:
             self._set_state("disconnected", "CONNECT")
-            self.setToolTip("Connect to Tor.")
+            set_localized_tooltip(self, "Connect to Tor.")
             return
         self._set_state("connected", "CONNECTED")
-        self.setToolTip("Tor is connected. Disconnect from Tor.")
+        set_localized_tooltip(self, "Tor is connected. Disconnect from Tor.")
         self._connected_feedback_timer.start(1000)
 
     def _finish_connected_feedback(self):
         if self._state == "connected":
             self._state = "disconnect"
             self.connected = True
-            self.setText("DISCONNECT")
+            set_localized_text(self, "DISCONNECT")
             self.update()
 
     def set_disconnect_available(self):
         """Keep a retryable Disconnect action visible after a partial shutdown."""
         self._set_state("disconnect", "DISCONNECT")
-        self.setToolTip("A TorProxy service is still active. Click to retry disconnecting it.")
+        set_localized_tooltip(self, "A TorProxy service is still active. Click to retry disconnecting it.")
 
     def set_disconnecting(self):
         self._set_state("stopping", "DISCONNECTING…")
-        self.setToolTip("Stopping Tor and the local proxy.")
+        set_localized_tooltip(self, "Stopping Tor and the local proxy.")
 
     def enterEvent(self, event):
         self.hovered = True
