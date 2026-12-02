@@ -250,7 +250,7 @@ class TorServicesSettingsPage(QWidget):
         ready = max(0, int(health.get("ready_instances", 0) or 0))
         total = max(0, int(health.get("total_instances", 0) or 0))
         if total <= 0:
-            set_localized_text(self.primary_health., "Primary Tor pool is not running.")
+            set_localized_text(self.primary_health, "Primary Tor pool is not running.")
             return
         details = []
         for item in health.get("instances", []):
