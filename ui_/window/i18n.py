@@ -1270,7 +1270,15 @@ def _translate_dynamic(text: str, language: str) -> str:
     )
     if port_conflict:
         port, setting = port_conflict.groups()
-        setting_label = translate_text(setting.replace("_", " "), language)
+        setting_labels = {
+            "tor_port": "پورت SOCKS مربوط به Tor",
+            "proxy_port": "پورت پراکسی HTTP",
+            "dns_port": "پورت DNS",
+            "control_port": "پورت ControlPort",
+        }
+        setting_label = setting_labels.get(
+            setting, translate_text(setting.replace("_", " "), language)
+        )
         return f"پورت {port} از قبل به تنظیم فعال «{setting_label}» اختصاص یافته است."
 
     removed_bridge = re.fullmatch(r"Removed one bridge\. (\d+) bridges? remain\.", text)
