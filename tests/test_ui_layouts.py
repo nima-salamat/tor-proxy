@@ -5060,6 +5060,11 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         overlay.set_border(0, "dark", square_edges=set())
         assert overlay._border_width == 0
         assert overlay.isHidden()
+
+        # Leaving full screen restores the configured outline on the same overlay.
+        overlay.set_border(4, "dark", square_edges=set())
+        assert overlay._border_width == 4
+        assert not overlay.isHidden()
     finally:
         parent.close()
         parent.deleteLater()
@@ -5107,6 +5112,19 @@ def test_window_frame_switches_between_global_hard_edges_and_rounded_floating_ed
     assert Window._native_snap_edge_tolerance(1.25) == 15
     assert Window._native_snap_edge_tolerance(1.5) == 18
     assert Window._native_snap_edge_tolerance(2.0) == 24
+
+
+def test_full_screen_hides_outer_frame_and_restores_configured_width_after_exit():
+    from ui import Window
+
+    assert Window._window_frame_visible_width(1, full_screen=False) == 1
+    assert Window._window_frame_visible_width(4, full_screen=False) == 4
+    assert Window._window_frame_visible_width(8, full_screen=False) == 8
+    assert Window._window_frame_visible_width(4, full_screen=True) == 0
+    assert Window._window_frame_visible_width(0, full_screen=True) == 0
+    assert Window._window_frame_visible_width(4, full_screen=False) == 4
+    assert Window._window_frame_visible_width(99, full_screen=False) == 8
+    assert Window._window_frame_visible_width(-5, full_screen=False) == 0
 
 
 def test_system_proxy_auto_toggle_and_manual_controls_are_wired_in_settings_and_home():

@@ -1882,6 +1882,16 @@ class Window(QMainWindow):
             scale = 1.0
         return max(12, round(12 * scale))
 
+    @staticmethod
+    def _window_frame_visible_width(configured_width: int, *, full_screen: bool) -> int:
+        """Hide the decorative frame in full screen without changing its saved setting."""
+        if full_screen:
+            return 0
+        try:
+            return max(0, min(8, int(configured_width)))
+        except (TypeError, ValueError, OverflowError):
+            return 1
+
     def _window_frame_square_edges(self):
         """Return all square corners for maximized, snapped, or full-screen windows."""
         if self.isMaximized() or self.isFullScreen():
@@ -1904,9 +1914,12 @@ class Window(QMainWindow):
         if overlay is None:
             return
         try:
-            width = int(CONFIG.get("window_border_width", 1))
+            configured_width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
-            width = 1
+            configured_width = 1
+        width = self._window_frame_visible_width(
+            configured_width, full_screen=self.isFullScreen()
+        )
         square_edges = self._window_frame_square_edges()
         changed = overlay.set_border(
             width,
