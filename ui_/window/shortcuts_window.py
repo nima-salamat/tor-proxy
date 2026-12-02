@@ -232,17 +232,17 @@ class ShortcutsWindow(QWidget):
                     plus = QLabel("+", actions_widget)
                     plus.setObjectName("shortcutsPlus")
                     plus.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                    actions_layout.addWidget(plus)
+                    key_layout.addWidget(plus)
                 key_cap = QLabel(key, actions_widget)
                 key_cap.setObjectName("shortcutsKeycap")
                 key_cap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
                 key_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                actions_layout.addWidget(key_cap)
+                key_layout.addWidget(key_cap)
                 key_caps.append(key_cap)
-            # Keep the live shortcut layout separately so it can be rebuilt.
-            self._global_shortcut_key_layout = None
+            actions_layout.addLayout(key_layout)
             if title == "Show / hide TorProxy":
                 self._global_shortcut_row = row
+                self._global_shortcut_key_layout = key_layout
                 self._global_shortcut_key_caps = key_caps
                 self.change_shortcut_button = QPushButton("Change", actions_widget)
                 self.change_shortcut_button.setObjectName("changeGlobalShortcut")
@@ -257,8 +257,6 @@ class ShortcutsWindow(QWidget):
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
             layout.addWidget(actions_widget, 0)
-            if title == "Show / hide TorProxy":
-                self._global_shortcut_key_layout = actions_layout
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
