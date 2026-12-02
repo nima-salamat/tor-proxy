@@ -2124,9 +2124,9 @@ class Window(QMainWindow):
         if hasattr(self, "window_frame_overlay"):
             self._apply_window_frame_border()
         if hasattr(self, "global_state"):
-            # Recalculate the chip's real width from the resized window before
-            # eliding its label. Its height and typography remain unchanged.
-            QTimer.singleShot(0, self._sync_global_state_button_width)
+            # Let the root layout allocate the new remaining width first, then
+            # elide the status against the width the button actually received.
+            QTimer.singleShot(0, self._refresh_global_state_button_text)
 
     def moveEvent(self, event):
         super().moveEvent(event)
@@ -2517,8 +2517,9 @@ class Window(QMainWindow):
         self.global_state = QPushButton("● Checking Tor state…", self)
         self.global_state.setObjectName("globalState")
         self.global_state.setFlat(True)
-        # Keep a readable status-chip width and scale it with the actual window.
-        # The text is elided only when the responsive width has been assigned.
+        # The layout gives this chip the space left after navigation and the
+        # two fixed utility buttons. Do not assign a width derived from the
+        # whole window: the actual remaining space is the responsive measure.
         self.global_state.setMinimumWidth(112)
         self.global_state.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
@@ -2584,15 +2585,20 @@ class Window(QMainWindow):
 
         corner = QWidget(menu_bar)
         corner.setObjectName("menuBarCorner")
+        corner.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         corner_layout = QHBoxLayout(corner)
         corner_layout.setContentsMargins(0, 0, 0, 0)
         corner_layout.setSpacing(3)
         corner_layout.addWidget(self.global_state, 1)
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
-        menu_layout.addStretch(1)
-        menu_layout.addWidget(corner)
-        QTimer.singleShot(0, self._sync_global_state_button_width)
+        # Let the utility group consume only the actual free space after the
+        # navigation buttons. Its status child expands; Notifications and Theme
+        # retain their fixed dimensions inside the group.
+        menu_layout.addWidget(corner, 1)
+        QTimer.singleShot(0, self._refresh_global_state_button_text)
 
     def _show_notifications(self):
         self.notifications_menu.exec(
@@ -2965,31 +2971,6 @@ class Window(QMainWindow):
                 finally:
                     self.page_nav_group.setExclusive(True)
             self._update_global_state()
-    @staticmethod
-    def _global_state_button_width(window_width: int) -> int:
-        """Scale only the status chip width with the main window's available width."""
-        try:
-            width = max(0, int(window_width))
-        except (TypeError, ValueError, OverflowError):
-            width = 780
-        return max(112, min(280, round(width * 0.17)))
-
-    def _sync_global_state_button_width(self) -> None:
-        """Resize the status chip with the window while preserving its typography."""
-        button = getattr(self, "global_state", None)
-        menu_bar = getattr(self, "menu_bar", None)
-        if button is None:
-            return
-        reference_width = (
-            menu_bar.width()
-            if menu_bar is not None and menu_bar.width() > 0
-            else self.width()
-        )
-        target_width = self._global_state_button_width(reference_width)
-        if button.width() != target_width:
-            button.setFixedWidth(target_width)
-        self._refresh_global_state_button_text()
-
     def _refresh_global_state_button_text(self) -> None:
         """Elide status text only after the chip receives its responsive width."""
         button = getattr(self, "global_state", None)

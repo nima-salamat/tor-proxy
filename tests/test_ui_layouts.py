@@ -2391,59 +2391,74 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
     assert "would undo its elision and create a visible text flicker" in i18n_source
 
 
-def test_top_menu_status_chip_scales_with_window_instead_of_staying_compact():
+def test_top_menu_status_chip_uses_remaining_layout_space():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
     assert "self.global_state.setMinimumWidth(112)" in source
+    assert "self.global_state.setSizePolicy(" in source
     assert "QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed" in source
-    assert "def _global_state_button_width(window_width: int) -> int:" in source
-    assert "self._global_state_button_width(reference_width)" in source
-    assert "self._sync_global_state_button_width" in source
+    assert "corner.setSizePolicy(" in source
+    assert "menu_layout.addWidget(corner, 1)" in source
+    assert "menu_layout.addStretch(1)" not in source
+    assert "def _global_state_button_width(" not in source
+    assert "def _sync_global_state_button_width(" not in source
     assert "button.fontMetrics().elidedText(" in source
     assert "self.notification_btn.setFixedSize(38, 30)" in source
-    assert "self.global_state.setMaximumWidth(148)" not in source
+    assert "self.toggle_btn.setFixedSize(34, 30)" in source
 
 
-def test_global_status_chip_width_tracks_window_width():
-    from ui import Window
+def test_status_chip_expands_into_available_space_without_resizing_utility_buttons(qt_app):
+    from PySide6.QtWidgets import (
+        QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    )
 
-    assert Window._global_state_button_width(500) == 112
-    assert Window._global_state_button_width(780) == 133
-    assert Window._global_state_button_width(1080) == 184
-    assert Window._global_state_button_width(1600) == 272
-    assert Window._global_state_button_width(1920) == 280
+    bar = QWidget()
+    bar_layout = QHBoxLayout(bar)
+    bar_layout.setContentsMargins(0, 0, 0, 0)
+    bar_layout.setSpacing(2)
 
+    navigation = QWidget(bar)
+    navigation.setFixedWidth(500)
+    bar_layout.addWidget(navigation)
 
-def test_status_chip_and_notification_buttons_keep_distinct_slots_at_responsive_widths(qt_app):
-    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
-    from ui import Window
+    corner = QWidget(bar)
+    corner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    corner_layout = QHBoxLayout(corner)
+    corner_layout.setContentsMargins(0, 0, 0, 0)
+    corner_layout.setSpacing(3)
 
-    for window_width in (780, 1080, 1600):
-        status_width = Window._global_state_button_width(window_width)
-        corner = QWidget()
-        layout = QHBoxLayout(corner)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(3)
+    status = QPushButton("● Bootstrapping", corner)
+    status.setMinimumWidth(112)
+    status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    notification = QPushButton("Notifications", corner)
+    notification.setFixedSize(38, 30)
+    theme = QPushButton("Theme", corner)
+    theme.setFixedSize(34, 30)
 
-        status = QPushButton("● Bootstrapping", corner)
-        status.setFixedWidth(status_width)
-        notification = QPushButton("Notifications", corner)
-        notification.setFixedSize(38, 30)
-        theme = QPushButton("Theme", corner)
-        theme.setFixedSize(34, 30)
+    corner_layout.addWidget(status, 1)
+    corner_layout.addWidget(notification)
+    corner_layout.addWidget(theme)
+    bar_layout.addWidget(corner, 1)
 
-        layout.addWidget(status)
-        layout.addWidget(notification)
-        layout.addWidget(theme)
-        corner.resize(status_width + 78, 32)
-        corner.show()
-        qt_app.processEvents()
+    try:
+        measured_status_widths = []
+        for width in (780, 1080, 1440):
+            bar.resize(width, 36)
+            bar.show()
+            qt_app.processEvents()
 
-        assert status.width() == status_width
-        assert status.geometry().right() < notification.geometry().left()
-        assert notification.geometry().right() < theme.geometry().left()
-        corner.close()
+            assert status.geometry().right() < notification.geometry().left()
+            assert notification.geometry().right() < theme.geometry().left()
+            assert notification.size().width() == 38
+            assert theme.size().width() == 34
+            measured_status_widths.append(status.width())
+
+        assert measured_status_widths[0] >= 112
+        assert measured_status_widths[1] > measured_status_widths[0]
+        assert measured_status_widths[2] > measured_status_widths[1]
+    finally:
+        bar.close()
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
