@@ -2409,9 +2409,7 @@ def test_top_menu_status_chip_uses_remaining_layout_space():
 
 
 def test_status_chip_expands_into_available_space_without_resizing_utility_buttons(qt_app):
-    from PySide6.QtWidgets import (
-        QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
-    )
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
     bar = QWidget()
     bar_layout = QHBoxLayout(bar)
