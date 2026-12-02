@@ -333,7 +333,7 @@ def test_dynamic_host_and_port_messages_are_translated_naturally():
         "fa",
     ) == (
         "میزبان example.org اضافه و تغییرات ذخیره شد. اتصال‌های جدید SOCKS5 و پراکسی HTTP "
-        "بلافاصله این قاعده را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
+        "بلافاصله این تغییر را اعمال می‌کنند؛ تونل سیستم آن را در اجرای بعدی بارگذاری می‌کند."
     )
     assert translate_text("Port 9050 is already assigned to enabled setting 'tor_port'.", "fa") == (
         "پورت 9050 از قبل به تنظیم فعال «پورت SOCKS مربوط به Tor» اختصاص یافته است."
