@@ -1168,7 +1168,7 @@ def _translate_dynamic(text: str, language: str) -> str:
     # Navigation buttons append a keyboard shortcut to the tooltip label.
     # Translate the label independently so the shortcut remains unchanged.
     shortcut_match = re.fullmatch(
-        r"(.+?) (((?:Ctrl|Alt|Shift)(?:\\+[A-Za-z0-9]+)+|F\\d+)\\)", text
+        r"(.+?) \(((?:Ctrl|Alt|Shift)(?:\+[A-Za-z0-9]+)+|F\d+)\)", text
     )
     if shortcut_match:
         label, shortcut = shortcut_match.groups()
@@ -1186,7 +1186,7 @@ def _translate_dynamic(text: str, language: str) -> str:
                 return marker + translated_status
 
     # Confirmation prompts are formatted with a runtime host name before display.
-    host_prompt = re.fullmatch(r"Remove '(.+)' from (blocked|excluded) hosts\\?", text)
+    host_prompt = re.fullmatch(r"Remove '(.+)' from (blocked|excluded) hosts\?", text)
     if host_prompt:
         host, rule_type = host_prompt.groups()
         destination = "فهرست میزبان‌های مسدودشده" if rule_type == "blocked" else "فهرست میزبان‌های دارای اتصال مستقیم"
@@ -1194,7 +1194,7 @@ def _translate_dynamic(text: str, language: str) -> str:
 
     # Host-rule updates include the actual hostname and a distinct next-start note.
     host_update = re.fullmatch(
-        r"(Added|Removed) (.+?)\\. Saved\\. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel (loads|reloads) it on its next start\\.",
+        r"(Added|Removed) (.+?)\. Saved\. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel (loads|reloads) it on its next start\.",
         text,
     )
     if host_update:
@@ -1206,20 +1206,20 @@ def _translate_dynamic(text: str, language: str) -> str:
         )
 
     port_conflict = re.fullmatch(
-        r"Port (\\d+) is already assigned to enabled setting '(.+)'\\.", text
+        r"Port (\d+) is already assigned to enabled setting '(.+)'\.", text
     )
     if port_conflict:
         port, setting = port_conflict.groups()
         setting_label = translate_text(setting.replace("_", " "), language)
         return f"پورت {port} از قبل به تنظیم فعال «{setting_label}» اختصاص یافته است."
 
-    removed_bridge = re.fullmatch(r"Removed one bridge\\. (\\d+) bridges? remain\\.", text)
+    removed_bridge = re.fullmatch(r"Removed one bridge\. (\d+) bridges? remain\.", text)
     if removed_bridge:
         count = removed_bridge.group(1)
         return f"یک پل حذف شد؛ {count} پل باقی مانده است."
 
     sni_saved = re.fullmatch(
-        r"Saved SNI override: (.+)\\. Applies to WebTunnel bridges on the next Tor start\\.", text
+        r"Saved SNI override: (.+)\. Applies to WebTunnel bridges on the next Tor start\.", text
     )
     if sni_saved:
         hostname = sni_saved.group(1)
@@ -1229,22 +1229,22 @@ def _translate_dynamic(text: str, language: str) -> str:
         return "پیش‌فرض: بدون SNI سفارشی؛ Lyrebird نام میزبان را از فیلد url= هر پل WebTunnel می‌خواند."
 
     # The Custom Tor health dashboard includes several runtime measurements.
-    primary_count = re.fullmatch(r"(\\d+)/(\\d+) usable primary Tor instance\\(s\\)", text)
+    primary_count = re.fullmatch(r"(\d+)/(\d+) usable primary Tor instance\(s\)", text)
     if primary_count:
         ready, total = primary_count.groups()
         return f"{ready} از {total} نمونهٔ Tor اصلی قابل استفاده است"
-    instance_detail = re.fullmatch(r"Instance (\\d+): (.+)", text, re.DOTALL)
+    instance_detail = re.fullmatch(r"Instance (\d+): (.+)", text, re.DOTALL)
     if instance_detail:
         index, detail = instance_detail.groups()
         return f"نمونهٔ {index}: {translate_text(detail, language)}"
-    median = re.fullmatch(r"median (\\d+(?:\\.\\d+)?) ms", text)
+    median = re.fullmatch(r"median (\d+(?:\.\d+)?) ms", text)
     if median:
         return f"میانهٔ تأخیر {median.group(1)} میلی‌ثانیه"
-    metric = re.fullmatch(r"(P95|jitter) (\\d+(?:\\.\\d+)?) ms", text)
+    metric = re.fullmatch(r"(P95|jitter) (\d+(?:\.\d+)?) ms", text)
     if metric:
         name, value = metric.groups()
         return f"{'P95' if name == 'P95' else 'نوسان تأخیر'} {value} میلی‌ثانیه"
-    ratio = re.fullmatch(r"(probe failures|recent circuit failures|recent OR connection failures) (\\d+(?:\\.\\d+)?)%", text)
+    ratio = re.fullmatch(r"(probe failures|recent circuit failures|recent OR connection failures) (\d+(?:\.\d+)?)%", text)
     if ratio:
         kind, value = ratio.groups()
         labels = {
@@ -1254,7 +1254,7 @@ def _translate_dynamic(text: str, language: str) -> str:
         }
         return f"{labels[kind]} {value}٪"
     circuits = re.fullmatch(
-        r"circuits built (\\d+) / failed (\\d+) · streams failed (\\d+)", text
+        r"circuits built (\d+) / failed (\d+) · streams failed (\d+)", text
     )
     if circuits:
         built, failed, streams = circuits.groups()
@@ -1270,28 +1270,15 @@ def _translate_dynamic(text: str, language: str) -> str:
         action, profile_id = profile_action.groups()
         verb = "در حال توقف اجباری" if action == "Force-stopping" else "در حال توقف"
         return f"{verb} پروفایل «{profile_id}»…"
-    profile_finished = re.fullmatch(r"(Force-stopped|Stopped) '(.+)'\\.", text)
+    profile_finished = re.fullmatch(r"(Force-stopped|Stopped) '(.+)'\.", text)
     if profile_finished:
         action, profile_id = profile_finished.groups()
         verb = "به‌اجبار متوقف شد" if action == "Force-stopped" else "متوقف شد"
         return f"پروفایل «{profile_id}» {verb}."
-    started_services = re.fullmatch(r"Started (\\d+) isolated Tor service\\(s\\)\\.", text)
+    started_services = re.fullmatch(r"Started (\d+) isolated Tor service\(s\)\.", text)
     if started_services:
         count = started_services.group(1)
         return f"{count} سرویس مستقل Tor شروع به کار کرد."
-
-    # Translate known pieces of compact status strings while preserving endpoints,
-    # hostnames, IDs and other technical values verbatim.
-    if "\\n" in text:
-        lines = text.splitlines()
-        translated_lines = [translate_text(line, language) for line in lines]
-        if translated_lines != lines:
-            return "\\n".join(translated_lines)
-    if " · " in text:
-        parts = text.split(" · ")
-        translated_parts = [translate_text(part, language) for part in parts]
-        if translated_parts != parts:
-            return " · ".join(translated_parts)
 
     # The help-page footer embeds the user's configured global key combination.
     footer_prefix = "Navigation shortcuts work while TorProxy is focused.  "
@@ -1330,6 +1317,19 @@ def _translate_dynamic(text: str, language: str) -> str:
     credentials_prefix = "Saved credentials could not be loaded; remote access is blocked. "
     if text.startswith(credentials_prefix):
         return "بارگذاری اطلاعات ورود ذخیره‌شده ممکن نبود؛ دسترسی راه‌دور مسدود است. " + text[len(credentials_prefix):]
+
+    # Translate known pieces of compact status strings while preserving endpoints,
+    # hostnames, IDs and other technical values verbatim.
+    if "\n" in text:
+        lines = text.splitlines()
+        translated_lines = [translate_text(line, language) for line in lines]
+        if translated_lines != lines:
+            return with_remote_auth("\n".join(translated_lines))
+    if " · " in text:
+        parts = text.split(" · ")
+        translated_parts = [translate_text(part, language) for part in parts]
+        if translated_parts != parts:
+            return with_remote_auth(" · ".join(translated_parts))
 
     # Bridge-editor validation messages include counts and must remain natural in Persian.
     if text.startswith("Detected ") and " bridge(s)." in text:
