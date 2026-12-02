@@ -304,9 +304,9 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
-            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            row.setLayoutDirection(self._page_layout_direction())
             layout = QHBoxLayout(row)
-            layout.setDirection(QHBoxLayout.Direction.LeftToRight)
+            layout.setDirection(self._horizontal_layout_direction())
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
