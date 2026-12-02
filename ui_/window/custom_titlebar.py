@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QLabel, QWidget, QHBoxLayout, QPushButton, QSizePo
 import qtawesome as qta
 
 from utils import resource_path
-from ui_.window.i18n import set_localized_text
+from ui_.window.i18n import set_localized_tooltip
 
 
 _TITLE_BAR_HEIGHT = 40
@@ -123,7 +123,7 @@ class CustomTitleBar(QWidget):
         maximized = self.parent_.isMaximized()
         icon_name = "fa6s.window-restore" if maximized else "fa6s.window-maximize"
         self.btn_max.setIcon(qta.icon(icon_name, color=self._icon_color))
-        set_localized_text(self.btn_max, "Restore" if maximized else "Maximize")
+        set_localized_tooltip(self.btn_max, "Restore" if maximized else "Maximize")
 
     def showEvent(self, event):
         super().showEvent(event)
