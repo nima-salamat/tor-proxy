@@ -1347,6 +1347,29 @@ _FA = {
     "Local HTTP proxy port is invalid.": "پورت پراکسی HTTP محلی معتبر نیست.",
     "Proxy traffic": "ترافیک پراکسی",
     "System Proxy": "پراکسی سیستم",
+    "SCAN TO OPEN": "برای بازکردن اسکن کنید",
+    "Copy link": "کپی پیوند",
+    "Show QR code": "نمایش کد QR",
+    "Scan this code with a compatible QR scanner.": "این کد را با یک QRخوان سازگار اسکن کنید.",
+    "Point your camera at a Tor bridge QR code. Keep the code inside the frame until it's recognized.": "دوربین را روبه‌روی کد QR پل Tor بگیرید و کد را تا زمان شناسایی داخل کادر نگه دارید.",
+    "CAMERA PREVIEW": "پیش‌نمایش دوربین",
+    "CONNECTING": "در حال اتصال",
+    "SCANNING": "در حال اسکن",
+    "QR FOUND": "کد QR پیدا شد",
+    "CAMERA ISSUE": "مشکل دوربین",
+    "NOT A BRIDGE": "کد پل نیست",
+    "Waiting for camera…": "در انتظار دوربین…",
+    "Your QR data is checked locally. TorProxy only imports recognized bridge lines.": "دادهٔ QR در همین دستگاه بررسی می‌شود. TorProxy فقط خط‌های شناسایی‌شدهٔ پل را وارد می‌کند.",
+    "Detected bridges": "پل‌های شناسایی‌شده",
+    "Recognized bridge lines": "خط‌های پل شناسایی‌شده",
+    "Opening camera…": "در حال بازکردن دوربین…",
+    "Connecting to your camera…": "در حال اتصال به دوربین…",
+    "TorProxy couldn't open a camera. Check camera permissions or connect a webcam, then try again.": "TorProxy نتوانست دوربین را باز کند. مجوز دسترسی به دوربین را بررسی کنید یا وب‌کم را وصل کنید و دوباره تلاش کنید.",
+    "Camera unavailable\n\nCheck camera access and try again.": "دوربین در دسترس نیست\n\nدسترسی به دوربین را بررسی کنید و دوباره تلاش کنید.",
+    "If another app is using your camera, close it and select Scan again.": "اگر برنامهٔ دیگری از دوربین استفاده می‌کند، آن را ببندید و دوباره «اسکن» را انتخاب کنید.",
+    "A QR code was found, but it doesn't contain recognizable Tor bridge lines.": "یک کد QR پیدا شد، اما خط قابل‌شناساییِ پل Tor در آن وجود ندارد.",
+    "Only bridge payloads are imported. Nothing has been changed in your settings.": "فقط داده‌های مربوط به پل وارد می‌شوند. هیچ تغییری در تنظیمات شما ایجاد نشده است.",
+    "The detected frame is frozen. Open the details below to review the bridge lines before importing.": "تصویر شناسایی‌شده ثابت شده است. پیش از واردکردن پل‌ها، جزئیات زیر را باز کنید و خط‌ها را بررسی کنید.",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1624,6 +1647,24 @@ def _translate_dynamic(text: str, language: str) -> str:
         translated_message = translate_text(message, language)
         if translated_title != title or translated_message != message:
             return f"{translated_title}: {translated_message}"
+
+    qr_camera_backend = re.fullmatch(r"(.+?) · Live preview\. Center the QR code in the frame\.", text)
+    if qr_camera_backend:
+        return f"{qr_camera_backend.group(1)} · پیش‌نمایش زنده. کد QR را در مرکز کادر قرار دهید."
+    qr_camera_error = re.fullmatch(r"Camera error: (.+)", text, re.DOTALL)
+    if qr_camera_error:
+        return "خطای دوربین: " + qr_camera_error.group(1)
+    qr_found = re.fullmatch(
+        r"Found (\d+) Tor bridge lines?\. Review the result below\.", text
+    )
+    if qr_found:
+        return f"{qr_found.group(1)} خط پل Tor پیدا شد. نتیجه را در بخش زیر بررسی کنید."
+    qr_verified_lines = re.fullmatch(r"(\d+) verified bridge line\(s\)", text)
+    if qr_verified_lines:
+        return f"{qr_verified_lines.group(1)} خط پل تأییدشده"
+    qr_detected_count = re.fullmatch(r"Detected bridges · (\d+)", text)
+    if qr_detected_count:
+        return f"پل‌های شناسایی‌شده · {qr_detected_count.group(1)}"
 
     p50_latency = re.fullmatch(r"P50 (\d+(?:\.\d+)?) ms", text)
     if p50_latency:
