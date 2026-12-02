@@ -493,7 +493,8 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
     assert 'self.clear_proxy_clicked(automatic=True)' in home_source
     assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
-    assert 'self.system_proxy_mode.setEnabled(not automatic and not busy)' in home_source
+    assert 'combo.setEnabled(not busy)' in home
+    assert 'Automatic mode sets the proxy on Tor connection and restores it on disconnect.' in home_source
 
 
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
@@ -5016,9 +5017,8 @@ def test_hidden_window_gets_one_localized_connection_notification_on_readiness_t
         home.index("def _set_home_connected_feedback"):
         home.index("def dataValueChanged")
     ]
-    assert 'if connected and self._parent is not None:' in transition
-    assert 'self._parent.isHidden()' in transition
-    assert 'self._parent.isMinimized()' in transition
+    assert 'parent = getattr(self, "_parent", None)' in transition
+    assert 'parent.isHidden() or parent.isMinimized()' in transition
     assert 'notify("Connection established", "Tor is connected")' in transition
     assert '"Connection established": "اتصال برقرار شد"' in translations
     assert '"Tor is connected": "Tor متصل شد"' in translations
