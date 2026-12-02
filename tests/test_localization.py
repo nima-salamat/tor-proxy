@@ -228,8 +228,8 @@ def test_application_name_stays_literal_and_menu_help_is_translated():
     assert translate_text("TorProxy application icon", "fa") == "نماد برنامهٔ TorProxy"
     assert translate_text("You're all caught up", "fa") == "فعلاً اعلان تازه‌ای ندارید."
     assert translate_text("Follow the operating system appearance", "fa") == "پیروی از ظاهر سیستم‌عامل"
-    assert translate_text("Always use the light theme", "fa") == "همیشه از پوستهٔ روشن استفاده شود"
-    assert translate_text("Always use the dark theme", "fa") == "همیشه از پوستهٔ تیره استفاده شود"
+    assert translate_text("Always use the light theme", "fa") == "همیشه از تم روشن استفاده شود"
+    assert translate_text("Always use the dark theme", "fa") == "همیشه از تم تیره استفاده شود"
     assert all("تورپراکسی" not in value for value in _FA.values())
 
 
