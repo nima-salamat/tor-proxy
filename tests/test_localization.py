@@ -426,3 +426,17 @@ def test_dynamic_download_dialogs_preserve_archive_names_and_versions():
     assert translate_text(
         "Latest verified stable release: v15.0.2", "fa"
     ) == "جدیدترین نسخهٔ پایدارِ تأییدشده: v15.0.2"
+
+
+def test_event_log_browser_picker_and_shortcut_capture_copy_are_localized():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("EVENT LOG", "fa") == "گزارش رویدادها"
+    assert translate_text("Live Tor and proxy events", "fa") == "رویدادهای زندهٔ Tor و پراکسی"
+    assert translate_text("TOR READY", "fa") == "Tor آماده است"
+    assert translate_text("2 browsers found", "fa") == "2 مرورگر پیدا شد"
+    assert translate_text("3 of 5 cached", "fa") == "3 از 5 مرورگر ذخیره‌شده"
+    assert translate_text("CURRENT  ·  Ctrl+Alt+T", "fa") == "میانبر فعلی · Ctrl+Alt+T"
+    assert translate_text("●  LISTENING FOR INPUT", "fa") == "●  در انتظار دریافت کلید"
+    assert translate_text("✓  COMBINATION CAPTURED", "fa") == "✓  ترکیب ثبت شد"
+    assert translate_text("Maximize", "fa") == "بیشینه‌سازی"
