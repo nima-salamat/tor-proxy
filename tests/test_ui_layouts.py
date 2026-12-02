@@ -863,7 +863,7 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
 
     assert 'content_widget.setObjectName("shortcutsRowContent")' in source
     assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
-    assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
+    assert "content_layout.setDirection(self._horizontal_layout_direction())" in source
     assert "def refresh_localized_geometry(self):" in source
     assert "self._lock_layout_directions(root_layout)" in source
     assert "refresh_localized_geometry()" in ui_source

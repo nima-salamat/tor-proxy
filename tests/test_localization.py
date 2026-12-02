@@ -81,7 +81,9 @@ def test_managed_dynamic_button_and_label_text_do_not_toggle_on_refresh():
     app = QApplication.instance() or QApplication([])
     previous_direction = app.layoutDirection()
     previous_font = app.font()
+    previous_manager = getattr(app, "_torproxy_language_manager", None)
     manager = LanguageManager(app, "fa")
+    setattr(app, "_torproxy_language_manager", manager)
     button = QPushButton()
     label = QLabel()
 
@@ -104,6 +106,13 @@ def test_managed_dynamic_button_and_label_text_do_not_toggle_on_refresh():
         assert label.text() == "PROXY STOPPED"
     finally:
         app.removeEventFilter(manager)
+        if previous_manager is None:
+            try:
+                delattr(app, "_torproxy_language_manager")
+            except AttributeError:
+                pass
+        else:
+            setattr(app, "_torproxy_language_manager", previous_manager)
         app.setFont(previous_font)
         app.setLayoutDirection(previous_direction)
 

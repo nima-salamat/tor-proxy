@@ -810,7 +810,7 @@ def _translate_dynamic(text: str, language: str) -> str:
         "service": "سرویس",
         "services": "سرویس",
         "rule": "قانون",
-        "rules": "قوانین",
+        "rules": "قانون",
     }
     if text and text[0].isdigit():
         parts = text.split()
