@@ -37,7 +37,7 @@ def test_persian_translation_keeps_technical_values_and_translates_dynamic_count
 
     assert translate_text("0 bridges", "fa") == "0 پل"
     assert translate_text("3 profiles", "fa") == "3 پروفایل"
-    assert translate_text("2 / 5 rules", "fa") == "2 / 5 قاعده"
+    assert translate_text("2 / 5 rules", "fa") == "2 / 5 قانون"
     assert translate_text("2 installed bundle(s)", "fa") == "2 بستهٔ نصب‌شده"
 
     assert translate_text("SOCKS5", "fa") == "SOCKS5"
@@ -123,3 +123,14 @@ def test_rule_translation_uses_common_persian_host_rule_term():
     assert translate_text("Add rule", "fa") == "افزودن قانون"
     assert translate_text("Invalid host rule", "fa") == "قانون میزبان معتبر نیست"
     assert translate_text("2 / 5 rules", "fa") == "2 / 5 قانون"
+
+
+
+def test_persian_translations_avoid_ambiguous_literal_host_rule_wording():
+    from ui_.window.i18n import _FA, translate_text
+
+    assert not any("قاعده" in value for value in _FA.values())
+    assert translate_text("1 rule", "fa") == "1 قانون"
+    assert translate_text("4 rules", "fa") == "4 قانون"
+    assert translate_text("Check for updates", "fa") == "بررسی نسخهٔ جدید"
+    assert translate_text("No updates available.", "fa") == "نسخهٔ جدیدی در دسترس نیست."
