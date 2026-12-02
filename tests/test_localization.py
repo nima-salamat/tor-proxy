@@ -692,7 +692,7 @@ def test_theme_is_consistently_called_tem_in_persian():
 
 
 def test_global_status_button_uses_one_renderer_without_paint_translation_flicker():
-    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
     from ui_.window.i18n import LanguageManager, translate_text
@@ -714,7 +714,7 @@ def test_global_status_button_uses_one_renderer_without_paint_translation_flicke
             language = manager.language
             value = translate_text("●  Stopped", language)
             if language == "fa":
-                value = "\\u2067" + value + "\\u2069"
+                value = chr(0x2067) + value + chr(0x2069)
             self.status.setText(value)
 
     host = _StatusHost()
@@ -725,7 +725,7 @@ def test_global_status_button_uses_one_renderer_without_paint_translation_flicke
 
         manager.set_language("fa")
         manager.translate_tree(host)
-        expected = "\\u2067●  متوقف\\u2069"
+        expected = chr(0x2067) + "●  متوقف" + chr(0x2069)
         assert host.status.text() == expected
 
         for _ in range(8):
