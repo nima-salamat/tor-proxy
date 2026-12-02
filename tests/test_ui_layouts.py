@@ -493,7 +493,7 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
     assert 'self.clear_proxy_clicked(automatic=True)' in home_source
     assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
-    assert 'combo.setEnabled(not busy)' in home
+    assert 'combo.setEnabled(not busy)' in home_source
     assert 'Automatic mode sets the proxy on Tor connection and restores it on disconnect.' in home_source
 
 
