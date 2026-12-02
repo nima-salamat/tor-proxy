@@ -36,6 +36,7 @@ from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.window.qr_display import QrCodeButton
 from ui_.window.tor_log_dialog import TorLogDialog
+from ui_.window.i18n import get_language_manager
 
 logger = logging.getLogger(__name__)
 
@@ -915,6 +916,7 @@ class OnionHostingPage(QWidget):
         self.status_label.setObjectName("onionMuted")
         self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
+        self.refresh_localized_geometry()
 
         self._apply_theme(CONFIG["mode"])
         self._timer = QTimer(self)
@@ -931,6 +933,19 @@ class OnionHostingPage(QWidget):
         super().showEvent(event)
         self._timer.start()
         self.refresh_dashboard()
+
+    def refresh_localized_geometry(self) -> None:
+        """Keep the small Developer Tor footer readable in the selected language."""
+        manager = get_language_manager(QApplication.instance())
+        is_persian = bool(manager is not None and manager.language == "fa")
+        self.status_label.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft
+            if is_persian else Qt.LayoutDirection.LeftToRight
+        )
+        self.status_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            if is_persian else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
 
     def hideEvent(self, event) -> None:
         self._timer.stop()
@@ -1061,6 +1076,21 @@ class OnionHostingPage(QWidget):
             }}
             QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTextEdit:focus {{
                 border-color: {accent};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {border};
+                background: {field}; border-top-right-radius: 7px; border-bottom-right-radius: 7px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {panel}; color: {text}; border: 1px solid {border};
+                outline: none; selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 25px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {accent}; color: #ffffff;
             }}
         """)
         self._update_page_title_minimum_width()

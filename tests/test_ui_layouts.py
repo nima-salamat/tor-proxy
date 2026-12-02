@@ -4816,3 +4816,29 @@ def test_kde_animation_preference_takes_precedence_over_gsettings(monkeypatch):
 
     monkeypatch.setattr(theme, "_read_desktop_setting", read_preference)
     assert theme.system_animations_enabled("linux") is False
+
+
+def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
+    repository = Path(__file__).resolve().parents[1]
+    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    dialog_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    developer_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    assert "QComboBox, QAbstractSpinBox" in settings_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in settings_source
+    assert "QPalette.ColorRole.AlternateBase" in settings_source
+    assert "popup.setPalette(palette)" in settings_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in dialog_source
+    assert "QComboBox::drop-down" in dialog_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in developer_source
+
+
+def test_developer_tor_footer_is_right_aligned_in_persian():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    assert "def refresh_localized_geometry(self) -> None:" in source
+    assert "self.status_label.setLayoutDirection(" in source
+    assert "Qt.LayoutDirection.RightToLeft" in source
+    assert "Qt.AlignmentFlag.AlignRight" in source
+    assert "self.refresh_localized_geometry()" in source

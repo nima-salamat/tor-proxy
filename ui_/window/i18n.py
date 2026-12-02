@@ -1014,6 +1014,95 @@ _FA = {
     "Could not update Onion Service": "اعمال تغییرات روی سرویس Onion ممکن نشد",
     "Profile could not be removed": "حذف پروفایل ممکن نشد",
     "Tor profile could not be saved": "ذخیرهٔ پروفایل Tor ممکن نشد",
+
+    # Common control tooltips and natural wording for direct-connect host rules.
+    "Follow the operating system appearance": "پیروی از ظاهر سیستم‌عامل",
+    "Always use the light theme": "همیشه از تم روشن استفاده شود",
+    "Always use the dark theme": "همیشه از تم تیره استفاده شود",
+    "How long a circuit may be reused before Tor considers building another one.": "مدت زمانی که Tor از یک مدار استفاده می‌کند و پس از آن ممکن است مدار تازه‌ای بسازد.",
+    "Tor's circuit-building interval; this does not automatically request NEWNYM.": "فاصلهٔ زمانی ساخت مدارهای Tor؛ این گزینه به‌تنهایی فرمان NEWNYM را اجرا نمی‌کند.",
+    "No override is sent by default. Select a suggested hostname or enter your own DNS hostname. This adds sni-imitation= to WebTunnel bridge lines in torrc; it does not change the original url= host.": "به‌طور پیش‌فرض مقداری جایگزین ارسال نمی‌شود. یک نام میزبان پیشنهادی انتخاب کنید یا نام دامنهٔ خود را وارد کنید. این مقدار، sni-imitation= را به خط پل WebTunnel در torrc اضافه می‌کند و نام میزبان اصلی url= را تغییر نمی‌دهد.",
+    "Adds utls=none to WebTunnel Bridge records. This disables uTLS ClientHello impersonation and uses Go's native TLS fingerprint. It does not change obfs4 or Snowflake bridges.": "گزینهٔ utls=none را به رکوردهای پل WebTunnel اضافه می‌کند. با این کار شبیه‌سازی uTLS ClientHello غیرفعال می‌شود و اثرانگشت TLS خود Go به‌کار می‌رود. پل‌های obfs4 و Snowflake تغییری نمی‌کنند.",
+    "Paste one or many bridges. Records can be separated by newlines or spaces; recognized bridge starts are separated automatically.": "یک یا چند پل را وارد یا جای‌گذاری کنید. رکوردها را می‌توان با فاصله یا رفتن به خط بعد از هم جدا کرد؛ شروع رکوردهای شناخته‌شده به‌طور خودکار تشخیص داده می‌شود.",
+    "Check bridges independently before connecting and recheck once if real Tor bootstrap times out. A refused connection or permanent hostname-resolution failure is endpoint-specific; timeouts, resets, and EOFs need repeated failed dial attempts. Cleanup requires another bridge to complete bootstrap. Generic SOCKS warnings, DNS-leak notices, missing-hop messages, TLS/SNI errors, and local network failures do not by themselves prove a bridge is dead.": "پیش از اتصال، هر پل را جداگانه بررسی می‌کند و اگر اتصال اولیهٔ واقعی Tor با مهلت زمانی مواجه شود، یک‌بار دیگر آن را می‌آزماید. ردشدن اتصال یا ناموفق‌بودن دائمیِ پیدا کردن نام میزبان، به همان نشانی مربوط است؛ اما وقفه، قطع اتصال و EOF باید چند بار هنگام اتصال تکرار شوند تا خرابی پل تأیید شود. حذف پل فقط زمانی انجام می‌شود که پل دیگری بتواند اتصال اولیه را کامل کند. هشدارهای عمومی SOCKS، پیام‌های نشت DNS، نبودن گام‌های مسیر، خطاهای TLS/SNI یا اختلال شبکهٔ محلی به‌تنهایی نشانهٔ خرابی پل نیستند.",
+    "Copy full bridge record": "کپی کامل رکورد پل",
+    "Remove this bridge": "حذف این پل",
+    "Enabled by default. The listener routes requests through Tor's verified SOCKS gateway; LAN exposure is a separate opt-in.": "به‌طور پیش‌فرض فعال است. این شنونده درخواست‌ها را از درگاه SOCKS تأییدشدهٔ Tor عبور می‌دهد؛ دسترسی از شبکهٔ محلی باید جداگانه فعال شود.",
+    "Exposes this unauthenticated HTTP proxy to devices that can reach this computer. Use only on a trusted network and restrict access with your firewall.": "این گزینه پراکسی HTTP بدون احراز هویت را برای دستگاه‌هایی که به این رایانه دسترسی شبکه دارند قابل‌استفاده می‌کند. فقط در شبکهٔ مورداعتماد فعال کنید و دسترسی را با دیوارهٔ آتش محدود نگه دارید.",
+    "Checks a real HTTPS request through HTTP CONNECT and Tor; a listening TCP port alone is not considered a pass.": "یک درخواست واقعی HTTPS را از مسیر HTTP CONNECT و Tor آزمایش می‌کند؛ صرفاً بازبودن یک پورت TCP به معنی موفقیت آزمایش نیست.",
+    "Main SOCKS is a TorProxy failover gateway; each Tor worker has a separate randomly allocated private SOCKS port. Leave automatic mode selected to reuse the saved gateway port, or pin it manually.": "درگاه SOCKS اصلی، درگاه جایگزین تورپراکسی است؛ هر پردازهٔ Tor یک پورت SOCKS خصوصی و جداگانه دارد که به‌صورت تصادفی انتخاب می‌شود. برای استفاده از پورت ذخیره‌شدهٔ درگاه اصلی، حالت خودکار را نگه دارید؛ یا پورت دلخواه را دستی ثابت کنید.",
+    "Pin the value above as a manual port. When unchecked, TorProxy chooses and remembers an available port.": "پورت بالا را ثابت و دستی تنظیم می‌کند. در صورت غیرفعال‌بودن، تورپراکسی یک پورت آزاد انتخاب و ذخیره می‌کند.",
+    "Remote clients must authenticate with SOCKS5 username/password. Loopback clients retain no-auth access.": "دستگاه‌های راه‌دور باید با نام کاربری و گذرواژهٔ SOCKS5 احراز هویت شوند. اتصال‌های محلی loopback همچنان بدون احراز هویت هستند.",
+    "Copy the loopback SOCKS endpoint for this isolated Tor profile.": "کپی نشانی محلی SOCKS برای این پروفایل مستقل Tor.",
+    "Stop this service, including cancelling an ongoing startup.": "این سرویس را متوقف می‌کند و در صورت در حال اجرا بودن فرایند شروع، آن را نیز لغو می‌کند.",
+    "Immediately terminate the managed Tor process. Use if normal Stop does not complete.": "پردازهٔ Tor تحت مدیریت را فوراً خاتمه می‌دهد. اگر توقف عادی کامل نشد، از این گزینه استفاده کنید.",
+    "View this service's live Tor log, including startup output.": "گزارش زندهٔ Tor این سرویس، از جمله خروجی زمان شروع را نمایش می‌دهد.",
+    "Bytes received from Onion visitors by the hosted applications.": "حجم داده‌ای که برنامه‌های میزبانی‌شده از بازدیدکنندگان Onion دریافت کرده‌اند.",
+    "Bytes sent from the hosted applications back to Onion visitors.": "حجم داده‌ای که برنامه‌های میزبانی‌شده برای بازدیدکنندگان Onion ارسال کرده‌اند.",
+    "Detected plaintext HTTP sessions, one first request line per TCP connection.": "نشست‌های HTTP بدون رمزگذاری شناسایی‌شده؛ برای هر اتصال TCP فقط نخستین خط درخواست ثبت می‌شود.",
+    "Failed or aborted local relay connections.": "اتصال‌های واسط محلی ناموفق یا نیمه‌کاره.",
+    "Copy Onion address": "کپی نشانی Onion",
+    "Show Onion address as a QR code": "نمایش نشانی Onion به‌صورت کد QR",
+    "Open request and traffic history for this Onion Service": "نمایش تاریخچهٔ درخواست‌ها و ترافیک این سرویس Onion",
+    "Rotate the identity. A running service is stopped and republished with a short interruption.": "هویت سرویس را عوض می‌کند. سرویس در حال اجرا برای مدت کوتاهی متوقف و سپس با نشانی تازه منتشر می‌شود.",
+    "Starting Tor and waiting for bootstrap to complete.": "Tor را اجرا می‌کند و تا تکمیل اتصال اولیه به شبکه منتظر می‌ماند.",
+    "Connect to Tor.": "اتصال به Tor",
+    "Tor is connected. Disconnect from Tor.": "Tor متصل است. برای قطع اتصال کلیک کنید.",
+    "A TorProxy service is still active. Click to retry disconnecting it.": "یکی از سرویس‌های تورپراکسی هنوز فعال است. برای تلاش دوباره جهت قطع اتصال کلیک کنید.",
+    "Stopping Tor and the local proxy.": "در حال توقف Tor و پراکسی محلی.",
+    "Minimize": "کمینه‌کردن",
+    "Maximize / restore": "بزرگ‌کردن / بازگرداندن اندازه",
+    "Hide TorProxy to the system tray": "فرستادن تورپراکسی به سینی سیستم",
+    "Restore": "بازگرداندن اندازه",
+    "Open the live Tor log file": "بازکردن فایل زندهٔ گزارش Tor",
+    "Clear the visible event list (does not clear tor.log)": "پاک‌کردن فهرست رویدادهای نمایش‌داده‌شده (فایل tor.log پاک نمی‌شود)",
+    "Close event log": "بستن گزارش رویدادها",
+    "Primary official source. TorProxy also tries the archive.torproject.org mirror on network failures, without changing the selected network route.": "منبع رسمی اصلی. در صورت بروز مشکل شبکه، تورپراکسی آینهٔ archive.torproject.org را نیز امتحان می‌کند و مسیر شبکهٔ انتخاب‌شده را تغییر نمی‌دهد.",
+    "Primary official Tor Expert Bundle release index. If it cannot be reached, TorProxy tries https://archive.torproject.org/tor-package-archive/torbrowser/ using the same explicitly selected network route.": "فهرست رسمی انتشار بسته‌های Tor Expert. اگر دسترسی به آن ممکن نباشد، تورپراکسی نشانی https://archive.torproject.org/tor-package-archive/torbrowser/ را با همان مسیر شبکهٔ انتخاب‌شده امتحان می‌کند.",
+    "Copy the official Tor release index URL": "کپی نشانی فهرست رسمی انتشار Tor",
+    "Alpha prereleases are hidden by default. Enable this only when you intentionally want to test an unreleased Tor channel.": "نسخه‌های آزمایشی آلفا به‌طور پیش‌فرض پنهان هستند. این گزینه را فقط زمانی فعال کنید که عمداً می‌خواهید یک نسخهٔ منتشرنشدهٔ Tor را آزمایش کنید.",
+    "Refresh to retrieve official Tor release directories. Stable releases are sorted before alpha prereleases.": "برای دریافت فهرست نسخه‌های رسمی Tor، تازه‌سازی را بزنید. نسخه‌های پایدار پیش از نسخه‌های آزمایشی آلفا نمایش داده می‌شوند.",
+    "Import a local Tor Expert Bundle archive. A matching .asc file is used when signature verification is enabled.": "یک فایل بستهٔ Tor Expert را از رایانه وارد می‌کند. اگر بررسی امضا فعال باشد، فایل .asc متناظر نیز استفاده می‌شود.",
+    "Only bundles with a valid integrity marker, matching archive digest, compatible executable and safe layout are listed. Trust method is shown per bundle.": "فقط بسته‌هایی نمایش داده می‌شوند که نشانگر صحت معتبر، مقدار هش مطابق با آرشیو، فایل اجرایی سازگار و ساختار امن داشته باشند. روش تأیید اعتبار هر بسته نیز مشخص است.",
+    "Open the official GnuPG download page.": "بازکردن صفحهٔ رسمی دریافت GnuPG",
+    "Transfer details, speed and estimated time remain available here during an operation.": "هنگام انجام عملیات، جزئیات انتقال، سرعت و زمان تقریبی در این قسمت نمایش داده می‌شوند.",
+    "Check GitHub for the latest stable sing-box release.": "بررسی GitHub برای یافتن جدیدترین نسخهٔ پایدار sing-box",
+    "Test Tor SOCKS and active TUN traffic without restarting the tunnel or requesting Administrator approval.": "اتصال SOCKS مربوط به Tor و ترافیک فعال TUN را بدون راه‌اندازی دوبارهٔ تونل یا درخواست دسترسی مدیر سیستم آزمایش می‌کند.",
+    "Switch between dark and light themes": "تغییر بین تم روشن و تیره",
+    "Show this value as a QR code": "نمایش این مقدار به‌صورت کد QR",
+    "Open live proxy traffic statistics and charts": "نمایش آمار زنده و نمودارهای ترافیک پراکسی",
+    "Tor bootstrap progress": "درصد اتصال اولیهٔ Tor به شبکه",
+    "Exit address observed through Tor using the local HTTP proxy.": "نشانی IP خروجی که از طریق Tor و پراکسی HTTP محلی مشاهده شده است.",
+    "Request a new Tor circuit identity.": "درخواست هویت جدید برای مدار Tor",
+    "Show or hide the live Tor and proxy event log.": "نمایش یا پنهان‌کردن گزارش زندهٔ رویدادهای Tor و پراکسی",
+    "Check the public IP observed through the Tor HTTP proxy.": "بررسی نشانی IP عمومی که از طریق پراکسی HTTP مربوط به Tor مشاهده می‌شود.",
+    "Connect to Tor and wait for the verified bootstrap to finish before opening a browser.": "ابتدا به Tor متصل شوید و تا تأیید کامل اتصال اولیه به شبکه منتظر بمانید؛ سپس مرورگر را باز کنید.",
+    "Copy IP address": "کپی نشانی IP",
+    "No physical LAN IPv4 address was detected.": "هیچ نشانی IPv4 فیزیکی برای شبکهٔ محلی پیدا نشد.",
+    "Copy port": "کپی پورت",
+    "Copy the complete host:port endpoint": "کپی نشانی کامل میزبان و پورت",
+    "Enable the local HTTP proxy in Settings → Ports.": "پراکسی HTTP محلی را از مسیر تنظیمات ← پورت‌ها فعال کنید.",
+    "Connect to Tor and wait for the verified bootstrap to finish first.": "ابتدا به Tor متصل شوید و تا تأیید کامل اتصال اولیه به شبکه منتظر بمانید.",
+    "Open an installed browser through the local TorProxy HTTP proxy.": "اجرای مرورگر نصب‌شده از طریق پراکسی HTTP محلی تورپراکسی",
+    "Local HTTP proxy": "پراکسی HTTP محلی",
+    "Refresh installed browsers": "تازه‌سازی فهرست مرورگرهای نصب‌شده",
+    "URL to open in the selected browser": "نشانی‌ای که در مرورگر انتخاب‌شده باز می‌شود",
+    "Each browser uses a separate TorProxy profile. A normal browser does not provide Tor Browser's anti-fingerprinting protections; some WebRTC media features may also be restricted.": "هر مرورگر از پروفایل جداگانهٔ تورپراکسی استفاده می‌کند. مرورگرهای معمولی قابلیت‌های ضدردیابی اثرانگشت Tor Browser را ندارند؛ همچنین ممکن است بعضی امکانات رسانه‌ای WebRTC محدود باشند.",
+    "Record a new global shortcut (Enter applies, Esc cancels)": "ثبت میانبر سراسری جدید (Enter برای اعمال، Esc برای لغو)",
+    "host.com: host and subdomains; =host.com: exact host; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط همین میزبان؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش از نام دامنه.",
+    "Excluded rules connect directly outside Tor. host.com: host and subdomains; =host.com: exact; *.host.com: subdomains only; *-api.host.com: wildcard within one DNS label.": "میزبان‌های این فهرست مستقیماً و خارج از Tor متصل می‌شوند. host.com: میزبان و زیردامنه‌ها؛ =host.com: فقط همین میزبان؛ *.host.com: فقط زیردامنه‌ها؛ *-api.host.com: الگو در یک بخش از نام دامنه.",
+    "Close": "بستن",
+    "Copy the complete message to the clipboard": "کپی کامل پیام در حافظهٔ موقت",
+    "Save this choice. You can turn the exit confirmation back on in Settings.": "این انتخاب را ذخیره می‌کند. می‌توانید تأیید هنگام خروج را دوباره از تنظیمات فعال کنید.",
+    "Excluded Hosts": "میزبان‌های با اتصال مستقیم",
+    "Exclude Host": "اتصال مستقیم میزبان",
+    "Add an exclusion": "افزودن میزبان با اتصال مستقیم",
+    "Search excluded hosts…": "جست‌وجوی میزبان‌های با اتصال مستقیم…",
+    "No excluded hosts yet. Add a hostname below to create your first rule.": "هنوز میزبانی برای اتصال مستقیم تعریف نشده است. برای افزودن اولین میزبان، نام آن را وارد کنید.",
+    "Rules for destinations that should bypass the TorProxy routing policy.": "میزبان‌های این فهرست بدون عبور از Tor مستقیماً متصل می‌شوند.",
+    "Direct bypass (outside Tor). Patterns: *.ir, *.x.com, *-api.example.com; =host is exact.": "اتصال مستقیم و خارج از Tor. الگوها: *.ir، *.x.com، *-api.example.com؛ ‎=host فقط همان میزبان را مشخص می‌کند.",
+    "Excluded rules connect directly outside Tor.": "میزبان‌های این فهرست مستقیماً و خارج از Tor متصل می‌شوند.",
+    "Manage bypass rules": "مدیریت میزبان‌های با اتصال مستقیم",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1155,7 +1244,7 @@ def _translate_dynamic(text: str, language: str) -> str:
         return f"میزبان {host} از قبل در فهرست میزبان‌های مسدودشده وجود دارد."
     if text.endswith(" is already in the excluded-host list."):
         host = text[:-len(" is already in the excluded-host list.")]
-        return f"میزبان {host} از قبل در فهرست میزبان‌های مستثناشده وجود دارد."
+        return f"میزبان {host} از قبل در فهرست میزبان‌های با اتصال مستقیم وجود دارد."
     if text.startswith("A Tor service with ID '") and text.endswith("' already exists."):
         service_id = text[len("A Tor service with ID '"):-len("' already exists.")]
         return f"سرویسی با شناسهٔ '{service_id}' از قبل وجود دارد."
@@ -1191,6 +1280,18 @@ def _translate_dynamic(text: str, language: str) -> str:
         if has_private_key:
             result += " یک خط تازهٔ مجوز دسترسی کاربر را نیز صادر یا به اشتراک بگذارید."
         return result
+    if text.startswith("This run: "):
+        return "در این اجرا: " + text[len("This run: "):]
+    if text.startswith("Average since launch: "):
+        return "میانگین از زمان شروع: " + text[len("Average since launch: "):]
+    if text.startswith("This is the exact current-platform asset from the official SagerNet GitHub release."):
+        return "این فایل دقیقاً برای سیستم‌عامل فعلی و از انتشار رسمی SagerNet در GitHub است. آن را انتخاب کنید و برای بررسی هشدار و تأیید آگاهانهٔ خطر، گزینهٔ نصب را بزنید."
+    if text.startswith("sing-box ") and "\n" in text:
+        lines = text.splitlines()
+        if len(lines) >= 3:
+            lines[1] = lines[1].replace("Released ", "انتشار: ", 1)
+            lines[2] = lines[2].replace("TorProxy-pinned SHA-256", "SHA-256 تأییدشده توسط تورپراکسی")
+            return "\n".join(lines)
     if text.startswith("System proxy active at "):
         return "پراکسی سیستم فعال است: " + text[len("System proxy active at "):]
     if text.startswith("v") and " · " in text:

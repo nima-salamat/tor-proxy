@@ -199,3 +199,34 @@ def test_custom_tor_and_developer_tor_form_help_and_placeholders_are_translated(
     }
     for source, expected in pairs.items():
         assert translate_text(source, "fa") == expected
+
+
+def test_custom_tor_and_developer_tor_tooltips_have_persian_translations():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Copy the loopback SOCKS endpoint for this isolated Tor profile.": "کپی نشانی محلی SOCKS برای این پروفایل مستقل Tor.",
+        "Stop this service, including cancelling an ongoing startup.": "این سرویس را متوقف می‌کند و در صورت در حال اجرا بودن فرایند شروع، آن را نیز لغو می‌کند.",
+        "Immediately terminate the managed Tor process. Use if normal Stop does not complete.": "پردازهٔ Tor تحت مدیریت را فوراً خاتمه می‌دهد. اگر توقف عادی کامل نشد، از این گزینه استفاده کنید.",
+        "View this service's live Tor log, including startup output.": "گزارش زندهٔ Tor این سرویس، از جمله خروجی زمان شروع را نمایش می‌دهد.",
+        "Copy Onion address": "کپی نشانی Onion",
+        "Show Onion address as a QR code": "نمایش نشانی Onion به‌صورت کد QR",
+        "Open request and traffic history for this Onion Service": "نمایش تاریخچهٔ درخواست‌ها و ترافیک این سرویس Onion",
+        "Rotate the identity. A running service is stopped and republished with a short interruption.": "هویت سرویس را عوض می‌کند. سرویس در حال اجرا برای مدت کوتاهی متوقف و سپس با نشانی تازه منتشر می‌شود.",
+        "Switch between dark and light themes": "تغییر بین تم روشن و تیره",
+        "Check GitHub for the latest stable sing-box release.": "بررسی GitHub برای یافتن جدیدترین نسخهٔ پایدار sing-box",
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected
+
+
+def test_excluded_hosts_use_common_direct_connection_wording():
+    from ui_.window.i18n import translate_text
+
+    assert translate_text("Exclude Host", "fa") == "اتصال مستقیم میزبان"
+    assert translate_text("Excluded Hosts", "fa") == "میزبان‌های با اتصال مستقیم"
+    assert translate_text("Add an exclusion", "fa") == "افزودن میزبان با اتصال مستقیم"
+    assert translate_text("Search excluded hosts…", "fa") == "جست‌وجوی میزبان‌های با اتصال مستقیم…"
+    assert "مستثنا" not in translate_text(
+        "No excluded hosts yet. Add a hostname below to create your first rule.", "fa"
+    )

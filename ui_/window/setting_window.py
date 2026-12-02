@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractSpinBox,
     QLabel,
     QWidget,
     QButtonGroup,
@@ -364,13 +365,39 @@ class SettingWindow(QWidget):
             QFrame#settingsRowCard {{
                 background: transparent; border: none; border-bottom: 1px solid {border}; border-radius: 0;
             }}
-            QLineEdit, QTextEdit {{
-                background: {field}; color: {text};
-                border: 1px solid {border}; border-radius: 7px; padding: 6px 9px;
+            QLineEdit, QTextEdit, QComboBox, QAbstractSpinBox {{
+                min-height: 31px; background: {field}; color: {text};
+                border: 1px solid {border}; border-radius: 7px; padding: 5px 9px;
                 selection-background-color: {accent}; selection-color: #ffffff;
             }}
-            QLineEdit:focus, QTextEdit:focus {{ border: 1px solid {accent}; }}
-            QLineEdit:disabled, QTextEdit:disabled {{ color: {disabled}; background: {panel}; }}
+            QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
+                border: 1px solid {accent};
+            }}
+            QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
+                color: {disabled}; background: {panel}; border-color: {border};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {border};
+                background: {field}; border-top-right-radius: 6px; border-bottom-right-radius: 6px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {panel}; color: {text};
+                border: 1px solid {border}; outline: none;
+                selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 26px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {accent}; color: #ffffff;
+            }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+                width: 17px; background: {field}; border: none;
+            }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+                background: {hover};
+            }}
             QPushButton#settingsActionButton {{
                 min-height: 32px; padding: 0 11px; border: 1px solid {border};
                 border-radius: 7px; background: transparent; color: {text}; font-weight: 650;
@@ -381,13 +408,29 @@ class SettingWindow(QWidget):
         """)
         # Qt stylesheets don't expose a portable ::placeholder selector. Set the
         # placeholder palette role explicitly so both light and dark remain legible.
-        for widget in self.findChildren(QLineEdit) + self.findChildren(QTextEdit):
+        input_widgets = (
+            self.findChildren(QLineEdit)
+            + self.findChildren(QTextEdit)
+            + self.findChildren(QComboBox)
+            + self.findChildren(QAbstractSpinBox)
+        )
+        for widget in input_widgets:
             palette = widget.palette()
+            for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Window, QPalette.ColorRole.Button):
+                palette.setColor(role, QColor(field))
+            palette.setColor(QPalette.ColorRole.AlternateBase, QColor(panel))
             palette.setColor(QPalette.ColorRole.Text, QColor(text))
-            palette.setColor(QPalette.ColorRole.Base, QColor(field))
+            palette.setColor(QPalette.ColorRole.ButtonText, QColor(text))
             palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(placeholder))
+            palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+            palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
+            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(disabled))
             widget.setPalette(palette)
+            if isinstance(widget, QComboBox):
+                popup = widget.view()
+                popup.setPalette(palette)
+                popup.viewport().setPalette(palette)
         self._sync_settings_nav_icons(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))

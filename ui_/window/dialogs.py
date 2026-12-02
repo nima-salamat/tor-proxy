@@ -242,6 +242,43 @@ class _FramelessDialog(QDialog):
             }}
             QPushButton#dialogCloseButton:hover {{ background: {self._colors["hover"]}; }}
             QWidget#dialogBody {{ background: {self._colors["surface"]}; }}
+            QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+                min-height: 30px; background: {self._colors["panel"]};
+                color: {self._colors["text"]}; border: 1px solid {self._colors["border"]};
+                border-radius: 7px; padding: 4px 8px;
+                selection-background-color: {self._accent}; selection-color: #ffffff;
+            }}
+            QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
+            QComboBox:focus, QAbstractSpinBox:focus {{
+                border-color: {self._accent};
+            }}
+            QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
+            QComboBox:disabled, QAbstractSpinBox:disabled {{
+                color: {self._colors["muted"]}; background: {self._colors["surface"]};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {self._colors["border"]};
+                background: {self._colors["panel"]}; border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {self._colors["panel"]}; color: {self._colors["text"]};
+                border: 1px solid {self._colors["border"]}; outline: none;
+                selection-background-color: {self._accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 26px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {self._accent}; color: #ffffff;
+            }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+                width: 17px; background: {self._colors["panel"]}; border: none;
+            }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+                background: {self._colors["hover"]};
+            }}
             QWidget#dialogFooter {{
                 background: {self._colors["surface"]};
                 border-top: 1px solid {self._colors["border"]};
