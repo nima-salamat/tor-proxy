@@ -762,6 +762,10 @@ def _translate_dynamic(text: str, language: str) -> str:
     def with_remote_auth(value: str) -> str:
         return value + (remote_auth_fa if needs_remote_auth else "")
 
+    if text.startswith("CONNECTED · ") and text.endswith(" TOR INSTANCES READY"):
+        count = text[len("CONNECTED · "):-len(" TOR INSTANCES READY")]
+        if "/" in count and all(part.isdigit() for part in count.split("/", 1)):
+            return f"متصل · {count} نمونهٔ Tor آماده‌اند"
     if text.startswith("Ready · "):
         return with_remote_auth("آماده · " + text[len("Ready · "):])
     if text.startswith("Configured · "):
