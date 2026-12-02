@@ -6,6 +6,7 @@ from contextlib import nullcontext
 import qtawesome as qta
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QBoxLayout,
     QFrame,
     QHBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox, ShortcutCaptureDialog
+from ui_.window.i18n import get_language_manager
 
 
 class ShortcutsWindow(QWidget):
@@ -26,10 +28,9 @@ class ShortcutsWindow(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        # Keep the help page's visual order stable in every language. Persian
-        # labels remain Persian, but icons, copy and shortcut keys retain the
-        # same left-to-right placement as the rest of the application.
-        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        # The main application stays LTR, but this page follows the reading
+        # direction of its current language.
+        self.setLayoutDirection(self._page_layout_direction())
         self._parent = parent
         self._shortcut_rows = []
         self._icon_specs = []
@@ -85,7 +86,7 @@ class ShortcutsWindow(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(scroll)
         content.setObjectName("shortcutsContent")
-        content.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        content.setLayoutDirection(self._page_layout_direction())
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(0, 0, 8, 0)
         self.content_layout.setSpacing(2)
@@ -136,8 +137,27 @@ class ShortcutsWindow(QWidget):
         self._install_layout_direction_guards()
         self.refresh_localized_geometry()
 
+    def _is_persian_language(self):
+        app = QApplication.instance()
+        manager = get_language_manager(app)
+        return bool(manager is not None and manager.language == "fa")
+
+    def _page_layout_direction(self):
+        return (
+            Qt.LayoutDirection.RightToLeft
+            if self._is_persian_language()
+            else Qt.LayoutDirection.LeftToRight
+        )
+
+    def _horizontal_layout_direction(self):
+        return (
+            QBoxLayout.Direction.RightToLeft
+            if self._is_persian_language()
+            else QBoxLayout.Direction.LeftToRight
+        )
+
     def _install_layout_direction_guards(self):
-        """Watch for parent/application RTL propagation and restore this page's LTR layout."""
+        """Refresh this page when its language or inherited direction changes."""
         for widget in [self, *self.findChildren(QWidget)]:
             widget.installEventFilter(self)
 
@@ -163,11 +183,15 @@ class ShortcutsWindow(QWidget):
         super().showEvent(event)
         self._schedule_direction_refresh()
 
-    @staticmethod
-    def _lock_layout_directions(layout):
-        """Keep nested help-page layouts left-to-right after parent changes."""
+    def _lock_layout_directions(self, layout):
+        """Apply the page direction while keeping key names LTR."""
         if isinstance(layout, QHBoxLayout):
-            layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            is_key_layout = layout.objectName() == "shortcutsKeycapsLayout"
+            layout.setDirection(
+                QBoxLayout.Direction.LeftToRight
+                if is_key_layout
+                else self._horizontal_layout_direction()
+            )
         elif isinstance(layout, QVBoxLayout):
             layout.setDirection(QBoxLayout.Direction.TopToBottom)
 
@@ -175,30 +199,94 @@ class ShortcutsWindow(QWidget):
             item = layout.itemAt(index)
             child_layout = item.layout()
             if child_layout is not None:
-                ShortcutsWindow._lock_layout_directions(child_layout)
+                self._lock_layout_directions(child_layout)
                 continue
             child_widget = item.widget()
             if child_widget is not None:
-                child_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                is_keycap = child_widget.objectName() == "shortcutsKeycap"
+                is_plus = child_widget.objectName() == "shortcutsPlus"
+                child_widget.setLayoutDirection(
+                    Qt.LayoutDirection.LeftToRight
+                    if is_keycap or is_plus
+                    else self._page_layout_direction()
+                )
                 widget_layout = child_widget.layout()
                 if widget_layout is not None:
-                    ShortcutsWindow._lock_layout_directions(widget_layout)
+                    self._lock_layout_directions(widget_layout)
 
     def refresh_localized_geometry(self):
-        """Restore the physical help-row order after language/stack changes."""
-        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        for widget in self.findChildren(QWidget):
-            widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        """Use RTL rows in Persian and LTR rows in English."""
+        direction = self._page_layout_direction()
+        horizontal = self._horizontal_layout_direction()
+        is_rtl = direction == Qt.LayoutDirection.RightToLeft
+        self.setLayoutDirection(direction)
 
         root_layout = self.layout()
         if root_layout is not None:
             self._lock_layout_directions(root_layout)
 
-        for row, _key_caps in self._shortcut_rows:
-            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-            self._lock_layout_directions(row.layout())
+        self.page_title.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            if is_rtl
+            else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.page_subtitle.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            if is_rtl
+            else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.footer_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            if is_rtl
+            else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
 
-        root_layout = self.layout()
+        for row, _key_caps in self._shortcut_rows:
+            row.setLayoutDirection(direction)
+            row_layout = row.layout()
+            if row_layout is not None:
+                row_layout.setDirection(horizontal)
+                self._lock_layout_directions(row_layout)
+
+            content_widget = row.findChild(QWidget, "shortcutsRowContent")
+            actions_widget = row.findChild(QWidget, "shortcutsRowActions")
+            if content_widget is not None:
+                content_widget.setLayoutDirection(direction)
+                content_layout = content_widget.layout()
+                if content_layout is not None:
+                    content_layout.setDirection(horizontal)
+            if actions_widget is not None:
+                actions_widget.setLayoutDirection(direction)
+                actions_layout = actions_widget.layout()
+                if actions_layout is not None:
+                    actions_layout.setDirection(horizontal)
+
+            for object_name in ("shortcutsRowTitle", "shortcutsRowDescription"):
+                label = row.findChild(QLabel, object_name)
+                if label is not None:
+                    label.setAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                        if is_rtl
+                        else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                    )
+
+            key_layout = row.findChild(QHBoxLayout, "shortcutsKeycapsLayout")
+            if key_layout is not None:
+                key_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            for keycap in row.findChildren(QLabel, "shortcutsKeycap"):
+                keycap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                keycap.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            for plus in row.findChildren(QLabel, "shortcutsPlus"):
+                plus.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                plus.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        for category in self.findChildren(QLabel, "shortcutsCategory"):
+            category.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                if is_rtl
+                else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+
         if root_layout is not None:
             root_layout.invalidate()
             root_layout.activate()
@@ -222,15 +310,13 @@ class ShortcutsWindow(QWidget):
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
-            # Keep the icon and its text in one compact left-to-right group.
-            # The shortcut controls live in a separate group at the row's end,
-            # so an inherited RTL direction cannot insert a wide gap between
-            # the icon and the Persian labels.
+            # The icon and copy form one group; its direction follows the UI
+            # language so Persian puts the icon at the far right of the text.
             content_widget = QWidget(row)
             content_widget.setObjectName("shortcutsRowContent")
-            content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            content_widget.setLayoutDirection(self._page_layout_direction())
             content_layout = QHBoxLayout(content_widget)
-            content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            content_layout.setDirection(self._horizontal_layout_direction())
             content_layout.setContentsMargins(0, 0, 0, 0)
             content_layout.setSpacing(12)
 
@@ -247,12 +333,16 @@ class ShortcutsWindow(QWidget):
             name_label = QLabel(title, content_widget)
             name_label.setObjectName("shortcutsRowTitle")
             name_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                if self._is_persian_language()
+                else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
             desc_label = QLabel(description, content_widget)
             desc_label.setObjectName("shortcutsRowDescription")
             desc_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                if self._is_persian_language()
+                else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
             desc_label.setWordWrap(True)
             copy.addWidget(name_label)
@@ -262,13 +352,14 @@ class ShortcutsWindow(QWidget):
 
             actions_widget = QWidget(row)
             actions_widget.setObjectName("shortcutsRowActions")
-            actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            actions_widget.setLayoutDirection(self._page_layout_direction())
             actions_layout = QHBoxLayout(actions_widget)
-            actions_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            actions_layout.setDirection(self._horizontal_layout_direction())
             actions_layout.setContentsMargins(0, 0, 0, 0)
             actions_layout.setSpacing(4)
 
             key_layout = QHBoxLayout()
+            key_layout.setObjectName("shortcutsKeycapsLayout")
             key_layout.setDirection(QBoxLayout.Direction.LeftToRight)
             key_layout.setContentsMargins(0, 0, 0, 0)
             key_layout.setSpacing(4)

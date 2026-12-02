@@ -892,37 +892,38 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
 
 
 
-def test_help_rows_keep_physical_icon_text_shortcut_order_after_rtl_change(qt_app):
+def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
     from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QLabel, QBoxLayout, QWidget
     from ui_.window.shortcuts_window import ShortcutsWindow
 
     original_direction = qt_app.layoutDirection()
     page = ShortcutsWindow()
+    page._is_persian_language = lambda: True
     page.resize(900, 600)
+    page.refresh_localized_geometry()
     page.show()
+    qt_app.processEvents()
     try:
-        # Simulate the inherited RTL direction that previously reversed the
-        # shortcut row, then let its direction-change guard run.
-        page.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        QTest.qWait(20)
-        qt_app.processEvents()
-
-        assert page.layoutDirection() == Qt.LayoutDirection.LeftToRight
+        assert page.layoutDirection() == Qt.LayoutDirection.RightToLeft
         for row, _key_caps in page._shortcut_rows:
-            assert row.layout().direction() == QBoxLayout.Direction.LeftToRight
+            assert row.layout().direction() == QBoxLayout.Direction.RightToLeft
             content = row.findChild(QWidget, "shortcutsRowContent")
             actions = row.findChild(QWidget, "shortcutsRowActions")
             icon = content.findChild(QLabel, "shortcutsRowIcon")
             title = content.findChild(QLabel, "shortcutsRowTitle")
+            key_layout = row.findChild(QHBoxLayout, "shortcutsKeycapsLayout")
 
             icon_x = icon.mapTo(row, QPoint(0, 0)).x()
             title_x = title.mapTo(row, QPoint(0, 0)).x()
             content_x = content.mapTo(row, QPoint(0, 0)).x()
             actions_x = actions.mapTo(row, QPoint(0, 0)).x()
-            assert icon_x < title_x
-            assert content_x < actions_x
+            assert icon_x > title_x
+            assert content_x > actions_x
+            assert key_layout.direction() == QBoxLayout.Direction.LeftToRight
+
+            title_alignment = title.alignment()
+            assert title_alignment & Qt.AlignmentFlag.AlignRight
     finally:
         page.close()
         page.deleteLater()
