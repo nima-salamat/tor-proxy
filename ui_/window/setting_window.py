@@ -323,7 +323,7 @@ class SettingWindow(QWidget):
             # Floating QR/help dialogs are separate surfaces, not Settings content.
             if widget.isWindow():
                 continue
-            if isinstance(widget, (technical_editors, QAbstractButton)):
+            if isinstance(widget, technical_editors + (QAbstractButton,)):
                 # Keep hostnames, bridge records, credentials, numeric values and
                 # button icon/caption placement LTR even inside an RTL Settings page.
                 widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
