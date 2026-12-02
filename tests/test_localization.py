@@ -175,3 +175,27 @@ def test_numeric_control_suffixes_are_localized_without_changing_values():
         app.removeEventFilter(manager)
         app.setFont(previous_font)
         app.setLayoutDirection(previous_direction)
+
+
+def test_custom_tor_and_developer_tor_form_help_and_placeholders_are_translated():
+    from ui_.window.i18n import translate_text
+
+    pairs = {
+        "Profile ID": "شناسهٔ پروفایل",
+        "Display name": "نام نمایشی",
+        "Tor Expert Bundle": "بستهٔ تخصصی Tor",
+        "A readable name": "یک نام قابل‌تشخیص",
+        "Publish a local development service through its own v3 Onion address. Only loopback targets are accepted; start your web server before enabling the service.": (
+            "سرویس محلی خود را با یک نشانی مستقل Onion نسخهٔ ۳ منتشر کنید. فقط نشانی‌های loopback پذیرفته می‌شوند؛ پیش از فعال‌کردن سرویس، وب‌سرور محلی را اجرا کنید."
+        ),
+        "WebTunnel SNI imitation": "شبیه‌سازی SNI در WebTunnel",
+        "Connection mode": "حالت اتصال",
+        "No isolated Tor profiles yet. Add one to create a separate Tor instance.": (
+            "هنوز هیچ پروفایل Tor سفارشی نساخته‌اید. برای شروع، یک پروفایل جدید بسازید."
+        ),
+        "No Onion Services yet. Create one to publish a local web application.": (
+            "هنوز هیچ سرویس Onion نساخته‌اید. برای انتشار برنامهٔ محلی خود، یک سرویس بسازید."
+        ),
+    }
+    for source, expected in pairs.items():
+        assert translate_text(source, "fa") == expected

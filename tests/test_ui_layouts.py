@@ -4787,3 +4787,14 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
 
     assert "and system_animations_enabled()" in method
     assert "self._cancel_theme_reveal()" in method
+
+
+def test_theme_motion_detection_supports_gnome_and_kde_preferences(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("KDE_FULL_SESSION", "true")
+    values = iter(("", "0"))
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: next(values))
+    assert theme.system_animations_enabled("linux") is False
