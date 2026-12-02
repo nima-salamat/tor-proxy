@@ -1625,6 +1625,9 @@ def _translate_dynamic(text: str, language: str) -> str:
         if translated_title != title or translated_message != message:
             return f"{translated_title}: {translated_message}"
 
+    proxy_traffic = re.fullmatch(r"Proxy traffic\s+·\s+([\d.]+)\s+MiB", text)
+    if proxy_traffic:
+        return f"ترافیک پراکسی  ·  {proxy_traffic.group(1)} مگابایت"
     service_count = re.fullmatch(r"(\d+) services?", text)
     if service_count:
         return f"{service_count.group(1)} سرویس"
