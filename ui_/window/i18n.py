@@ -1544,6 +1544,17 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith("Could not save "):
         return "ذخیرهٔ تنظیمات ممکن نبود: " + text[len("Could not save "):]
 
+    notification_count = re.fullmatch(r"(\d+) stored notifications?", text)
+    if notification_count:
+        count = notification_count.group(1)
+        return f"{count} اعلان ذخیره‌شده"
+    if ": " in text:
+        title, message = text.split(": ", 1)
+        translated_title = translate_text(title, language)
+        translated_message = translate_text(message, language)
+        if translated_title != title or translated_message != message:
+            return f"{translated_title}: {translated_message}"
+
     # The global Tor status tooltip is composed from a changing error followed
     # by a stable lifecycle explanation. Translate that stable suffix every time.
     global_status_suffix = (
@@ -1559,6 +1570,13 @@ def _translate_dynamic(text: str, language: str) -> str:
         if error_prefix:
             return translate_text(error_prefix, language) + " " + status_explanation
         return status_explanation
+
+    if text.endswith(" could not be loaded"):
+        page = text[:-len(" could not be loaded")]
+        return f"بارگذاری {translate_text(page, language)} ممکن نشد"
+    if text.endswith("\nYou can retry without restarting TorProxy."):
+        detail = text[:-len("\nYou can retry without restarting TorProxy.")]
+        return translate_text(detail, language) + "\nبرای تلاش دوباره نیازی به راه‌اندازی مجدد TorProxy نیست."
 
     # Shortcut capture labels retain the actual key names while translating
     # their changing status and explanatory text.
@@ -1910,7 +1928,7 @@ def _display_text(obj: QObject, value: str, language: str) -> str:
     return value
 
 
-def set_localized_tooltip(obj: QWidget, source_text: Any) -> None:
+def set_localized_tooltip(obj: QObject, source_text: Any) -> None:
     """Set a changing tooltip from its source text and retain it for language switches."""
     source = str(source_text or "")
     source_name = "_torproxy_i18n_source_toolTip"
