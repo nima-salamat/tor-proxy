@@ -1,11 +1,13 @@
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractButton,
     QAbstractSpinBox,
     QLabel,
     QWidget,
     QButtonGroup,
     QVBoxLayout,
     QHBoxLayout,
+    QBoxLayout,
     QPushButton,
     QCheckBox,
     QComboBox,
@@ -19,7 +21,7 @@ from PySide6.QtWidgets import (
     QSpinBox
 )
 from PySide6.QtCore import Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QPalette, QTextCursor
 import qtawesome as qta
 
 import qdarkstyle
@@ -92,6 +94,7 @@ class SettingWindow(QWidget):
         main_layout.setSpacing(8)
 
         navigation = QHBoxLayout()
+        self._settings_navigation_layout = navigation
         navigation.setContentsMargins(0, 0, 0, 2)
         navigation.setSpacing(6)
         self.settings_nav_group = QButtonGroup(self)
@@ -180,6 +183,7 @@ class SettingWindow(QWidget):
         # controls are created when their own tab is selected.
         self._ensure_settings_page_initialized(0)
         self.apply_theme(CONFIG["mode"])
+        self.refresh_localized_geometry()
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -251,6 +255,9 @@ class SettingWindow(QWidget):
             self.set_bridges()
         if index != 0:
             self.apply_theme(CONFIG["mode"])
+        # Pages are created lazily; apply the currently selected language to
+        # their newly-created horizontal rows before they become interactive.
+        self.refresh_localized_geometry()
 
     def _set_settings_page(self, index):
         if not 0 <= index < self.page_setting.count():
@@ -272,6 +279,7 @@ class SettingWindow(QWidget):
         for page_index, button in enumerate(self.settings_nav_buttons):
             button.setChecked(page_index == index)
         self._sync_settings_nav_icons()
+        self.refresh_localized_geometry()
         if index == 3 and hasattr(self, "tor_services_panel"):
             refresh = getattr(self.tor_services_panel, "refresh_health", None)
             if callable(refresh):
@@ -286,6 +294,72 @@ class SettingWindow(QWidget):
 
     def show_excluded_hosts(self):
         self._set_settings_page(self.EXCLUDED_HOSTS_PAGE_INDEX)
+
+    def refresh_localized_geometry(self) -> None:
+        """Apply RTL only inside Settings while keeping protocol editors LTR."""
+        direction = (
+            Qt.LayoutDirection.RightToLeft
+            if str(CONFIG.get("language", "en")).lower() == "fa"
+            else Qt.LayoutDirection.LeftToRight
+        )
+        horizontal = (
+            QBoxLayout.Direction.RightToLeft
+            if direction == Qt.LayoutDirection.RightToLeft
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.setLayoutDirection(direction)
+        self.page_setting.setLayoutDirection(direction)
+
+        navigation = getattr(self, "_settings_navigation_layout", None)
+        if navigation is not None:
+            navigation.setDirection(horizontal)
+        # All Settings tabs are descendants of this widget. Their horizontal
+        # rows mirror with the language, including tabs that were built lazily.
+        for layout in self.findChildren(QHBoxLayout):
+            layout.setDirection(horizontal)
+
+        technical_editors = (QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox)
+        for widget in self.findChildren(QWidget):
+            # Floating QR/help dialogs are separate surfaces, not Settings content.
+            if widget.isWindow():
+                continue
+            if isinstance(widget, (technical_editors, QAbstractButton)):
+                # Keep hostnames, bridge records, credentials, numeric values and
+                # button icon/caption placement LTR even inside an RTL Settings page.
+                widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            else:
+                widget.setLayoutDirection(direction)
+
+        for label in self.findChildren(QLabel):
+            name = label.objectName()
+            if name in {"bridgeEndpoint", "bridgeRecordOptions"}:
+                label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                label.setAlignment(
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+                continue
+            alignment = label.alignment()
+            if alignment & Qt.AlignmentFlag.AlignHCenter:
+                continue
+            vertical = alignment & (
+                Qt.AlignmentFlag.AlignTop
+                | Qt.AlignmentFlag.AlignVCenter
+                | Qt.AlignmentFlag.AlignBottom
+            )
+            if not vertical:
+                vertical = Qt.AlignmentFlag.AlignVCenter
+            horizontal_alignment = (
+                Qt.AlignmentFlag.AlignRight
+                if direction == Qt.LayoutDirection.RightToLeft
+                else Qt.AlignmentFlag.AlignLeft
+            )
+            label.setAlignment(horizontal_alignment | vertical)
+
+        root_layout = self.layout()
+        if root_layout is not None:
+            root_layout.invalidate()
+            root_layout.activate()
+        self.updateGeometry()
 
     def _sync_settings_nav_icons(self, mode=None):
         """Keep every Settings navigation icon in sync with its label state."""
@@ -1021,6 +1095,68 @@ class SettingWindow(QWidget):
             f"Removed one bridge. {len(remaining)} bridge{'s' if len(remaining) != 1 else ''} remain."
         )
 
+    @staticmethod
+    def _map_bridge_cursor_position(old_text: str, new_text: str, position: int) -> int:
+        """Map a QTextCursor offset through harmless whitespace normalization."""
+        from difflib import SequenceMatcher
+
+        position = max(0, min(int(position), len(old_text)))
+        if position == len(old_text):
+            return len(new_text)
+        matcher = SequenceMatcher(None, old_text, new_text, autojunk=False)
+        for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+            if old_start <= position <= old_end:
+                if tag == "equal":
+                    return new_start + (position - old_start)
+                if tag == "insert":
+                    return new_end
+                if tag == "delete":
+                    return new_start
+                old_width = max(1, old_end - old_start)
+                new_width = new_end - new_start
+                relative = (position - old_start) / old_width
+                return new_start + round(relative * new_width)
+        return len(new_text)
+
+    @classmethod
+    def _replace_bridge_editor_text_preserving_state(
+        cls, editor: QTextEdit, old_text: str, new_text: str
+    ) -> None:
+        """Normalize the document without jumping the caret or resetting scroll."""
+        cursor = editor.textCursor()
+        old_position = cursor.position()
+        old_anchor = cursor.anchor()
+        vertical_bar = editor.verticalScrollBar()
+        horizontal_bar = editor.horizontalScrollBar()
+        old_vertical = vertical_bar.value()
+        old_horizontal = horizontal_bar.value()
+
+        new_position = cls._map_bridge_cursor_position(
+            old_text, new_text, old_position
+        )
+        new_anchor = cls._map_bridge_cursor_position(
+            old_text, new_text, old_anchor
+        )
+
+        replacement = QTextCursor(editor.document())
+        replacement.movePosition(QTextCursor.MoveOperation.Start)
+        replacement.movePosition(
+            QTextCursor.MoveOperation.End,
+            QTextCursor.MoveMode.KeepAnchor,
+        )
+        replacement.insertText(new_text)
+
+        document_end = max(0, editor.document().characterCount() - 1)
+        restored_cursor = QTextCursor(editor.document())
+        restored_cursor.setPosition(min(new_anchor, document_end))
+        restored_cursor.setPosition(
+            min(new_position, document_end),
+            QTextCursor.MoveMode.KeepAnchor,
+        )
+        editor.setTextCursor(restored_cursor)
+        vertical_bar.setValue(old_vertical)
+        horizontal_bar.setValue(old_horizontal)
+
     def _canonicalize_bridge_editor(self):
         text = self.inp_bridges.toPlainText()
         parsed = parse_bridge_text(text)
@@ -1030,7 +1166,9 @@ class SettingWindow(QWidget):
         if normalized != text:
             self._bridge_normalizing = True
             try:
-                self.inp_bridges.setPlainText(normalized)
+                self._replace_bridge_editor_text_preserving_state(
+                    self.inp_bridges, text, normalized
+                )
             finally:
                 self._bridge_normalizing = False
 

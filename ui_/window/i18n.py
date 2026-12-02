@@ -1,8 +1,8 @@
 """Lightweight runtime localization for TorProxy's Qt interface.
 
-The application keeps its existing left-to-right layout in every language.
-Only user-facing text is translated; protocol values, paths, ports, and logs
-remain unchanged.
+The application shell and feature pages keep their existing left-to-right layout.
+Only the Settings and Help pages follow Persian right-to-left reading direction.
+Protocol values, paths, ports, and logs remain left-to-right.
 """
 from __future__ import annotations
 
@@ -2262,7 +2262,7 @@ def set_localized_text(obj: QWidget, source_text: Any) -> None:
 
 
 class LanguageManager(QObject):
-    """Translate visible Qt text without changing widget geometry or layout flow."""
+    """Translate visible Qt text while allowing the Settings and Help pages to reflow."""
 
     def __init__(self, app: QApplication, language: str = "en") -> None:
         super().__init__(app)
@@ -2282,9 +2282,8 @@ class LanguageManager(QObject):
         app = self._app_ref()
         if app is None:
             return
-        # Persian is a text-only localization. Keep the application and all
-        # inherited widgets left-to-right so navigation and control placement
-        # remain identical to the English interface.
+        # Keep the application shell globally LTR. Settings and Help opt into
+        # page-local RTL through their own refresh_localized_geometry methods.
         app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         if self._language == "fa":
             font = QFont(self._original_font)

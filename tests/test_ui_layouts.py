@@ -5114,3 +5114,105 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "rcWork" in helper
     assert "native_edges = self._native_window_square_edges()" in helper
     assert "square_edges or self.isMaximized() or self.isFullScreen()" in dwm
+
+
+
+def test_bridge_editor_normalization_preserves_caret_selection_and_scroll(qt_app):
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtWidgets import QTextEdit
+    from ui_.window.setting_window import SettingWindow
+
+    editor = QTextEdit()
+    editor.resize(340, 110)
+    old_text = "\n".join(
+        f"obfs4 192.0.2.{index}:443 "
+        "0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0"
+        for index in range(1, 16)
+    )
+    new_text = "\n".join(line.rstrip() for line in old_text.splitlines())
+    editor.setPlainText(old_text)
+    editor.show()
+    qt_app.processEvents()
+
+    cursor = editor.textCursor()
+    cursor.setPosition(old_text.index("192.0.2.12") + 7)
+    cursor.setPosition(
+        cursor.position() + 4,
+        QTextCursor.MoveMode.KeepAnchor,
+    )
+    editor.setTextCursor(cursor)
+    editor.verticalScrollBar().setValue(
+        max(0, editor.verticalScrollBar().maximum() // 2)
+    )
+    old_position = cursor.position()
+    old_anchor = cursor.anchor()
+    old_scroll = editor.verticalScrollBar().value()
+
+    SettingWindow._replace_bridge_editor_text_preserving_state(
+        editor, old_text, new_text
+    )
+
+    restored = editor.textCursor()
+    assert editor.toPlainText() == new_text
+    assert restored.position() == SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_position
+    )
+    assert restored.anchor() == SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_anchor
+    )
+    assert editor.verticalScrollBar().value() == old_scroll
+    editor.close()
+    editor.deleteLater()
+    qt_app.processEvents()
+
+
+def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normalization():
+    from ui_.window.setting_window import SettingWindow
+
+    old_text = "bridge-one  \n   bridge-two   "
+    new_text = "bridge-one\nbridge-two"
+    assert SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, len(old_text)
+    ) == len(new_text)
+
+    old_position = old_text.index("bridge-two") + len("bridge")
+    new_position = new_text.index("bridge-two") + len("bridge")
+    assert SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_position
+    ) == new_position
+
+
+def test_settings_and_help_follow_language_without_changing_global_app_direction():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    help_page = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    app = (repository / "ui.py").read_text(encoding="utf-8")
+    i18n = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    assert "def refresh_localized_geometry(self) -> None:" in settings
+    assert 'CONFIG.get("language", "en")' in settings
+    assert "self.setLayoutDirection(direction)" in settings
+    assert "self.page_setting.setLayoutDirection(direction)" in settings
+    assert "for layout in self.findChildren(QHBoxLayout):" in settings
+    assert "QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox" in settings
+    assert "widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in settings
+    assert "def refresh_localized_geometry(self):" in help_page
+    assert "self.setLayoutDirection(direction)" in help_page
+    assert "app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in i18n
+    assert "for page in (settings, getattr(self, \"shortcutsWidget\", None)):" in app
+    assert "refresh_direction()" in app
+
+
+def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creation():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    lazy_page = source[
+        source.index("def _ensure_settings_page_initialized"):
+        source.index("def _set_settings_page")
+    ]
+    assert "self.refresh_localized_geometry()" in lazy_page
+    selected_page = source[
+        source.index("def _set_settings_page"):
+        source.index("def show_blocked_hosts")
+    ]
+    assert "self.refresh_localized_geometry()" in selected_page

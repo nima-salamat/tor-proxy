@@ -3230,6 +3230,16 @@ class Window(QMainWindow):
         if settings is not None and hasattr(settings, "_sync_language_controls"):
             settings._sync_language_controls()
 
+        # Keep the application shell and every other feature page LTR. Only
+        # Settings and Help follow the selected language's reading direction.
+        for page in (settings, getattr(self, "shortcutsWidget", None)):
+            refresh_direction = getattr(page, "refresh_localized_geometry", None)
+            if callable(refresh_direction):
+                try:
+                    refresh_direction()
+                except RuntimeError:
+                    logger.debug("Could not refresh a localized page direction.", exc_info=True)
+
     def _set_theme_preference(self, preference):
         """Apply and persist one of the three supported theme preferences."""
         if preference not in {"system", "light", "dark"}:
