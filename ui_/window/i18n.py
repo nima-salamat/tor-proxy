@@ -1325,6 +1325,28 @@ _FA = {
     "Could not load service activity:": "بارگذاری آمار سرویس ممکن نشد:",
     "version unavailable": "نسخه در دسترس نیست",
     "Http sessions": "نشست‌های HTTP",
+    "Checking Tor state…": "در حال بررسی وضعیت Tor…",
+    "Enable the local HTTP proxy in Settings → Ports before applying the system proxy.": "پیش از اعمال پراکسی سیستم، پراکسی HTTP محلی را از مسیر تنظیمات ← پورت‌ها فعال کنید.",
+    "System proxy unavailable · enable the local HTTP proxy in Settings → Ports.": "پراکسی سیستم در دسترس نیست · پراکسی HTTP محلی را از مسیر تنظیمات ← پورت‌ها فعال کنید.",
+    "Could not clear the system proxy; it may still be enabled.": "پاک‌کردن پراکسی سیستم ممکن نشد؛ ممکن است هنوز فعال باشد.",
+    "System proxy is cleared; direct mode is active.": "پراکسی سیستم پاک شده و حالت اتصال مستقیم فعال است.",
+    "Clear mode selected; system proxy cleanup is pending.": "حالت پاک‌سازی انتخاب شده است؛ پاک‌سازی پراکسی سیستم هنوز انجام نشده.",
+    "System proxy is currently set by TorProxy; no automatic changes will be made.": "در حال حاضر TorProxy پراکسی سیستم را تنظیم کرده است؛ تغییر خودکاری انجام نخواهد شد.",
+    "System proxy will not be changed by TorProxy.": "TorProxy پراکسی سیستم را تغییر نخواهد داد.",
+    "System proxy was not applied because the local HTTP proxy listener is disabled or unavailable.": "پراکسی سیستم اعمال نشد، زیرا شنوندهٔ پراکسی HTTP محلی غیرفعال است یا در دسترس نیست.",
+    "Tor disconnected while the system proxy was being applied; restoring prior settings.": "هنگام اعمال پراکسی سیستم، اتصال Tor قطع شد؛ تنظیمات قبلی در حال بازیابی هستند.",
+    "System tunnel is not installed · Install it from Updates → Tunnel": "تونل سیستم نصب نشده است · آن را از مسیر نسخه‌ها ← تونل نصب کنید.",
+    "System tunnel status is unavailable · Open its manager to inspect it": "وضعیت تونل سیستم در دسترس نیست · برای بررسی، بخش مدیریت آن را باز کنید.",
+    "System tunnel is not installed or unavailable · Open Updates → Tunnel": "تونل سیستم نصب نشده یا در دسترس نیست · بخش نسخه‌ها ← تونل را باز کنید.",
+    "Open the Tunnel page to inspect the current system state.": "برای بررسی وضعیت فعلی سیستم، صفحهٔ تونل را باز کنید.",
+    "Address copied to the clipboard": "نشانی در حافظهٔ موقت کپی شد",
+    "Port copied to the clipboard": "پورت در حافظهٔ موقت کپی شد",
+    "Endpoint copied to the clipboard": "نشانی اتصال در حافظهٔ موقت کپی شد",
+    "Exit-IP check ignored because Tor is not in the verified connected state.": "بررسی IP خروجی انجام نشد، زیرا اتصال Tor هنوز تأیید نشده است.",
+    "Unknown exit-IP verification failure.": "خطای نامشخص هنگام تأیید IP خروجی.",
+    "Local HTTP proxy port is invalid.": "پورت پراکسی HTTP محلی معتبر نیست.",
+    "Proxy traffic": "ترافیک پراکسی",
+    "System Proxy": "پراکسی سیستم",
 }
 
 # Uppercase button/status captions reuse the same Persian entries as title-case labels.
@@ -1576,6 +1598,22 @@ def _translate_dynamic(text: str, language: str) -> str:
     if text.startswith("Could not save "):
         return "ذخیرهٔ تنظیمات ممکن نبود: " + text[len("Could not save "):]
 
+    proxy_endpoint = re.fullmatch(r"System proxy (?:is )?(?:active )?at 127\.0\.0\.1:(\d+)\.?", text)
+    if proxy_endpoint:
+        return f"پراکسی سیستم روی 127.0.0.1:{proxy_endpoint.group(1)} فعال است."
+    proxy_enabled = re.fullmatch(r"System proxy enabled at 127\.0\.0\.1:(\d+)", text)
+    if proxy_enabled:
+        return f"پراکسی سیستم روی 127.0.0.1:{proxy_enabled.group(1)} فعال شد."
+    if text.startswith("System proxy setting"):
+        return "تنظیم پراکسی سیستم: " + text.split(":", 1)[-1].strip()
+    if text.startswith("System proxy: "):
+        return "پراکسی سیستم: " + translate_text(text[len("System proxy: "):], language)
+    if text.startswith("System proxy is set by TorProxy"):
+        return "پراکسی سیستم توسط TorProxy تنظیم شده است؛ تغییر خودکاری انجام نخواهد شد."
+    if text.startswith("Could not clear system proxy: "):
+        return "پاک‌کردن پراکسی سیستم ممکن نشد: " + text[len("Could not clear system proxy: "):]
+    if text.startswith("Could not set system proxy: "):
+        return "تنظیم پراکسی سیستم ممکن نشد: " + text[len("Could not set system proxy: "):]
     notification_count = re.fullmatch(r"(\d+) stored notifications?", text)
     if notification_count:
         count = notification_count.group(1)
