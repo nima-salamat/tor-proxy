@@ -285,6 +285,160 @@ class GlassIsland(QFrame):
 
 
 class TopMenuBar(QWidget):
+    """Use one full navigation row or one compact, two-row layout."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("topMenuBar")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(10, 5, 10, 5)
+        self._grid.setSpacing(6)
+        self._grid.setColumnStretch(0, 1)
+
+        self.navigation = QWidget(self)
+        self.navigation_layout = QHBoxLayout(self.navigation)
+        self.navigation_layout.setContentsMargins(0, 0, 0, 0)
+        self.navigation_layout.setSpacing(3)
+        self._grid.addWidget(
+            self.navigation, 0, 0, Qt.AlignmentFlag.AlignLeft
+        )
+
+        self._corner = None
+        self._compact_exit_button = None
+        self._compact_status_button = None
+        self._layout_compact = None
+        self._corner_compact = None
+        self._syncing_rows = False
+
+    def set_corner(self, corner):
+        self._corner = corner
+        self.navigation.installEventFilter(self)
+        corner.installEventFilter(self)
+        self._sync_rows()
+
+    def set_compact_exit_button(self, button):
+        self._compact_exit_button = button
+        self._sync_rows()
+
+    def set_compact_status_button(self, button):
+        self._compact_status_button = button
+        self._sync_rows()
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        if self._corner is not None:
+            margins = self._grid.contentsMargins()
+            # In compact mode the island is below navigation, so the minimum
+            # width is the wider item rather than their combined width.
+            hint.setWidth(
+                max(
+                    self.navigation.minimumSizeHint().width(),
+                    self._corner.minimumSizeHint().width(),
+                )
+                + margins.left()
+                + margins.right()
+            )
+        return hint
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_rows()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._sync_rows()
+        return super().eventFilter(watched, event)
+
+    def _expanded_corner_width(self) -> int:
+        """Measure the full Island width even while controls are compact."""
+        corner = self._corner
+        if corner is None or corner.layout() is None:
+            return 0
+
+        layout = corner.layout()
+        width = 8 + 8  # Expanded Island's left/right insets.
+        count = layout.count()
+        for index in range(count):
+            widget = layout.itemAt(index).widget()
+            if widget is None:
+                continue
+            if widget is self._compact_status_button:
+                width += widget.fullWidthHint()
+            elif widget is self._compact_exit_button:
+                width += widget.fullWidthHint()
+            else:
+                width += widget.sizeHint().width()
+        width += 7 * max(0, count - 1)
+        return width
+
+    def _sync_rows(self):
+        corner = self._corner
+        if corner is None or self._syncing_rows:
+            return
+
+        self._syncing_rows = True
+        try:
+            margins = self._grid.contentsMargins()
+            available_width = (
+                self.width() - margins.left() - margins.right()
+            )
+            required_width = (
+                self.navigation.sizeHint().width()
+                + self._expanded_corner_width()
+                + self._grid.horizontalSpacing()
+                + 24
+            )
+
+            # Exactly two modes: full controls inline, or compact controls
+            # with the complete Island on a second row. Never split the state.
+            compact = available_width < required_width
+            if self._compact_exit_button is not None:
+                self._compact_exit_button.setCompact(compact)
+            if self._compact_status_button is not None:
+                self._compact_status_button.setCompact(compact)
+            self._set_corner_compact(compact)
+
+            if compact != self._layout_compact:
+                self._layout_compact = compact
+                self._grid.removeWidget(corner)
+                alignment = (
+                    Qt.AlignmentFlag.AlignRight
+                    | Qt.AlignmentFlag.AlignVCenter
+                )
+                if compact:
+                    self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
+                else:
+                    self._grid.addWidget(corner, 0, 1, alignment)
+                self.updateGeometry()
+        finally:
+            self._syncing_rows = False
+
+    def _set_corner_compact(self, compact):
+        compact = bool(compact)
+        if compact == self._corner_compact:
+            return
+
+        self._corner_compact = compact
+        corner = self._corner
+        corner.setProperty("compact", compact)
+        layout = corner.layout()
+        if layout is not None:
+            if compact:
+                layout.setContentsMargins(6, 4, 6, 4)
+                layout.setSpacing(5)
+            else:
+                layout.setContentsMargins(8, 5, 8, 5)
+                layout.setSpacing(7)
+
+        corner.style().unpolish(corner)
+        corner.style().polish(corner)
+        corner.updateGeometry()
+        corner.update()
+
+
 class TopStatusButton(QPushButton):
     """Reserve room for localized lifecycle captions without forcing the window wider."""
 
