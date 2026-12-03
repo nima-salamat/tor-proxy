@@ -133,7 +133,6 @@ class SettingWindow(QWidget):
             self.settings_nav_group.addButton(button, index)
             self.settings_nav_buttons.append(button)
         main_layout.addWidget(self._settings_navigation)
-        main_layout.addWidget(self._settings_navigation)
 
         self.page_setting = QStackedWidget(self)
         self.page_setting.setObjectName("settingsPages")
