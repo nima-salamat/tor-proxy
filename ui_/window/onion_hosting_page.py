@@ -954,6 +954,7 @@ class OnionHostingPage(QWidget):
         field, accent, hover = p.field, p.accent, p.hover
         self._theme_accent = accent
         self.settings_button.setIcon(qta.icon("fa6s.sliders", color=text))
+        self.runtime_logs_button.setIcon(qta.icon("fa6s.file-lines", color=accent))
         self.setStyleSheet(f"""
             QWidget {{ color: {text}; background: transparent; }}
             QFrame#onionPageHero {{ background: transparent; border: none; }}

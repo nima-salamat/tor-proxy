@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
-from ui_.window.design import desktop_palette, host_rule_styles
+from ui_.window.design import desktop_palette, host_rule_menu_styles, host_rule_styles
 from ui_.window.dialogs import QMessageBox
 from proxy import load_exclude, remove_exclude, add_to_exclude_hosts, get_exclude
 
@@ -167,8 +167,10 @@ class ExcludeHostsWindow(QWidget):
         item = self.hosts_list.itemAt(pos)
         if item is None:
             return
+        p = desktop_palette(CONFIG["mode"])
         menu = QMenu(self)
-        remove_action = menu.addAction(qta.icon("fa6s.trash", color="#d95d67"), "Remove rule")
+        menu.setStyleSheet(host_rule_menu_styles(p))
+        remove_action = menu.addAction(qta.icon("fa6s.trash", color=p.danger), "Remove rule")
         chosen = menu.exec(self.hosts_list.mapToGlobal(pos))
         if chosen == remove_action:
             self._confirm_remove(item.text())

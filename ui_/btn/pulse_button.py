@@ -3,14 +3,16 @@ from math import cos, pi, sin
 from config import CONFIG
 from ui_.window.button_focus import has_keyboard_focus
 from ui_.window.design import VISUAL_THEMES, desktop_palette, visual_theme_key
-from ui_.window.i18n import set_localized_text, set_localized_tooltip
+from ui_.window.i18n import (
+    get_language_manager, set_localized_text, set_localized_tooltip, translate_text,
+)
 from ui_.window.theme import system_animations_enabled
 from PySide6.QtWidgets import QPushButton, QWidget, QSizePolicy
 from PySide6.QtCore import (
     Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
-from PySide6.QtGui import QPainter, QColor, QPen
+from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
 
 
 class PulseButtonHost(QWidget):
@@ -46,6 +48,8 @@ class PulseButtonHost(QWidget):
         self._sync_button_geometry()
 
     def _sync_button_geometry(self):
+        if not self.isVisible():
+            return
         available = self.contentsRect()
         diameter = self.diameter_for_size(available.width(), available.height())
         if diameter is None:
@@ -61,7 +65,7 @@ class PulseButtonHost(QWidget):
 
 
 class PulseButton(QPushButton):
-    """Circular, animated Connect button synchronized with Tor's actual lifecycle."""
+    """Themed circular Connect button synchronized with Tor's lifecycle."""
 
     _STATE_TIMING = {
         "disconnected": (1800, 2600),
@@ -71,6 +75,32 @@ class PulseButton(QPushButton):
         "stopping": (980, 1550),
     }
     _MOTION_TEMPO = {"ripple": 1.0, "orbit": 1.25, "sparks": 0.85, "breathe": 1.65}
+    _THEME_STATE_COLORS = {
+        "violet": {
+            "connecting": ("#8655b4", "#9b69ca", "#d8b7ff"),
+            "connected": ("#24694f", "#2d7b5d", "#83dfb3"),
+            "disconnect": ("#8d354e", "#a4445d", "#ff9aaa"),
+            "stopping": ("#76501f", "#91652b", "#f0c077"),
+        },
+        "lagoon": {
+            "connecting": ("#08766f", "#0b8b82", "#91eee0"),
+            "connected": ("#276b55", "#328267", "#8ce2b9"),
+            "disconnect": ("#854151", "#9d5262", "#ffabb5"),
+            "stopping": ("#6b5b2c", "#82703a", "#e4ce83"),
+        },
+        "ember": {
+            "connecting": ("#a94e25", "#c45b29", "#ffc28f"),
+            "connected": ("#4e6b38", "#618448", "#bbdf91"),
+            "disconnect": ("#963b32", "#b0483d", "#ffaaa0"),
+            "stopping": ("#a15e1e", "#bd7025", "#ffd08d"),
+        },
+        "glacier": {
+            "connecting": ("#2868a8", "#347dc1", "#b9dcff"),
+            "connected": ("#286b61", "#348278", "#9ce4d0"),
+            "disconnect": ("#873f59", "#9f506a", "#ffadbf"),
+            "stopping": ("#655b42", "#7d704f", "#dfcd9a"),
+        },
+    }
 
     def __init__(self, text="CONNECT"):
         super().__init__(text)
@@ -100,6 +130,10 @@ class PulseButton(QPushButton):
         self._connected_feedback_timer = QTimer(self)
         self._connected_feedback_timer.setSingleShot(True)
         self._connected_feedback_timer.timeout.connect(self._finish_connected_feedback)
+        self._connecting_dots = 0
+        self._connecting_dots_timer = QTimer(self)
+        self._connecting_dots_timer.setInterval(700)
+        self._connecting_dots_timer.timeout.connect(self._advance_connecting_dots)
         self._live_resize_active = False
         self.set_appearance(CONFIG.get("mode", "dark"))
 
@@ -112,6 +146,10 @@ class PulseButton(QPushButton):
         self._motion = VISUAL_THEMES[theme].motion
         self._palette = desktop_palette(mode, theme)
         self._animations_enabled = system_animations_enabled()
+        if self._state == "connecting":
+            self._connecting_dots_timer.start()
+        else:
+            self._connecting_dots_timer.stop()
         self._apply_motion_timing()
         self._sync_animations()
         self.update()
@@ -159,7 +197,7 @@ class PulseButton(QPushButton):
         self._diameter = diameter
         # Only update the layout constraint when the computed target changes.
         self.setFixedSize(diameter, diameter)
-        # PulseButtonHost positions this child directly; it is not a layout item.
+        # PulseButtonHost positions this circular child directly; it is not a layout item.
         # Avoid a parent layout negotiation every time the circle changes size.
         self.update()
 
@@ -181,6 +219,7 @@ class PulseButton(QPushButton):
 
     def _set_state(self, state, text):
         self._connected_feedback_timer.stop()
+        self._connecting_dots_timer.stop()
         self._state = state
         self.connected = state in {"connected", "disconnect", "stopping"}
         self._apply_motion_timing()
@@ -188,8 +227,23 @@ class PulseButton(QPushButton):
         self.update()
 
     def set_connecting(self):
-        self._set_state("connecting", "CONNECTING…")
+        self._connecting_dots = 0
+        self._set_state("connecting", "CONNECTING")
+        self._render_connecting_label()
+        self._connecting_dots_timer.start()
         set_localized_tooltip(self, "Starting Tor and waiting for bootstrap to complete.")
+
+    def _advance_connecting_dots(self):
+        if self._state != "connecting":
+            self._connecting_dots_timer.stop()
+            return
+        self._connecting_dots = (self._connecting_dots + 1) % 4
+        self.update()
+
+    def _render_connecting_label(self):
+        # Keep the accessible button label stable. The changing dots are
+        # painted separately in a reserved slot beside the fixed caption.
+        set_localized_text(self, "CONNECTING")
 
     def set_connected(self, connected):
         """Show a brief success acknowledgement, then leave a red Disconnect button."""
@@ -236,32 +290,39 @@ class PulseButton(QPushButton):
             painter.drawEllipse(center, radius * scale, radius * scale)
 
         if self._motion == "orbit":
-            # A comet sweeps around a fixed track, leaving a fading trail.
-            ring(115, 70)
-            radius = 115 * scale
-            track = QRectF(center.x() - radius, center.y() - radius, 2 * radius, 2 * radius)
-            head = -phase * 360
+            # Keep the orbit just outside the shared circular button silhouette.
+            track_rect = QRectF(center.x() - 102 * scale, center.y() - 102 * scale,
+                                204 * scale, 204 * scale)
+            track = QPainterPath()
+            track.addEllipse(track_rect)
             ink = QColor(color)
-            for index in range(8):
-                ink.setAlpha(round((200 - index * 22) * intensity))
-                painter.setPen(QPen(ink, max(1.0, (3.4 - index * 0.25) * scale)))
-                painter.drawArc(track, round((head + index * 13) * 16), 13 * 16)
+            ink.setAlpha(round(55 * intensity))
+            painter.setPen(QPen(ink, max(1.0, 1.2 * scale)))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(track)
+            ink = QColor(color)
+            for index in range(6):
+                point = track.pointAtPercent((phase - index * 0.018) % 1.0)
+                ink.setAlpha(round((215 - index * 29) * intensity))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(ink)
+                size = max(1.5, (3.6 - index * 0.35) * scale)
+                painter.drawEllipse(point, size, size)
             painter.setPen(Qt.PenStyle.NoPen)
             ink.setAlpha(round(245 * intensity))
             painter.setBrush(ink)
-            angle = phase * 2 * pi
-            position = center + QPointF(radius * cos(angle), radius * sin(angle))
-            painter.drawEllipse(position, 4 * scale, 4 * scale)
+            painter.drawEllipse(track.pointAtPercent(phase), 4 * scale, 4 * scale)
         elif self._motion == "sparks":
-            # Three staggered bursts travel outward and taper into sparks.
-            for index in range(12):
-                progress = (phase + (index % 3) / 3) % 1.0
-                angle = index * pi / 6
-                length = 2 + 7 * (1 - progress)
+            # Sixteen simultaneous rays keep a complete sunburst visible at every phase.
+            ring(101, 28)
+            for index in range(16):
+                progress = phase
+                angle = index * (2 * pi / 16)
+                length = 3 + 4 * (1 - progress)
                 ray = QPointF(cos(angle) * scale, sin(angle) * scale)
-                radius = 102 + 19 * progress
+                radius = 102 + 12 * progress
                 ink = QColor(color)
-                ink.setAlpha(round(235 * intensity * sin(pi * progress)))
+                ink.setAlpha(round((155 + 75 * sin(pi * progress)) * intensity))
                 width = max(1.0, (3.3 - 2 * progress) * scale)
                 painter.setPen(QPen(ink, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 painter.drawLine(center + ray * radius, center + ray * (radius + length))
@@ -275,9 +336,9 @@ class PulseButton(QPushButton):
         else:
             # Two outward waves ease out and fade, with a steady inner edge.
             halo = (self._halo_radius - 108) / 19 if self._animations_enabled else 0.54
-            ring(101, 45)
-            ring(103 + 21 * (1 - (1 - phase) ** 2), 175 * sin(pi * phase), max(1.0, 2 * scale))
-            ring(105 + 22 * (1 - (1 - halo) ** 2), 115 * sin(pi * halo))
+            ring(100, 34)
+            ring(101 + 16 * (1 - (1 - phase) ** 2), 175 * sin(pi * phase), max(1.0, 2 * scale))
+            ring(104 + 17 * (1 - (1 - halo) ** 2), 115 * sin(pi * halo))
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -285,12 +346,13 @@ class PulseButton(QPushButton):
         center = QRectF(self.rect()).center()
         p = self._palette
         # Ready, stopping and disconnect retain semantic colors in each theme.
+        theme_colors = self._THEME_STATE_COLORS.get(visual_theme_key(), self._THEME_STATE_COLORS["violet"])
         colors = {
             "disconnected": (p.primary, p.primary_hover, p.accent),
-            "connecting": (p.primary, p.primary_hover, p.accent),
-            "connected": ("#17694d", "#147453", p.success),
-            "disconnect": ("#9b2e48", "#b03955", p.danger),
-            "stopping": ("#805018", "#8d5a1d", p.warning),
+            "connecting": theme_colors["connecting"],
+            "connected": theme_colors["connected"],
+            "disconnect": theme_colors["disconnect"],
+            "stopping": theme_colors["stopping"],
         }
         base, hover, decoration = colors[self._state]
         fill = QColor(hover if self.hovered else base)
@@ -307,13 +369,18 @@ class PulseButton(QPushButton):
             )
 
         main_radius = int(96 * scale)
+        shape_rect = QRectF(
+            center.x() - main_radius, center.y() - main_radius,
+            main_radius * 2, main_radius * 2,
+        )
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
-        painter.drawEllipse(center, main_radius, main_radius)
+        painter.drawEllipse(shape_rect)
         if has_keyboard_focus(self):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(p.accent), 2))
-            painter.drawEllipse(center, main_radius + 2.5, main_radius + 2.5)
+            focus_rect = shape_rect.adjusted(-2.5, -2.5, 2.5, 2.5)
+            painter.drawEllipse(focus_rect)
 
         painter.setPen(QColor("#ffffff" if self.isEnabled() else p.disabled))
         font = painter.font()
@@ -321,7 +388,41 @@ class PulseButton(QPushButton):
         base_font_size = 13 if self._state in {"connecting", "stopping"} else 14
         font.setPointSize(max(10, int(round(base_font_size * min(1.0, scale * 1.25)))))
         painter.setFont(font)
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+        if self._state == "connecting":
+            manager = get_language_manager()
+            language = manager.language if manager is not None else "en"
+            caption = translate_text("CONNECTING", language)
+            metrics = painter.fontMetrics()
+            caption_width = metrics.horizontalAdvance(caption)
+            dots_width = metrics.horizontalAdvance("...")
+            gap = max(2, round(2 * scale))
+            total_width = caption_width + dots_width + gap
+            left = (self.width() - total_width) / 2
+            dots = "." * self._connecting_dots
+            if language == "fa":
+                painter.drawText(
+                    QRectF(left, 0, dots_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    dots,
+                )
+                painter.drawText(
+                    QRectF(left + dots_width + gap, 0, caption_width, self.height()),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    "\u2067" + caption + "\u2069",
+                )
+            else:
+                painter.drawText(
+                    QRectF(left, 0, caption_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    caption,
+                )
+                painter.drawText(
+                    QRectF(left + caption_width + gap, 0, dots_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    dots,
+                )
+        else:
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
         painter.end()
 
     def getPulseRadius(self):

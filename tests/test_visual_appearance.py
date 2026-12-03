@@ -25,6 +25,23 @@ def test_visual_theme_preference_round_trips_independently_of_light_dark_mode(tm
         Config._validate({**DEFAULT_DATA, "visual_theme": "unknown"})
 
 
+def test_application_stylesheet_cache_is_keyed_by_visual_theme(monkeypatch):
+    import ui
+
+    current_theme = ["violet"]
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: current_theme[0])
+    monkeypatch.setattr(ui, "desktop_stylesheet", lambda mode: f"{mode}:{current_theme[0]}")
+    ui._THEME_STYLESHEET_CACHE.clear()
+
+    violet = ui._theme_stylesheet("dark")
+    current_theme[0] = "ember"
+    ember = ui._theme_stylesheet("dark")
+
+    assert violet == "dark:violet"
+    assert ember == "dark:ember"
+    assert violet != ember
+
+
 @pytest.fixture(scope="module")
 def qt_app():
     pytest.importorskip("PySide6.QtWidgets")

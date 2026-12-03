@@ -122,6 +122,22 @@ def host_rule_styles(p: DesktopPalette) -> str:
     """
 
 
+def host_rule_menu_styles(p: DesktopPalette) -> str:
+    """Use explicit palette colors for the blocked/excluded-host popup menus."""
+    return f"""
+        QMenu {{
+            background: {p.surface}; color: {p.text};
+            border: 1px solid {p.border}; padding: 5px;
+        }}
+        QMenu::item {{
+            color: {p.text}; padding: 7px 22px 7px 10px; border-radius: 5px;
+        }}
+        QMenu::item:selected {{ background: {p.selected}; color: {p.text}; }}
+        QMenu::item:disabled {{ color: {p.disabled}; }}
+        QMenu::separator {{ background: {p.border}; height: 1px; margin: 4px 8px; }}
+    """
+
+
 def desktop_stylesheet(mode: str, visual_theme: str | None = None) -> str:
     return _cached_stylesheet(mode, visual_theme or visual_theme_key())
 

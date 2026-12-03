@@ -876,7 +876,7 @@ class ProxyWindow(QWidget):
 
         return True
 
-    def _update_home_responsive_layout(self) -> None:
+    def _update_home_responsive_layout(self, *, refresh_status: bool = True) -> None:
         """Fit all Home controls into the visible page without a scroll bar."""
         required = (
             "_home_service_controls_layout",
@@ -914,7 +914,8 @@ class ProxyWindow(QWidget):
             stacked_proxy_mode, stacked_endpoint_values,
         )
         if mode == self._home_responsive_mode:
-            self._refresh_home_status_geometry()
+            if refresh_status:
+                self._refresh_home_status_geometry()
             return
         self._home_responsive_mode = mode
 
@@ -1158,9 +1159,14 @@ class ProxyWindow(QWidget):
         button = getattr(self, "connect_btn", None)
         if button is not None:
             button.set_live_resize_active(active)
+        if not active:
+            self._update_home_responsive_layout(refresh_status=False)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        # Reflow only when a responsive breakpoint changes; the button can then
+        # follow the host's current geometry immediately without a delayed jump.
+        self._update_home_responsive_layout(refresh_status=False)
         # Windows sends many intermediate sizes while dragging. The native
         # WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE pair owns the complete interaction;
         # other platforms use this longer debounce as a safe fallback.

@@ -209,10 +209,11 @@ def _native_main_window_style(style):
 
 def _theme_stylesheet(mode):
     """Build each QDarkStyle stylesheet once, outside the first theme interaction."""
-    cached = _THEME_STYLESHEET_CACHE.get(mode)
+    cache_key = (mode, visual_theme_key())
+    cached = _THEME_STYLESHEET_CACHE.get(cache_key)
     if cached is None:
         cached = desktop_stylesheet(mode)
-        _THEME_STYLESHEET_CACHE[mode] = cached
+        _THEME_STYLESHEET_CACHE[cache_key] = cached
     return cached
 
 
@@ -235,6 +236,9 @@ class TopMenuBar(QWidget):
         self._grid.addWidget(self.navigation, 0, 0, Qt.AlignmentFlag.AlignLeft)
         self._corner = None
         self._wrapped = None
+        self._compact_exit_button = None
+        self._corner_compact = None
+        self._syncing_rows = False
 
     def set_corner(self, corner):
         self._corner = corner
@@ -242,6 +246,11 @@ class TopMenuBar(QWidget):
         # if the window width itself stays the same.
         self.navigation.installEventFilter(self)
         corner.installEventFilter(self)
+        self._sync_rows()
+
+    def set_compact_exit_button(self, button):
+        """Hide the Exit caption when the navigation row runs short of space."""
+        self._compact_exit_button = button
         self._sync_rows()
 
     def minimumSizeHint(self):
@@ -264,23 +273,69 @@ class TopMenuBar(QWidget):
 
     def _sync_rows(self):
         corner = self._corner
-        if corner is None:
+        if corner is None or self._syncing_rows:
             return
-        required = (self.navigation.sizeHint().width()
-                    + corner.minimumSizeHint().width()
-                    + self._grid.horizontalSpacing())
-        margins = self._grid.contentsMargins()
-        wrapped = self.width() - margins.left() - margins.right() < required
-        if wrapped == self._wrapped:
+        self._syncing_rows = True
+        try:
+            margins = self._grid.contentsMargins()
+            available_width = self.width() - margins.left() - margins.right()
+            corner_layout = corner.layout()
+            corner_margins = corner_layout.contentsMargins() if corner_layout else None
+            corner_padding = (
+                corner_margins.left() + corner_margins.right()
+                if corner_margins else 0
+            )
+            content_width = max(0, corner.minimumSizeHint().width() - corner_padding)
+            if self._compact_exit_button is not None and self._compact_exit_button._compact:
+                content_width += max(
+                    0,
+                    self._compact_exit_button.fullWidthHint()
+                    - self._compact_exit_button.sizeHint().width(),
+                )
+            # The normal layout gets a curved card and breathing room. Remove
+            # that space before the navigation has to wrap on narrow windows.
+            preferred_corner_width = content_width + 14
+            required = (self.navigation.sizeHint().width()
+                        + preferred_corner_width
+                        + self._grid.horizontalSpacing())
+            compact = available_width < required
+            if self._compact_exit_button is not None:
+                self._compact_exit_button.setCompact(compact)
+            self._set_corner_compact(compact)
+            required = (self.navigation.sizeHint().width()
+                        + corner.minimumSizeHint().width()
+                        + self._grid.horizontalSpacing())
+            wrapped = available_width < required
+            if wrapped != self._wrapped:
+                self._wrapped = wrapped
+                self._grid.removeWidget(corner)
+                alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                if wrapped:
+                    self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
+                else:
+                    self._grid.addWidget(corner, 0, 1, alignment)
+                self.updateGeometry()
+        finally:
+            self._syncing_rows = False
+
+    def _set_corner_compact(self, compact):
+        compact = bool(compact)
+        if compact == self._corner_compact:
             return
-        self._wrapped = wrapped
-        self._grid.removeWidget(corner)
-        alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        if wrapped:
-            self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
-        else:
-            self._grid.addWidget(corner, 0, 1, alignment)
-        self.updateGeometry()
+        self._corner_compact = compact
+        corner = self._corner
+        corner.setProperty("compact", compact)
+        layout = corner.layout()
+        if layout is not None:
+            if compact:
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.setSpacing(4)
+            else:
+                layout.setContentsMargins(6, 3, 6, 3)
+                layout.setSpacing(6)
+        corner.style().unpolish(corner)
+        corner.style().polish(corner)
+        corner.update()
 
 
 class TopStatusButton(QPushButton):
@@ -416,6 +471,8 @@ class HoverIconButton(QPushButton):
 
     def __init__(self, text, icon_name, icon_color, parent=None):
         super().__init__(text, parent)
+        self._full_text = str(text)
+        self._compact = False
         self._icon_name = icon_name
         self._normal_icon_color = str(icon_color)
         self._hover_icon_color = "#ffffff"
@@ -429,6 +486,19 @@ class HoverIconButton(QPushButton):
     def setNormalIconColor(self, color):
         self._normal_icon_color = str(color)
         self._sync_icon()
+
+    def setCompact(self, compact):
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        set_localized_text(self, "" if compact else self._full_text)
+        self.setAccessibleName("Exit TorProxy")
+
+    def fullWidthHint(self):
+        """Estimate the captioned width even while the button is icon-only."""
+        caption = translate_text(self._full_text)
+        return self.fontMetrics().horizontalAdvance(caption) + self.iconSize().width() + 28
 
     def _set_hovered(self, hovered):
         hovered = bool(hovered)
@@ -2626,6 +2696,7 @@ class Window(QMainWindow):
         self.exit_nav_button.setObjectName("topNavExitButton")
         self.exit_nav_button.setIconSize(QSize(17, 17))
         self.exit_nav_button.setToolTip("Exit TorProxy (Ctrl+Q)")
+        self.exit_nav_button.setAccessibleName("Exit TorProxy")
         self.exit_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.exit_nav_button.clicked.connect(self.ask_close)
 
@@ -2700,6 +2771,7 @@ class Window(QMainWindow):
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
         corner_layout.addWidget(self.exit_nav_button)
+        menu_bar.set_compact_exit_button(self.exit_nav_button)
         menu_bar.set_corner(corner)
 
     def _show_notifications(self):
@@ -2826,7 +2898,16 @@ class Window(QMainWindow):
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
         self.setStyleSheet(f"""
-            QWidget#topMenuBar, QWidget#menuBarCorner {{ background-color: {menu_surface}; }}
+            QWidget#topMenuBar {{ background-color: {menu_surface}; }}
+            QWidget#menuBarCorner {{
+                background: transparent; border: 1px solid transparent; border-radius: 12px;
+            }}
+            QWidget#menuBarCorner[compact="false"] {{
+                background: {p.surface}; border-color: {border};
+            }}
+            QWidget#menuBarCorner[compact="true"] {{
+                background: transparent; border-color: transparent;
+            }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
                 min-height: 32px; padding: 0 7px; margin: 0; border: 1px solid transparent;

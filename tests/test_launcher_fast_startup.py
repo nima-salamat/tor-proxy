@@ -91,9 +91,10 @@ def test_startup_stylesheet_is_reused_by_window_theme_setup():
     main_source = (repository / "main.py").read_text(encoding="utf-8")
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "from ui import Window, _THEME_STYLESHEET_CACHE" in main_source
-    assert "_THEME_STYLESHEET_CACHE[CONFIG[\"mode\"]] = stylesheet" in main_source
-    assert "cached = _THEME_STYLESHEET_CACHE.get(mode)" in ui_source
+    assert "from ui import Window, _theme_stylesheet" in main_source
+    assert "app.setStyleSheet(_theme_stylesheet(CONFIG[\"mode\"]))" in main_source
+    assert "cache_key = (mode, visual_theme_key())" in ui_source
+    assert "cached = _THEME_STYLESHEET_CACHE.get(cache_key)" in ui_source
 
 
 
