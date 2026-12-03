@@ -311,6 +311,7 @@ class TopMenuBar(QWidget):
         self._compact_exit_button = None
         self._compact_status_button = None
         self._layout_compact = None
+        self._corner_compact = None
         self._syncing_rows = False
         self._expanded_navigation_width = 0
 
@@ -464,6 +465,7 @@ class TopMenuBar(QWidget):
             # layout. Narrow windows compact navigation labels first, then
             # both status controls; nothing is ever moved below the menu.
             compact = available_width < required_width
+            layout_changed = compact != self._layout_compact
             self._set_navigation_compact(compact)
             if self._compact_exit_button is not None:
                 self._compact_exit_button.setCompact(compact)
@@ -471,11 +473,16 @@ class TopMenuBar(QWidget):
                 self._compact_status_button.setCompact(compact)
             self._set_corner_compact(compact)
             self._layout_compact = compact
+            if layout_changed:
+                self.updateGeometry()
         finally:
             self._syncing_rows = False
 
     def _set_corner_compact(self, compact):
         compact = bool(compact)
+        if compact == self._corner_compact:
+            return
+        self._corner_compact = compact
         corner = self._corner
         corner.setProperty("compact", compact)
         layout = corner.layout()
