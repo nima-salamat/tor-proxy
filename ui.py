@@ -37,6 +37,7 @@ from PySide6.QtGui import (
     QKeySequence,
     QPainter,
     QPainterPath,
+    QLinearGradient,
     QPen,
     QMouseEvent,
 )
@@ -218,147 +219,72 @@ def _theme_stylesheet(mode):
     return cached
 
 
-class TopMenuBar(QWidget):
-    """Use one full navigation row or one compact, two-row layout."""
+class GlassIsland(QFrame):
+    """Antialiased, genuinely capsule-shaped glass surface for top-bar controls."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setObjectName("topMenuBar")
-        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(10, 5, 10, 5)
-        self._grid.setSpacing(6)
-        self._grid.setColumnStretch(0, 1)
-        self.navigation = QWidget(self)
-        self.navigation_layout = QHBoxLayout(self.navigation)
-        self.navigation_layout.setContentsMargins(0, 0, 0, 0)
-        self.navigation_layout.setSpacing(3)
-        self._grid.addWidget(self.navigation, 0, 0, Qt.AlignmentFlag.AlignLeft)
-        self._corner = None
-        self._compact_exit_button = None
-        self._compact_status_button = None
-        self._layout_compact = None
-        self._corner_compact = None
-        self._syncing_rows = False
+        self.setObjectName("menuBarCorner")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAutoFillBackground(False)
+        self._dark = False
 
-    def set_corner(self, corner):
-        self._corner = corner
-        self.navigation.installEventFilter(self)
-        corner.installEventFilter(self)
-        self._sync_rows()
+    def set_dark(self, dark: bool) -> None:
+        dark = bool(dark)
+        if dark != self._dark:
+            self._dark = dark
+            self.update()
 
-    def set_compact_exit_button(self, button):
-        self._compact_exit_button = button
-        self._sync_rows()
-
-    def set_compact_status_button(self, button):
-        self._compact_status_button = button
-        self._sync_rows()
-
-    def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        if self._corner is not None:
-            margins = self._grid.contentsMargins()
-            # The compact arrangement places the island below navigation, so
-            # the minimum width is the wider of the two, not their sum.
-            hint.setWidth(
-                max(
-                    self.navigation.minimumSizeHint().width(),
-                    self._corner.minimumSizeHint().width(),
-                )
-                + margins.left()
-                + margins.right()
-            )
-        return hint
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._sync_rows()
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.LayoutRequest:
-            self._sync_rows()
-        return super().eventFilter(watched, event)
-
-    def _expanded_corner_width(self) -> int:
-        """Measure the full pill even when its controls are currently compact."""
-        corner = self._corner
-        if corner is None or corner.layout() is None:
-            return 0
-        layout = corner.layout()
-        width = 8 + 8  # Expanded Island's left/right insets.
-        count = layout.count()
-        for index in range(count):
-            widget = layout.itemAt(index).widget()
-            if widget is None:
-                continue
-            if widget is self._compact_status_button:
-                width += widget.fullWidthHint()
-            elif widget is self._compact_exit_button:
-                width += widget.fullWidthHint()
-            else:
-                width += widget.sizeHint().width()
-        width += 7 * max(0, count - 1)
-        return width
-
-    def _sync_rows(self):
-        corner = self._corner
-        if corner is None or self._syncing_rows:
+    def paintEvent(self, event) -> None:
+        del event
+        rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        if rect.width() <= 0 or rect.height() <= 0:
             return
-        self._syncing_rows = True
-        try:
-            margins = self._grid.contentsMargins()
-            available_width = self.width() - margins.left() - margins.right()
-            required = (
-                self.navigation.sizeHint().width()
-                + self._expanded_corner_width()
-                + self._grid.horizontalSpacing()
-                + 24
-            )
-            # There is deliberately no intermediate "compact but still inline"
-            # mode. Crossing this threshold changes both buttons together and
-            # moves the entire Island to the second row in one transition.
-            compact = available_width < required
-            if self._compact_exit_button is not None:
-                self._compact_exit_button.setCompact(compact)
-            if self._compact_status_button is not None:
-                self._compact_status_button.setCompact(compact)
-            self._set_corner_compact(compact)
 
-            if compact != self._layout_compact:
-                self._layout_compact = compact
-                self._grid.removeWidget(corner)
-                alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                if compact:
-                    self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
-                else:
-                    self._grid.addWidget(corner, 0, 1, alignment)
-                self.updateGeometry()
-        finally:
-            self._syncing_rows = False
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-    def _set_corner_compact(self, compact):
-        compact = bool(compact)
-        if compact == self._corner_compact:
-            return
-        self._corner_compact = compact
-        corner = self._corner
-        corner.setProperty("compact", compact)
-        layout = corner.layout()
-        if layout is not None:
-            if compact:
-                layout.setContentsMargins(6, 4, 6, 4)
-                layout.setSpacing(5)
-            else:
-                layout.setContentsMargins(8, 5, 8, 5)
-                layout.setSpacing(7)
-        corner.style().unpolish(corner)
-        corner.style().polish(corner)
-        corner.updateGeometry()
-        corner.update()
+        if self._dark:
+            top = QColor(49, 59, 74, 246)
+            bottom = QColor(24, 31, 42, 242)
+            outline = QColor(176, 191, 210, 78)
+            highlight = QColor(255, 255, 255, 34)
+        else:
+            top = QColor(255, 255, 255, 246)
+            bottom = QColor(232, 237, 244, 240)
+            outline = QColor(91, 107, 126, 67)
+            highlight = QColor(255, 255, 255, 185)
+
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        gradient.setColorAt(0.0, top)
+        gradient.setColorAt(1.0, bottom)
+
+        radius = rect.height() / 2.0
+        capsule = QPainterPath()
+        capsule.addRoundedRect(rect, radius, radius)
+        painter.fillPath(capsule, gradient)
+
+        outline_pen = QPen(outline)
+        outline_pen.setWidthF(1.0)
+        painter.setPen(outline_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(capsule)
+
+        # A subtle top-edge reflection supplies a glass-like highlight.
+        highlight_pen = QPen(highlight)
+        highlight_pen.setWidthF(0.8)
+        highlight_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(highlight_pen)
+        painter.drawLine(
+            QPointF(rect.left() + radius * 0.72, rect.top() + 1.2),
+            QPointF(rect.right() - radius * 0.72, rect.top() + 1.2),
+        )
+        painter.end()
 
 
+class TopMenuBar(QWidget):
 class TopStatusButton(QPushButton):
     """Reserve room for localized lifecycle captions without forcing the window wider."""
 
@@ -2824,8 +2750,9 @@ class Window(QMainWindow):
         self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.toggle_btn.clicked.connect(self._toggle_theme)
 
-        corner = QWidget(menu_bar)
-        corner.setObjectName("menuBarCorner")
+        corner = GlassIsland(menu_bar)
+        corner.set_dark(CONFIG.get("mode") == "dark")
+        self.menu_corner_widget = corner
         corner_layout = QHBoxLayout(corner)
         corner_layout.setContentsMargins(8, 5, 8, 5)
         corner_layout.setSpacing(7)
@@ -2970,29 +2897,29 @@ class Window(QMainWindow):
         p = desktop_palette(mode)
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
-        island_top = "rgba(45, 54, 68, 0.94)" if dark else "rgba(255, 255, 255, 0.94)"
-        island_bottom = "rgba(21, 27, 37, 0.91)" if dark else "rgba(230, 235, 242, 0.92)"
         island_border = "rgba(175, 188, 205, 0.24)" if dark else "rgba(91, 107, 126, 0.20)"
+        island = getattr(self, "menu_corner_widget", None)
+        if island is not None:
+            island.set_dark(dark)
         shadow = getattr(self, "menu_corner_shadow", None)
         if shadow is not None:
-            shadow.setColor(QColor(0, 0, 0, 42 if dark else 24))
+            shadow.setColor(QColor(0, 0, 0, 48 if dark else 28))
         self.setStyleSheet(f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
-            QWidget#menuBarCorner {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 {island_top}, stop:1 {island_bottom});
-                border: 1px solid {island_border};
-                border-radius: 999px;
+            QFrame#menuBarCorner {{
+                background: transparent;
+                border: none;
+                border-radius: 0;
             }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
                 min-height: 32px; padding: 0 7px; margin: 0; border: 1px solid transparent;
-                border-radius: 999px; color: {text}; background: transparent; font-size: 9pt; font-weight: 600;
+                border-radius: 16px; color: {text}; background: transparent; font-size: 9pt; font-weight: 600;
             }}
             {navigation_styles(p, "QPushButton#topNavButton")}
             {navigation_styles(p, "QToolButton#updatesNavButton")}
             QWidget#topMenuBar QPushButton#topNavButton,
-            QWidget#topMenuBar QToolButton#updatesNavButton {{ border-radius: 999px; }}
+            QWidget#topMenuBar QToolButton#updatesNavButton {{ border-radius: 16px; }}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
             QToolButton#updatesNavButton {{ padding-right: 22px; }}
             QToolButton#updatesNavButton::menu-indicator {{
@@ -3004,10 +2931,10 @@ class Window(QMainWindow):
             }}
             QPushButton#topNavExitButton {{
                 min-height: 32px; padding: 0 9px; margin: 0 1px; border: 1px solid {border};
-                border-radius: 999px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
+                border-radius: 16px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton {{
-                border: 1px solid {border}; border-radius: 999px; padding: 0 11px;
+                border: 1px solid {border}; border-radius: 16px; padding: 0 11px;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
@@ -3018,7 +2945,7 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#globalState {{
                 background: rgba(255, 255, 255, 0.07); color: {p.muted};
                 border: 1px solid {island_border};
-                border-radius: 999px; padding: 0 11px; margin: 0;
+                border-radius: 14px; padding: 0 11px; margin: 0;
                 font-size: 9pt; font-weight: 650;
             }}
             QWidget#menuBarCorner QPushButton#globalState[compact="true"] {{
@@ -3046,7 +2973,7 @@ class Window(QMainWindow):
                 border-color: {"rgba(232, 103, 109, 0.44)" if dark else "#f0c4c6"};
             }}
             QWidget#menuBarCorner QPushButton#globalState:hover {{ border-color: {accent}; }}
-            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: 1px solid transparent; border-radius: 999px; }}
+            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: 1px solid transparent; border-radius: 17px; }}
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
@@ -3076,12 +3003,6 @@ class Window(QMainWindow):
             QPushButton#titleBarButton:pressed {{ background: rgba(90, 105, 125, 0.24); }}
             QPushButton#titleBarCloseButton:hover {{ background: #c42b1c; }}
             QPushButton#titleBarCloseButton:pressed {{ background: #a61f16; }}
-            QPushButton#themeToggle, QPushButton#notificationButton {{
-                background: transparent; border: 1px solid transparent;
-                border-radius: 8px; padding: 0 3px;
-            }}
-            QPushButton#themeToggle:hover, QPushButton#notificationButton:hover {{ background: {hover}; }}
-            QPushButton#notificationButton {{ font-weight: 700; }}
             QStackedWidget#pageStack {{ border: none; outline: none; background: {surface}; padding: 0; margin: 0; }}
             QMenu {{ background: {menu_surface}; color: {text}; border: 1px solid {border}; padding: 5px; }}
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
