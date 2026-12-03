@@ -292,9 +292,9 @@ class TopMenuBar(QWidget):
                     self._compact_exit_button.fullWidthHint()
                     - self._compact_exit_button.sizeHint().width(),
                 )
-            # The normal layout gets a curved card and breathing room. Remove
-            # that space before the navigation has to wrap on narrow windows.
-            preferred_corner_width = content_width + 14
+            # Keep the Exit caption compact before navigation has to wrap.
+            # Extra reserve accounts for translated labels and high-DPI metrics.
+            preferred_corner_width = content_width + 30
             required = (self.navigation.sizeHint().width()
                         + preferred_corner_width
                         + self._grid.horizontalSpacing())
@@ -327,12 +327,10 @@ class TopMenuBar(QWidget):
         corner.setProperty("compact", compact)
         layout = corner.layout()
         if layout is not None:
-            if compact:
-                layout.setContentsMargins(0, 0, 0, 0)
-                layout.setSpacing(4)
-            else:
-                layout.setContentsMargins(6, 3, 6, 3)
-                layout.setSpacing(6)
+            # Controls share one transparent row. Avoid an outer rounded card
+            # around individually framed status and Exit controls.
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(5 if compact else 7)
         corner.style().unpolish(corner)
         corner.style().polish(corner)
         corner.update()
@@ -497,7 +495,9 @@ class HoverIconButton(QPushButton):
 
     def fullWidthHint(self):
         """Estimate the captioned width even while the button is icon-only."""
-        caption = translate_text(self._full_text)
+        caption = translate_text(
+            self._full_text, str(CONFIG.get("language", "en"))
+        )
         return self.fontMetrics().horizontalAdvance(caption) + self.iconSize().width() + 28
 
     def _set_hovered(self, hovered):
@@ -2900,13 +2900,11 @@ class Window(QMainWindow):
         self.setStyleSheet(f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QWidget#menuBarCorner {{
-                background: transparent; border: 1px solid transparent; border-radius: 12px;
+                background: transparent; border: none; border-radius: 0;
             }}
-            QWidget#menuBarCorner[compact="false"] {{
-                background: {p.surface}; border-color: {border};
-            }}
+            QWidget#menuBarCorner[compact="false"],
             QWidget#menuBarCorner[compact="true"] {{
-                background: transparent; border-color: transparent;
+                background: transparent; border: none; border-radius: 0;
             }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
@@ -2928,12 +2926,14 @@ class Window(QMainWindow):
                 min-height: 32px; padding: 0 9px; margin: 0 1px; border: 1px solid {border};
                 border-radius: 7px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
             }}
-            QWidget#menuBarCorner QPushButton#topNavExitButton {{ border: 1px solid {border}; padding: 0 7px; }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton {{
+                border: 1px solid {border}; border-radius: 8px; padding: 0 8px;
+            }}
             QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #a62d49; border-color: #a62d49; }}
             QWidget#menuBarCorner QLabel {{ background: transparent; color: {text}; border: none; padding: 0 4px; }}
             QWidget#menuBarCorner QPushButton#globalState {{
                 background: {p.field}; color: {p.muted}; border: 1px solid {border};
-                border-radius: 14px; padding: 0 6px; margin: 0;
+                border-radius: 9px; padding: 0 8px; margin: 0;
                 font-size: 9pt; font-weight: 600;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
@@ -2970,7 +2970,10 @@ class Window(QMainWindow):
             QPushButton#titleBarButton:pressed {{ background: rgba(90, 105, 125, 0.24); }}
             QPushButton#titleBarCloseButton:hover {{ background: #c42b1c; }}
             QPushButton#titleBarCloseButton:pressed {{ background: #a61f16; }}
-            QPushButton#themeToggle, QPushButton#notificationButton {{ background: transparent; border-radius: 7px; padding: 0 3px; }}
+            QPushButton#themeToggle, QPushButton#notificationButton {{
+                background: transparent; border: 1px solid transparent;
+                border-radius: 8px; padding: 0 3px;
+            }}
             QPushButton#themeToggle:hover, QPushButton#notificationButton:hover {{ background: {hover}; }}
             QPushButton#notificationButton {{ font-weight: 700; }}
             QStackedWidget#pageStack {{ border: none; outline: none; background: {surface}; padding: 0; margin: 0; }}
@@ -2980,16 +2983,17 @@ class Window(QMainWindow):
             QMenu#updatesMenu, QMenu#notificationsMenu {{
                 background: {p.surface}; color: {text};
                 border: 1px solid {border};
-                border-radius: 13px;
-                padding: 7px;
+                border-radius: 11px;
+                padding: 6px;
+                margin: 0;
             }}
             QMenu#updatesMenu::item, QMenu#notificationsMenu::item {{
                 color: {text};
                 background: transparent;
-                padding: 9px 16px 9px 36px;
-                margin: 2px 4px;
+                padding: 8px 15px 8px 36px;
+                margin: 1px 3px;
                 min-height: 22px;
-                border-radius: 8px;
+                border-radius: 7px;
             }}
             QMenu#updatesMenu::item:selected, QMenu#notificationsMenu::item:selected {{
                 color: {text};
@@ -3000,8 +3004,8 @@ class Window(QMainWindow):
             }}
             QMenu#updatesMenu::separator, QMenu#notificationsMenu::separator {{
                 height: 1px;
-                background: {"#303b4c" if dark else "#e7ecf2"};
-                margin: 5px 12px;
+                background: {border};
+                margin: 5px 11px;
             }}
             QWidget#updatesMenuHeader, QWidget#notificationsMenuHeader,
             QWidget#notificationDescriptionContainer {{

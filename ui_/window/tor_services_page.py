@@ -58,12 +58,12 @@ class TorServicesSettingsPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
-        title = QLabel("Custom Tor configuration")
+        title = QLabel("Tor runtime configuration")
         title.setObjectName("settingsSectionTitle")
         layout.addWidget(title)
         description = QLabel(
-            "Configure how the primary Tor connection and custom Tor services use system resources. "
-            "Service profiles, listener ports, bridges and start/stop controls are managed on the separate Custom Tor page."
+            "Adjust the Main Tor worker pool, bridge-check capacity and resource limits for independent Tor profiles. "
+            "Manage individual profiles, listener ports and start/stop actions on the separate Custom Tor page."
         )
         description.setObjectName("settingsDescription")
         description.setWordWrap(True)
@@ -74,6 +74,9 @@ class TorServicesSettingsPage(QWidget):
         self._status.setObjectName("settingsDescription")
         self._status.setWordWrap(True)
 
+        pool_title = QLabel("Main Tor worker pool")
+        pool_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(pool_title)
         self._add_setting(layout, "Main Tor instances", "Number of isolated Tor workers behind the primary SOCKS endpoint.", "primary_tor_instances", 1, 4, " instances", 2)
         self._add_choice_setting(
             layout,
@@ -83,7 +86,13 @@ class TorServicesSettingsPage(QWidget):
             (("Balanced", "balanced"), ("Low latency", "latency")),
             "balanced",
         )
+        bridge_title = QLabel("Bridge processing")
+        bridge_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(bridge_title)
         self._add_setting(layout, "Concurrent bridge probes", "Maximum number of parallel bridge preflight checks (CPU/memory use increases with this value).", "bridge_probe_workers", 1, 8, " workers", 8)
+        services_title = QLabel("Independent Tor profiles")
+        services_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(services_title)
         self._add_setting(layout, "Concurrent service operations", "Maximum number of independent custom Tor services started or stopped together.", "tor_service_workers", 1, 8, " workers", 4)
 
         health_title = QLabel("Primary connection health")

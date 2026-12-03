@@ -176,10 +176,22 @@ def _cached_stylesheet(mode: str, visual_theme: str) -> str:
         QPushButton, QToolButton, QCheckBox, QRadioButton {{ outline: none; }}
         QPushButton:disabled, QToolButton:disabled {{ background: {p.canvas}; color: {p.disabled}; border-color: {p.border}; }}
         QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QAbstractSpinBox, QAbstractItemView {{
-            background: {p.field}; color: {p.text}; border: 1px solid {p.border}; border-radius: 7px;
+            background: {p.field}; color: {p.text}; border: 1px solid {p.border};
+            border-left: 1px solid {p.border}; border-radius: 8px;
             selection-background-color: {p.primary}; selection-color: white;
         }}
-        QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QAbstractItemView:focus {{ border-color: {p.accent}; }}
+        QAbstractSpinBox, QSpinBox, QDoubleSpinBox {{
+            border-top: 1px solid {p.border}; border-right: 1px solid {p.border};
+            border-bottom: 1px solid {p.border}; border-left: 1px solid {p.border};
+            border-radius: 8px; padding: 5px 22px 5px 9px;
+        }}
+        QAbstractSpinBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+            border: 1px solid {p.accent}; border-left: 1px solid {p.accent};
+        }}
+        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+            width: 17px; background: transparent; border: none;
+        }}
+        QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractItemView:focus {{ border-color: {p.accent}; }}
         QMenu {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; padding: 5px; }}
         QMenu::item {{ padding: 6px 20px 6px 10px; border-radius: 5px; }}
         QMenu::item:selected {{ background: {p.selected}; color: {p.text}; }}
