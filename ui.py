@@ -44,7 +44,7 @@ from PySide6.QtGui import (
 from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
 )
-from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
+from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, QEasingCurve
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
 from ui_.window.theme import resolve_system_theme, system_animations_enabled
@@ -285,7 +285,7 @@ class GlassIsland(QFrame):
 
 
 class TopMenuBar(QWidget):
-    """Keep navigation and the glass Island on one row at every window width."""
+    """Keep navigation left-aligned and reveal compact labels without reflowing it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -299,9 +299,7 @@ class TopMenuBar(QWidget):
 
         self.navigation = QWidget(self)
         self.navigation.setMinimumWidth(0)
-        self.navigation.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
-        )
+        self.navigation.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.navigation_layout = QHBoxLayout(self.navigation)
         self.navigation_layout.setContentsMargins(0, 0, 0, 0)
         self.navigation_layout.setSpacing(3)
@@ -314,20 +312,41 @@ class TopMenuBar(QWidget):
         self._corner_compact = None
         self._syncing_rows = False
         self._expanded_navigation_width = 0
+        self._navigation_buttons = []
+        self._hover_target = None
+
+        # Floating overlay: it is deliberately not inserted into the row layout.
+        self._hover_preview = QPushButton(self.navigation)
+        self._hover_preview.setObjectName("topNavHoverPreview")
+        self._hover_preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._hover_preview.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._hover_preview.setIconSize(QSize(16, 16))
+        self._hover_preview.setFixedHeight(34)
+        self._hover_preview.hide()
+        self._hover_preview.installEventFilter(self)
+        self._hover_preview.clicked.connect(self._activate_hover_preview)
+
+        self._hover_animation = QPropertyAnimation(self._hover_preview, b"geometry", self)
+        self._hover_animation.setDuration(175)
+        self._hover_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._hover_animation.finished.connect(self._finish_hover_collapse)
 
     def set_corner(self, corner):
         self._corner = corner
-        corner.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
+        corner.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._row.addWidget(
-            corner,
-            0,
+            corner, 0,
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
         )
         self.navigation.installEventFilter(self)
         corner.installEventFilter(self)
         self._sync_rows()
+
+    def register_navigation_button(self, button):
+        if button in self._navigation_buttons:
+            return
+        self._navigation_buttons.append(button)
+        button.installEventFilter(self)
 
     def set_compact_exit_button(self, button):
         self._compact_exit_button = button
@@ -341,13 +360,11 @@ class TopMenuBar(QWidget):
         hint = super().minimumSizeHint()
         if self._corner is not None:
             margins = self._row.contentsMargins()
-            compact_navigation = self._compact_navigation_width()
             hint.setWidth(
-                compact_navigation
+                self._compact_navigation_width()
                 + self._corner.minimumSizeHint().width()
                 + self._row.spacing()
-                + margins.left()
-                + margins.right()
+                + margins.left() + margins.right()
             )
         return hint
 
@@ -356,7 +373,17 @@ class TopMenuBar(QWidget):
         self._sync_rows()
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.LayoutRequest:
+        event_type = event.type()
+        if watched in self._navigation_buttons:
+            if event_type == QEvent.Type.Enter and self._layout_compact:
+                self._show_hover_preview(watched)
+            elif event_type == QEvent.Type.Leave and watched is not self._hover_target:
+                if not self._cursor_over_hover_preview():
+                    self._hide_hover_preview()
+        elif watched is self._hover_preview:
+            if event_type == QEvent.Type.Leave:
+                self._hide_hover_preview()
+        elif event_type == QEvent.Type.LayoutRequest:
             self._sync_rows()
         return super().eventFilter(watched, event)
 
@@ -367,9 +394,10 @@ class TopMenuBar(QWidget):
                 yield widget
 
     def _compact_navigation_width(self) -> int:
-        widths = []
-        for widget in self._navigation_widgets():
-            widths.append(42 if isinstance(widget, QToolButton) else 34)
+        widths = [
+            42 if isinstance(widget, QToolButton) else 34
+            for widget in self._navigation_widgets()
+        ]
         if not widths:
             return 0
         return sum(widths) + self.navigation_layout.spacing() * (len(widths) - 1)
@@ -380,16 +408,13 @@ class TopMenuBar(QWidget):
             if measured > 0:
                 self._expanded_navigation_width = measured
         if self._expanded_navigation_width <= 0:
-            # Capture full-size hints before switching any labels off.
             self._expanded_navigation_width = self.navigation_layout.sizeHint().width()
         return self._expanded_navigation_width
 
     def _expanded_corner_width(self) -> int:
-        """Measure the full Island width even while its two labels are hidden."""
         corner = self._corner
         if corner is None or corner.layout() is None:
             return 0
-
         layout = corner.layout()
         margins = layout.contentsMargins()
         width = margins.left() + margins.right()
@@ -420,50 +445,112 @@ class TopMenuBar(QWidget):
             if isinstance(widget, QToolButton):
                 widget.setToolButtonStyle(
                     Qt.ToolButtonStyle.ToolButtonIconOnly
-                    if compact
-                    else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+                    if compact else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
                 )
                 if compact:
                     widget.setFixedSize(42, 34)
                 else:
                     widget.setMinimumSize(0, 32)
-                    widget.setMaximumSize(16777215, 32)
+                    widget.setMaximumSize(150, 32)
+                    widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             else:
                 if compact:
                     widget.setFixedSize(34, 34)
                     widget.setIconSize(QSize(16, 16))
                 else:
                     widget.setMinimumSize(0, 32)
-                    widget.setMaximumSize(16777215, 32)
-                    widget.setIconSize(QSize(17, 17))
+                    widget.setMaximumSize(170, 32)
+                    widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
             widget.style().unpolish(widget)
             widget.style().polish(widget)
             widget.updateGeometry()
 
         self.navigation_layout.setSpacing(2 if compact else 3)
+        if not compact:
+            self._hide_hover_preview(immediate=True)
+
+    def _cursor_over_hover_preview(self) -> bool:
+        if not self._hover_preview.isVisible():
+            return False
+        point = self.navigation.mapFromGlobal(QCursor.pos())
+        return self._hover_preview.geometry().contains(point)
+
+    def _show_hover_preview(self, button):
+        if not self._layout_compact:
+            return
+        full_text = getattr(button, "_torproxy_full_text", button.text())
+        if not full_text:
+            return
+
+        self._hover_animation.stop()
+        self._hover_target = button
+        base = button.geometry()
+        available = max(34, self.navigation.width() - base.x() - 5)
+        desired = button.fontMetrics().horizontalAdvance(full_text) + button.iconSize().width() + 34
+        target_width = min(190, available, max(88, desired))
+        target_x = min(base.x(), max(0, self.navigation.width() - target_width - 3))
+        if target_x + target_width < base.x() + base.width():
+            target_x = max(0, base.x() + base.width() - target_width)
+
+        visible_text_width = max(0, target_width - button.iconSize().width() - 30)
+        display_text = button.fontMetrics().elidedText(
+            full_text, Qt.TextElideMode.ElideRight, visible_text_width
+        )
+        self._hover_preview.setIcon(button.icon())
+        self._hover_preview.setText(display_text)
+        self._hover_preview.setCheckable(button.isCheckable())
+        self._hover_preview.setChecked(button.isChecked())
+        self._hover_preview.setToolTip(button.toolTip())
+        start_rect = QRect(target_x, base.y(), 34, max(34, base.height()))
+        end_rect = QRect(target_x, base.y(), target_width, max(34, base.height()))
+        self._hover_preview.setGeometry(start_rect)
+        self._hover_preview.show()
+        self._hover_preview.raise_()
+        self._hover_animation.setStartValue(start_rect)
+        self._hover_animation.setEndValue(end_rect)
+        self._hover_animation.start()
+
+    def _hide_hover_preview(self, immediate=False):
+        if not self._hover_preview.isVisible():
+            self._hover_target = None
+            return
+        self._hover_target = None
+        if immediate:
+            self._hover_animation.stop()
+            self._hover_preview.hide()
+            return
+        self._hover_animation.stop()
+        current = self._hover_preview.geometry()
+        collapsed = QRect(current.x(), current.y(), 34, current.height())
+        self._hover_animation.setStartValue(current)
+        self._hover_animation.setEndValue(collapsed)
+        self._hover_animation.start()
+
+    def _finish_hover_collapse(self):
+        if self._hover_target is None and self._hover_preview.isVisible():
+            self._hover_preview.hide()
+
+    def _activate_hover_preview(self):
+        target = self._hover_target
+        self._hide_hover_preview(immediate=True)
+        if target is not None:
+            target.click()
 
     def _sync_rows(self):
         corner = self._corner
         if corner is None or self._syncing_rows:
             return
-
         self._syncing_rows = True
         try:
             margins = self._row.contentsMargins()
-            available_width = (
-                self.width() - margins.left() - margins.right()
-            )
+            available_width = self.width() - margins.left() - margins.right()
             required_width = (
                 self._full_navigation_width()
                 + self._expanded_corner_width()
                 + self._row.spacing()
                 + 20
             )
-
-            # The Island is always a sibling of navigation in this one-row
-            # layout. Narrow windows compact navigation labels first, then
-            # both status controls; nothing is ever moved below the menu.
             compact = available_width < required_width
             layout_changed = compact != self._layout_compact
             self._set_navigation_compact(compact)
@@ -493,7 +580,6 @@ class TopMenuBar(QWidget):
             else:
                 layout.setContentsMargins(8, 5, 8, 5)
                 layout.setSpacing(7)
-
         corner.style().unpolish(corner)
         corner.style().polish(corner)
         corner.updateGeometry()
@@ -2812,8 +2898,11 @@ class Window(QMainWindow):
             button.setCheckable(True)
             button.setToolTip("{} ({})".format(tooltip, shortcut))
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            button.setMaximumWidth(170)
             button.clicked.connect(callback)
             menu_layout.addWidget(button)
+            menu_bar.register_navigation_button(button)
             self.page_nav_group.addButton(button, page_index)
             self.page_nav_buttons.append(button)
             self.page_nav_page_indices.append(page_index)
@@ -2840,6 +2929,8 @@ class Window(QMainWindow):
         self._sync_updates_nav_icon()
         self.updates_nav_button.setIconSize(QSize(17, 17))
         self.updates_nav_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.updates_nav_button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.updates_nav_button.setMaximumWidth(150)
         self.updates_nav_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.updates_nav_button.setCheckable(True)
         self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -2884,6 +2975,8 @@ class Window(QMainWindow):
         self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)
         self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)
         menu_layout.addWidget(self.updates_nav_button)
+        menu_bar.register_navigation_button(self.updates_nav_button)
+        menu_layout.addStretch(1)
 
         self.exit_action = QAction("Exit", self)
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
@@ -3135,6 +3228,15 @@ class Window(QMainWindow):
             {navigation_styles(p, "QToolButton#updatesNavButton")}
             QWidget#topMenuBar QPushButton#topNavButton,
             QWidget#topMenuBar QToolButton#updatesNavButton {{ border-radius: 16px; }}
+            QPushButton#topNavHoverPreview {{
+                min-height: 34px; max-height: 34px; padding: 0 12px;
+                border: 1px solid {border}; border-radius: 17px;
+                background: {p.header}; color: {text};
+                font-size: 9pt; font-weight: 650;
+            }}
+            QPushButton#topNavHoverPreview:hover {{
+                background: {p.selected}; border-color: {accent};
+            }}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
             QToolButton#updatesNavButton {{ padding-right: 22px; }}
             QToolButton#updatesNavButton::menu-indicator {{
