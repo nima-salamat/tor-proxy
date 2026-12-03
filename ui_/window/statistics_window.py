@@ -598,22 +598,17 @@ class StatisticsWindow(QWidget):
         if not hasattr(self, "chart_panels"):
             return
         width = max(1, self.scroll_area.viewport().width())
-        mode = (
-            "narrow" if width < 560 else
-            "medium" if width < 980 else
-            "wide" if width < 1180 else
-            "large"
-        )
+        metric_columns = 1 if width < 560 else 2 if width < 1180 else 3
+        chart_columns = 1 if width < 980 else 2
+        narrow = width < 650
+        compact_cards = width < 680
+        mode = (metric_columns, chart_columns, narrow, compact_cards)
         if mode == self._statistics_layout_mode:
             return
         self._statistics_layout_mode = mode
 
-        metric_columns = 1 if width < 560 else 2 if width < 1180 else 3
-        chart_columns = 1 if width < 980 else 2
         self._reflow_grid(self.metrics_grid, self.metric_cards, metric_columns)
         self._reflow_grid(self.charts_grid, self.chart_panels, chart_columns)
-
-        narrow = width < 650
         self.header_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if narrow
             else QBoxLayout.Direction.LeftToRight
@@ -627,7 +622,6 @@ class StatisticsWindow(QWidget):
         self.connection_state.setWordWrap(narrow)
         self.history_range_combo.setMinimumWidth(118 if narrow else 132)
 
-        compact_cards = width < 680
         for card in self.metric_cards:
             card.setProperty("compact", compact_cards)
             card_layout = card.layout()
