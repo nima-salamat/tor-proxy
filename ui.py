@@ -42,7 +42,7 @@ from PySide6.QtGui import (
     QMouseEvent,
 )
 from ui_.window.design import (
-    VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, visual_theme_key,
 )
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
@@ -220,7 +220,7 @@ def _theme_stylesheet(mode):
 
 
 class GlassIsland(QFrame):
-    """Antialiased, genuinely capsule-shaped glass surface for top-bar controls."""
+    """Antialiased glass capsule with one continuous, uniform perimeter."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -238,8 +238,8 @@ class GlassIsland(QFrame):
 
     def paintEvent(self, event) -> None:
         del event
-        rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-        if rect.width() <= 0 or rect.height() <= 0:
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if outer.width() <= 2 or outer.height() <= 2:
             return
 
         painter = QPainter(self)
@@ -250,37 +250,29 @@ class GlassIsland(QFrame):
             top = QColor(49, 59, 74, 246)
             bottom = QColor(24, 31, 42, 242)
             outline = QColor(176, 191, 210, 78)
-            highlight = QColor(255, 255, 255, 34)
         else:
             top = QColor(255, 255, 255, 246)
             bottom = QColor(232, 237, 244, 240)
             outline = QColor(91, 107, 126, 67)
-            highlight = QColor(255, 255, 255, 185)
 
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        gradient.setColorAt(0.0, top)
-        gradient.setColorAt(1.0, bottom)
+        # Paint the border as a filled outer capsule, then paint the interior.
+        # This avoids a centred pen stroke and avoids a separate top highlight:
+        # every side and both curved ends therefore share exactly one border color.
+        outer_path = QPainterPath()
+        outer_radius = outer.height() / 2.0
+        outer_path.addRoundedRect(outer, outer_radius, outer_radius)
+        painter.fillPath(outer_path, outline)
 
-        radius = rect.height() / 2.0
-        capsule = QPainterPath()
-        capsule.addRoundedRect(rect, radius, radius)
-        painter.fillPath(capsule, gradient)
+        inner = outer.adjusted(1.0, 1.0, -1.0, -1.0)
+        if inner.width() > 0 and inner.height() > 0:
+            gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
+            gradient.setColorAt(0.0, top)
+            gradient.setColorAt(1.0, bottom)
+            inner_path = QPainterPath()
+            inner_radius = inner.height() / 2.0
+            inner_path.addRoundedRect(inner, inner_radius, inner_radius)
+            painter.fillPath(inner_path, gradient)
 
-        outline_pen = QPen(outline)
-        outline_pen.setWidthF(1.0)
-        painter.setPen(outline_pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(capsule)
-
-        # A subtle top-edge reflection supplies a glass-like highlight.
-        highlight_pen = QPen(highlight)
-        highlight_pen.setWidthF(0.8)
-        highlight_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(highlight_pen)
-        painter.drawLine(
-            QPointF(rect.left() + radius * 0.72, rect.top() + 1.2),
-            QPointF(rect.right() - radius * 0.72, rect.top() + 1.2),
-        )
         painter.end()
 
 
@@ -612,11 +604,105 @@ class TopStatusButton(QPushButton):
         painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
-class UpdatesMenuButton(QToolButton):
+class GlassButtonSurface:
+    """Shared high-quality glass capsule renderer for navigation buttons."""
+
+    def _init_glass_surface(self):
+        self._glass_normal_top = QColor(67, 78, 96, 158)
+        self._glass_normal_bottom = QColor(38, 48, 63, 122)
+        self._glass_hover = QColor(105, 127, 154, 87)
+        self._glass_selected = QColor(124, 151, 181, 107)
+        self._glass_pressed = QColor(105, 127, 154, 125)
+        self._glass_border = QColor(190, 204, 222, 77)
+        self._glass_accent = QColor(180, 203, 231, 220)
+
+    def setGlassPalette(
+        self, normal_top, normal_bottom, hover, selected, pressed, border, accent
+    ):
+        self._glass_normal_top = QColor(normal_top)
+        self._glass_normal_bottom = QColor(normal_bottom)
+        self._glass_hover = QColor(hover)
+        self._glass_selected = QColor(selected)
+        self._glass_pressed = QColor(pressed)
+        self._glass_border = QColor(border)
+        self._glass_accent = QColor(accent)
+        self.update()
+
+    def _paint_glass_surface(self):
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if outer.width() <= 2 or outer.height() <= 2:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        if not self.isEnabled():
+            top = QColor(self._glass_normal_top)
+            bottom = QColor(self._glass_normal_bottom)
+            top.setAlpha(70)
+            bottom.setAlpha(55)
+            border = QColor(self._glass_border)
+            border.setAlpha(45)
+        elif self.isDown():
+            top = self._glass_pressed
+            bottom = self._glass_pressed
+            border = self._glass_accent
+        elif self.isChecked():
+            top = self._glass_selected
+            bottom = self._glass_selected
+            border = self._glass_accent
+        elif self.underMouse():
+            top = self._glass_hover
+            bottom = self._glass_hover
+            border = self._glass_accent
+        elif self.hasFocus():
+            top = self._glass_normal_top
+            bottom = self._glass_normal_bottom
+            border = self._glass_accent
+        else:
+            top = self._glass_normal_top
+            bottom = self._glass_normal_bottom
+            border = self._glass_border
+
+        # Use a filled border ring instead of QSS border + border-top. Both
+        # curves and straight edges are rasterized from the same rounded path.
+        outer_path = QPainterPath()
+        outer_radius = outer.height() / 2.0
+        outer_path.addRoundedRect(outer, outer_radius, outer_radius)
+        painter.fillPath(outer_path, border)
+
+        inner = outer.adjusted(1.0, 1.0, -1.0, -1.0)
+        if inner.width() > 0 and inner.height() > 0:
+            gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
+            gradient.setColorAt(0.0, top)
+            gradient.setColorAt(1.0, bottom)
+            inner_path = QPainterPath()
+            inner_radius = inner.height() / 2.0
+            inner_path.addRoundedRect(inner, inner_radius, inner_radius)
+            painter.fillPath(inner_path, gradient)
+
+        painter.end()
+
+
+class GlassNavigationButton(GlassButtonSurface, QPushButton):
+    """QPushButton rendered with the shared antialiased glass capsule."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self._init_glass_surface()
+
+    def paintEvent(self, event):
+        self._paint_glass_surface()
+        QPushButton.paintEvent(self, event)
+
+
+class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     """QToolButton with a theme-aware dropdown chevron."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._init_glass_surface()
         self._menu_indicator_color = QColor("#202832")
         self._menu_indicator_open = False
 
@@ -637,9 +723,10 @@ class UpdatesMenuButton(QToolButton):
             self.update()
 
     def paintEvent(self, event):
+        self._paint_glass_surface()
         # QSS disables only Qt's platform-painted indicator. Draw the same
         # compact chevron ourselves so it follows the Updates label color.
-        super().paintEvent(event)
+        QToolButton.paintEvent(self, event)
         if self.menu() is None:
             return
 
@@ -2817,7 +2904,7 @@ class Window(QMainWindow):
             self.page_icon_names.append(icon_name)
             self.page_action_pages.append(page_index)
 
-            button = QPushButton(label, menu_bar)
+            button = GlassNavigationButton(label, menu_bar)
             button.setObjectName("topNavButton")
             button.setIcon(qta.icon(icon_name, color=icon_color))
             button.setIconSize(QSize(17, 17))
@@ -3130,18 +3217,34 @@ class Window(QMainWindow):
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
         island_border = "rgba(175, 188, 205, 0.24)" if dark else "rgba(91, 107, 126, 0.20)"
-        nav_glass_top = "rgba(67, 78, 96, 0.62)" if dark else "rgba(255, 255, 255, 0.78)"
-        nav_glass_bottom = "rgba(38, 48, 63, 0.48)" if dark else "rgba(238, 243, 249, 0.68)"
-        nav_glass_hover = "rgba(105, 127, 154, 0.34)" if dark else "rgba(220, 232, 245, 0.88)"
-        nav_glass_selected = "rgba(124, 151, 181, 0.42)" if dark else "rgba(221, 234, 248, 0.96)"
-        nav_glass_border = "rgba(190, 204, 222, 0.30)" if dark else "rgba(105, 124, 147, 0.24)"
-        nav_glass_highlight = "rgba(255, 255, 255, 0.24)" if dark else "rgba(255, 255, 255, 0.92)"
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
             island.set_dark(dark)
         shadow = getattr(self, "menu_corner_shadow", None)
         if shadow is not None:
             shadow.setColor(QColor(0, 0, 0, 48 if dark else 28))
+
+        if dark:
+            glass_colors = (
+                QColor(67, 78, 96, 158), QColor(38, 48, 63, 122),
+                QColor(105, 127, 154, 87), QColor(124, 151, 181, 107),
+                QColor(105, 127, 154, 125), QColor(190, 204, 222, 77),
+                QColor(180, 203, 231, 220),
+            )
+        else:
+            glass_colors = (
+                QColor(255, 255, 255, 222), QColor(238, 243, 249, 204),
+                QColor(220, 232, 245, 236), QColor(221, 234, 248, 245),
+                QColor(203, 221, 240, 240), QColor(105, 124, 147, 72),
+                QColor(92, 130, 170, 210),
+            )
+        glass_buttons = list(getattr(self, "page_nav_buttons", ()))
+        updates_button = getattr(self, "updates_nav_button", None)
+        if updates_button is not None:
+            glass_buttons.append(updates_button)
+        for nav_button in glass_buttons:
+            nav_button.setGlassPalette(*glass_colors)
+
         self.setStyleSheet(f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QFrame#menuBarCorner {{
@@ -3151,45 +3254,19 @@ class Window(QMainWindow):
             }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
-                min-height: 32px; padding: 0 7px; margin: 0; border: 1px solid transparent;
-                border-radius: 16px; color: {text}; background: transparent; font-size: 9pt; font-weight: 600;
-            }}
-            {navigation_styles(p, "QPushButton#topNavButton")}
-            {navigation_styles(p, "QToolButton#updatesNavButton")}
-            QWidget#topMenuBar QPushButton#topNavButton,
-            QWidget#topMenuBar QToolButton#updatesNavButton {{
                 min-height: 32px; max-height: 32px;
                 padding: 0 8px; margin: 0;
                 color: {text};
-                background: qlineargradient(
-                    x1: 0, y1: 0, x2: 0, y2: 1,
-                    stop: 0 {nav_glass_top}, stop: 1 {nav_glass_bottom}
-                );
-                border: 1px solid {nav_glass_border};
-                border-top: 1px solid {nav_glass_highlight};
-                border-radius: 16px;
+                background: transparent;
+                border: none;
+                border-radius: 0;
                 font-size: 9pt; font-weight: 600;
             }}
-            QWidget#topMenuBar QPushButton#topNavButton:hover,
-            QWidget#topMenuBar QToolButton#updatesNavButton:hover {{
-                background: {nav_glass_hover};
-                border-color: {accent};
+            QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{
+                color: {accent}; font-weight: 700;
             }}
-            QWidget#topMenuBar QPushButton#topNavButton:checked,
-            QWidget#topMenuBar QToolButton#updatesNavButton:checked {{
-                background: {nav_glass_selected};
-                border-color: {accent};
-                color: {accent};
-                font-weight: 700;
-            }}
-            QWidget#topMenuBar QPushButton#topNavButton:pressed,
-            QWidget#topMenuBar QToolButton#updatesNavButton:pressed {{
-                background: {nav_glass_hover};
-                border-color: {accent};
-            }}
-            QWidget#topMenuBar QPushButton#topNavButton:focus,
-            QWidget#topMenuBar QToolButton#updatesNavButton:focus {{
-                border-color: {accent};
+            QPushButton#topNavButton:disabled, QToolButton#updatesNavButton:disabled {{
+                color: {p.disabled};
             }}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
             QToolButton#updatesNavButton {{ padding-right: 22px; }}
