@@ -285,7 +285,7 @@ class GlassIsland(QFrame):
 
 
 class TopMenuBar(QWidget):
-    """Use one full navigation row or one compact, two-row layout."""
+    """Keep navigation and the glass Island on one row at every window width."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -293,28 +293,37 @@ class TopMenuBar(QWidget):
         self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(10, 5, 10, 5)
-        self._grid.setSpacing(6)
-        self._grid.setColumnStretch(0, 1)
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(10, 5, 10, 5)
+        self._row.setSpacing(8)
 
         self.navigation = QWidget(self)
+        self.navigation.setMinimumWidth(0)
+        self.navigation.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.navigation_layout = QHBoxLayout(self.navigation)
         self.navigation_layout.setContentsMargins(0, 0, 0, 0)
         self.navigation_layout.setSpacing(3)
-        self._grid.addWidget(
-            self.navigation, 0, 0, Qt.AlignmentFlag.AlignLeft
-        )
+        self._row.addWidget(self.navigation, 1)
 
         self._corner = None
         self._compact_exit_button = None
         self._compact_status_button = None
         self._layout_compact = None
-        self._corner_compact = None
         self._syncing_rows = False
+        self._expanded_navigation_width = 0
 
     def set_corner(self, corner):
         self._corner = corner
+        corner.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self._row.addWidget(
+            corner,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
         self.navigation.installEventFilter(self)
         corner.installEventFilter(self)
         self._sync_rows()
@@ -330,14 +339,12 @@ class TopMenuBar(QWidget):
     def minimumSizeHint(self):
         hint = super().minimumSizeHint()
         if self._corner is not None:
-            margins = self._grid.contentsMargins()
-            # In compact mode the island is below navigation, so the minimum
-            # width is the wider item rather than their combined width.
+            margins = self._row.contentsMargins()
+            compact_navigation = self._compact_navigation_width()
             hint.setWidth(
-                max(
-                    self.navigation.minimumSizeHint().width(),
-                    self._corner.minimumSizeHint().width(),
-                )
+                compact_navigation
+                + self._corner.minimumSizeHint().width()
+                + self._row.spacing()
                 + margins.left()
                 + margins.right()
             )
@@ -352,16 +359,40 @@ class TopMenuBar(QWidget):
             self._sync_rows()
         return super().eventFilter(watched, event)
 
+    def _navigation_widgets(self):
+        for index in range(self.navigation_layout.count()):
+            widget = self.navigation_layout.itemAt(index).widget()
+            if widget is not None:
+                yield widget
+
+    def _compact_navigation_width(self) -> int:
+        widths = []
+        for widget in self._navigation_widgets():
+            widths.append(42 if isinstance(widget, QToolButton) else 34)
+        if not widths:
+            return 0
+        return sum(widths) + self.navigation_layout.spacing() * (len(widths) - 1)
+
+    def _full_navigation_width(self) -> int:
+        if not self._layout_compact:
+            measured = self.navigation_layout.sizeHint().width()
+            if measured > 0:
+                self._expanded_navigation_width = measured
+        if self._expanded_navigation_width <= 0:
+            # Capture full-size hints before switching any labels off.
+            self._expanded_navigation_width = self.navigation_layout.sizeHint().width()
+        return self._expanded_navigation_width
+
     def _expanded_corner_width(self) -> int:
-        """Measure the full Island width even while controls are compact."""
+        """Measure the full Island width even while its two labels are hidden."""
         corner = self._corner
         if corner is None or corner.layout() is None:
             return 0
 
         layout = corner.layout()
-        width = 8 + 8  # Expanded Island's left/right insets.
-        count = layout.count()
-        for index in range(count):
+        margins = layout.contentsMargins()
+        width = margins.left() + margins.right()
+        for index in range(layout.count()):
             widget = layout.itemAt(index).widget()
             if widget is None:
                 continue
@@ -371,8 +402,45 @@ class TopMenuBar(QWidget):
                 width += widget.fullWidthHint()
             else:
                 width += widget.sizeHint().width()
-        width += 7 * max(0, count - 1)
+        width += max(0, layout.spacing()) * max(0, layout.count() - 1)
         return width
+
+    def _set_navigation_compact(self, compact):
+        compact = bool(compact)
+        for widget in self._navigation_widgets():
+            if not hasattr(widget, "_torproxy_full_text"):
+                widget._torproxy_full_text = widget.text()
+            full_text = widget._torproxy_full_text
+            if widget.property("compact") == compact:
+                continue
+
+            widget.setProperty("compact", compact)
+            widget.setText("" if compact else full_text)
+            if isinstance(widget, QToolButton):
+                widget.setToolButtonStyle(
+                    Qt.ToolButtonStyle.ToolButtonIconOnly
+                    if compact
+                    else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+                )
+                if compact:
+                    widget.setFixedSize(42, 34)
+                else:
+                    widget.setMinimumSize(0, 32)
+                    widget.setMaximumSize(16777215, 32)
+            else:
+                if compact:
+                    widget.setFixedSize(34, 34)
+                    widget.setIconSize(QSize(16, 16))
+                else:
+                    widget.setMinimumSize(0, 32)
+                    widget.setMaximumSize(16777215, 32)
+                    widget.setIconSize(QSize(17, 17))
+
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.updateGeometry()
+
+        self.navigation_layout.setSpacing(2 if compact else 3)
 
     def _sync_rows(self):
         corner = self._corner
@@ -381,47 +449,33 @@ class TopMenuBar(QWidget):
 
         self._syncing_rows = True
         try:
-            margins = self._grid.contentsMargins()
+            margins = self._row.contentsMargins()
             available_width = (
                 self.width() - margins.left() - margins.right()
             )
             required_width = (
-                self.navigation.sizeHint().width()
+                self._full_navigation_width()
                 + self._expanded_corner_width()
-                + self._grid.horizontalSpacing()
-                + 24
+                + self._row.spacing()
+                + 20
             )
 
-            # Exactly two modes: full controls inline, or compact controls
-            # with the complete Island on a second row. Never split the state.
+            # The Island is always a sibling of navigation in this one-row
+            # layout. Narrow windows compact navigation labels first, then
+            # both status controls; nothing is ever moved below the menu.
             compact = available_width < required_width
+            self._set_navigation_compact(compact)
             if self._compact_exit_button is not None:
                 self._compact_exit_button.setCompact(compact)
             if self._compact_status_button is not None:
                 self._compact_status_button.setCompact(compact)
             self._set_corner_compact(compact)
-
-            if compact != self._layout_compact:
-                self._layout_compact = compact
-                self._grid.removeWidget(corner)
-                alignment = (
-                    Qt.AlignmentFlag.AlignRight
-                    | Qt.AlignmentFlag.AlignVCenter
-                )
-                if compact:
-                    self._grid.addWidget(corner, 1, 0, 1, 2, alignment)
-                else:
-                    self._grid.addWidget(corner, 0, 1, alignment)
-                self.updateGeometry()
+            self._layout_compact = compact
         finally:
             self._syncing_rows = False
 
     def _set_corner_compact(self, compact):
         compact = bool(compact)
-        if compact == self._corner_compact:
-            return
-
-        self._corner_compact = compact
         corner = self._corner
         corner.setProperty("compact", compact)
         layout = corner.layout()
