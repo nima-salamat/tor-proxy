@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QSystemTrayIcon,
-    QWidgetAction
+    QWidgetAction,
+    QGraphicsDropShadowEffect
 )
 from PySide6.QtGui import (
     QAction,
@@ -237,6 +238,7 @@ class TopMenuBar(QWidget):
         self._corner = None
         self._wrapped = None
         self._compact_exit_button = None
+        self._compact_status_button = None
         self._corner_compact = None
         self._syncing_rows = False
 
@@ -251,6 +253,11 @@ class TopMenuBar(QWidget):
     def set_compact_exit_button(self, button):
         """Hide the Exit caption when the navigation row runs short of space."""
         self._compact_exit_button = button
+        self._sync_rows()
+
+    def set_compact_status_button(self, button):
+        """Switch the Tor status label to a circular icon on narrow windows."""
+        self._compact_status_button = button
         self._sync_rows()
 
     def minimumSizeHint(self):
@@ -285,14 +292,22 @@ class TopMenuBar(QWidget):
                 corner_margins.left() + corner_margins.right()
                 if corner_margins else 0
             )
-            content_width = max(0, corner.minimumSizeHint().width() - corner_padding)
+            content_width = max(0, corner.sizeHint().width() - corner_padding)
             if self._compact_exit_button is not None and self._compact_exit_button._compact:
                 content_width += max(
                     0,
                     self._compact_exit_button.fullWidthHint()
-                    - self._compact_exit_button.sizeHint().width(),
+                    - self._compact_exit_button.minimumWidth(),
                 )
-            # Keep the Exit caption compact before navigation has to wrap.
+            if self._compact_status_button is not None and self._compact_status_button._compact:
+                content_width += max(
+                    0,
+                    self._compact_status_button.fullWidthHint()
+                    - self._compact_status_button.minimumWidth(),
+                )
+            # Compact both lifecycle controls together. This gives the island
+            # one balanced silhouette instead of leaving a long status pill
+            # beside a circular Exit button.
             # Extra reserve accounts for translated labels and high-DPI metrics.
             preferred_corner_width = content_width + 30
             required = (self.navigation.sizeHint().width()
@@ -301,6 +316,8 @@ class TopMenuBar(QWidget):
             compact = available_width < required
             if self._compact_exit_button is not None:
                 self._compact_exit_button.setCompact(compact)
+            if self._compact_status_button is not None:
+                self._compact_status_button.setCompact(compact)
             self._set_corner_compact(compact)
             required = (self.navigation.sizeHint().width()
                         + corner.minimumSizeHint().width()
@@ -327,10 +344,13 @@ class TopMenuBar(QWidget):
         corner.setProperty("compact", compact)
         layout = corner.layout()
         if layout is not None:
-            # Controls share one transparent row. Avoid an outer rounded card
-            # around individually framed status and Exit controls.
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(5 if compact else 7)
+            # Keep a soft inset around the glass island in both layout modes.
+            if compact:
+                layout.setContentsMargins(6, 4, 6, 4)
+                layout.setSpacing(5)
+            else:
+                layout.setContentsMargins(8, 5, 8, 5)
+                layout.setSpacing(7)
         corner.style().unpolish(corner)
         corner.style().polish(corner)
         corner.update()
@@ -345,6 +365,7 @@ class TopStatusButton(QPushButton):
     _ICON_GAP = 6
     _INSET = 7  # Horizontal padding plus border in the shell stylesheet.
     _TEXT_ROOM = 12  # Breathing room beyond the longest caption.
+    _COMPACT_SIZE = 34
     CAPTIONS = {
         "initializing": "Initializing",
         "stopped": "Stopped",
@@ -369,28 +390,54 @@ class TopStatusButton(QPushButton):
         self.setObjectName("globalState")
         self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._status_language = "en"
+        self._compact = False
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(self._HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Tor connection status")
 
     def set_status_language(self, language):
         if language != self._status_language:
             self._status_language = language
             self.updateGeometry()
 
-    def minimumSizeHint(self):
-        return QSize(self._MIN_WIDTH, self._HEIGHT)
+    def setCompact(self, compact):
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.setProperty("compact", compact)
+        if compact:
+            self.setFixedSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        else:
+            self.setMinimumSize(self._MIN_WIDTH, self._HEIGHT)
+            self.setMaximumSize(16777215, self._HEIGHT)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.updateGeometry()
+        self.update()
 
-    def sizeHint(self):
+    def fullWidthHint(self):
         metrics = self.fontMetrics()
         longest = max(
             metrics.horizontalAdvance(translate_text(caption, self._status_language))
             for caption in self.CAPTIONS.values()
         )
-        width = longest + self._ICON_SIZE + self._ICON_GAP + 2 * self._INSET + self._TEXT_ROOM
-        return QSize(max(self._MIN_WIDTH, width), self._HEIGHT)
+        return longest + self._ICON_SIZE + self._ICON_GAP + 2 * self._INSET + self._TEXT_ROOM
+
+    def minimumSizeHint(self):
+        if self._compact:
+            return QSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        return QSize(self._MIN_WIDTH, self._HEIGHT)
+
+    def sizeHint(self):
+        if self._compact:
+            return QSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        return QSize(max(self._MIN_WIDTH, self.fullWidthHint()), self._HEIGHT)
 
     def _display_text(self, option):
+        if self._compact:
+            return ""
         contents = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self)
         available = contents.width() - self._ICON_SIZE - self._ICON_GAP
         if available < self.fontMetrics().horizontalAdvance("…") + 4:
@@ -402,7 +449,8 @@ class TopStatusButton(QPushButton):
         self.initStyleOption(option)
         glyph = self._GLYPHS.get(self.property("torState"), self._GLYPHS["initializing"])
         option.icon = qta.icon(glyph, color=option.palette.buttonText().color())
-        option.iconSize = QSize(self._ICON_SIZE, self._ICON_SIZE)
+        icon_size = self._COMPACT_SIZE // 2 if self._compact else self._ICON_SIZE
+        option.iconSize = QSize(icon_size, icon_size)
         option.text = self._display_text(option)
         painter = QStylePainter(self)
         painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
@@ -490,8 +538,19 @@ class HoverIconButton(QPushButton):
         if compact == self._compact:
             return
         self._compact = compact
+        self.setProperty("compact", compact)
         set_localized_text(self, "" if compact else self._full_text)
         self.setAccessibleName("Exit TorProxy")
+        if compact:
+            self.setFixedSize(34, 34)
+            self.setIconSize(QSize(16, 16))
+        else:
+            self.setMinimumSize(0, 32)
+            self.setMaximumSize(16777215, 32)
+            self.setIconSize(QSize(17, 17))
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.updateGeometry()
 
     def fullWidthHint(self):
         """Estimate the captioned width even while the button is icon-only."""
@@ -2765,13 +2824,24 @@ class Window(QMainWindow):
         corner = QWidget(menu_bar)
         corner.setObjectName("menuBarCorner")
         corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 0, 0, 0)
-        corner_layout.setSpacing(6)
+        corner_layout.setContentsMargins(8, 5, 8, 5)
+        corner_layout.setSpacing(7)
         corner_layout.addWidget(self.global_state, alignment=Qt.AlignmentFlag.AlignVCenter)
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
         corner_layout.addWidget(self.exit_nav_button)
+
+        # A soft drop shadow gives the translucent surface depth without
+        # blurring the controls or adding a platform-specific dependency.
+        corner_shadow = QGraphicsDropShadowEffect(corner)
+        corner_shadow.setBlurRadius(22)
+        corner_shadow.setOffset(0, 3)
+        corner_shadow.setColor(QColor(0, 0, 0, 42 if CONFIG.get("mode") == "dark" else 24))
+        corner.setGraphicsEffect(corner_shadow)
+        self.menu_corner_shadow = corner_shadow
+
         menu_bar.set_compact_exit_button(self.exit_nav_button)
+        menu_bar.set_compact_status_button(self.global_state)
         menu_bar.set_corner(corner)
 
     def _show_notifications(self):
@@ -2897,14 +2967,22 @@ class Window(QMainWindow):
         p = desktop_palette(mode)
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
+        island_top = "rgba(45, 54, 68, 0.94)" if dark else "rgba(255, 255, 255, 0.94)"
+        island_bottom = "rgba(21, 27, 37, 0.91)" if dark else "rgba(230, 235, 242, 0.92)"
+        island_border = "rgba(175, 188, 205, 0.24)" if dark else "rgba(91, 107, 126, 0.20)"
+        shadow = getattr(self, "menu_corner_shadow", None)
+        if shadow is not None:
+            shadow.setColor(QColor(0, 0, 0, 42 if dark else 24))
         self.setStyleSheet(f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QWidget#menuBarCorner {{
-                background: transparent; border: none; border-radius: 0;
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {island_top}, stop:1 {island_bottom});
+                border: 1px solid {island_border};
+                border-radius: 23px;
             }}
-            QWidget#menuBarCorner[compact="false"],
             QWidget#menuBarCorner[compact="true"] {{
-                background: transparent; border: none; border-radius: 0;
+                border-radius: 22px;
             }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
@@ -2927,33 +3005,43 @@ class Window(QMainWindow):
                 border-radius: 7px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton {{
-                border: 1px solid {border}; border-radius: 8px; padding: 0 8px;
+                border: 1px solid {border}; border-radius: 999px; padding: 0 11px;
+            }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                border-radius: 17px; padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #a62d49; border-color: #a62d49; }}
             QWidget#menuBarCorner QLabel {{ background: transparent; color: {text}; border: none; padding: 0 4px; }}
             QWidget#menuBarCorner QPushButton#globalState {{
-                background: {p.field}; color: {p.muted}; border: 1px solid {border};
-                border-radius: 9px; padding: 0 8px; margin: 0;
-                font-size: 9pt; font-weight: 600;
+                background: rgba(255, 255, 255, 0.07); color: {p.muted};
+                border: 1px solid {island_border};
+                border-radius: 999px; padding: 0 11px; margin: 0;
+                font-size: 9pt; font-weight: 650;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[compact="true"] {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                border-radius: 17px; padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
-                background: {"rgba(46, 174, 105, 0.15)" if dark else "#eaf7ef"};
-                color: {"#5bd69a" if dark else "#16834f"};
-                border-color: {"rgba(69, 201, 139, 0.38)" if dark else "#c5e8d1"};
+                background: {"rgba(46, 174, 105, 0.20)" if dark else "rgba(234, 247, 239, 0.95)"};
+                color: {"#72e0ab" if dark else "#16834f"};
+                border-color: {"rgba(69, 201, 139, 0.44)" if dark else "#c5e8d1"};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
-                background: {p.selected}; color: {p.accent}; border-color: {border};
+                background: {"rgba(92, 151, 218, 0.16)" if dark else "rgba(231, 242, 255, 0.95)"};
+                color: {p.accent}; border-color: {island_border};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
-                background: {"rgba(226, 164, 64, 0.15)" if dark else "#fff6e8"};
+                background: {"rgba(226, 164, 64, 0.20)" if dark else "rgba(255, 246, 232, 0.96)"};
                 color: {"#f0bd68" if dark else "#9a610b"};
-                border-color: {"rgba(226, 164, 64, 0.38)" if dark else "#f1d7ad"};
+                border-color: {"rgba(226, 164, 64, 0.42)" if dark else "#f1d7ad"};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
-                background: {"rgba(210, 69, 76, 0.16)" if dark else "#fff0f0"};
+                background: {"rgba(210, 69, 76, 0.21)" if dark else "rgba(255, 240, 240, 0.96)"};
                 color: {"#ff858a" if dark else "#b4232c"};
-                border-color: {"rgba(232, 103, 109, 0.4)" if dark else "#f0c4c6"};
+                border-color: {"rgba(232, 103, 109, 0.44)" if dark else "#f0c4c6"};
             }}
             QWidget#menuBarCorner QPushButton#globalState:hover {{ border-color: {accent}; }}
             QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: 1px solid transparent; border-radius: 7px; }}

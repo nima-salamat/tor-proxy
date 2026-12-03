@@ -11,12 +11,14 @@ from dataclasses import dataclass
 
 import qtawesome as qta
 from PySide6.QtCore import Qt, QTimer, QThreadPool, QPointF, QRectF
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QBoxLayout,
+    QScrollArea,
     QLabel,
     QPushButton,
     QSizePolicy,
@@ -93,6 +95,7 @@ class TrafficChart(QWidget):
         self._hovered_volume_index: int | None = None
         self._dark = True
         self.setMouseTracking(True)
+        self.setMinimumWidth(0)
         self.setMinimumHeight(205)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
@@ -151,14 +154,37 @@ class TrafficChart(QWidget):
         self._hovered_volume_index = None
         self.update()
 
+    def _plot_rect(self) -> QRectF:
+        """Calculate a chart plot area that respects its width and tick labels."""
+        rect = self.rect()
+        now = self._samples[-1].timestamp if self._samples else time.monotonic()
+        values = self._chart_values(now)
+        max_value = _nice_axis_max(max(values, default=0.0))
+        metrics = QFontMetrics(QFont(self.font().family(), 8))
+        axis_labels = [
+            format_bytes(max_value * tick / 4, per_second=self.chart_kind == "rate")
+            for tick in range(5)
+        ]
+        axis_width = max(
+            43,
+            min(88, max(metrics.horizontalAdvance(label) for label in axis_labels) + 10),
+        )
+        left = axis_width + 7
+        return QRectF(
+            left,
+            10,
+            max(1, rect.width() - left - 12),
+            max(1, rect.height() - 49),
+        )
+
     def _volume_bar_rect(self, index: int) -> QRectF:
         """Return the painted area for one transfer-volume bucket."""
         values = self._history_values or []
         if self.chart_kind != "volume" or not values or not 0 <= index < len(values):
             return QRectF()
 
-        plot = QRectF(56, 10, max(1, self.width() - 70), max(1, self.height() - 49))
-        if plot.width() < 80 or plot.height() < 60:
+        plot = self._plot_rect()
+        if plot.width() < 72 or plot.height() < 60:
             return QRectF()
 
         max_value = _nice_axis_max(max(values, default=0.0))
@@ -177,8 +203,8 @@ class TrafficChart(QWidget):
         values = self._history_values or []
         if self.chart_kind != "volume" or not values:
             return None
-        plot = QRectF(56, 10, max(1, self.width() - 70), max(1, self.height() - 49))
-        if not plot.contains(QPointF(x, y)):
+        plot = self._plot_rect()
+        if plot.width() < 72 or not plot.contains(QPointF(x, y)):
             return None
         slot = plot.width() / len(values)
         index = int((x - plot.left()) / slot)
@@ -252,8 +278,8 @@ class TrafficChart(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         _background, grid_color, text_color, accent, download_color = self._colors()
         rect = self.rect()
-        plot = QRectF(56, 10, max(1, rect.width() - 70), max(1, rect.height() - 49))
-        if plot.width() < 80 or plot.height() < 60:
+        plot = self._plot_rect()
+        if plot.width() < 72 or plot.height() < 60:
             painter.end()
             return
 
@@ -273,7 +299,7 @@ class TrafficChart(QWidget):
             label = format_bytes(value, per_second=self.chart_kind == "rate")
             painter.setPen(text_color)
             painter.drawText(
-                QRectF(0, y - 9, 49, 18),
+                QRectF(0, y - 9, plot.left() - 8, 18),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                 label,
             )
@@ -347,20 +373,37 @@ class TrafficChart(QWidget):
         painter.setPen(text_color)
         if self.chart_kind == "rate":
             labels = ("60 s ago", "30 s", "now")
+            compact_labels = ("-60s", "-30s", "Now")
         elif self._history_period_seconds <= 3600:
             labels = ("60 min ago", "30 min", "now")
+            compact_labels = ("-60m", "-30m", "Now")
         elif self._history_period_seconds <= 86400:
             labels = ("24 h ago", "12 h", "now")
+            compact_labels = ("-24h", "-12h", "Now")
         elif self._history_period_seconds <= 604800:
             labels = ("7 d ago", "3.5 d", "now")
+            compact_labels = ("-7d", "-3.5d", "Now")
         else:
             labels = ("30 d ago", "15 d", "now")
-        for pos, label in zip((plot.left(), plot.center().x(), plot.right()), labels):
-            painter.drawText(
-                QRectF(pos - 45, plot.bottom() + 7, 90, 17),
-                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                label,
-            )
+            compact_labels = ("-30d", "-15d", "Now")
+        if rect.width() < 470:
+            labels = compact_labels
+        if rect.width() < 350:
+            labels = (labels[0], "", labels[2])
+        label_width = min(90, max(48, int(plot.width() / 2)))
+        label_rects = (
+            QRectF(plot.left(), plot.bottom() + 7, label_width, 17),
+            QRectF(plot.center().x() - label_width / 2, plot.bottom() + 7, label_width, 17),
+            QRectF(plot.right() - label_width, plot.bottom() + 7, label_width, 17),
+        )
+        alignments = (
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+        )
+        for label, label_rect, alignment in zip(labels, label_rects, alignments):
+            if label:
+                painter.drawText(label_rect, alignment, label)
         painter.end()
 
 
@@ -397,12 +440,28 @@ class StatisticsWindow(QWidget):
         self._samples: deque[_TrafficSample] = deque(maxlen=3600)
         self._samples.append(_TrafficSample(self._started_at, 0, 0, 0, 0.0))
         self.metric_values: dict[str, QLabel] = {}
+        self._statistics_layout_mode = None
 
-        root = QVBoxLayout(self)
+        shell = QVBoxLayout(self)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setObjectName("statisticsScrollArea")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.content_widget = QWidget(self.scroll_area)
+        self.content_widget.setObjectName("statisticsContent")
+        self.content_widget.setMinimumWidth(0)
+        root = QVBoxLayout(self.content_widget)
         root.setContentsMargins(16, 12, 16, 12)
         root.setSpacing(12)
+        self.scroll_area.setWidget(self.content_widget)
+        shell.addWidget(self.scroll_area)
 
         header = QHBoxLayout()
+        self.header_layout = header
         header.setSpacing(12)
         self.back_button = QPushButton("Back to Home", self)
         self.back_button.setObjectName("statisticsBackButton")
@@ -417,6 +476,8 @@ class StatisticsWindow(QWidget):
         self.title_label.setObjectName("statisticsTitle")
         self.subtitle_label = QLabel("Live throughput · persistent traffic history across restarts")
         self.subtitle_label.setObjectName("statisticsSubtle")
+        self.subtitle_label.setMinimumWidth(0)
+        self.subtitle_label.setWordWrap(True)
         title_column.addWidget(self.title_label)
         title_column.addWidget(self.subtitle_label)
         header.addLayout(title_column, 1)
@@ -424,10 +485,14 @@ class StatisticsWindow(QWidget):
         self.connection_state = QLabel()
         self.connection_state.setObjectName("statisticsConnectionState")
         self.connection_state.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.connection_state.setMinimumWidth(0)
+        self.connection_state.setWordWrap(True)
         header.addWidget(self.connection_state)
         root.addLayout(header)
 
         metrics_grid = QGridLayout()
+        self.metrics_grid = metrics_grid
+        self.metric_cards: list[QFrame] = []
         metrics_grid.setContentsMargins(0, 0, 0, 0)
         metrics_grid.setHorizontalSpacing(12)
         metrics_grid.setVerticalSpacing(10)
@@ -442,6 +507,8 @@ class StatisticsWindow(QWidget):
         for index, (key, caption_text, hint_text) in enumerate(metric_specs):
             card = QFrame(self)
             card.setObjectName("statisticsMetricCard")
+            card.setMinimumWidth(0)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(14, 11, 14, 10)
             card_layout.setSpacing(3)
@@ -450,12 +517,14 @@ class StatisticsWindow(QWidget):
             value = QLabel("0 B", card)
             value.setObjectName("statisticsMetricValue")
             value.setMinimumWidth(0)
+            value.setWordWrap(True)
             hint = QLabel(hint_text, card)
             hint.setObjectName("statisticsMetricHint")
             hint.setWordWrap(True)
             card_layout.addWidget(caption)
             card_layout.addWidget(value)
             card_layout.addWidget(hint)
+            self.metric_cards.append(card)
             metrics_grid.addWidget(card, index // 3, index % 3)
             self.metric_values[key] = value
         root.addLayout(metrics_grid)
@@ -481,17 +550,21 @@ class StatisticsWindow(QWidget):
         root.addLayout(history_controls)
 
         charts = QGridLayout()
+        self.charts_grid = charts
         charts.setContentsMargins(0, 0, 0, 0)
         charts.setHorizontalSpacing(12)
         charts.setVerticalSpacing(12)
         self.rate_chart = TrafficChart("rate", self)
         self.volume_chart = TrafficChart("volume", self)
-        charts.addWidget(self._make_chart_panel(
+        self.rate_panel = self._make_chart_panel(
             "LIVE THROUGHPUT", "Bytes transferred per second · recent 60 seconds", self.rate_chart
-        ), 0, 0)
-        charts.addWidget(self._make_chart_panel(
+        )
+        self.volume_panel = self._make_chart_panel(
             "TRANSFER VOLUME", "Persistent traffic volume · selected time range", self.volume_chart
-        ), 0, 1)
+        )
+        self.chart_panels = [self.rate_panel, self.volume_panel]
+        charts.addWidget(self.rate_panel, 0, 0)
+        charts.addWidget(self.volume_panel, 0, 1)
         root.addLayout(charts, 1)
 
 
@@ -503,6 +576,78 @@ class StatisticsWindow(QWidget):
         self.history_refresh_timer = QTimer(self)
         self.history_refresh_timer.setInterval(15000)
         self.history_refresh_timer.timeout.connect(self._refresh_history_if_visible)
+        self._reflow_responsive_layout()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._reflow_responsive_layout()
+
+    def _reflow_grid(self, layout: QGridLayout, widgets: list[QWidget], columns: int) -> None:
+        for index in range(layout.count() - 1, -1, -1):
+            item = layout.itemAt(index)
+            widget = item.widget()
+            if widget is not None:
+                layout.removeWidget(widget)
+        for column in range(4):
+            layout.setColumnStretch(column, 1 if column < columns else 0)
+        for index, widget in enumerate(widgets):
+            layout.addWidget(widget, index // columns, index % columns)
+
+    def _reflow_responsive_layout(self) -> None:
+        """Reflow KPI cards and charts before their labels or plot areas become cramped."""
+        if not hasattr(self, "chart_panels"):
+            return
+        width = max(1, self.scroll_area.viewport().width())
+        mode = (
+            "narrow" if width < 560 else
+            "medium" if width < 980 else
+            "wide" if width < 1180 else
+            "large"
+        )
+        if mode == self._statistics_layout_mode:
+            return
+        self._statistics_layout_mode = mode
+
+        metric_columns = 1 if width < 560 else 2 if width < 1180 else 3
+        chart_columns = 1 if width < 980 else 2
+        self._reflow_grid(self.metrics_grid, self.metric_cards, metric_columns)
+        self._reflow_grid(self.charts_grid, self.chart_panels, chart_columns)
+
+        narrow = width < 650
+        self.header_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if narrow
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.header_layout.setSpacing(8 if narrow else 12)
+        self.header_layout.setStretch(1, 0 if narrow else 1)
+        self.connection_state.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            if narrow else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.connection_state.setWordWrap(narrow)
+        self.history_range_combo.setMinimumWidth(118 if narrow else 132)
+
+        compact_cards = width < 680
+        for card in self.metric_cards:
+            card.setProperty("compact", compact_cards)
+            card_layout = card.layout()
+            if card_layout is not None:
+                margin = 11 if compact_cards else 14
+                card_layout.setContentsMargins(margin, 9 if compact_cards else 11, margin, 9)
+            card.style().unpolish(card)
+            card.style().polish(card)
+
+        for panel in self.chart_panels:
+            panel.setMinimumWidth(0)
+            panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            panel_layout = panel.layout()
+            if panel_layout is not None:
+                panel_layout.setContentsMargins(11, 10, 11, 8) if narrow else panel_layout.setContentsMargins(13, 11, 13, 8)
+
+        self.rate_chart.updateGeometry()
+        self.volume_chart.updateGeometry()
+        self.rate_chart.update()
+        self.volume_chart.update()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -522,6 +667,8 @@ class StatisticsWindow(QWidget):
     def _make_chart_panel(self, title: str, description: str, chart: TrafficChart) -> QFrame:
         panel = QFrame(self)
         panel.setObjectName("statisticsChartPanel")
+        panel.setMinimumWidth(0)
+        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(13, 11, 13, 8)
         layout.setSpacing(3)
@@ -732,11 +879,14 @@ class StatisticsWindow(QWidget):
         self.back_button.setIcon(qta.icon("fa6s.arrow-left", color=text))
         self.setStyleSheet(f"""
             QWidget#statisticsPage {{ background: transparent; }}
+            QScrollArea#statisticsScrollArea {{ background: transparent; border: none; }}
+            QWidget#statisticsContent {{ background: transparent; }}
             QWidget#statisticsPage QLabel {{ color: {text}; background: transparent; border: none; }}
             QLabel#statisticsTitle {{ font-size: 14pt; font-weight: 700; }}
             QLabel#statisticsSubtle, QLabel#statisticsChartDetail {{ color: {muted}; font-size: 10px; }}
             QLabel#statisticsMetricCaption, QLabel#statisticsChartTitle {{ color: {muted}; font-size: 10px; font-weight: 750; letter-spacing: 1px; }}
             QLabel#statisticsMetricValue {{ color: {accent}; font-size: 18px; font-weight: 750; }}
+            QFrame#statisticsMetricCard[compact="true"] QLabel#statisticsMetricValue {{ font-size: 16px; }}
             QLabel#statisticsMetricHint {{ color: {muted}; font-size: 9px; }}
             QFrame#statisticsMetricCard, QFrame#statisticsChartPanel {{ background: {surface}; border: 1px solid {border}; border-radius: 12px; }}
             QPushButton#statisticsBackButton {{ color: {text}; background: transparent; border: 1px solid {border}; border-radius: 8px; padding: 8px 11px; font-weight: 650; }}
