@@ -1094,6 +1094,17 @@ class TorServicesPage(QWidget):
             QFrame#settingsRowCard, QFrame#torServiceCard {{
                 background: {panel}; border: 1px solid {border}; border-radius: 12px;
             }}
+            QFrame#customTorEmptyState {{
+                background: {field}; border: 1px dashed {border}; border-radius: 12px;
+                min-height: 176px;
+            }}
+            QLabel#customTorEmptyTitle {{ color: {text}; font-size: 14px; font-weight: 800; }}
+            QLabel#customTorEmptyBody {{ color: {muted}; font-size: 10px; }}
+            QPushButton#customTorEmptyAction {{
+                min-height: 34px; padding: 0 14px; border-radius: 8px;
+                background: {p.primary}; border: 1px solid {p.primary}; color: #ffffff; font-weight: 750;
+            }}
+            QPushButton#customTorEmptyAction:hover {{ background: {p.primary_hover}; }}
             QFrame#torServiceCard:hover {{ border-color: {accent}; }}
             QLabel#torServiceStatus {{
                 color: {muted}; background: {field}; border: 1px solid {border};
@@ -1681,9 +1692,31 @@ class TorServicesPage(QWidget):
             )
 
         if not profiles:
-            empty = QLabel("No isolated Tor profiles yet. Add one to create a separate Tor instance.")
-            empty.setObjectName("bridgeEmptyState")
-            empty.setWordWrap(True)
+            empty = QFrame(self.service_cards)
+            empty.setObjectName("customTorEmptyState")
+            empty_layout = QVBoxLayout(empty)
+            empty_layout.setContentsMargins(22, 20, 22, 20)
+            empty_layout.setSpacing(8)
+            empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_title = QLabel("No Custom Tor profiles yet", empty)
+            empty_title.setObjectName("customTorEmptyTitle")
+            empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_body = QLabel(
+                "Create an isolated Tor profile for a separate application or identity. "
+                "Each profile gets its own SOCKS, ControlPort, optional DNSPort, data directory and log.",
+                empty,
+            )
+            empty_body.setObjectName("customTorEmptyBody")
+            empty_body.setWordWrap(True)
+            empty_body.setMaximumWidth(620)
+            empty_body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            create_first = QPushButton("Create first profile", empty)
+            create_first.setObjectName("customTorEmptyAction")
+            create_first.setIcon(qta.icon("fa6s.plus"))
+            create_first.clicked.connect(self.add_service)
+            empty_layout.addWidget(empty_title)
+            empty_layout.addWidget(empty_body)
+            empty_layout.addWidget(create_first, 0, Qt.AlignmentFlag.AlignHCenter)
             self._service_cards_layout.addWidget(empty)
         for profile in profiles:
             service_id = str(profile.get("id", ""))

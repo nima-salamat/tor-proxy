@@ -122,6 +122,18 @@ class SettingWindow(QWidget):
             "Excluded Hosts",
             "Advanced",
         )
+        self.settings_nav_sections = (
+            ("Connection", (0, 1, 2)),
+            ("Custom Tor", (3,)),
+            ("Privacy", (4, 5)),
+            ("Advanced", (6,)),
+        )
+        self.settings_nav_section_labels = []
+        for section_title, _page_indices in self.settings_nav_sections:
+            section_label = QLabel(section_title, self._settings_navigation)
+            section_label.setObjectName("settingsNavSectionLabel")
+            set_localized_text(section_label, section_title)
+            self.settings_nav_section_labels.append(section_label)
         for index, (title, icon_name) in enumerate(
             zip(self.settings_nav_titles, self.settings_nav_icon_names)
         ):
@@ -197,14 +209,46 @@ class SettingWindow(QWidget):
         )
         self._settings_navigation.setLayoutDirection(direction)
         if rail == self._settings_nav_is_rail:
+            if rail:
+                for section_label in self.settings_nav_section_labels:
+                    section_label.setAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                        if direction == Qt.LayoutDirection.RightToLeft
+                        else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                    )
             return
         self._settings_nav_is_rail = rail
         grid = self._settings_navigation_layout
         for button in self.settings_nav_buttons:
             grid.removeWidget(button)
+        for section_label in self.settings_nav_section_labels:
+            grid.removeWidget(section_label)
         columns = 1 if rail else 4
-        for index, button in enumerate(self.settings_nav_buttons):
-            grid.addWidget(button, index // columns, index % columns)
+        if rail:
+            row = 0
+            for section_index, (_section_title, page_indices) in enumerate(self.settings_nav_sections):
+                section_label = self.settings_nav_section_labels[section_index]
+                section_label.setVisible(True)
+                section_label.setAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    if direction == Qt.LayoutDirection.RightToLeft
+                    else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+                grid.addWidget(section_label, row, 0)
+                row += 1
+                for page_index in page_indices:
+                    grid.addWidget(self.settings_nav_buttons[page_index], row, 0)
+                    row += 1
+            self._settings_navigation.setMinimumWidth(174)
+            self._settings_navigation.setMaximumWidth(205)
+        else:
+            for section_label in self.settings_nav_section_labels:
+                section_label.hide()
+            for index, button in enumerate(self.settings_nav_buttons):
+                grid.addWidget(button, index // columns, index % columns)
+            self._settings_navigation.setMinimumWidth(0)
+            self._settings_navigation.setMaximumWidth(16777215)
+        grid.setVerticalSpacing(7 if rail else 3)
         for column in range(4):
             grid.setColumnStretch(column, int(column < columns))
         grid.setAlignment(Qt.AlignmentFlag.AlignTop if rail else Qt.AlignmentFlag(0))
@@ -423,6 +467,10 @@ class SettingWindow(QWidget):
             QWidget#settingsPageContent {{ background: transparent; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
             QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
+            QLabel#settingsNavSectionLabel {{
+                color: {muted}; background: transparent; padding: 7px 9px 2px;
+                font-size: 8px; font-weight: 850; letter-spacing: 0.75px;
+            }}
             QLabel#settingsSectionTitle {{ font-size: 11pt; font-weight: 700; color: {text}; padding: 2px 0; }}
             QLabel#settingsDescription {{ color: {muted}; font-size: 9pt; padding: 0; }}
             QLabel#settingsFieldLabel {{ color: {text}; font-weight: 650; }}
@@ -730,6 +778,7 @@ class SettingWindow(QWidget):
         self._sync_language_controls()
         self.first_page_layout.addWidget(language_row)
 
+        self.first_page_layout.addWidget(self._section_title("Application behavior"))
         exit_row = QFrame(self)
         exit_row.setObjectName("settingsRowCard")
         exit_layout = QHBoxLayout(exit_row)
@@ -752,6 +801,7 @@ class SettingWindow(QWidget):
         exit_layout.addWidget(self.chk_confirm_exit, 0, Qt.AlignmentFlag.AlignVCenter)
         self.first_page_layout.addWidget(exit_row)
 
+        self.first_page_layout.addWidget(self._section_title("Connection behavior"))
         system_proxy_auto_row = QFrame(self)
         system_proxy_auto_row.setObjectName("settingsRowCard")
         system_proxy_auto_layout = QHBoxLayout(system_proxy_auto_row)

@@ -162,14 +162,17 @@ class UpdaterWindow(QWidget):
         self.updates_list = QListWidget()
         self.updates_list.setObjectName("releaseList")
         self.updates_list.setUniformItemSizes(True)
+        self.updates_list.setWordWrap(True)
+        self.updates_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.updates_list.setMinimumHeight(250)
         self.updates_list.setSelectionMode(QListWidget.SingleSelection)
         self.updates_list.itemClicked.connect(self.selected_version)
         available_layout.addWidget(self.updates_list, 1)
         self.lbl_discovery = QLabel("Refresh to retrieve the official Tor release directories.")
         self.lbl_discovery.setObjectName("mutedText")
-        self.lbl_discovery.setWordWrap(False)
-        self.lbl_discovery.setMaximumHeight(18)
+        self.lbl_discovery.setWordWrap(True)
+        self.lbl_discovery.setMinimumHeight(24)
+        self.lbl_discovery.setMaximumHeight(38)
         self.lbl_discovery.setToolTip("Refresh to retrieve official Tor release directories. Stable releases are sorted before alpha prereleases.")
         available_layout.addWidget(self.lbl_discovery)
         columns.addWidget(available_card, 3)
@@ -199,6 +202,9 @@ class UpdaterWindow(QWidget):
         self.list_tor_versions = QListWidget()
         self.list_tor_versions.setObjectName("releaseList")
         self.list_tor_versions.setMinimumHeight(250)
+        self.list_tor_versions.setWordWrap(True)
+        self.list_tor_versions.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list_tor_versions.setUniformItemSizes(False)
         self.list_tor_versions.setSelectionMode(QListWidget.SingleSelection)
         self.list_tor_versions.setToolTip(
             "Only bundles with a valid integrity marker, matching archive digest, compatible executable and safe layout are listed. Trust method is shown per bundle."
@@ -206,8 +212,9 @@ class UpdaterWindow(QWidget):
         installed_layout.addWidget(self.list_tor_versions, 1)
         self.lbl_default = QLabel()
         self.lbl_default.setObjectName("mutedText")
-        self.lbl_default.setWordWrap(False)
-        self.lbl_default.setMaximumHeight(18)
+        self.lbl_default.setWordWrap(True)
+        self.lbl_default.setMinimumHeight(20)
+        self.lbl_default.setMaximumHeight(40)
         installed_layout.addWidget(self.lbl_default)
         action_row = QHBoxLayout()
         self.btn_set_default_version = QPushButton("Use as default")
@@ -231,8 +238,9 @@ class UpdaterWindow(QWidget):
         status_row = QHBoxLayout()
         self.lbl_status = QLabel("Ready. Select a release to check whether a signed bundle is available.")
         self.lbl_status.setObjectName("statusMessage")
-        self.lbl_status.setWordWrap(False)
-        self.lbl_status.setMaximumHeight(21)
+        self.lbl_status.setWordWrap(True)
+        self.lbl_status.setMinimumHeight(24)
+        self.lbl_status.setMaximumHeight(42)
         status_row.addWidget(self.lbl_status, 1)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setObjectName("quietButton")
@@ -264,8 +272,9 @@ class UpdaterWindow(QWidget):
         progress_layout.addWidget(self.progress_bar)
         self.lbl_progress_details = QLabel("")
         self.lbl_progress_details.setObjectName("mutedText")
-        self.lbl_progress_details.setWordWrap(False)
-        self.lbl_progress_details.setMaximumHeight(18)
+        self.lbl_progress_details.setWordWrap(True)
+        self.lbl_progress_details.setMinimumHeight(18)
+        self.lbl_progress_details.setMaximumHeight(38)
         self.lbl_progress_details.setToolTip("Transfer details, speed and estimated time remain available here during an operation.")
         progress_layout.addWidget(self.lbl_progress_details)
         root.addWidget(progress_card)
@@ -304,7 +313,7 @@ class UpdaterWindow(QWidget):
             QLabel#mutedText {{ color: {muted}; font-size: 10px; background: transparent; }}
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; }}
-            QListWidget#releaseList::item {{ min-height: 34px; padding: 6px 8px; border-radius: 5px; }}
+            QListWidget#releaseList::item {{ min-height: 42px; padding: 7px 9px; border-radius: 6px; }}
             QListWidget#releaseList::item:hover {{ background: {p.hover}; }}
             QListWidget#releaseList::item:selected {{ background: {p.selected}; color: {text}; }}
             QPushButton {{ min-height: 28px; padding: 0 9px; border-radius: 6px; }}
@@ -518,7 +527,17 @@ class UpdaterWindow(QWidget):
             signed = self._bundle_signature_verified(path)
             trust_label = self._bundle_trust_label(path)
             method = self._bundle_verification_method(path)
-            item = QListWidgetItem("{}  ·  {}".format(Path(path).name, trust_label))
+            bundle_name = Path(path).name
+            version = bundle_name.rsplit("-", 1)[-1] if "-" in bundle_name else bundle_name
+            is_default = bool(
+                configured
+                and os.path.normcase(str(Path(configured).resolve()))
+                == os.path.normcase(str(Path(path).resolve()))
+            )
+            default_suffix = "  ·  DEFAULT" if is_default else ""
+            item = QListWidgetItem(
+                f"Tor Expert Bundle · v{version}\n{trust_label}{default_suffix}"
+            )
             item.setData(Qt.ItemDataRole.UserRole, path)
             detail = (
                 "Detached OpenPGP signature matched the pinned Tor key."
@@ -528,8 +547,6 @@ class UpdaterWindow(QWidget):
                 "Downloaded over HTTPS; publisher signature was not checked."
             )
             item.setToolTip(path + "\n" + detail)
-            if configured and os.path.normcase(str(Path(configured).resolve())) == os.path.normcase(str(Path(path).resolve())):
-                item.setText("{}  ·  {}  ·  DEFAULT".format(Path(path).name, trust_label))
             self.list_tor_versions.addItem(item)
         self._update_install_state()
         if self._verified_bundles_cache:

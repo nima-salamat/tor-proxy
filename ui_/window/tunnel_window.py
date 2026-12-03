@@ -155,6 +155,38 @@ class TunnelManagerWindow(QWidget):
         self.description.setWordWrap(True)
         details_layout.addWidget(self.description)
 
+        readiness_card = QFrame(details_panel)
+        readiness_card.setObjectName("tunnelReadinessCard")
+        readiness_layout = QVBoxLayout(readiness_card)
+        readiness_layout.setContentsMargins(11, 8, 11, 8)
+        readiness_layout.setSpacing(6)
+        readiness_title = QLabel("STARTUP READINESS", readiness_card)
+        readiness_title.setObjectName("readinessHeading")
+        readiness_layout.addWidget(readiness_title)
+        readiness_rows = QHBoxLayout()
+        readiness_rows.setSpacing(12)
+        self.readiness_tor_value = QLabel("Checking…", readiness_card)
+        self.readiness_engine_value = QLabel("Checking…", readiness_card)
+        self.readiness_platform_value = QLabel(
+            "Supported" if self._platform_supported else "Checking…",
+            readiness_card,
+        )
+        for caption, value in (
+            ("TOR CONNECTION", self.readiness_tor_value),
+            ("ENGINE INTEGRITY", self.readiness_engine_value),
+            ("PLATFORM", self.readiness_platform_value),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(2)
+            label = QLabel(caption, readiness_card)
+            label.setObjectName("readinessLabel")
+            value.setObjectName("readinessValue")
+            column.addWidget(label)
+            column.addWidget(value)
+            readiness_rows.addLayout(column, 1)
+        readiness_layout.addLayout(readiness_rows)
+        details_layout.addWidget(readiness_card)
+
         route_card = QFrame(details_panel)
         route_card.setObjectName("infoCard")
         route_layout = QVBoxLayout(route_card)
@@ -353,8 +385,39 @@ class TunnelManagerWindow(QWidget):
             self._platform_supported = False
         self._refresh_state()
 
+    def _set_readiness_value(self, label: QLabel, value: str, state: str = "pending") -> None:
+        set_localized_text(label, value)
+        label.setProperty("readinessState", state)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
     def _refresh_state(self) -> None:
+        proxy_busy = bool(
+            self.proxy
+            and (
+                getattr(self.proxy, "_system_tunnel_busy", False)
+                or getattr(self.proxy, "_stopping", False)
+                or getattr(self.proxy, "_connect_operation_busy", False)
+            )
+        )
+        tor_ready = bool(
+            self.proxy and self.proxy.running and self.proxy.connected and not proxy_busy
+        )
+        tor_text = "Connected and verified" if tor_ready else (
+            "TorProxy is busy" if proxy_busy else "Waiting for Tor"
+        )
+        self._set_readiness_value(
+            self.readiness_tor_value, tor_text, "ready" if tor_ready else "pending"
+        )
+        self._set_readiness_value(
+            self.readiness_platform_value,
+            "Supported" if self._platform_supported else "Unsupported",
+            "ready" if self._platform_supported else "failed",
+        )
         if self.manager is None:
+            self._set_readiness_value(
+                self.readiness_engine_value, "Tunnel manager unavailable", "failed"
+            )
             return
         try:
             status = self.manager.status()
@@ -372,6 +435,12 @@ class TunnelManagerWindow(QWidget):
         if self._integrity_check_version != selected_version:
             self._integrity_check_version = selected_version
             self._integrity_check_result = None
+        if self._integrity_check_result is None:
+            self._set_readiness_value(self.readiness_engine_value, "Checking integrity…", "pending")
+        elif self._integrity_check_result:
+            self._set_readiness_value(self.readiness_engine_value, "Verified", "ready")
+        else:
+            self._set_readiness_value(self.readiness_engine_value, "Not installed or not verified", "failed")
         if self._integrity_check_result is None:
             set_localized_text(self.installed_state, "Verifying the local sing-box archive and engine files…")
             self.btn_install.setEnabled(False)
@@ -410,19 +479,8 @@ class TunnelManagerWindow(QWidget):
         else:
             set_localized_text(self.installed_state, "Not installed · Download the selected engine to enable the tunnel.")
 
-        proxy_busy = bool(
-            self.proxy
-            and (
-                getattr(self.proxy, "_system_tunnel_busy", False)
-                or getattr(self.proxy, "_stopping", False)
-                or getattr(self.proxy, "_connect_operation_busy", False)
-            )
-        )
         self.versions_list.setEnabled(
             not self._busy and not proxy_busy and not status.get("active")
-        )
-        tor_ready = bool(
-            self.proxy and self.proxy.running and self.proxy.connected and not proxy_busy
         )
         self.btn_test_connection.setEnabled(
             not self._busy and not proxy_busy and bool(status.get("active")) and tor_ready
@@ -850,6 +908,12 @@ class TunnelManagerWindow(QWidget):
             QLabel#pageTitle {{ color: {text}; font-size: 20px; font-weight: 750; background: transparent; }}
             QLabel#bundlePageIcon {{ background: transparent; border: none; }}
             QLabel#sectionTitle {{ color: {text}; font-size: 13px; font-weight: 700; background: transparent; }}
+            QLabel#readinessHeading {{ color: {muted}; font-size: 9px; font-weight: 850; letter-spacing: 0.7px; }}
+            QLabel#readinessLabel {{ color: {muted}; font-size: 8px; font-weight: 800; }}
+            QLabel#readinessValue {{ color: {muted}; font-size: 10px; font-weight: 700; }}
+            QLabel#readinessValue[readinessState="ready"] {{ color: {p.success}; }}
+            QLabel#readinessValue[readinessState="failed"] {{ color: {p.danger}; }}
+            QFrame#tunnelReadinessCard {{ background: {field}; border: 1px solid {border}; border-radius: 8px; }}
             QLabel#metadataLabel, QLabel#stateLabel {{ color: {muted}; font-size: 11px; background: transparent; }}
             QLabel#mutedText {{ color: {muted}; font-size: 10px; background: transparent; }}
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}

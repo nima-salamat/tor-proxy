@@ -899,11 +899,14 @@ class OnionHostingPage(QWidget):
         root.addWidget(self.services_scroll, 1)
 
         self.empty_label = QLabel(
-            "No Onion Services yet. Create one to publish a local web application.",
+            "No Onion Services yet.\nCreate an isolated v3 Onion Service to publish a local application. "
+            "Map a loopback application address and choose public or private access.",
             self.services_host,
         )
-        self.empty_label.setObjectName("onionMuted")
+        self.empty_label.setObjectName("onionEmptyState")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setWordWrap(True)
+        self.empty_label.setMinimumHeight(148)
         self.services_layout.addWidget(self.empty_label)
         self.services_layout.addStretch(1)
 
@@ -987,6 +990,10 @@ class OnionHostingPage(QWidget):
             QLabel#onionHeroDescription {{ color: {muted}; font-size: 9pt; }}
             QLabel#onionSectionTitle {{ color: {text}; font-size: 13px; font-weight: 800; }}
             QLabel#onionMuted {{ color: {muted}; font-size: 9px; }}
+            QLabel#onionEmptyState {{
+                color: {muted}; background: {field}; border: 1px dashed {border};
+                border-radius: 12px; padding: 22px; font-size: 11px;
+            }}
             QFrame#onionRuntimeCard {{ border-left: 3px solid {accent}; }}
             QFrame#onionServiceCard:hover {{ border-color: {accent}; }}
             QLabel#onionRuntimeState, QLabel#onionCountPill {{
@@ -1519,9 +1526,12 @@ class OnionHostingPage(QWidget):
         self._service_card_widgets.clear()
         self._service_traffic_widgets.clear()
 
-        set_localized_text(self.empty_label, 
-            "No Onion Services yet. Create one to publish a local web application."
-            if total_count == 0 else "No services match the current search or state filter."
+        set_localized_text(
+            self.empty_label,
+            "No Onion Services yet.\nCreate an isolated v3 Onion Service to publish a local application. "
+            "Map a loopback application address and choose public or private access."
+            if total_count == 0
+            else "No services match the current search or state filter.\nClear the search or select All states to see your services."
         )
         self.empty_label.setVisible(not services)
         for service in services:
