@@ -1228,8 +1228,27 @@ class OnionHostingPage(QWidget):
         self._run(
             "runtime_stop",
             manager.stop_runtime,
-            finished=lambda _result: self._set_status_message("Developer Tor has stopped."),
+            finished=lambda _result: self._on_runtime_stop_finished(manager),
         )
+
+    def _on_runtime_stop_finished(self, manager) -> None:
+        """Restore the reusable lifecycle after a previously failed app Exit."""
+        if bool(getattr(manager, "_shutdown_requested", False)):
+            resume = getattr(manager, "resume_after_cancelled_shutdown", None)
+            if callable(resume):
+                try:
+                    resume()
+                except Exception as exc:
+                    logger.warning(
+                        "Developer Tor stopped, but its lifecycle could not be resumed: %s",
+                        exc,
+                    )
+                    self._set_status_message(
+                        "Developer Tor stopped, but its runtime storage is not ready to restart: "
+                        + str(exc)
+                    )
+                    return
+        self._set_status_message("Developer Tor has stopped.")
 
     def restart_runtime(self):
         manager = self._manager()
