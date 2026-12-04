@@ -752,11 +752,18 @@ class OnionHostingManager:
 
             try:
                 manager = self._manager_factory(self._settings_factory())
-            except Exception:
+            except Exception as exc:
                 with self._lock:
+                    was_cancelled = bool(
+                        self._shutdown_requested or cancel_event.is_set()
+                    )
                     if self._runtime_cancel_event is cancel_event:
                         self._runtime_cancel_event = None
                     self._started_at = None
+                if was_cancelled:
+                    raise OnionHostingCancelled(
+                        "Developer Tor startup was cancelled before a process could be launched."
+                    ) from exc
                 raise
 
             with self._lock:
@@ -836,7 +843,7 @@ class OnionHostingManager:
 
         settings = getattr(manager, "settings", None)
         startup_timeout = max(
-            0.0, float(getattr(settings, "startup_timeout_seconds", 180.0) or 0.0)
+            0.0, float(getattr(settings, "startup_timeout_seconds", 900.0) or 0.0)
         )
         shutdown_timeout = max(
             0.0, float(getattr(settings, "shutdown_timeout_seconds", 5.0) or 0.0)
