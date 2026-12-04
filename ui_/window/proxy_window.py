@@ -3534,7 +3534,10 @@ class ProxyWindow(QWidget):
 
             # Close the health monitor even when the pool has no profiles. On
             # failure keep it alive so a later Exit attempt can retry cleanup.
-            if services_stopped:
+            if services_stopped and not errors:
+                # A different runtime may still have failed to stop. Keep the
+                # Custom Tor monitor alive while TorProxy remains open so its
+                # services can be inspected/restarted and Exit can be retried.
                 try:
                     pool.close()
                 except Exception as exc:
