@@ -4792,7 +4792,8 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "app.setStyleSheet(" not in theme_switch
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
-    assert "new_snapshot" not in theme_switch
+    assert "new_snapshot = self.grab()" in theme_switch
+    assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
     assert "_apply_local_theme_styles_async(" in theme_switch
 
     shell_start = source.index("def _apply_shell_styles(self, mode=None):")
