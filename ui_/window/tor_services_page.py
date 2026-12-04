@@ -120,7 +120,12 @@ class TorServicesSettingsPage(QWidget):
         management_layout.addLayout(copy, 1)
         self.open_manager_button = QPushButton("Open Custom Tor", management)
         self.open_manager_button.setObjectName("settingsActionButton")
-        self.open_manager_button.setIcon(qta.icon("fa6s.arrow-up-right-from-square"))
+        self.open_manager_button.setIcon(
+            qta.icon(
+                "fa6s.arrow-up-right-from-square",
+                color=desktop_palette(CONFIG.get("mode", "dark")).text,
+            )
+        )
         self.open_manager_button.clicked.connect(self._open_manager)
         management_layout.addWidget(self.open_manager_button)
         layout.addWidget(management)
@@ -136,6 +141,14 @@ class TorServicesSettingsPage(QWidget):
         snapshot = getattr(primary_tor, "pool_health_snapshot", None)
         if isinstance(snapshot, dict):
             self._update_primary_health(snapshot)
+
+    def apply_theme(self, mode: str) -> None:
+        """Keep the Open Custom Tor glyph aligned with the active Settings palette."""
+        if hasattr(self, "open_manager_button"):
+            p = desktop_palette(mode)
+            self.open_manager_button.setIcon(
+                qta.icon("fa6s.arrow-up-right-from-square", color=p.text)
+            )
 
     def _add_setting(self, layout, title, description, key, minimum, maximum, suffix, fallback):
         row = QFrame(self)
