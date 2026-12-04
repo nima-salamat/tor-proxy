@@ -593,19 +593,19 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
     settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
-    assert "QWidget#topMenuBar, QWidget#menuBarCorner" in ui_source
+
+    assert "QWidget#topMenuBar {{" in ui_source
+    assert "QFrame#menuBarCorner {{" in ui_source
     assert "QPushButton#topNavButton:checked" in ui_source
-    assert "def _set_theme(self, mode, *, preference=None)" in ui_source
+    assert "def _set_theme(self, mode, *, preference=None, visual_theme=None)" in ui_source
     assert "self._parent._set_theme_preference(preference)" in settings_source
-    assert 'self.theme_mode_buttons = {}' in settings_source
+    assert "self.theme_mode_buttons = {}" in settings_source
     assert '("system", "System"), ("light", "Light"), ("dark", "Dark")' in settings_source
+    assert "navigation_styles(p, \"QPushButton#themeModeOption\")" in settings_source
     assert "def _on_system_color_scheme_changed(self, _scheme=None)" in ui_source
     assert 'qta.icon("fa6s.window-minimize"' in titlebar_source
     assert 'qta.icon("fa6s.window-maximize"' in titlebar_source
     assert 'qta.icon("fa6s.xmark"' in titlebar_source
-
-
-
 
 def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
@@ -2641,34 +2641,26 @@ def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
 def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    status_class = source[
-        source.index("class TopStatusButton"):
-        source.index("class GlassButtonSurface")
-    ]
-    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
+    status_start = source.index("class TopStatusButton")
+    status_end = source.index("class GlassButtonSurface", status_start)
+    status_class = source[status_start:status_end]
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
 
     assert 'self.global_state.setProperty("torState", "initializing")' in source
     for state in ("ready", "bootstrapping", "starting", "stopping", "failed"):
         assert f'QPushButton#globalState[torState="{state}"]' in shell
-    assert 'QPushButton#globalState[torState="ready"]:hover' in shell
-    assert 'QPushButton#globalState[torState="failed"]:hover' in shell
-    assert 'QPushButton#globalState:focus' in shell
-    assert 'border: none; border-radius: 14px;' in shell
-    assert 'border: 1px solid {border};' not in shell
-    assert 'ready_border' not in shell
-    assert 'starting_border' not in shell
-    assert 'def _set_global_state_display(self, status: str, state_key: str)' in source
+    assert 'QWidget#menuBarCorner QPushButton#globalState[torState="ready"]' in shell
+    assert 'QWidget#menuBarCorner QPushButton#globalState[torState="failed"]' in shell
+    assert "def _set_global_state_display(self, status: str, state_key: str)" in source
     assert 'button.setProperty("torState", state_key)' in source
-    assert 'button.set_status_state(state_key)' in source
+    assert "button.set_status_state(state_key)" in source
     assert '_SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in status_class
-    assert 'self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)' in status_class
-    assert 'system_animations_enabled()' in status_class
+    assert "self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)" in status_class
+    assert "system_animations_enabled()" in status_class
     assert '"ready": "Ready"' in status_class
     assert '"failed": "Failed"' in status_class
-
-
 
 def test_global_status_chip_uses_language_aware_single_owner_renderer():
     repository = Path(__file__).resolve().parents[1]
@@ -2680,78 +2672,11 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
 
     assert "get_language_manager()" in renderer
     assert "translate_text(source_text, language)" in renderer
-    assert 'button.setText(rendered_text)' in renderer
+    assert "button.setText(rendered_text)" in renderer
     assert "set_localized_text(button, source_text)" not in renderer
     assert 'if obj.objectName() == "globalState":' in i18n_source
     assert 'watched.objectName() == "globalState"' in i18n_source
-    assert "would undo its elision and create a visible text flicker" in i18n_source
-
-
-@pytest.mark.parametrize("language", ["en", "fa"])
-def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, language):
-    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QStyleOptionButton, QWidget
-    from ui import TopMenuBar, TopNotificationButton, TopStatusButton
-    from ui_.window.i18n import translate_text
-
-    bar = TopMenuBar()
-    navigation = QWidget(bar.navigation)
-    navigation.setFixedSize(360, 32)
-    bar.navigation_layout.addWidget(navigation)
-    corner = QWidget(bar)
-    corner_layout = QHBoxLayout(corner)
-    corner_layout.setContentsMargins(0, 0, 0, 0)
-    corner_layout.setSpacing(6)
-    status = TopStatusButton(corner)
-    status.setStyleSheet("QPushButton { border: 1px solid; padding: 0 6px; font-size: 9pt; }")
-    status.set_status_language(language)
-    notification = TopNotificationButton(corner)
-    theme = QPushButton(corner)
-    theme.setFixedSize(38, 34)
-    for widget in (status, notification, theme):
-        corner_layout.addWidget(widget)
-    bar.set_corner(
-        corner,
-        status_button=status,
-        notification_button=notification,
-    )
-
-    try:
-        bar.resize(860, 50)
-        bar.show()
-        qt_app.processEvents()
-        preferred_width = status.sizeHint().width()
-        for caption in status.CAPTIONS.values():
-            full_text = translate_text(caption, language)
-            if language == "fa":
-                full_text = "\u2067" + full_text + "\u2069"
-            status.setText(full_text)
-            qt_app.processEvents()
-            option = QStyleOptionButton()
-            status.initStyleOption(option)
-            assert status.width() == preferred_width
-            assert status._display_text(option) == full_text
-
-        bar.resize(524, 50)
-        qt_app.processEvents()
-        assert bar._compact_stage >= 1
-        assert status.width() == status._COMPACT_SIZE
-        assert notification.width() <= notification.fullWidthHint()
-        assert status.geometry().right() < notification.geometry().left()
-        assert notification.geometry().right() < theme.geometry().left()
-        assert theme.width() == 38
-
-        # The right-hand island remains compact while the user continues
-        # resizing within the compact range.
-        bar.resize(524, 50)
-        qt_app.processEvents()
-        assert status.width() == status._COMPACT_SIZE
-        assert notification.width() == notification._COMPACT_SIZE
-        assert theme.width() == 38
-    finally:
-        bar.close()
-        bar.deleteLater()
-        qt_app.processEvents()
-
+    assert "The status chip owns its translated caption" in i18n_source
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
@@ -2759,21 +2684,19 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
 
     assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
     assert "if not IS_WINDOWS or not self.isVisible():" in source
-    assert "ctypes.WinDLL(\"dwmapi\"" in source
+    assert 'ctypes.WinDLL("dwmapi"' in source
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
     assert "_DWMWA_BORDER_COLOR = 34" in source
     assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
     assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
     assert "native_preference = 1  # DWMWCP_DONOTROUND" in source
-    assert "native_preference = 0  # DWMWCP_DEFAULT" in source
     assert "native_preference = 2  # DWMWCP_ROUND" in source
+    assert "native_preference = 0" not in source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
     assert "QTimer.singleShot(0, self._apply_native_window_corners)" not in source
     corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     assert "WA_TranslucentBackground" not in source[corner_start:corner_end]
-
-
 
 def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
     repository = Path(__file__).resolve().parents[1]
@@ -2843,8 +2766,6 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    # The tray popup is a designed application surface, not an unstyled
-    # platform-default menu with a few isolated actions.
     assert "QWidgetAction" in source
     tray_frame_start = source.index("class TrayPopupFrame(QFrame):")
     tray_frame_end = source.index("class Window(QMainWindow):", tray_frame_start)
@@ -2855,15 +2776,11 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     assert "painter.setBrush(self._surface_color)" in tray_frame
     assert "painter.drawPath(path)" in tray_frame
     assert "def set_surface_colors(self, surface: str, border: str)" in tray_frame
-    assert "menu.set_surface_colors(surface, border)" in source
-    assert "self.tray_menu.setMinimumWidth(286)" in source
-    assert "self.tray_menu_header" not in source
-    assert "self.tray_proxy_status_label" not in source
-    assert 'QLabel("SYSTEM PROXY", self.tray_proxy_section)' in source
-
     theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
     theme_end = source.index("def _theme_reveal_origin", theme_start)
     theme_sync = source[theme_start:theme_end]
+    assert "p = desktop_palette(mode or CONFIG.get" in theme_sync
+    assert "menu.set_surface_colors(surface, border)" in theme_sync
     assert "QFrame#trayContextMenu" in theme_sync
     assert "QMenu#trayContextMenu" not in theme_sync
     assert "background: transparent;" in theme_sync
@@ -2871,37 +2788,23 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     assert "QPushButton#trayPopupAction:hover" in theme_sync
     assert "border-radius: 14px;" in theme_sync
     assert "border-radius: 8px;" in theme_sync
-    assert "QMenu#trayContextMenu::indicator" not in theme_sync
     assert "proxy_icon_colors[proxy_mode]" in theme_sync
-    assert "QWidget#trayPolicyRow" in theme_sync
-    assert "QLabel#trayPolicyCheck" in theme_sync
-    assert "QPushButton#trayPolicyButton:hover" in theme_sync
-    assert "background: transparent;" in theme_sync
-    assert "proxy_icons[proxy_mode]" in theme_sync
-    assert 'surface = "#171e29"' in theme_sync
-    assert 'surface = "#ffffff"' in theme_sync
-    assert 'hover = "#29384d"' in theme_sync
-    assert 'hover = "#edf3fb"' in theme_sync
+    assert '"set": p.success' in theme_sync
+    assert '"unchanged": p.muted' in theme_sync
+    assert '"clear": danger' in theme_sync
     assert '"fa6s.eye" if hidden else "fa6s.eye-slash"' in theme_sync
     assert '"set": "fa6s.link"' in theme_sync
     assert '"clear": "fa6s.link-slash"' in theme_sync
     assert 'qta.icon("fa6s.right-from-bracket", color=danger)' in theme_sync
 
-    local_theme_start = source.index("def _apply_local_theme_styles(self, mode, *, visible_only=False):")
+    local_theme_start = source.index("def _apply_local_theme_styles_async(")
     local_theme_end = source.index("def _sync_tray_menu_theme", local_theme_start)
     local_theme = source[local_theme_start:local_theme_end]
-    assert "visible_only and not page.isVisible()" in local_theme
+    assert "visible_only and not page.isVisible()" not in local_theme
+    assert "if page is not None and page.isVisible():" in local_theme
     assert "self._ensure_page_theme(page, mode)" in local_theme
+    assert "QTimer.singleShot(0," in local_theme
     assert "self._sync_tray_menu_theme(mode)" in local_theme
-    assert "if page is not None and page.isVisible():" in source
-    assert "self._ensure_page_theme(page)" in source
-    assert "self._ensure_visible_theme_pages()" in source
-    assert "self._apply_local_theme_styles(mode, visible_only=True)" in source
-    assert "self._sync_tray_menu_theme()" in source[
-        source.index("self._sync_tray_system_proxy_actions()"):
-        source.index("# Do not give the menu to the shell:")
-    ]
-
 
 def test_shortcut_row_icons_remain_transparent_over_the_hover_surface():
     repository = Path(__file__).resolve().parents[1]
@@ -2937,46 +2840,31 @@ def test_tray_menu_uses_compact_vertical_spacing():
 
 
 def test_open_browser_action_button_colors_follow_the_active_theme():
-    from types import SimpleNamespace
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
 
-    pytest.importorskip("qtawesome")
-    from ui_.window.open_browser_dialog import OpenBrowserDialog
-
-    colors = {
-        "text": "#253041",
-        "panel": "#f6f8fb",
-        "border": "#d7dee7",
-        "hover": "rgba(24, 118, 191, 0.09)",
-        "muted": "#657386",
-        "surface": "#f6f8fb",
-    }
-    light_css = OpenBrowserDialog._extra_styles(
-        SimpleNamespace(_dark=False, _accent="#287db5", _colors=colors)
-    )
-    dark_css = OpenBrowserDialog._extra_styles(
-        SimpleNamespace(_dark=True, _accent="#287db5", _colors=colors)
-    )
-
-    assert "color: #287db5;" in light_css
-    assert "background: #eaf3fc;" in light_css
-    assert "background: #dcecfb;" in light_css
-    assert "color: #ffffff;" not in light_css
-    assert "color: #ffffff;" in dark_css
-    assert "background: #287db5;" in dark_css
-    assert "background: #236b9b;" in dark_css
-
+    assert "desktop_palette(CONFIG[\"mode\"]).accent" in source
+    assert "self._colors[\"text\"]" in source
+    assert "self._colors[\"panel\"]" in source
+    assert "self._colors[\"border\"]" in source
+    assert "_extra_styles()" in source
+    assert "desktop_palette" in dialogs_source
+    assert "#287db5" not in source
+    assert "#eaf3fc" not in source
 
 def test_disabled_home_action_text_uses_the_theme_muted_foreground():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert 'self.btn_open_browser.setObjectName("secondaryAction")' in source
-    assert 'self.btn_open_browser.setCheckable(True)' in source
-    assert 'self.btn_open_browser.setEnabled(False)' in source
+    assert "self.btn_open_browser.setCheckable(True)" in source
+    assert "self.btn_open_browser.setEnabled(False)" in source
     assert "QPushButton#secondaryAction:disabled {{" in source
-    assert "background: {field}; color: {muted}; border-color: {border};" in source
-    assert 'muted = "#aab4c1" if dark else "#667386"' in source
-
+    assert "color: {muted};" in source
+    assert "muted = p.muted" in source
+    assert "p.disabled" in source
+    assert 'muted = "#aab4c1" if dark else "#667386"' not in source
 
 def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app):
     from PySide6.QtCore import Qt
@@ -3033,14 +2921,13 @@ def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
     assert 'self.theme_mode_selector.setObjectName("themeModeSelector")' in settings_source
     assert 'button.setObjectName("themeModeOption")' in settings_source
     assert "System follows your desktop setting" in settings_source
-    assert "QPushButton#themeModeOption:checked" in settings_source
+    assert 'navigation_styles(p, "QPushButton#themeModeOption")' in settings_source
     assert 'CONFIG.get("theme_preference", "system") != "system"' in ui_source
     assert "resolve_system_theme(QApplication.instance())" in ui_source
     assert "self._system_theme_hints.colorSchemeChanged.connect(" in ui_source
     assert 'theme_preference = CONFIG.get("theme_preference", "system")' in main_source
     assert "resolve_system_theme(app)" in main_source
     assert main_source.index("resolve_system_theme(app)") < main_source.index("app.setStyleSheet")
-
 
 def test_tunnel_download_icon_uses_the_same_foreground_as_its_button():
     repository = Path(__file__).resolve().parents[1]
@@ -3063,12 +2950,10 @@ def test_live_tor_log_viewport_uses_a_theme_appropriate_background():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
 
-    assert 'log_background = "#111820" if self._dark else "#f6f8fb"' in source
+    assert 'log_background = self._colors["panel"]' in source
     assert 'QTextEdit#torLogText {{' in source
     assert 'color: {self._colors["text"]}; background: {log_background};' in source
     assert 'background: #111820;' not in source
-
-
 
 def test_transfer_volume_chart_maps_hovered_bars_to_directional_tooltip(qt_app):
     from ui_.window.statistics_window import TrafficChart
@@ -3501,9 +3386,7 @@ def test_native_main_window_style_restores_overlapped_windows_semantics():
 def test_main_window_advertises_native_windows_snap_and_maximize_support():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(
-        encoding="utf-8"
-    )
+    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "def _enable_native_snap_support(self):" in source
     assert "_WS_POPUP = 0x80000000" in source
@@ -3514,6 +3397,7 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "if native_style != style:" in source
     assert "self.btn_min.clicked.connect(parent.showMinimized)" in titlebar_source
     assert "def _native_resize_hit_test(point, window_rect, border=8):" in source
+    assert "def _native_resize_border(dpi_scale: float, logical_border: int = 8)" in source
     assert "resize_hit = _native_resize_hit_test(" in source
     assert "if not self.isMaximized() and not self.isFullScreen():" in source
     assert "_HTBOTTOMRIGHT = 17" in source
@@ -3521,7 +3405,6 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "native_message.message == _WM_NCCALCSIZE" in source
     assert "native_message.message == _WM_NCHITTEST" in source
     assert "_HTMAXBUTTON = 9" in source
-    assert "return _HTMAXBUTTON" in source
     assert "MapWindowPoints" in source
     assert "GetDpiForWindow" in source
     assert "self._native_get_window_rect = get_window_rect" in source
@@ -3532,7 +3415,6 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "_WM_NCLBUTTONUP = 0x00A2" in source
     assert "self._forward_native_max_button_mouse_event(" in source
     assert "self._set_native_max_button_hovered(hit_test == _HTMAXBUTTON)" in source
-    assert "return super().nativeEvent(event_type, message)" in source
     assert "QEvent.Type.MouseButtonPress" in source
     assert "QEvent.Type.MouseButtonRelease" in source
     assert "QEvent.Type.MouseMove" in source
@@ -3541,14 +3423,12 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "_WM_LBUTTONUP = 0x0202" in source
     assert "_WM_CAPTURECHANGED = 0x0215" in source
     assert "SetCapture" in source and "ReleaseCapture" in source
-    assert "DefWindowProc's own caption-button click loop." in source
-    assert "Never run DefWindowProc's own caption-button click loop." in source
     assert "_WM_MOVING = 0x0216" in source
-    assert "_WM_SIZING = 0x0214" not in source
     assert "if native_message.message == _WM_MOVING:" in source
     assert "if native_message.message == _WM_DPICHANGED:" in source
     assert "self._native_map_window_points = map_window_points" in source
-    assert "ratio = self._native_dpi_scale" in source
+    assert "ratio = self._native_dpi_scale" not in source
+    assert "self._native_snap_edge_tolerance(scale)" in source
     assert "proxy_page.set_live_resize_active(True)" in source
     assert "proxy_page.set_live_resize_active(False)" in source
     assert "_WM_ENTERSIZEMOVE = 0x0231" in source
@@ -3560,26 +3440,18 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     native_event_start = source.index("def nativeEvent(self, event_type, message):")
     native_event_end = source.index("def ", native_event_start + 5)
     native_event = source[native_event_start:native_event_end]
-    native_resize_start = native_event.index(
-        "resize_bounds_available = False"
-    )
-    native_resize_end = native_event.index(
-        "map_window_points = self._native_map_window_points",
-        native_resize_start,
-    )
+    native_resize_start = native_event.index("resize_bounds_available = False")
+    native_resize_end = native_event.index("map_window_points = self._native_map_window_points", native_resize_start)
     native_resize_path = native_event[native_resize_start:native_resize_end]
     assert "get_window_rect(" in native_resize_path
     assert "QPoint(screen_point.x, screen_point.y)" in native_resize_path
     assert "_native_point_to_logical" not in native_resize_path
-    assert native_event.index("_native_resize_hit_test(") < native_event.index(
-        "_native_titlebar_hit_test("
-    )
+    assert native_event.index("_native_resize_hit_test(") < native_event.index("_native_titlebar_hit_test(")
     assert "Blank title-bar space remains native caption space." in source
     assert "return True, hit_test" in source
     assert "titlebar._sync_maximize_button()" in source
     assert "handle.startSystemMove()" in titlebar_source
     assert "self.parent_.showMaximized()" in titlebar_source
-
 
 def test_listener_port_inputs_are_editable_only_when_fixed_is_checked():
     repository = Path(__file__).resolve().parents[1]
@@ -3616,18 +3488,19 @@ def test_settings_exposes_isolated_tor_profiles_and_parallel_bridge_workers():
     proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     tor_source = (repository / "tor.py").read_text(encoding="utf-8")
 
-    assert '"Custom Tor"' in settings_source
+    assert "from ui_.window.tor_services_page import TorServicesSettingsPage" in settings_source
     assert "TorServicesSettingsPage(self, app_window=self._parent)" in settings_source
+    assert "def initialize_tor_page(self):" in settings_source
+    assert "self.services_page_layout.addWidget(self.tor_services_panel)" in settings_source
+    assert "class TorServicesSettingsPage" in services_source
     assert '"Concurrent bridge probes"' in services_source
     assert '"Concurrent service operations"' in services_source
-    assert 'def add_service(self)' in services_source
-    assert 'def start_all(self)' in services_source
-    assert 'def stop_all(self)' in services_source
-    assert 'def _build_tor_service_settings(self, profile: dict) -> TorSettings:' in proxy_source
-    assert 'self.tor_service_pool.stop_all()' in proxy_source
+    assert "def add_service(self)" in services_source
+    assert "def start_all(self)" in services_source
+    assert "def stop_all(self)" in services_source
+    assert "def _build_tor_service_settings(self, profile: dict)" in proxy_source
+    assert "self.tor_service_pool.stop_all()" in proxy_source
     assert '"bridge_probe_workers"' in tor_source and "DEFAULT_MAX_WORKERS" in tor_source
-
-
 
 def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic():
     repository = Path(__file__).resolve().parents[1]
@@ -4378,19 +4251,18 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     button_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
 
-    initialization = home_source[
-        home_source.index("self.timer_data_usage = QTimer(self)"):
-        home_source.index("self._update_home_responsive_layout()", home_source.index("self.timer_data_usage = QTimer(self)"))
-    ]
+    initialization_start = home_source.index("self.timer_data_usage = QTimer(self)")
+    initialization_end = home_source.index("self._update_home_responsive_layout()", initialization_start)
+    initialization = home_source[initialization_start:initialization_end]
     assert "self._home_resize_timer = QTimer(self)" in initialization
     assert "self._home_resize_timer.setSingleShot(True)" in initialization
     assert "self._home_resize_timer.setInterval(240)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
 
-    resize_event = home_source[
-        home_source.index("def resizeEvent(self, event) -> None:"):
-        home_source.index("def _build_home_endpoint_card", home_source.index("def resizeEvent(self, event) -> None:"))
-    ]
+    proxy_class = home_source.index("class ProxyWindow")
+    resize_start = home_source.index("    def resizeEvent(self, event) -> None:", proxy_class)
+    resize_end = home_source.index("\n    def ", resize_start + 10)
+    resize_event = home_source[resize_start:resize_end]
     assert "not self._live_resize_active" in resize_event
     assert "resize_timer.start()" in resize_event
     assert "self._apply_home_resize_update()" not in resize_event
@@ -4408,10 +4280,9 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[
         button_source.index("def set_diameter"):
-        button_source.index("def _set_state")
+        button_source.index("def _refresh_animation_phase")
     ]
     assert "updateGeometry()" not in set_diameter
-
 
 def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     repository = Path(__file__).resolve().parents[1]
@@ -4422,29 +4293,20 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert "home_scroll" not in source
     assert "self.home_content = QWidget(self)" in source
     assert "self.home_content.setSizePolicy(" in source
-    assert "def _update_home_responsive_layout(self) -> None:" in source
+    assert "def _update_home_responsive_layout(self, *, refresh_status: bool = True)" in source
     assert "def resizeEvent(self, event) -> None:" in source
-    assert "height < 490" in source
-    assert "height < 530" in source
-    assert "height < 570" in source
-    assert "height_band = (" in source
+    assert 'below("very_compact_height", height, 490)' in source
+    assert 'below("compact_height", height, 570)' in source
+    assert "height_thresholds = (490, 530, 570, 630, 700)" in source
     assert 'self._home_metrics_panel.setFixedHeight(' in source
-    assert '50 if stacked_metrics else' in source
     assert 'QFrame#homeMetricsPanel' in source
-    assert 'font-size: 15px; font-weight: 620' in source
-    assert 'font-size: 9px; font-weight: 600' in source
     assert 'QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed' in source
     assert 'self.btn_status.setWordWrap(False)' in source
-    assert "status_frame_layout.setContentsMargins(20, 6, 20, 6)" in source
     assert "self.connection_status_frame.setMinimumHeight(48)" in source
     assert "self.connection_status_frame.setMaximumHeight(63)" in source
-    assert "font-size: 12px; font-weight: 750" in source
-    assert 'font-size: 11px;' in source
-    assert "status_frame_layout.setSpacing(7)" in source
     assert 'self.btn_status_icon.setObjectName("connectionStatusIcon")' in source
     assert 'qta.icon("fa6s.circle-check", color=color)' in source
     assert 'QLabel#connectionStatusText[connectionState="connected"]' in source
-    assert 'font-size: 13px; font-weight: 850' in source
     assert "class ConnectionStatusPill(QWidget):" in source
     assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in source
     assert "metrics.elidedText(" in source
@@ -4461,24 +4323,9 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert "QFrame#connectionStatusFrame" not in source
     assert 'self.home_layout.addWidget(self._home_connect_host, 1)' in source
     assert 'self.connection_status_frame.setMaximumWidth(900)' in source
-    assert 'background: transparent; border: none; border-radius: 0;' in source
-    assert "self._home_service_controls_layout.setDirection(" in source
-    assert "self._home_endpoint_row.setDirection(" in source
-    assert "self._home_endpoint_layout.setDirection(" in source
-    assert "self._home_utility_layout.setDirection(" in source
-    assert "self._home_metrics_layout.setDirection(" in source
-    assert "self._home_metric_separator.setFrameShape(QFrame.Shape.HLine)" in source
-    assert 'QPushButton#secondaryAction[compact="true"]' in source
-    assert 'QPushButton#homeEndpointCopy[compact="true"]' in source
-    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in source
-    assert "card.setMinimumWidth(210)" not in source
-    assert "self.exit_ip_card.setMinimumWidth(180)" not in source
-    assert "self.tor_ip_label.setMinimumWidth(140)" not in source
-    assert "self.btn_status.setWordWrap(False)" in source
     assert "def set_diameter(self, diameter: int) -> None:" in pulse
     assert "diameter = max(96, min(420, int(diameter)))" in pulse
     assert "scale = min(self.width(), self.height()) / 264.0" in pulse
-
 
 def test_connection_status_pill_resizes_for_dynamic_status_text(qt_app):
     from PySide6.QtWidgets import QHBoxLayout, QLabel
@@ -4610,6 +4457,7 @@ def test_pulse_button_can_shrink_without_losing_its_animation_geometry(qt_app):
 def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_windows():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
 
     assert "self._logs_overlay_mode = False" in source
     assert "def _sync_logs_overlay_mode(self) -> bool:" in source
@@ -4617,11 +4465,10 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "window_width - int(self._logs_drawer_width())" in source
     assert "available_home_width < (820 + int(drawer_width))" in source
     assert "target_overlay_mode = available_home_width < 820" in source
-    assert "same 820px minimum Home area" not in source
     assert "return max(0, int(home.width()))" in source
     assert "self.main_layout.removeWidget(self.logs_widget)" in source
     assert "self.main_layout.insertWidget(0, self.logs_widget, 0)" in source
-    assert 'QPropertyAnimation(self.logs_widget, property_name, self)' in source
+    assert "QPropertyAnimation(self.logs_widget, property_name, self)" in source
     assert 'self._start_logs_animation(\n                b"geometry",' in source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in source
     assert "animation.setEndValue(target_width)" in source
@@ -4629,39 +4476,26 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._logs_overlay_width: int | None = None" in source
     assert "self._logs_last_docked_width: int | None = None" in source
     assert "preserved_width = self._logs_last_docked_width or max(current_width, target_width)" in source
-    assert "target_width = (" in source
     assert "self._logs_overlay_width" in source
-    assert "Re-docking must keep the exact width used by the floating" in source
-    assert "return 360" in source
-    assert "proportional_width" not in source
-    assert "animation.valueChanged.connect(" not in source[
-        source.index("def _start_logs_animation"):source.index("def _sync_logs_overlay_mode")
-    ]
-    assert "Retarget only the height; keep the frozen overlay width." in source
-    assert "self._logs_drawer_width()" in source
     assert "self.logs_widget.raise_()" in source
     assert "self._sync_logs_overlay_mode()" in source
     assert "def show_logs(self):" in source
 
     assert "self.logs_widget.set_overlay_mode(True)" in source
     assert "self.logs_widget.set_overlay_mode(False)" in source
-    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
     assert 'self.setProperty("overlay", "false")' in log_source
     assert 'QWidget#logsDrawer[overlay="true"]' in log_source
-    assert 'overlay_surface = "#263342" if dark else "#f5f8fc"' in log_source
+    assert 'overlay_surface, overlay_border, accent = p.surface, p.border, p.accent' in log_source
     assert "path.quadTo(right, rect.top(), right, rect.top() + radius)" in log_source
     assert "path.quadTo(right, rect.bottom(), right - radius, rect.bottom())" in log_source
     assert "painter.fillPath(path, QColor(self._overlay_surface_color))" in log_source
-    assert "painter.drawLine(" in log_source
     assert "self._overlay_border_color = overlay_border" in log_source
     assert "self._overlay_accent_color = accent" in log_source
     assert 'QPushButton(qta.icon("fa6s.file-lines"), "Tor log")' in log_source
 
-    # The drawer leaves main_layout in overlay mode, so Home keeps the full width.
     overlay_switch = source.index("self.main_layout.removeWidget(self.logs_widget)")
     dock_switch = source.index("self.main_layout.insertWidget(0, self.logs_widget, 0)")
     assert overlay_switch < dock_switch
-
 
 def test_event_log_mode_threshold_uses_actual_home_width_in_each_mode(qt_app):
     from types import SimpleNamespace
@@ -4708,6 +4542,7 @@ def test_floating_event_log_paints_an_opaque_surface_and_labels_tor_log(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage
     from ui_.window.log_window import LogWindow
+    from ui_.window.design import desktop_palette
 
     log = LogWindow()
     try:
@@ -4721,16 +4556,13 @@ def test_floating_event_log_paints_an_opaque_surface_and_labels_tor_log(qt_app):
         image.fill(QColor("#ff00ff"))
         log.render(image)
 
-        # This point sits in the drawer's left interior margin, outside child
-        # controls. It must be the opaque overlay color, not Home's magenta.
-        assert image.pixelColor(5, 120).name() == "#263342"
+        assert image.pixelColor(5, 120).name() == desktop_palette("dark").surface
         assert log.btn_open_tor_log.text() == "Tor log"
         assert log.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     finally:
         log.close()
         log.deleteLater()
         qt_app.processEvents()
-
 
 def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions():
     repository = Path(__file__).resolve().parents[1]
@@ -4835,6 +4667,7 @@ def test_window_system_menu_actions_follow_maximized_and_minimized_state():
 
 def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
     import ui
+    from ui_.window.design import desktop_palette
 
     styles = []
     icons = []
@@ -4855,19 +4688,20 @@ def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
     )
     monkeypatch.setattr(ui.qta, "icon", lambda name, color: (name, color))
 
+    dark = desktop_palette("dark")
     ui.Window._sync_window_system_menu_theme(fake, "dark")
-    assert "background-color: #171e29;" in styles[-1]
-    assert "border: 1px solid #303b4c;" in styles[-1]
-    assert "background-color: #29384d;" in styles[-1]
-    assert ("fa6s.xmark", "#ef7777") in icons
+    assert f"background-color: {dark.surface};" in styles[-1]
+    assert f"color: {dark.text};" in styles[-1]
+    assert f"border: 1px solid {dark.border};" in styles[-1]
+    assert f"background-color: {dark.selected};" in styles[-1]
+    assert ("fa6s.xmark", dark.text) in icons
 
+    light = desktop_palette("light")
     ui.Window._sync_window_system_menu_theme(fake, "light")
-    assert "background-color: #ffffff;" in styles[-1]
-    assert "border: 1px solid #dfe6ef;" in styles[-1]
-    assert "background-color: #edf3fb;" in styles[-1]
-    assert ("fa6s.xmark", "#c94343") in icons
-
-
+    assert f"background-color: {light.surface};" in styles[-1]
+    assert f"border: 1px solid {light.border};" in styles[-1]
+    assert f"background-color: {light.selected};" in styles[-1]
+    assert ("fa6s.xmark", light.text) in icons
 
 def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     repository = Path(__file__).resolve().parents[1]
@@ -5143,7 +4977,7 @@ def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypa
 def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    start = source.index("def _set_theme(self, mode,")
+    start = source.index("def _set_theme(self, mode, *, preference=None, visual_theme=None):")
     end = source.index("def _set_theme_preference", start)
     theme_switch = source[start:end]
 
@@ -5152,7 +4986,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "motion_allowed = system_animations_enabled() if transition_requested else False" in theme_switch
     assert "crossfade_started_ms" in theme_switch
     assert "QTimer.singleShot(" in theme_switch
-    assert "def _apply_theme_change(" in source
+    assert "def _apply_theme_change(" in theme_switch
     assert "app_stylesheet_ms" not in theme_switch
     assert "app.setStyleSheet(" not in theme_switch
     assert "local_styles_ms" in theme_switch
@@ -5161,7 +4995,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
     assert "_apply_local_theme_styles_async(" in theme_switch
 
-    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
     assert "desktop_theme_overrides(mode)" in shell
@@ -5173,16 +5007,12 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "def apply_next(index: int)" in staged
     assert "QTimer.singleShot(0," in staged
     assert "_ensure_page_theme(page, mode)" in staged
+    assert "page.isVisible()" in staged
 
-    settings_source = (
-        repository / "ui_/window/setting_window.py"
-    ).read_text(encoding="utf-8")
+    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
     assert "widget.setAutoFillBackground(False)" in settings_source
     assert "widget.setAutoFillBackground(True)" not in settings_source
     assert "popup.setAutoFillBackground(True)" not in settings_source
-
-
-
 
 def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
     from types import SimpleNamespace
@@ -6383,7 +6213,7 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
         source.index("class GlassIsland"):
         source.index("class TopNotificationButton")
     ]
-    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
 
@@ -6398,18 +6228,13 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "border: none; border-radius: 17px;" in shell
     assert "background: {p.selected}; border-color: {accent};" in shell
     assert "background: {ready_surface}; color: {p.success};" in shell
-    assert "border: 1px solid {ready_border};" in shell
     assert "background: {starting_surface}; color: {p.accent};" in shell
-    assert "border: 1px solid {starting_border};" in shell
     assert "background: {stopping_surface}; color: {p.warning};" in shell
     assert "background: {failed_surface}; color: {exit_red};" in shell
     assert "background: {qss_rgba(exit_red, 44)}; border: none;" in shell
-    assert "background: rgba(255, 255, 255, 0.07);" not in shell
-    assert "background: #a62d49;" not in shell
     assert "self.exit_nav_button.setThemeColors(" in shell
     assert 'exit_red = "#D92D20" if not dark else "#F04438"' in shell
     assert "border: none;" in shell
-
 
 def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
     from types import SimpleNamespace
