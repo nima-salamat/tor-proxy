@@ -2056,6 +2056,7 @@ class ProxyWindow(QWidget):
         border, muted, accent, connected, surface = p.border, p.muted, p.accent, p.success, p.surface
         self.connection_status_frame.set_theme_mode(CONFIG["mode"])
         self._update_home_connection_status_icon()
+        self.system_proxy_mode.set_indicator_color(p.muted)
         field, hover, text = p.field, p.hover, p.text
         self.home_content.setStyleSheet(f"""
             QWidget#homeContent {{ background: transparent; }}
@@ -2156,12 +2157,17 @@ class ProxyWindow(QWidget):
                 color: {border}; background: {border};
             }}
             QComboBox#systemProxyMode {{
-                min-height: 32px; padding: 0 8px; border: 1px solid {border};
+                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};
                 border-radius: 9px; background: transparent; color: {text};
             }}
             QComboBox#systemProxyMode[compact="true"] {{
-                min-height: 28px; padding: 0 6px; font-size: 9px;
+                min-height: 28px; padding: 0 24px 0 6px; font-size: 9px;
             }}
+            QComboBox#systemProxyMode::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 23px; background: transparent; border: none;
+            }}
+            QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}
             QComboBox#systemProxyMode:hover {{ border-color: {accent}; }}
             QComboBox#systemProxyMode QAbstractItemView {{
                 background: {surface}; color: {text};
@@ -2291,8 +2297,13 @@ class ProxyWindow(QWidget):
             return
 
         popup = self._system_proxy_auto_hint_popup
+        if popup is not None and popup.isVisible():
+            self._system_proxy_auto_hint_timer.stop()
+            popup.hide()
+            return
         if popup is None:
             popup = SystemProxyAutoHintPopup(self)
+            popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
             popup_layout.setContentsMargins(13, 10, 13, 10)
