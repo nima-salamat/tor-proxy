@@ -289,6 +289,82 @@ def test_stop_runtime_cancels_an_inflight_developer_tor_bootstrap(tmp_path):
     assert manager.runtime_snapshot()["state"] == "stopped"
 
 
+def test_stop_request_during_manager_factory_cancels_before_tor_launch(tmp_path):
+    settings_entered = threading.Event()
+    release_settings = threading.Event()
+    stop_seen = threading.Event()
+
+    class NeverStartedTorManager(FakeTorManager):
+        def __init__(self):
+            super().__init__("d" * 56)
+            self.state = TorState.STOPPED
+            self.start_called = False
+
+        def start(self, on_status=None):
+            self.start_called = True
+            raise AssertionError("Tor must not launch after Stop was requested.")
+
+        def stop(self):
+            super().stop()
+            stop_seen.set()
+
+    fake = NeverStartedTorManager()
+
+    def settings_factory():
+        settings_entered.set()
+        assert release_settings.wait(timeout=3)
+        return object()
+
+    manager = OnionHostingManager(
+        settings_factory,
+        manager_factory=lambda _settings: fake,
+        directories=SimpleNamespace(
+            data=tmp_path / "data",
+            logs=tmp_path / "logs",
+        ),
+    )
+    start_errors = []
+    stop_errors = []
+
+    def start_runtime():
+        try:
+            manager.start_runtime()
+        except Exception as exc:
+            start_errors.append(exc)
+
+    def stop_runtime():
+        try:
+            manager.stop_runtime()
+        except Exception as exc:
+            stop_errors.append(exc)
+
+    starter = threading.Thread(target=start_runtime, daemon=True)
+    starter.start()
+    assert settings_entered.wait(timeout=2)
+
+    # The manager exists as a factory operation but no Tor child has launched.
+    # A UI Stop during this narrow window must latch the pending cancellation.
+    manager.request_runtime_stop(cancel_start=True)
+    assert manager._runtime_cancel_event.is_set()
+    stopper = threading.Thread(target=stop_runtime, daemon=True)
+    stopper.start()
+    release_settings.set()
+
+    starter.join(timeout=3)
+    stopper.join(timeout=3)
+
+    assert not starter.is_alive()
+    assert not stopper.is_alive()
+    assert not stop_errors
+    assert start_errors
+    assert getattr(start_errors[0], "expected_cancellation", False) is True
+    assert fake.start_called is False
+    assert stop_seen.is_set()
+    assert fake.process is None
+    assert manager.manager is None
+    assert manager.runtime_snapshot()["state"] == "stopped"
+
+
 def test_stop_runtime_is_restartable_but_shutdown_runtime_is_terminal_until_rollback(hosting):
     manager, _config, tor = hosting
     manager.stop_runtime()
