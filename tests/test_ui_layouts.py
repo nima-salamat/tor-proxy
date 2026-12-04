@@ -6052,3 +6052,29 @@ def test_theme_motion_preference_is_prefetched_during_window_initialization():
     source = (repository / "ui.py").read_text(encoding="utf-8")
     assert "prefetch_system_animations_enabled()" in source
 
+
+
+def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette():
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import _system_proxy_auto_hint_stylesheet
+
+    for mode in ("light", "dark"):
+        for visual_theme in ("violet", "lagoon", "ember", "glacier"):
+            palette = desktop_palette(mode, visual_theme)
+            stylesheet = _system_proxy_auto_hint_stylesheet(palette)
+
+            assert (
+                f"background: {palette.surface}; color: {palette.text}; "
+                f"border: 1px solid {palette.border};"
+            ) in stylesheet
+            assert f"color: {palette.accent}; background: transparent;" in stylesheet
+            assert f"color: {palette.text}; background: transparent;" in stylesheet
+
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    popup = source[
+        source.index("def _show_system_proxy_auto_hint"):
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
+    ]
+    assert 'palette = desktop_palette(CONFIG.get("mode", "dark"))' in popup
+    assert "popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))" in popup
