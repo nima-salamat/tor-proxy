@@ -10,7 +10,7 @@ from ui_.window.i18n import (
 from ui_.window.theme import system_animations_enabled
 from PySide6.QtWidgets import QPushButton, QWidget, QSizePolicy
 from PySide6.QtCore import (
-    Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
+    Qt, QEvent, QPointF, QRect, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
@@ -43,14 +43,10 @@ class PulseButtonHost(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync_button_geometry()
-        if self.button is not None:
-            self.button.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_button_geometry()
-        if self.button is not None:
-            self.button.update()
 
     def _sync_button_geometry(self):
         if not self.isVisible():
@@ -62,11 +58,10 @@ class PulseButtonHost(QWidget):
 
         x = available.x() + (available.width() - diameter) // 2
         y = available.y() + (available.height() - diameter) // 2
-        if self.button.diameter != diameter:
-            self.button.set_diameter(diameter)
-        target_position = QPoint(x, y)
-        if self.button.pos() != target_position:
-            self.button.move(target_position)
+        # Size and position must reach the native widget in one geometry
+        # transaction. Separate resize() and move() calls expose an intermediate
+        # rectangle when both axes change during a diagonal window resize.
+        self.button.set_host_geometry(x, y, diameter)
 
 
 class PulseButton(QPushButton):
@@ -212,6 +207,18 @@ class PulseButton(QPushButton):
     @property
     def diameter(self) -> int:
         return self._diameter
+
+    def set_host_geometry(self, x: int, y: int, diameter: int) -> None:
+        """Apply the host target rectangle atomically during window resizing."""
+        diameter = max(96, min(420, int(diameter)))
+        target = QRect(int(x), int(y), diameter, diameter)
+        geometry_changed = self.geometry() != target
+        diameter_changed = diameter != self._diameter
+        self._diameter = diameter
+        if geometry_changed:
+            self.setGeometry(target)
+        if geometry_changed or diameter_changed:
+            self.update()
 
     def set_diameter(self, diameter: int) -> None:
         """Resize the animated Connect control while preserving its circular proportions."""

@@ -2508,26 +2508,29 @@ def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width(
     assert 'self.window_border_width_input.setRange(0, 8)' in settings
 
 
-def test_native_resize_hit_width_remains_eight_logical_pixels_across_dpi_scales(qt_app):
+def test_native_resize_hit_width_scales_in_screen_coordinates_across_dpi(qt_app):
     from PySide6.QtCore import QPoint, QRect
 
-    from ui import (
-        _HTLEFT,
-        _native_point_to_logical,
-        _native_resize_hit_test,
-    )
+    from ui import _HTTOPLEFT, _native_resize_border, _native_resize_hit_test
 
-    logical_bounds = QRect(0, 0, 500, 300)
-    # The physical edge coordinate changes with monitor DPI, but hit testing
-    # sees the same Qt logical coordinate at each scale.
+    # GetWindowRect and WM_NCHITTEST are compared in the same screen coordinate
+    # space, so only the native resize band is scaled for a high-DPI window.
+    bounds = QRect(-1920, -180, 2160, 1440)
     for scale in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5):
-        edge_pixel = QPoint(round(4 * scale), round(150 * scale))
-        inside_pixel = QPoint(round(9 * scale), round(150 * scale))
+        border = _native_resize_border(scale)
+        inside_corner = QPoint(
+            bounds.left() + border - 1,
+            bounds.top() + border - 1,
+        )
+        outside_corner_band = QPoint(
+            bounds.left() + border,
+            bounds.top() + border,
+        )
         assert _native_resize_hit_test(
-            _native_point_to_logical(edge_pixel, scale), logical_bounds
-        ) == _HTLEFT
+            inside_corner, bounds, border=border
+        ) == _HTTOPLEFT
         assert _native_resize_hit_test(
-            _native_point_to_logical(inside_pixel, scale), logical_bounds
+            outside_corner_band, bounds, border=border
         ) is None
 
 
@@ -3241,6 +3244,10 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "return _HTMAXBUTTON" in source
     assert "MapWindowPoints" in source
     assert "GetDpiForWindow" in source
+    assert "self._native_get_window_rect = get_window_rect" in source
+    assert "_native_resize_border(self._native_dpi_scale)" in source
+    assert "QPoint(screen_point.x, screen_point.y)" in source
+    assert "client_point = wintypes.POINT(screen_point.x, screen_point.y)" in source
     assert "_WM_NCLBUTTONDOWN = 0x00A1" in source
     assert "_WM_NCLBUTTONUP = 0x00A2" in source
     assert "self._forward_native_max_button_mouse_event(" in source
@@ -3273,6 +3280,17 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     native_event_start = source.index("def nativeEvent(self, event_type, message):")
     native_event_end = source.index("def ", native_event_start + 5)
     native_event = source[native_event_start:native_event_end]
+    native_resize_start = native_event.index(
+        "resize_bounds_available = False"
+    )
+    native_resize_end = native_event.index(
+        "map_window_points = self._native_map_window_points",
+        native_resize_start,
+    )
+    native_resize_path = native_event[native_resize_start:native_resize_end]
+    assert "get_window_rect(" in native_resize_path
+    assert "QPoint(screen_point.x, screen_point.y)" in native_resize_path
+    assert "_native_point_to_logical" not in native_resize_path
     assert native_event.index("_native_resize_hit_test(") < native_event.index(
         "_native_titlebar_hit_test("
     )
@@ -3801,6 +3819,38 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
+def test_pulse_button_host_applies_diagonal_resize_geometry_atomically(qt_app):
+    from PySide6.QtCore import QRect
+    from ui_.btn.pulse_button import PulseButton, PulseButtonHost
+
+    class GeometryTrackingPulseButton(PulseButton):
+        def __init__(self):
+            self.geometry_updates = []
+            super().__init__()
+
+        def setGeometry(self, geometry):
+            self.geometry_updates.append(QRect(geometry))
+            super().setGeometry(geometry)
+
+    button = GeometryTrackingPulseButton()
+    host = PulseButtonHost(button)
+    try:
+        host.resize(400, 300)
+        host.show()
+        qt_app.processEvents()
+        button.geometry_updates.clear()
+
+        # Both dimensions, the diameter, and the centre position change together.
+        host.resize(520, 500)
+
+        assert button.geometry_updates == [QRect(50, 40, 420, 420)]
+        assert button.geometry() == QRect(50, 40, 420, 420)
+        assert button.diameter == 420
+    finally:
+        host.deleteLater()
+        qt_app.processEvents()
+
+
 def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
     from ui_.window.setting_window import _settings_navigation_mode
 
@@ -3910,6 +3960,10 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     repository = Path(__file__).resolve().parents[1]
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     button_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    host_source = button_source[
+        button_source.index("class PulseButtonHost"):
+        button_source.index("class PulseButton(")
+    ]
 
     initialization = home_source[
         home_source.index("self.timer_data_usage = QTimer(self)"):
@@ -3937,8 +3991,10 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "including live window resizing" in button_source
     assert "animation.pause()" not in button_source
     assert "animation.resume()" not in button_source
-    assert "self.button.set_diameter(diameter)" in button_source
-    assert "self.button.move(target_position)" in button_source
+    assert "self.button.set_host_geometry(x, y, diameter)" in host_source
+    assert "self.button.set_diameter(diameter)" not in host_source
+    assert "self.button.move(target_position)" not in host_source
+    assert "self.button.update()" not in host_source
     set_diameter = button_source[
         button_source.index("def set_diameter"):
         button_source.index("def _set_state")
@@ -5619,39 +5675,6 @@ def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normaliza
     assert SettingWindow._map_bridge_cursor_position(
         old_text, new_text, old_position
     ) == new_position
-
-
-def test_window_frame_overlay_stays_out_of_the_page_surface_during_resize(qt_app):
-    from PySide6.QtCore import QRect
-    from PySide6.QtWidgets import QWidget
-    from ui import WindowFrameOverlay
-
-    parent = QWidget()
-    parent.resize(400, 300)
-    overlay = WindowFrameOverlay(parent)
-    overlay.set_border(1, "dark")
-    try:
-        parent.show()
-        qt_app.processEvents()
-        assert overlay.geometry() == parent.rect()
-
-        original_geometry = QRect(overlay.geometry())
-        overlay.set_resize_suspended(True)
-        assert overlay.isHidden()
-
-        # Parent geometry can change on both axes without resizing the overlay.
-        parent.resize(520, 500)
-        qt_app.processEvents()
-        assert overlay.geometry() == original_geometry
-        assert overlay.isHidden()
-
-        overlay.set_resize_suspended(False)
-        assert overlay.geometry() == parent.rect()
-        assert not overlay.isHidden()
-    finally:
-        parent.close()
-        parent.deleteLater()
-        qt_app.processEvents()
 
 
 def test_settings_and_help_follow_language_without_changing_global_app_direction():

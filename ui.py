@@ -103,7 +103,6 @@ _WM_MOUSEMOVE = 0x0200
 _WM_LBUTTONUP = 0x0202
 _WM_CAPTURECHANGED = 0x0215
 _WM_NCMOUSELEAVE = 0x02A2
-_WM_SIZING = 0x0214
 _WM_MOVING = 0x0216
 _WM_ENTERSIZEMOVE = 0x0231
 _WM_EXITSIZEMOVE = 0x0232
@@ -168,6 +167,19 @@ def _native_resize_hit_test(point, window_rect, border=8):
     if on_bottom:
         return _HTBOTTOM
     return None
+
+
+def _native_resize_border(dpi_scale: float, logical_border: int = 8) -> int:
+    """Scale the logical resize grab band into the active window DPI space."""
+    try:
+        scale = max(1.0, float(dpi_scale))
+    except (TypeError, ValueError, OverflowError):
+        scale = 1.0
+    try:
+        logical = max(1, int(logical_border))
+    except (TypeError, ValueError, OverflowError):
+        logical = 8
+    return max(1, round(logical * scale))
 
 
 def _native_titlebar_hit_test(point, titlebar_rect, maximize_rect, other_button_rects):
@@ -1085,7 +1097,6 @@ class WindowFrameOverlay(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self._border_width = 0
-        self._resize_suspended = False
         self._border_color = QColor("#66768b")
         self._corner_radius = 8.0
         self._square_edges = frozenset()
@@ -1111,26 +1122,6 @@ class WindowFrameOverlay(QWidget):
         }
         return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
 
-    def set_resize_suspended(self, suspended: bool) -> None:
-        """Remove the full-surface translucent overlay while the window is resizing."""
-        suspended = bool(suspended)
-        if suspended == self._resize_suspended:
-            return
-
-        self._resize_suspended = suspended
-        if suspended:
-            if not self.isHidden():
-                self.hide()
-            return
-
-        parent = self.parentWidget()
-        if parent is not None and self.geometry() != parent.rect():
-            self.setGeometry(parent.rect())
-        if self._border_width > 0 and self.isHidden():
-            self.show()
-            self.raise_()
-        self.update()
-
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the outline without changing layout or intercepting input."""
         width = max(0, min(8, int(width)))
@@ -1148,8 +1139,9 @@ class WindowFrameOverlay(QWidget):
         self._last_border_width = width
 
         if width:
-            # Never reintroduce the full-surface overlay during an active resize.
-            if self.isHidden() and not self._resize_suspended:
+            # Raising a transparent overlay on every WM_SIZE repaint causes
+            # visible child repaint churn. It only needs raising on first show.
+            if self.isHidden():
                 self.show()
                 self.raise_()
         elif not self.isHidden():
@@ -1161,13 +1153,11 @@ class WindowFrameOverlay(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            # A hidden overlay is intentionally left at its last geometry until
-            # the resize settles. Resizing a translucent child that covers the
-            # entire page stack invalidates a second full-window surface.
-            if not self._resize_suspended:
-                target_size = watched.size()
-                if self.size() != target_size:
-                    self.resize(target_size)
+            # The overlay is anchored at (0, 0), so only its size changes.
+            # Avoid a redundant setGeometry() move+resize path on every frame.
+            target_size = watched.size()
+            if self.size() != target_size:
+                self.resize(target_size)
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
@@ -1241,7 +1231,7 @@ class Window(QMainWindow):
 
         self._window_frame_refresh_timer = QTimer(self)
         self._window_frame_refresh_timer.setSingleShot(True)
-        self._window_frame_refresh_timer.setInterval(240)
+        self._window_frame_refresh_timer.setInterval(90)
         self._window_frame_refresh_timer.timeout.connect(
             self._apply_window_frame_border
         )
@@ -1259,6 +1249,7 @@ class Window(QMainWindow):
         self._native_dwmapi = None
         self._native_dwm_get_window_attribute = None
         self._native_map_window_points = None
+        self._native_get_window_rect = None
         self._native_dpi_scale = 1.0
         self._native_move_loop_active = False
         self._native_max_button_pressed = False
@@ -2018,6 +2009,13 @@ class Window(QMainWindow):
             map_window_points.restype = ctypes.c_int
             self._native_map_window_points = map_window_points
 
+            get_window_rect = user32.GetWindowRect
+            get_window_rect.argtypes = (
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+            )
+            get_window_rect.restype = wintypes.BOOL
+            self._native_get_window_rect = get_window_rect
+
             self._native_dpi_scale = max(1.0, float(self.devicePixelRatioF()))
             get_dpi_for_window = getattr(user32, "GetDpiForWindow", None)
             if get_dpi_for_window is not None:
@@ -2232,12 +2230,6 @@ class Window(QMainWindow):
                 self._set_native_max_button_hovered(False)
                 return super().nativeEvent(event_type, message)
 
-            if native_message.message == _WM_SIZING:
-                overlay = getattr(self, "window_frame_overlay", None)
-                if overlay is not None:
-                    overlay.set_resize_suspended(True)
-                return super().nativeEvent(event_type, message)
-
             if native_message.message == _WM_ENTERSIZEMOVE:
                 self._native_move_loop_active = True
                 menu_bar = getattr(self, "menu_bar", None)
@@ -2346,32 +2338,62 @@ class Window(QMainWindow):
                 # thick-frame style supplies resize and Snap behavior.
                 return True, 0
             if native_message.message == _WM_NCHITTEST:
+                # WM_NCHITTEST lParam is a screen-space point. Use it with
+                # GetWindowRect's screen-space rectangle for resize hit-testing;
+                # do not mix MapWindowPoints output with Qt logical dimensions.
                 screen_point = wintypes.POINT(
                     ctypes.c_short(native_message.lParam & 0xFFFF).value,
                     ctypes.c_short((native_message.lParam >> 16) & 0xFFFF).value,
                 )
+
+                resize_bounds_available = False
+                if not self.isMaximized() and not self.isFullScreen():
+                    get_window_rect = self._native_get_window_rect
+                    if get_window_rect is not None:
+                        native_rect = wintypes.RECT()
+                        if get_window_rect(
+                            wintypes.HWND(native_message.hWnd),
+                            ctypes.byref(native_rect),
+                        ):
+                            resize_bounds_available = True
+                            native_bounds = QRect(
+                                native_rect.left,
+                                native_rect.top,
+                                native_rect.right - native_rect.left,
+                                native_rect.bottom - native_rect.top,
+                            )
+                            resize_hit = _native_resize_hit_test(
+                                QPoint(screen_point.x, screen_point.y),
+                                native_bounds,
+                                border=_native_resize_border(self._native_dpi_scale),
+                            )
+                            if resize_hit is not None:
+                                self._set_native_max_button_hovered(False)
+                                return True, resize_hit
+
                 map_window_points = self._native_map_window_points
                 if map_window_points is None:
                     return super().nativeEvent(event_type, message)
-                # WM_NCHITTEST provides physical screen coordinates. Reuse the
-                # cached desktop -> HWND mapping and the last known monitor DPI.
+
+                # Keep a separate copy for title-bar controls. This mapping is
+                # only for Qt child geometry; it is not reused for native sizing.
+                client_point = wintypes.POINT(screen_point.x, screen_point.y)
                 map_window_points(
                     wintypes.HWND(0),
                     wintypes.HWND(native_message.hWnd),
-                    ctypes.byref(screen_point),
+                    ctypes.byref(client_point),
                     1,
                 )
-
-                ratio = self._native_dpi_scale
-
                 point = _native_point_to_logical(
-                    QPoint(screen_point.x, screen_point.y), ratio
+                    QPoint(client_point.x, client_point.y), self._native_dpi_scale
                 )
 
-                # Keep native resize handles available around the window perimeter.
-                # Full-height caption buttons visually reach these edges, but the
-                # thin frame strip still belongs to Windows' resize interaction.
-                if not self.isMaximized() and not self.isFullScreen():
+                # Fallback only if Win32 could not provide the native frame rect.
+                if (
+                    not resize_bounds_available
+                    and not self.isMaximized()
+                    and not self.isFullScreen()
+                ):
                     resize_hit = _native_resize_hit_test(
                         point, QRect(0, 0, self.width(), self.height())
                     )
@@ -2584,11 +2606,6 @@ class Window(QMainWindow):
             configured_width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
             configured_width = 1
-        # Windows delivers a modal native move/size loop. Do not restore or
-        # repaint the full-window translucent overlay until that loop exits.
-        if getattr(self, "_native_move_loop_active", False):
-            return
-        overlay.set_resize_suspended(False)
         width = self._window_frame_visible_width(
             configured_width, full_screen=self.isFullScreen()
         )
@@ -2737,12 +2754,9 @@ class Window(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # Hide the full-surface translucent child during resize. It spans every
-        # page in the stack, so repeatedly resizing/repainting it causes broad
-        # compositing work unrelated to the active page.
-        overlay = getattr(self, "window_frame_overlay", None)
-        if overlay is not None:
-            overlay.set_resize_suspended(True)
+        # WindowFrameOverlay tracks the central widget's geometry independently.
+        # Defer snap-edge/DWM policy checks until the resize drag settles.
+        if hasattr(self, "window_frame_overlay"):
             self._schedule_window_frame_border_refresh()
 
     def moveEvent(self, event):
