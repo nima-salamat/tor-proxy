@@ -1756,9 +1756,9 @@ class TorRunner(QObject):
                 return
 
             try:
-                worker_count = max(1, min(4, int(CONFIG.get("primary_tor_instances", 2) or 2)))
+                worker_count = max(1, min(4, int(CONFIG.get("primary_tor_instances", 1) or 1)))
             except (AttributeError, TypeError, ValueError):
-                worker_count = 2
+                worker_count = 1
             managers = [manager]
             for worker_index in range(1, worker_count):
                 managers.append(self._make_manager(worker_index))
