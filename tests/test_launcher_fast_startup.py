@@ -33,12 +33,19 @@ def test_splash_caches_static_background_and_uses_lower_cpu_animation():
     assert "setInterval(50)" in source
 
 
-def test_windows_launcher_starts_application_before_optional_logo_decode():
+def test_windows_launcher_enters_message_loop_while_splash_assets_load_in_worker():
     source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
-    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\n#include <cerrno>")]
+    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\n#include <cerrno")]
     assert win_main.index("createWindow(state, instance)") < win_main.index("startApp(state)")
-    assert win_main.index("startApp(state)") < win_main.rindex("loadSplashLogo(state)")
-
+    assert win_main.index("startApp(state)") < win_main.index("std::thread assetsThread")
+    assert win_main.index("std::thread assetsThread") < win_main.index("MSG msg{};")
+    assert "PostMessageW(splashWindow, kSplashAssetsReady" in win_main
+    assert "case kSplashAssetsReady:" in source
+    normal_start = win_main[win_main.index("startApp(state)") :]
+    assert "resolveConfiguredDarkTheme()" not in normal_start
+    assert "resolveConfiguredVisualTheme()" not in normal_start
+    assert "resolveConfiguredLanguage()" not in normal_start
+    assert "loadSplashLogo(state)" not in normal_start
 
 
 
@@ -54,7 +61,7 @@ def test_windows_native_splash_caches_static_artwork_and_uses_low_cpu_animation(
 
 def test_windows_launcher_releases_cached_gdi_frame_before_renderer_shutdown():
     source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
-    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\\n#include <cerrno>")]
+    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\n#include <cerrno>")]
     assert win_main.count("state.staticFrame.reset();") == 3
     assert win_main.count("state.logo.reset();") == 3
     for marker in ("state.staticFrame.reset();",):
@@ -103,11 +110,14 @@ def test_linux_launcher_splash_uses_the_saved_desktop_visual_theme():
     source = (ROOT / "launcher" / "src" / "splash_window.cpp").read_text(encoding="utf-8")
     header = (ROOT / "launcher" / "src" / "splash_window.h").read_text(encoding="utf-8")
 
-    assert "QString resolveSplashVisualTheme()" in main
+    assert "QJsonObject readLauncherConfiguration()" in main
+    assert "QString resolveSplashVisualTheme(const QJsonObject &configuration)" in main
     for theme in ("violet", "lagoon", "ember", "glacier"):
         assert f'QStringLiteral("{theme}")' in main
         assert f'QStringLiteral("{theme}")' in source
-    assert "splash.setVisualTheme(resolveSplashVisualTheme())" in main
+    assert "const QJsonObject splashConfiguration = readLauncherConfiguration();" in main
+    assert "splash.setVisualTheme(resolveSplashVisualTheme(splashConfiguration))" in main
+    assert main.count("QFile configFile(launcherConfigPath());") == 1
     assert "void SplashWindow::setVisualTheme(const QString &theme)" in source
     assert "QString SplashWindow::visualTheme() const" in source
     assert "splashPalette(m_themeMode, m_visualTheme)" in source
@@ -118,16 +128,25 @@ def test_linux_launcher_splash_uses_the_saved_desktop_visual_theme():
 def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
     assert 'std::wstring visualTheme = L"violet";' in source
-    assert "std::wstring resolveConfiguredVisualTheme()" in source
-    assert 'readJsonStringProperty(config, L"visual_theme", selected)' in source
+    assert "SplashAssets loadSplashAssets(const std::wstring &root)" in source
+    assert "readFile(configuredSplashConfigPath(), 1024u * 1024u)" in source
+    assert "resolveConfiguredDarkTheme()" not in source
+    assert "resolveConfiguredVisualTheme()" not in source
+    assert "resolveConfiguredLanguage()" not in source
+    assert "catch (const std::system_error &)" in source
+    assert "assetsThread.detach()" in source
+    assert "attempt < 50" in source
+    assert "if (!detachedAssetWorker) Gdiplus::GdiplusShutdown(gdiplusToken)" in source
     assert "themePalette(bool dark, const std::wstring &theme)" in source
     for theme in ("violet", "lagoon", "ember", "glacier"):
         assert f'L"{theme}"' in source
     assert source.count("themePalette(s.darkTheme, s.visualTheme)") == 3
     linux_boundary = source.rfind("\n#else\n#include <cerrno")
     win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
-    normal_start = win_main[win_main.index("// UpdateWindow() has already shown"):]
-    assert normal_start.index("startApp(state)") < normal_start.index("state.visualTheme = resolveConfiguredVisualTheme()")
+    normal_start = win_main[win_main.index("// The lightweight splash has already painted"):]
+    assert normal_start.index("startApp(state)") < normal_start.index("std::thread assetsThread")
+    assert "loadSplashAssets(splashRoot)" in normal_start
+    assert "case kSplashAssetsReady:" in source
     assert "--expect-visual-theme=" in win_main
 
 
@@ -183,3 +202,74 @@ def test_linux_qt_splash_accepts_prestarted_pid_argument_fallback():
     assert "--torproxy-prestarted-pid=" in source
     assert "m_prestartedPid = static_cast<pid_t>(argumentPid);" in source
     assert "arguments.removeAt(index);" in source
+
+
+def test_launcher_ready_means_first_home_frame_not_background_preparation():
+    main_source = (ROOT / "main.py").read_text(encoding="utf-8")
+    frame = main_source.index("app.processEvents()")
+    ready = main_source.index('if launcher_expected and not notify_launcher("ready")')
+    deferred = main_source.index("QTimer.singleShot(0, win.start_deferred_startup)")
+    assert frame < ready < deferred
+
+
+def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thread():
+    repository = Path(__file__).resolve().parents[1]
+    proxy = (repository / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    constructor = proxy[proxy.index("class ProxyWindow(QWidget)") : proxy.index("def _logs_drawer_width")]
+    assert "load_blocked()" not in constructor
+    assert "load_exclude()" not in constructor
+    assert "resolve_listener_ports(" not in constructor
+    assert "SystemTunnelManager()" not in constructor
+    assert "defer_path_discovery=True" in constructor
+    assert "self.connect_btn.setEnabled(False)" in constructor
+    assert "worker = Worker(self._prepare_core_startup)" in proxy
+    assert "resolve_listener_ports(CONFIG, strict_manual=True)" in proxy
+    assert "self.tor.update_path(CONFIG[\"tor_path\"], verify=True)" in proxy
+    assert "def _set_connect_enabled" in proxy
+    assert "and self._connect_prerequisites_ready" in proxy
+    assert "def _read_monthly_traffic_worker" in proxy
+    assert "Worker(self._read_monthly_traffic_worker)" in proxy
+    core_worker = proxy[proxy.index("def _prepare_core_startup") : proxy.index("def _on_core_preparation_finished")]
+    assert "TrafficHistoryStore" not in core_worker
+    assert "_resolve_lan_ipv4" not in core_worker
+    assert "def _read_optional_home_info_worker" in proxy
+    assert "Worker(self._read_optional_home_info_worker)" in proxy
+    assert "def _set_connect_enabled" in proxy
+    assert "not getattr(proxy_widget, \"_core_preparation_complete\", False)" in ui_source
+
+
+def test_optional_hotkeys_start_after_home_core_preparation():
+    ui_source = (ROOT / "ui.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    start = ui_source[ui_source.index("def start_deferred_startup(self)") : ui_source.index("def _ensure_hotkey_manager(self)")]
+    assert "_start_hotkey_manager_async()" not in start
+    assert "start_hotkeys = getattr(owner, \"_start_hotkey_manager_async\", None)" in proxy
+    assert "def _load_next_deferred_page(self)" in ui_source
+    load_next = ui_source[ui_source.index("def _load_next_deferred_page(self)") : ui_source.index("def _construct_active_deferred_page(self)")]
+    assert "_core_preparation_complete" in load_next
+
+
+def test_periodic_monthly_traffic_refresh_uses_worker_owned_sqlite_connection():
+    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    assert "worker = Worker(self._read_monthly_traffic_worker)" in proxy
+    assert "history_store = TrafficHistoryStore(initialize=False)" in proxy
+    assert "history_store.close()" in proxy
+
+
+def test_connect_is_unlocked_before_display_only_home_information_is_loaded():
+    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    finished = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
+    optional = proxy.index("self._start_optional_home_info_async()", proxy.index("def _on_core_preparation_finished"))
+    unlocked = proxy.index("self._set_connect_enabled(True)", proxy.index("def _on_core_preparation_finished"))
+    assert unlocked < optional
+    assert "monthly_bytes" not in finished
+    assert "lan_ip" not in finished
+
+
+def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
+    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    core = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
+    assert 'getattr(self._parent, \"_closing\", False)' in core
+    optional = proxy[proxy.index("def _on_optional_home_info_finished") : proxy.index("def _read_system_tunnel_home_snapshot")]
+    assert 'getattr(self._parent, \"_closing\", False)' in optional

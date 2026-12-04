@@ -99,64 +99,51 @@ QString systemThemeMode(QApplication *application) {
         : QStringLiteral("light");
 }
 
-QString resolveSplashTheme(QApplication *application) {
+QJsonObject readLauncherConfiguration() {
     QFile configFile(launcherConfigPath());
-    if (configFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document = QJsonDocument::fromJson(configFile.readAll());
-        if (document.isObject()) {
-            const QJsonObject configuration = document.object();
-            const QString preference =
-                configuration.value(QStringLiteral("theme_preference")).toString();
-            if (preference == QStringLiteral("dark") ||
-                preference == QStringLiteral("light")) {
-                return preference;
-            }
-            if (preference == QStringLiteral("system")) {
-                return systemThemeMode(application);
-            }
+    if (!configFile.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(configFile.readAll());
+    return document.isObject() ? document.object() : QJsonObject{};
+}
 
-            // Compatibility with configurations created before theme_preference
-            // was introduced: those files persist only the effective mode.
-            const QString legacyMode =
-                configuration.value(QStringLiteral("mode")).toString();
-            if (legacyMode == QStringLiteral("dark") ||
-                legacyMode == QStringLiteral("light")) {
-                return legacyMode;
-            }
-        }
+QString resolveSplashTheme(QApplication *application, const QJsonObject &configuration) {
+    const QString preference =
+        configuration.value(QStringLiteral("theme_preference")).toString();
+    if (preference == QStringLiteral("dark") || preference == QStringLiteral("light")) {
+        return preference;
+    }
+    if (preference == QStringLiteral("system")) {
+        return systemThemeMode(application);
+    }
+
+    // Compatibility with configurations created before theme_preference
+    // was introduced: those files persist only the effective mode.
+    const QString legacyMode = configuration.value(QStringLiteral("mode")).toString();
+    if (legacyMode == QStringLiteral("dark") || legacyMode == QStringLiteral("light")) {
+        return legacyMode;
     }
     return systemThemeMode(application);
 }
 
-QString resolveSplashVisualTheme() {
-    QFile configFile(launcherConfigPath());
-    if (configFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document = QJsonDocument::fromJson(configFile.readAll());
-        if (document.isObject()) {
-            const QString selected =
-                document.object().value(QStringLiteral("visual_theme")).toString();
-            if (selected == QStringLiteral("violet") ||
-                selected == QStringLiteral("lagoon") ||
-                selected == QStringLiteral("ember") ||
-                selected == QStringLiteral("glacier")) {
-                return selected;
-            }
-        }
+QString resolveSplashVisualTheme(const QJsonObject &configuration) {
+    const QString selected =
+        configuration.value(QStringLiteral("visual_theme")).toString();
+    if (selected == QStringLiteral("violet") ||
+        selected == QStringLiteral("lagoon") ||
+        selected == QStringLiteral("ember") ||
+        selected == QStringLiteral("glacier")) {
+        return selected;
     }
     return QStringLiteral("violet");
 }
 
-QString resolveSplashLanguage() {
-    QFile configFile(launcherConfigPath());
-    if (configFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document = QJsonDocument::fromJson(configFile.readAll());
-        if (document.isObject() &&
-            document.object().value(QStringLiteral("language")).toString() ==
-                QStringLiteral("fa")) {
-            return QStringLiteral("fa");
-        }
-    }
-    return QStringLiteral("en");
+QString resolveSplashLanguage(const QJsonObject &configuration) {
+    return configuration.value(QStringLiteral("language")).toString() ==
+            QStringLiteral("fa")
+        ? QStringLiteral("fa")
+        : QStringLiteral("en");
 }
 
 QString tailOfFile(const QString &path, qsizetype maximumCharacters = 1100) {
@@ -653,10 +640,13 @@ int main(int argc, char *argv[]) {
     application.setApplicationDisplayName(QStringLiteral("TorProxy"));
     QApplication::setQuitOnLastWindowClosed(false);
 
+    // Parse the small appearance snapshot once. Three independent file opens
+    // used to race settings writes and repeat JSON parsing on the splash thread.
+    const QJsonObject splashConfiguration = readLauncherConfiguration();
     SplashWindow splash(applicationIconPath());
-    splash.setLanguage(resolveSplashLanguage());
-    splash.setThemeMode(resolveSplashTheme(&application));
-    splash.setVisualTheme(resolveSplashVisualTheme());
+    splash.setLanguage(resolveSplashLanguage(splashConfiguration));
+    splash.setThemeMode(resolveSplashTheme(&application, splashConfiguration));
+    splash.setVisualTheme(resolveSplashVisualTheme(splashConfiguration));
     application.setWindowIcon(QIcon(applicationIconPath()));
 
     if (application.arguments().contains(QStringLiteral("--self-test"))) {

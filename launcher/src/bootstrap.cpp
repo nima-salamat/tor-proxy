@@ -8,10 +8,13 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cwchar>
 #include <string>
 #include <memory>
+#include <thread>
+#include <system_error>
 #include <gdiplus.h>
 
 #ifdef _MSC_VER
@@ -22,6 +25,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"TorProxy.LauncherWindow";
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kClose = 1003;
+constexpr UINT kSplashAssetsReady = WM_APP + 41;
 constexpr int kDesignWidth = 760, kDesignHeight = 480;
 constexpr float kPanelCornerRadius = 25.0f;
 constexpr float kMaximumWorkAreaWidth = 0.88f;
@@ -53,6 +57,13 @@ struct State {
     bool closeHover = false, trackingMouse = false;
     bool failed = false, ready = false;
     bool darkTheme = true;
+};
+
+struct SplashAssets {
+    bool darkTheme = true;
+    std::wstring visualTheme = L"violet";
+    std::wstring language = L"en";
+    std::unique_ptr<Gdiplus::Bitmap> logo;
 };
 
 bool loadSplashLogo(State &s) {
@@ -284,7 +295,7 @@ bool windowsUsesDarkTheme() {
     return luminance < 128u;
 }
 
-bool resolveConfiguredDarkTheme() {
+std::wstring configuredSplashConfigPath() {
     std::wstring roamingDirectory;
     DWORD required = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
     if (required > 1 && required < 32768) {
@@ -304,89 +315,55 @@ bool resolveConfiguredDarkTheme() {
             CoTaskMemFree(knownFolder);
         }
     }
-
-    if (!roamingDirectory.empty()) {
-        const std::wstring configPath =
-            roamingDirectory + L"\\TorProxy\\config.json";
-        const std::wstring config = readFile(configPath, 1024u * 1024u);
-        std::wstring preference;
-        if (readJsonStringProperty(config, L"theme_preference", preference)) {
-            if (preference == L"dark") return true;
-            if (preference == L"light") return false;
-            if (preference == L"system") return windowsUsesDarkTheme();
-        }
-
-        // Older configuration files only persisted the effective mode.
-        if (readJsonStringProperty(config, L"mode", preference)) {
-            if (preference == L"dark") return true;
-            if (preference == L"light") return false;
-        }
-    }
-    return windowsUsesDarkTheme();
+    if (roamingDirectory.empty()) return {};
+    return roamingDirectory + L"\\\\TorProxy\\\\config.json";
 }
 
-std::wstring resolveConfiguredVisualTheme() {
-    std::wstring roamingDirectory;
-    DWORD required = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
-    if (required > 1 && required < 32768) {
-        roamingDirectory.resize(required);
-        const DWORD copied = GetEnvironmentVariableW(
-            L"APPDATA", roamingDirectory.data(), required
-        );
-        if (copied > 0 && copied < required) roamingDirectory.resize(copied);
-        else roamingDirectory.clear();
-    }
-    if (roamingDirectory.empty()) {
-        PWSTR knownFolder = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(
-                FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &knownFolder)) &&
-            knownFolder) {
-            roamingDirectory = knownFolder;
-            CoTaskMemFree(knownFolder);
+SplashAssets loadSplashAssets(const std::wstring &root) {
+    SplashAssets assets;
+    // One bounded config read supplies all three visual preferences. This is
+    // deliberately executed by a worker after the Win32 splash message loop starts.
+    const std::wstring config = readFile(configuredSplashConfigPath(), 1024u * 1024u);
+    std::wstring preference;
+    bool themeResolved = false;
+    if (readJsonStringProperty(config, L"theme_preference", preference)) {
+        if (preference == L"dark") {
+            assets.darkTheme = true;
+            themeResolved = true;
+        } else if (preference == L"light") {
+            assets.darkTheme = false;
+            themeResolved = true;
+        } else if (preference == L"system") {
+            assets.darkTheme = windowsUsesDarkTheme();
+            themeResolved = true;
         }
     }
-    if (roamingDirectory.empty()) return L"violet";
+    if (!themeResolved && readJsonStringProperty(config, L"mode", preference)) {
+        if (preference == L"dark") {
+            assets.darkTheme = true;
+            themeResolved = true;
+        } else if (preference == L"light") {
+            assets.darkTheme = false;
+            themeResolved = true;
+        }
+    }
+    if (!themeResolved) assets.darkTheme = windowsUsesDarkTheme();
 
-    const std::wstring configPath = roamingDirectory + L"\\TorProxy\\config.json";
-    const std::wstring config = readFile(configPath, 1024u * 1024u);
     std::wstring selected;
     if (readJsonStringProperty(config, L"visual_theme", selected) &&
         (selected == L"violet" || selected == L"lagoon" ||
          selected == L"ember" || selected == L"glacier")) {
-        return selected;
+        assets.visualTheme = selected;
     }
-    return L"violet";
-}
+    if (readJsonStringProperty(config, L"language", selected) && selected == L"fa") {
+        assets.language = L"fa";
+    }
 
-std::wstring resolveConfiguredLanguage() {
-    std::wstring roamingDirectory;
-    DWORD required = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
-    if (required > 1 && required < 32768) {
-        roamingDirectory.resize(required);
-        const DWORD copied = GetEnvironmentVariableW(
-            L"APPDATA", roamingDirectory.data(), required
-        );
-        if (copied > 0 && copied < required) roamingDirectory.resize(copied);
-        else roamingDirectory.clear();
-    }
-    if (roamingDirectory.empty()) {
-        PWSTR knownFolder = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(
-                FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &knownFolder)) &&
-            knownFolder) {
-            roamingDirectory = knownFolder;
-            CoTaskMemFree(knownFolder);
-        }
-    }
-    if (roamingDirectory.empty()) return L"en";
-
-    const std::wstring configPath = roamingDirectory + L"\\TorProxy\\config.json";
-    const std::wstring config = readFile(configPath, 1024u * 1024u);
-    std::wstring language;
-    if (readJsonStringProperty(config, L"language", language) && language == L"fa") {
-        return L"fa";
-    }
-    return L"en";
+    State imageLoader;
+    imageLoader.root = root;
+    loadSplashLogo(imageLoader);
+    assets.logo = std::move(imageLoader.logo);
+    return assets;
 }
 
 std::wstring logTail(const std::wstring &path) {
@@ -1154,6 +1131,18 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (!s) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+    case kSplashAssetsReady: {
+        std::unique_ptr<SplashAssets> assets(reinterpret_cast<SplashAssets *>(lp));
+        if (assets && !s->ready && !s->failed) {
+            s->darkTheme = assets->darkTheme;
+            s->visualTheme = std::move(assets->visualTheme);
+            s->language = std::move(assets->language);
+            s->logo = std::move(assets->logo);
+            s->staticFrameDirty = true;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_CREATE:
         SetTimer(hwnd, kTimer, 100, nullptr);
         return 0;
@@ -1350,10 +1339,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         LocalFree(argv);
     }
     if (selfTest) {
-        state.darkTheme = resolveConfiguredDarkTheme();
-        state.visualTheme = resolveConfiguredVisualTheme();
-        state.language = resolveConfiguredLanguage();
-        if (!loadSplashLogo(state)) {
+        SplashAssets assets = loadSplashAssets(state.root);
+        state.darkTheme = assets.darkTheme;
+        state.visualTheme = assets.visualTheme;
+        state.language = assets.language;
+        state.logo = std::move(assets.logo);
+        if (!state.logo) {
             Gdiplus::GdiplusShutdown(gdiplusToken);
             MessageBoxW(nullptr,
                         L"Could not load the high-resolution TorProxy logo (assets\\icon.png).",
@@ -1404,24 +1395,68 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 bufferedPaintReady && themeMatches && visualThemeMatches && languageMatches) ? 0 : 4;
     }
 
-    // UpdateWindow() has already shown a complete lightweight splash frame.
-    // Start Python before optional image decoding and config parsing.
+    // The lightweight splash has already painted. Start the Python process,
+    // then enter the Win32 message loop before reading settings or decoding PNG.
     startApp(state);
-    state.darkTheme = resolveConfiguredDarkTheme();
-    state.visualTheme = resolveConfiguredVisualTheme();
-    state.language = resolveConfiguredLanguage();
-    loadSplashLogo(state); // A decorative asset must not block the app from running.
-    state.staticFrameDirty = true;
-    InvalidateRect(state.window, nullptr, FALSE);
+    const HWND splashWindow = state.window;
+    const std::wstring splashRoot = state.root;
+    const auto assetsFinished = std::make_shared<std::atomic<bool>>(false);
+    std::thread assetsThread;
+    try {
+        assetsThread = std::thread([splashWindow, splashRoot, assetsFinished]() {
+            struct CompletionFlag {
+                std::shared_ptr<std::atomic<bool>> value;
+                ~CompletionFlag() { value->store(true, std::memory_order_release); }
+            } completion{assetsFinished};
+            static_cast<void>(completion);
+            std::unique_ptr<SplashAssets> assets;
+            try {
+                assets = std::make_unique<SplashAssets>(loadSplashAssets(splashRoot));
+            } catch (...) {
+                // Theme/logo loading is decorative and must never prevent TorProxy
+                // from opening. The native system-theme splash remains usable.
+                return;
+            }
+            SplashAssets *payload = assets.release();
+            if (!PostMessageW(splashWindow, kSplashAssetsReady, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+                delete payload;
+            }
+        });
+    } catch (const std::system_error &) {
+        // If a worker thread cannot be created, keep the already-painted
+        // lightweight splash and continue supervising the application process.
+    }
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    // The worker never references State. Join promptly before GDI+ shutdown.
+    // If a decorative file read is stuck, detach it and let process teardown
+    // reclaim it rather than keeping the native launcher alive after Close.
+    bool detachedAssetWorker = false;
+    if (assetsThread.joinable()) {
+        for (int attempt = 0; attempt < 50 &&
+             !assetsFinished->load(std::memory_order_acquire); ++attempt) {
+            Sleep(10);
+        }
+        if (assetsFinished->load(std::memory_order_acquire)) {
+            assetsThread.join();
+        } else {
+            assetsThread.detach();
+            detachedAssetWorker = true;
+        }
+    }
+    MSG pending{};
+    while (PeekMessageW(&pending, nullptr, kSplashAssetsReady, kSplashAssetsReady, PM_REMOVE)) {
+        delete reinterpret_cast<SplashAssets *>(pending.lParam);
+    }
     state.logo.reset();
     state.staticFrame.reset();
-    Gdiplus::GdiplusShutdown(gdiplusToken);
+    // Never shut down GDI+ while the detached worker could still be decoding.
+    if (!detachedAssetWorker) Gdiplus::GdiplusShutdown(gdiplusToken);
     return static_cast<int>(msg.wParam);
 }
 #else

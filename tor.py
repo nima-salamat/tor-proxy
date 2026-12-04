@@ -162,6 +162,19 @@ def _find_executable(
     return None, None
 
 
+def inspect_tor_installation(candidate=None) -> dict[str, str | None]:
+    """Inspect the selected Tor bundle without performing the connection-time integrity hash.
+
+    This is safe to run during asynchronous desktop preparation. The full archive
+    digest and platform validation remain mandatory in the connection preflight.
+    """
+    executable, root = _find_executable(candidate, verify_managed=False)
+    return {
+        "tor_path": str(executable) if executable is not None else None,
+        "bundle_root": str(root) if root is not None else None,
+    }
+
+
 class TorRunner(QObject):
     """Bridge the old GUI contract to the new supervised TorManager."""
     log_message = Signal(str)
@@ -169,7 +182,14 @@ class TorRunner(QObject):
     bridges_updated = Signal(str)
     bridge_usage_changed = Signal(object)
 
-    def __init__(self, socks_port: int, contorl_port: int, dns_port: int):
+    def __init__(
+        self,
+        socks_port: int,
+        contorl_port: int,
+        dns_port: int,
+        *,
+        defer_path_discovery: bool = False,
+    ):
         super().__init__()
         self.proc = None
         self.thread: threading.Thread | None = None
@@ -240,8 +260,37 @@ class TorRunner(QObject):
         self.last_error: str | None = None
         self._bundle_preflight_verified = False
         # Startup discovery checks only the saved marker and executable layout.
-        # The archive digest is verified in the connection preflight worker.
-        self.update_path(CONFIG["tor_path"], verify=False)
+        # The Home controller may defer this filesystem work to its core-preparation
+        # worker; strict archive verification always remains on the Connect path.
+        if not defer_path_discovery:
+            self.update_path(CONFIG["tor_path"], verify=False)
+
+    def apply_prepared_installation(self, inspection: dict[str, str | None]) -> bool:
+        """Apply a lightweight bundle inspection produced by a startup worker."""
+        executable = inspection.get("tor_path")
+        root_value = inspection.get("bundle_root")
+        if not executable:
+            self.tor_path = None
+            self.lyrebird_path = None
+            self.geoip_path = None
+            self.geoip6_path = None
+            self.path_set = False
+            self._bundle_preflight_verified = False
+            return False
+
+        root = Path(root_value) if root_value else None
+        self.tor_path = str(executable)
+        self.geoip_path = str(root / "data" / "geoip") if root else None
+        self.geoip6_path = str(root / "data" / "geoip6") if root else None
+        self.lyrebird_path = (
+            str(root / "tor" / "pluggable_transports" / ("lyrebird.exe" if IS_WINDOWS else "lyrebird"))
+            if root else None
+        )
+        self.path_set = True
+        # This is deliberately not a trust decision. Connect repeats strict
+        # marker, platform and archive-digest validation before starting Tor.
+        self._bundle_preflight_verified = False
+        return True
 
     def set_backend_selection_mode(self, mode: str) -> None:
         """Apply the primary-pool backend policy without restarting Tor workers."""
