@@ -128,6 +128,24 @@ QString resolveSplashTheme(QApplication *application) {
     return systemThemeMode(application);
 }
 
+QString resolveSplashVisualTheme() {
+    QFile configFile(launcherConfigPath());
+    if (configFile.open(QIODevice::ReadOnly)) {
+        const QJsonDocument document = QJsonDocument::fromJson(configFile.readAll());
+        if (document.isObject()) {
+            const QString selected =
+                document.object().value(QStringLiteral("visual_theme")).toString();
+            if (selected == QStringLiteral("violet") ||
+                selected == QStringLiteral("lagoon") ||
+                selected == QStringLiteral("ember") ||
+                selected == QStringLiteral("glacier")) {
+                return selected;
+            }
+        }
+    }
+    return QStringLiteral("violet");
+}
+
 QString resolveSplashLanguage() {
     QFile configFile(launcherConfigPath());
     if (configFile.open(QIODevice::ReadOnly)) {
@@ -638,14 +656,18 @@ int main(int argc, char *argv[]) {
     SplashWindow splash(applicationIconPath());
     splash.setLanguage(resolveSplashLanguage());
     splash.setThemeMode(resolveSplashTheme(&application));
+    splash.setVisualTheme(resolveSplashVisualTheme());
     application.setWindowIcon(QIcon(applicationIconPath()));
 
     if (application.arguments().contains(QStringLiteral("--self-test"))) {
         QString expectedTheme;
+        QString expectedVisualTheme;
         QString expectedLanguage;
         for (const QString &argument : application.arguments()) {
             if (argument.startsWith(QStringLiteral("--expect-theme="))) {
                 expectedTheme = argument.mid(QStringLiteral("--expect-theme=").size());
+            } else if (argument.startsWith(QStringLiteral("--expect-visual-theme="))) {
+                expectedVisualTheme = argument.mid(QStringLiteral("--expect-visual-theme=").size());
             } else if (argument.startsWith(QStringLiteral("--expect-language="))) {
                 expectedLanguage = argument.mid(QStringLiteral("--expect-language=").size());
             }
@@ -657,10 +679,12 @@ int main(int argc, char *argv[]) {
             (expectedTheme == QStringLiteral("system")
                 ? splash.themeMode() == systemThemeMode(&application)
                 : splash.themeMode() == expectedTheme);
+        const bool visualThemeMatches = expectedVisualTheme.isEmpty() ||
+            splash.visualTheme() == expectedVisualTheme;
         const bool languageMatches = expectedLanguage.isEmpty() ||
             splash.language() == expectedLanguage;
         const bool ready = splash.isVisible() && splash.logoLoaded() &&
-            themeMatches && languageMatches;
+            themeMatches && visualThemeMatches && languageMatches;
         splash.close();
         return ready ? 0 : 2;
     }
