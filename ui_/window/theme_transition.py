@@ -7,11 +7,12 @@ import time
 from PySide6.QtCore import (
     QEvent,
     QEasingCurve,
+    QPoint,
     Qt,
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
@@ -35,9 +36,13 @@ class ThemeCrossfade(QWidget):
         parent: QWidget,
         old_snapshot: QPixmap,
         duration_ms: int = 300,
+        live_widgets=(),
     ) -> None:
         super().__init__(parent)
         self._old_snapshot = old_snapshot
+        self._live_widgets = tuple(
+            widget for widget in live_widgets if widget is not None
+        )
         self._progress = 0.0
         self._duration_ms = max(1, int(duration_ms))
         self._paint_frames = 0
@@ -111,6 +116,26 @@ class ThemeCrossfade(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.setOpacity(1.0 - self._progress)
         painter.drawPixmap(self.rect(), self._old_snapshot)
+
+        # The Home Connect control has its own live pulse/orbit animation.
+        # Repaint it above the snapshot on every cross-fade frame so the
+        # transition never turns that animated control into a frozen bitmap.
+        painter.setOpacity(1.0)
+        for widget in self._live_widgets:
+            try:
+                if not widget.isVisible():
+                    continue
+                offset = widget.mapTo(self.parentWidget(), QPoint(0, 0))
+                widget.render(
+                    painter,
+                    offset,
+                    QRegion(),
+                    QWidget.RenderFlag.DrawWindowBackground
+                    | QWidget.RenderFlag.DrawChildren,
+                )
+            except RuntimeError:
+                # A page may be destroyed while the main window is closing.
+                continue
         painter.end()
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
