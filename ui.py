@@ -4170,6 +4170,75 @@ class Window(QMainWindow):
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
 
+    def _apply_local_theme_styles_async(
+        self, mode, *, generation: int, on_complete=None
+    ) -> None:
+        """Theme visible pages one event-loop turn at a time.
+
+        Synchronous repolishing of every visible page in one callback starves
+        QVariantAnimation and the Connect pulse timer. Applying one page per
+        turn keeps the UI responsive while the 300 ms transition is running.
+        """
+        pages = (
+            getattr(self, "updater_window", None),
+            getattr(self, "tunnel_window", None),
+            getattr(self, "settingWidget", None),
+            getattr(self, "block_host_window", None),
+            getattr(self, "exclude_host_window", None),
+            getattr(self, "shortcutsWidget", None),
+            getattr(self, "statisticsWidget", None),
+            getattr(self, "customTorWidget", None),
+            getattr(self, "developerTorWidget", None),
+        )
+        started_at = time.perf_counter()
+
+        def apply_next(index: int) -> None:
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+
+            if index < len(pages):
+                page = pages[index]
+                if page is not None and page.isVisible():
+                    page_started = time.perf_counter()
+                    try:
+                        self._ensure_page_theme(page, mode)
+                    except Exception:
+                        name = page.objectName() or type(page).__name__
+                        logger.exception("Could not update theme for visible page %s.", name)
+                    else:
+                        elapsed_ms = (time.perf_counter() - page_started) * 1000.0
+                        if elapsed_ms >= 8.0:
+                            name = page.objectName() or type(page).__name__
+                            logger.info(
+                                "Theme page styling: %s took %.1f ms.",
+                                name,
+                                elapsed_ms,
+                            )
+                QTimer.singleShot(0, lambda next_index=index + 1: apply_next(next_index))
+                return
+
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+            shell_started = time.perf_counter()
+            self._apply_shell_styles(mode)
+            if hasattr(self, "window_system_menu"):
+                self._sync_window_system_menu_theme(mode)
+            if hasattr(self, "tray_menu"):
+                self._sync_tray_menu_theme(mode)
+            shell_ms = (time.perf_counter() - shell_started) * 1000.0
+            if shell_ms >= 8.0:
+                logger.info("Theme shell styling took %.1f ms.", shell_ms)
+
+            total_ms = (time.perf_counter() - started_at) * 1000.0
+            logger.info(
+                "Theme page/style sequence completed in %.1f ms.",
+                total_ms,
+            )
+            if callable(on_complete):
+                on_complete()
+
+        QTimer.singleShot(0, lambda: apply_next(0))
+
     def _sync_tray_menu_theme(self, mode=None):
         """Apply the current app theme to the floating system-tray menu."""
         menu = getattr(self, "tray_menu", None)
