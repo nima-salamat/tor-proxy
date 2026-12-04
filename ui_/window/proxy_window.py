@@ -322,24 +322,42 @@ class SystemProxyModeComboBox(QComboBox):
             self._sync_indicator_geometry()
 
     def mousePressEvent(self, event) -> None:
-        if (
-            bool(CONFIG.get("system_proxy_auto", True))
-            and event.button() == Qt.MouseButton.LeftButton
-        ):
-            # Consume the click and toggle the custom Auto hint directly.
-            # Calling QComboBox.mousePressEvent would invoke showPopup after
-            # Qt's native popup-dismiss handling and could immediately reopen it.
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
-            self.automatic_mode_requested.emit()
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # In Auto mode the ComboBox is a toggle, not a native item list.
+            # Consume both halves of the click: letting QComboBox process the
+            # release can invoke showPopup() a second time and undo the toggle.
+            self._auto_click_armed = event.button() == Qt.MouseButton.LeftButton
+            if self._auto_click_armed:
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
             event.accept()
             return
+        self._auto_click_armed = False
         super().mousePressEvent(event)
 
+    def mouseReleaseEvent(self, event) -> None:
+        if bool(CONFIG.get("system_proxy_auto", True)) or getattr(
+            self, "_auto_click_armed", False
+        ):
+            should_toggle = (
+                getattr(self, "_auto_click_armed", False)
+                and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())
+                and self.isEnabled()
+            )
+            self._auto_click_armed = False
+            event.accept()
+            if should_toggle:
+                self.automatic_mode_requested.emit()
+            return
+        super().mouseReleaseEvent(event)
+
     def showPopup(self):
-        self.set_popup_open(True)
         if bool(CONFIG.get("system_proxy_auto", True)):
+            # Keyboard-triggered popup requests use the same explicit toggle
+            # as a mouse click. Visibility signals own the chevron state.
             self.automatic_mode_requested.emit()
             return
+        self.set_popup_open(True)
         super().showPopup()
 
     def hidePopup(self):
@@ -2427,7 +2445,11 @@ class ProxyWindow(QWidget):
         popup = self._system_proxy_auto_hint_popup
         if popup is None or not popup.isVisible():
             return
-        if popup.frameGeometry().contains(QCursor.pos()):
+        cursor_pos = QCursor.pos()
+        combo = self.system_proxy_mode
+        combo_rect = QRect(combo.mapToGlobal(QPoint(0, 0)), combo.size())
+        popup_rect = QRect(popup.mapToGlobal(QPoint(0, 0)), popup.size())
+        if popup_rect.contains(cursor_pos) or combo_rect.contains(cursor_pos):
             self._system_proxy_auto_hint_timer.start(250)
             return
         popup.hide()
