@@ -5280,6 +5280,101 @@ def test_developer_tor_copy_url_is_icon_only_next_to_qr_and_title_is_not_clipped
 
 
 
+def test_developer_tor_runtime_and_service_icons_follow_every_visual_theme(qt_app, monkeypatch):
+    import ui_.window.onion_hosting_page as onion_page
+    from config import CONFIG
+    from ui_.window.design import desktop_palette
+    from ui_.window.onion_hosting_page import OnionHostingPage
+
+    original_icon = onion_page.qta.icon
+    calls = []
+
+    def tracked_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(onion_page.qta, "icon", tracked_icon)
+
+    class FakeOnionManager:
+        pass
+
+    class FakeProxy:
+        def _ensure_onion_hosting_manager(self):
+            return FakeOnionManager()
+
+    page = OnionHostingPage(FakeProxy())
+    page._timer.stop()
+    try:
+        # Build a real service card, including private-key, address, copy,
+        # QR and per-service action icons.
+        page._apply_theme("dark")
+        service = {
+            "id": "theme-icon-test",
+            "display_name": "Theme icon test",
+            "local_host": "127.0.0.1",
+            "local_port": 8000,
+            "onion_port": 80,
+            "persistent": True,
+            "access_mode": "private",
+            "running": False,
+            "error": None,
+            "address": "abcdefghijklmnop.onion",
+        }
+        before_card = len(calls)
+        card = page._service_card(service)
+        dark = desktop_palette("dark")
+        card_calls = calls[before_card:]
+
+        for icon_name in (
+            "fa6s.copy",
+            "fa6s.qrcode",
+            "fa6s.play",
+            "fa6s.key",
+            "fa6s.arrow-up-right-from-square",
+            "fa6s.chart-line",
+            "fa6s.arrows-rotate",
+            "fa6s.pen",
+            "fa6s.trash-can",
+        ):
+            expected_color = dark.accent if icon_name in {"fa6s.copy", "fa6s.qrcode"} else dark.text
+            assert (icon_name, expected_color) in card_calls
+
+        # Stop runtime must use the same foreground as its button text.
+        # Existing cards must be recolored on mode and visual-theme changes.
+        for mode, visual_theme in (
+            ("dark", "violet"),
+            ("light", "violet"),
+            ("dark", "lagoon"),
+            ("dark", "ember"),
+            ("dark", "glacier"),
+        ):
+            monkeypatch.setitem(CONFIG, "visual_theme", visual_theme)
+            palette = desktop_palette(mode, visual_theme)
+            before_theme = len(calls)
+            page._apply_theme(mode)
+            themed_calls = calls[before_theme:]
+
+            assert ("fa6s.stop", palette.text) in themed_calls
+            assert ("fa6s.play", palette.text) in themed_calls
+            assert ("fa6s.key", palette.text) in themed_calls
+            assert ("fa6s.copy", palette.accent) in themed_calls
+            assert ("fa6s.qrcode", palette.accent) in themed_calls
+            assert ("fa6s.file-lines", palette.accent) in themed_calls
+            assert ("fa6s.plus", "#ffffff") in themed_calls
+
+            # Cards created after a theme switch inherit that palette at once.
+            before_new_card = len(calls)
+            extra_card = page._service_card({**service, "id": f"theme-icon-{visual_theme}-{mode}"})
+            new_card_calls = calls[before_new_card:]
+            assert ("fa6s.play", palette.text) in new_card_calls
+            assert ("fa6s.copy", palette.accent) in new_card_calls
+            extra_card.deleteLater()
+            qt_app.processEvents()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_tor_instance_dashboards_show_persistent_process_identity():
     repository = Path(__file__).resolve().parents[1]
     developer_page = (
