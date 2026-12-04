@@ -47,7 +47,11 @@ from ui_.window.design import (
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import CircularThemeReveal
-from ui_.window.theme import resolve_system_theme, system_animations_enabled
+from ui_.window.theme import (
+    prefetch_system_animations_enabled,
+    resolve_system_theme,
+    system_animations_enabled,
+)
 from ui_.window.i18n import (
     get_language_manager,
     set_application_language,
@@ -1439,6 +1443,8 @@ class Window(QMainWindow):
     hotkey_error_signal = Signal(str)
     def __init__(self):
         super().__init__()
+        # Read Reduce Motion outside the GUI thread before the first theme change.
+        prefetch_system_animations_enabled()
         if IS_WINDOWS:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.main_widget = QWidget(self)
@@ -3605,6 +3611,8 @@ class Window(QMainWindow):
         starting_surface = qss_rgba(p.selected, 238)
         stopping_surface = qss_rgba(p.warning, 38)
         failed_surface = qss_rgba(p.danger, 38)
+        notification_surface = qss_rgba(p.accent, 24)
+        exit_surface = qss_rgba(p.danger, 34)
 
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
@@ -3664,21 +3672,25 @@ class Window(QMainWindow):
                 subcontrol-position: bottom right;
             }}
             QPushButton#topNavExitButton {{
-                min-height: 32px; padding: 0 9px; margin: 0 1px; border: 1px solid {border};
-                border-radius: 16px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
+                min-height: 32px; padding: 0 9px; margin: 0 1px;
+                border: 1px solid {p.danger}; border-radius: 16px;
+                color: {p.danger}; background: {exit_surface};
+                font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton {{
-                border: none; border-radius: 16px; padding: 0 11px;
+                border: 1px solid {p.danger}; border-radius: 16px; padding: 0 11px;
+                color: {p.danger}; background: {exit_surface};
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 border-radius: 17px; padding: 0;
             }}
-            QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{
-                color: {p.surface}; background: {p.danger};
+            QPushButton#topNavExitButton:hover,
+            QPushButton#topNavExitButton:pressed {{
+                color: #ffffff; background: {p.danger}; border-color: {p.danger};
             }}
-            QWidget#menuBarCorner QPushButton#topNavExitButton:pressed {{
-                color: {p.surface}; background: {p.danger};
+            QPushButton#topNavExitButton:focus {{
+                border: 1px solid {accent};
             }}
             QWidget#menuBarCorner QLabel {{
                 background: transparent; color: {text}; border: none; padding: 0 4px;
@@ -3711,19 +3723,27 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
-                background: {p.field}; color: {p.text};
-                border: none; border-radius: 17px;
-                padding: 0 7px; font-size: 9pt; font-weight: 700;
+                background: {notification_surface}; color: {accent};
+                border: 1px solid {border}; border-radius: 17px;
+                padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
-                background: {p.field}; color: {p.text};
-                border: none; border-radius: 17px;
+                background: {p.field}; color: {accent};
+                border: 1px solid {border}; border-radius: 17px;
                 padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#notificationButton:hover,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
-                background: {hover};
+                background: {p.selected}; border-color: {accent};
+            }}
+            QWidget#menuBarCorner QPushButton#notificationButton:pressed,
+            QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
+                background: {p.pressed}; border-color: {accent};
+            }}
+            QWidget#menuBarCorner QPushButton#notificationButton:focus,
+            QWidget#menuBarCorner QPushButton#themeToggle:focus {{
+                border: 1px solid {accent};
             }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
@@ -3834,10 +3854,10 @@ class Window(QMainWindow):
         self.bundles_update_action.setIcon(qta.icon("fa6s.boxes-stacked", color=icon_color))
         self.tunnel_update_action.setIcon(qta.icon("fa6s.network-wired", color=icon_color))
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
-        self.exit_nav_button.setNormalIconColor(icon_color)
-        self.exit_nav_button.setHoverIconColor(p.surface)
-        self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=icon_color))
-        self.notification_btn.setIcon(qta.icon("fa6s.bell", color=icon_color))
+        self.exit_nav_button.setNormalIconColor(p.danger)
+        self.exit_nav_button.setHoverIconColor("#ffffff")
+        self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=accent))
+        self.notification_btn.setIcon(qta.icon("fa6s.bell", color=accent))
         self.notification_btn.setCount(
             len(self._notification_entries) if len(self._notification_entries) < 100 else "99+"
         )
@@ -4191,14 +4211,17 @@ class Window(QMainWindow):
 
         theme_started = time.perf_counter()
         app = QApplication.instance()
-        should_animate = (
+        transition_requested = (
             app is not None
             and self.isVisible()
             and self.width() > 0
             and self.height() > 0
             and (CONFIG.get("mode") != mode or visual_theme not in (None, visual_theme_key()))
-            and system_animations_enabled()
         )
+        motion_check_started = time.perf_counter()
+        motion_allowed = system_animations_enabled() if transition_requested else False
+        motion_preference_ms = (time.perf_counter() - motion_check_started) * 1000.0
+        should_animate = transition_requested and motion_allowed
         old_snapshot = None
         reveal_origin = None
         snapshot_ms = 0.0
@@ -4251,6 +4274,7 @@ class Window(QMainWindow):
         self._apply_window_frame_border()
         local_styles_ms = (time.perf_counter() - local_started) * 1000.0
 
+        pre_reveal_ms = (time.perf_counter() - theme_started) * 1000.0
         overlay_ms = 0.0
         if should_animate and old_snapshot is not None and not old_snapshot.isNull():
             overlay_started = time.perf_counter()
@@ -4273,10 +4297,13 @@ class Window(QMainWindow):
         total_ms = (time.perf_counter() - theme_started) * 1000.0
         logger.info(
             "Theme switch to %s: %.1f ms total "
-            "(snapshot %.1f, config %.1f, application QSS %.1f, "
-            "visible-page styles %.1f, reveal setup %.1f).",
+            "(motion preference %.1f, pre-reveal %.1f, snapshot %.1f, "
+            "config %.1f, application QSS %.1f, visible-page styles %.1f, "
+            "reveal setup %.1f).",
             mode,
             total_ms,
+            motion_preference_ms,
+            pre_reveal_ms,
             snapshot_ms,
             persist_ms,
             app_stylesheet_ms,
