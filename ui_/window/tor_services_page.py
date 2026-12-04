@@ -1301,7 +1301,7 @@ class TorServicesPage(QWidget):
         )
 
     def _save_primary_tor_instances(self, value: int) -> None:
-        previous = int(CONFIG["primary_tor_instances"] or 2)
+        previous = int(CONFIG["primary_tor_instances"] or 1)
         try:
             CONFIG["primary_tor_instances"] = int(value)
         except (ValueError, OSError, KeyError) as exc:
