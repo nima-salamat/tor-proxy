@@ -5858,7 +5858,7 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "self.exit_nav_button.setHoverIconColor(p.surface)" in shell
 
 
-def test_event_log_drawer_width_stays_fixed_when_home_resizes():
+def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
     from types import SimpleNamespace
     from ui_.window.proxy_window import ProxyWindow
 
