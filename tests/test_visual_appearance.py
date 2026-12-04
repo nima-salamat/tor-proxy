@@ -109,6 +109,57 @@ def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_a
         panel.deleteLater()
 
 
+def test_modifier_only_keypress_does_not_show_a_separate_focus_ring(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+    from ui import GlassNavigationButton
+    from ui_.window.button_focus import has_keyboard_focus, install_button_focus_policy
+
+    install_button_focus_policy(qt_app)
+    panel = QWidget()
+    layout = QVBoxLayout(panel)
+    ordinary = QPushButton("Action", panel)
+    navigation = GlassNavigationButton("Home", panel)
+    layout.addWidget(ordinary)
+    layout.addWidget(navigation)
+    panel.show()
+    panel.activateWindow()
+    qt_app.processEvents()
+
+    try:
+        # A Ctrl-only press must not turn mouse focus into keyboard focus.
+        ordinary.setFocus(Qt.FocusReason.MouseFocusReason)
+        qt_app.processEvents()
+        assert ordinary.hasFocus()
+        assert not has_keyboard_focus(ordinary)
+        QTest.keyPress(ordinary, Qt.Key.Key_Control)
+        qt_app.processEvents()
+        assert not has_keyboard_focus(ordinary)
+        assert not getattr(ordinary, "_keyboard_focus_ring", None)
+        QTest.keyRelease(ordinary, Qt.Key.Key_Control)
+
+        # A real key still enables the ordinary control's keyboard cue.
+        QTest.keyPress(ordinary, Qt.Key.Key_A)
+        qt_app.processEvents()
+        assert has_keyboard_focus(ordinary)
+        assert ordinary._keyboard_focus_ring.isVisible()
+        QTest.keyRelease(ordinary, Qt.Key.Key_A)
+
+        # Glass navigation controls own their capsule focus rendering; the
+        # global rectangular overlay must never be attached to them.
+        assert navigation.property("buttonOwnsFocusRing") is True
+        navigation.setFocus(Qt.FocusReason.TabFocusReason)
+        qt_app.processEvents()
+        assert has_keyboard_focus(navigation)
+        assert navigation._keyboard_focus is True
+        assert not getattr(navigation, "_keyboard_focus_ring", None)
+    finally:
+        panel.close()
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
 @pytest.mark.parametrize("mode", ["light", "dark"])
 def test_connection_button_renders_four_distinct_motions_and_respects_reduced_motion(
     qt_app, monkeypatch, mode,
