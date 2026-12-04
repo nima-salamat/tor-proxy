@@ -663,7 +663,10 @@ class SettingWindow(QWidget):
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
             palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(disabled))
             widget.setPalette(palette)
-            widget.setAutoFillBackground(True)
+            # QSS owns the rounded input surface. Palette auto-fill paints a
+            # rectangular Base/Window layer behind it, creating hard edges
+            # during the old/new theme cross-fade.
+            widget.setAutoFillBackground(False)
             if isinstance(widget, QComboBox):
                 popup = widget.view()
                 popup.setPalette(palette)
