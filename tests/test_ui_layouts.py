@@ -407,7 +407,7 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "Construct one QWidget on the GUI thread" in source
     assert "win.show()" in main_source
     assert "app.processEvents()" in main_source
-    assert main_source.index("app.processEvents()") < main_source.index("win.start_deferred_startup()")
+    assert main_source.index("app.processEvents()") < main_source.index("QTimer.singleShot(0, win.start_deferred_startup)")
 
 
 def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layout():
@@ -5122,7 +5122,7 @@ def test_startup_defers_global_hotkeys_and_browser_dialog_import():
     assert "self.hotkey_manager.start()" not in ui_source
     assert "def start_deferred_startup" in ui_source
     assert "QThreadPool.globalInstance().start(worker)" in ui_source
-    assert "win.start_deferred_startup()" in main_source
+    assert "QTimer.singleShot(0, win.start_deferred_startup)" in main_source
     preflight = proxy_source[
         proxy_source.index("    def _check_ports_worker(self):"):
         proxy_source.index("    def _request_stop_services(", proxy_source.index("    def _check_ports_worker(self):"))

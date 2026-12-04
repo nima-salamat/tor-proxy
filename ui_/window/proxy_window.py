@@ -38,7 +38,7 @@ from pathlib import Path
 from torproxy.ports import PortAllocationError, resolve_listener_ports
 from torproxy.traffic_history import TrafficHistoryStore
 from set_proxy import has_proxy_snapshot, manage_proxy
-from tor import TorRunner, Runner
+from tor import TorRunner, Runner, inspect_tor_installation
 from proxy import get_traffic_direction_snapshot, load_blocked, load_exclude
 
 from ui_.window.design import desktop_palette
@@ -50,13 +50,13 @@ from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
 from torproxy.paths import user_directories
-from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
 import ipaddress
 import json
 import logging
 import socket
 import threading
 import time
+from queue import Empty, SimpleQueue
 import qtawesome as qta
 
 logger = logging.getLogger(__name__)
@@ -90,6 +90,15 @@ def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
         except (AttributeError, TypeError, ValueError, OverflowError):
             continue
     return total
+
+
+def _configured_listener_port(key: str) -> int:
+    """Return a safe display-only port value without probing sockets or disk."""
+    try:
+        value = int(CONFIG.get(key, 0) or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return value if 1 <= value <= 65535 else 0
 
 
 def _system_proxy_auto_hint_stylesheet(palette) -> str:
@@ -571,13 +580,21 @@ class ProxyWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.data = Data()
-        # Load saved host policy before either proxy service can accept traffic.
-        load_blocked()
-        load_exclude()
+        # Core startup checks are intentionally deferred until after Home's first
+        # frame. No host-rule I/O, port probing, bundle discovery or tunnel-manager
+        # initialization is allowed to hold the GUI thread during construction.
         self.running = False
         self.connected = False
         self.failed = False
-        self.proxy_set = has_proxy_snapshot()  # also recover safely after an unclean previous exit
+        self.proxy_set = False
+        self._core_preparation_complete = False
+        self._core_preparation_busy = False
+        self._connect_prerequisites_ready = False
+        self._core_preparation_worker = None
+        self._home_info_worker = None
+        self._startup_prepared_objects = SimpleQueue()
+        self._startup_block_reason = ""
+        self._home_lan_ipv4 = None
         self._stopping = False
         self._disconnect_worker = None
         self._disconnect_final_status = "NOT CONNECTED"
@@ -587,19 +604,24 @@ class ProxyWindow(QWidget):
         self._parent = parent
         self._operation_lock = threading.RLock()
         self._connect_operation_busy = False
-        # Resolve listener ports before building the services. Automatic values
-        # are saved once, reused on later launches and repaired only on conflict.
-        self.listener_ports, self._port_initialization_messages = resolve_listener_ports(
-            CONFIG, strict_manual=False
-        )
-        for message in self._port_initialization_messages:
-            logger.info("%s", message)
-        self.tor_socks_port = self.listener_ports["tor_port"]
+        self.listener_ports = {
+            "proxy_port": _configured_listener_port("proxy_port"),
+            "tor_port": _configured_listener_port("tor_port"),
+            "control_port": _configured_listener_port("control_port"),
+            "dns_port": _configured_listener_port("dns_port"),
+        }
+        self._port_initialization_messages = []
         self.proxy_port = self.listener_ports["proxy_port"]
+        self.tor_socks_port = self.listener_ports["tor_port"]
         self.tor_control_port = self.listener_ports["control_port"]
         self.tor_dns_port = self.listener_ports["dns_port"]
-        self.tor = TorRunner(self.tor_socks_port, self.tor_control_port, self.tor_dns_port)
-        self.system_tunnel_manager = SystemTunnelManager()
+        self.tor = TorRunner(
+            self.tor_socks_port,
+            self.tor_control_port,
+            self.tor_dns_port,
+            defer_path_discovery=True,
+        )
+        self.system_tunnel_manager = None
         self._system_tunnel_busy = False
         self._system_tunnel_worker = None
         self._deferred_startup_enabled = False
@@ -692,6 +714,16 @@ class ProxyWindow(QWidget):
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
         )
         status_frame_layout.addWidget(self.btn_status)
+        self.btn_retry_startup = QPushButton("Retry", self.connection_status_frame)
+        self.btn_retry_startup.setObjectName("startupRetryButton")
+        self.btn_retry_startup.setFlat(True)
+        self.btn_retry_startup.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_retry_startup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_retry_startup.setFixedHeight(28)
+        self.btn_retry_startup.setVisible(False)
+        self.btn_retry_startup.setToolTip("Retry startup checks")
+        self.btn_retry_startup.clicked.connect(self._start_core_preparation_async)
+        status_frame_layout.addWidget(self.btn_retry_startup)
         self.set_btn_status_style("disconnected")
         # Keep the connection status anchored at the top of Home.
         # The rounded frame is an independent, content-sized status pill.
@@ -703,6 +735,8 @@ class ProxyWindow(QWidget):
 
         self.connect_btn = PulseButton("CONNECT")
         self.connect_btn.setObjectName("connectPulseButton")
+        self.connect_btn.setEnabled(False)
+        self.connect_btn.setToolTip("TorProxy is preparing the connection services.")
         self.connect_btn.clicked.connect(self._toggle)
 
         # The expanding host receives the row's available rectangle. The fixed
@@ -728,7 +762,7 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
-        self._traffic_history_store = TrafficHistoryStore(initialize=False)
+        self._monthly_traffic_worker = None
         self.lbl_data_usage = QLabel("Monthly traffic  ·  0.00 MiB")
         self.lbl_data_usage.setObjectName("trafficUsage")
         self.btn_statistics = QPushButton("Statistics", metrics_panel)
@@ -977,14 +1011,14 @@ class ProxyWindow(QWidget):
         self.tor.bridges_updated.connect(self._sync_bridge_editor)
         self.logs_widget.apply_theme(CONFIG["mode"])
         self._apply_home_theme()
-        self._refresh_home_endpoint_display()
+        self._refresh_home_endpoint_display(resolve_lan_ip=False)
         self._sync_system_proxy_control_state()
         self._update_proxy_buttons()
         self._update_proxy_mode_status()
         self.timer_data_usage = QTimer(self)
         self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
-        self.change_data_usage()
+        set_localized_text(self.lbl_data_usage, "Loading monthly traffic…")
         # Coalesce the many native resize events produced while dragging a
         # window. Responsive layout work is expensive and should run once the
         # geometry settles, not on every intermediate resize frame.
@@ -1627,13 +1661,21 @@ class ProxyWindow(QWidget):
             logger.debug("Could not determine a physical LAN IPv4 address for proxy endpoint display.", exc_info=True)
             return None
 
-    def _refresh_home_endpoint_display(self) -> None:
-        """Show the client-reachable host for each independent listener binding."""
+    def _refresh_home_endpoint_display(
+        self, *, resolve_lan_ip: bool = True, lan_ip: str | None = None
+    ) -> None:
+        """Show listener endpoints, optionally resolving LAN data outside startup."""
         if not getattr(self, "_home_endpoint_controls", None):
             return
         socks_remote = bool(CONFIG.get("tor_socks_bind_all_interfaces", False))
         http_remote = bool(CONFIG.get("http_proxy_bind_all_interfaces", False))
-        lan_ip = self._resolve_lan_ipv4() if socks_remote or http_remote else None
+        if socks_remote or http_remote:
+            if lan_ip is None and resolve_lan_ip:
+                lan_ip = self._resolve_lan_ipv4()
+            elif lan_ip is None:
+                lan_ip = self._home_lan_ipv4
+        else:
+            lan_ip = None
         endpoint_specs = (
             ("socks", socks_remote, int(self.tor_socks_port), "SOCKS5"),
             ("http", http_remote, int(self.proxy_port), "HTTP"),
@@ -1648,7 +1690,8 @@ class ProxyWindow(QWidget):
             )
             controls["host"].setText(displayed_host)
             controls["host"].setEnabled(available_host)
-            controls["port"].setText(str(port))
+            port_text = str(port) if 1 <= port <= 65535 else "—"
+            controls["port"].setText(port_text)
             controls["port"].setEnabled(1 <= port <= 65535)
             controls["copy"].setEnabled(available_host and 1 <= port <= 65535)
             set_localized_tooltip(controls["host"], 
@@ -1656,7 +1699,7 @@ class ProxyWindow(QWidget):
             )
             self._home_endpoint_values[key] = {
                 "host": host or "",
-                "port": str(port),
+                "port": port_text,
             }
 
     def refresh_home_endpoint_display(self) -> None:
@@ -1865,16 +1908,43 @@ class ProxyWindow(QWidget):
         dialog.exec()
 
     def change_data_usage(self):
-        """Refresh Home with traffic for the current calendar month only."""
+        """Schedule a non-blocking refresh of this month's SQLite traffic total."""
+        if self._monthly_traffic_worker is not None or not hasattr(self, "thread_pool"):
+            return
+        worker = Worker(self._read_monthly_traffic_worker)
+        worker.signals.finished.connect(self._on_monthly_traffic_finished)
+        worker.signals.error.connect(self._on_monthly_traffic_failed)
+        self._monthly_traffic_worker = worker
+        self.thread_pool.start(worker)
+
+    @staticmethod
+    def _read_monthly_traffic_worker() -> str:
+        """Open and close the read-only traffic store on the worker's own thread."""
+        history_store = TrafficHistoryStore(initialize=False)
         try:
-            monthly_bytes = _monthly_traffic_bytes(self._traffic_history_store)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            logger.debug("Could not read monthly proxy traffic history.", exc_info=True)
-            monthly_bytes = 0
+            return str(_monthly_traffic_bytes(history_store))
+        finally:
+            history_store.close()
+
+    def _on_monthly_traffic_finished(self, result: str) -> None:
+        self._monthly_traffic_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        try:
+            monthly_bytes = max(0, int(result or 0))
+        except (TypeError, ValueError, OverflowError):
+            logger.warning("The monthly traffic worker returned an invalid total: %r", result)
+            return
         set_localized_text(
             self.lbl_data_usage,
             f"Monthly traffic  ·  {monthly_bytes / 1024**2:.2f} MiB",
         )
+
+    def _on_monthly_traffic_failed(self, error: str) -> None:
+        self._monthly_traffic_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        logger.debug("Could not refresh monthly proxy traffic history: %s", error)
 
     def traffic_direction_snapshot(self) -> dict[str, int]:
         """Return cumulative TorProxy traffic counters for the app-level sampler."""
@@ -2896,7 +2966,7 @@ class ProxyWindow(QWidget):
         self._set_home_status_text(self._disconnect_final_status)
         self.set_btn_status_style("disconnected")
         self.connect_btn.set_connected(False)
-        self.connect_btn.setEnabled(True)
+        self._set_connect_enabled(True)
         self.timer_data_usage.stop()
         self._update_proxy_buttons()
         self._update_proxy_mode_status()
@@ -2934,7 +3004,7 @@ class ProxyWindow(QWidget):
         self._stopping = False
         self._disconnect_worker = None
         self.connect_btn.set_connected(bool(self.connected))
-        self.connect_btn.setEnabled(True)
+        self._set_connect_enabled(True)
         self._set_home_status_text(
             "DISCONNECT CANCELLED · SERVICES STILL RUNNING"
             if self.running else "DISCONNECT CANCELLED"
@@ -3045,7 +3115,7 @@ class ProxyWindow(QWidget):
             self.connect_btn.set_disconnect_available()
         else:
             self.connect_btn.set_connected(False)
-        self.connect_btn.setEnabled(True)
+        self._set_connect_enabled(True)
 
         if tor_active and proxy_active:
             status = "DISCONNECT BLOCKED · SERVICES STILL RUNNING"
@@ -3145,7 +3215,20 @@ class ProxyWindow(QWidget):
         else:
             self._update_proxy_mode_status()
 
+    def _set_connect_enabled(self, enabled: bool = True) -> None:
+        """Never enable Connect before every startup prerequisite has passed."""
+        button = getattr(self, "connect_btn", None)
+        if button is not None:
+            button.setEnabled(bool(
+                enabled
+                and self._connect_prerequisites_ready
+                and not self._connect_operation_busy
+                and not self._stopping
+            ))
+
     def _toggle(self):
+        if not self._connect_prerequisites_ready:
+            return
         if getattr(self, "_system_tunnel_busy", False):
             self.logs_widget.update_log(
                 "Tor connect/disconnect is temporarily disabled while the system tunnel changes."
@@ -3178,7 +3261,7 @@ class ProxyWindow(QWidget):
         self.running = False
         self.connected = False
         self.connect_btn.set_connected(False)
-        self.connect_btn.setEnabled(True)
+        self._set_connect_enabled(True)
         self._set_home_status_text("CONNECTION CANCELLED")
         self.set_btn_status_style("disconnected")
         self.logs_widget.update_log(
@@ -3200,7 +3283,7 @@ class ProxyWindow(QWidget):
         self.running = False
         self.connected = False
         self.connect_btn.set_connected(False)
-        self.connect_btn.setEnabled(True)
+        self._set_connect_enabled(True)
         self._set_home_status_text("CONNECTION PREFLIGHT FAILED")
         self.set_btn_status_style("disconnected")
         self._update_proxy_buttons()
@@ -3241,7 +3324,7 @@ class ProxyWindow(QWidget):
             self.connect_btn.set_connected(False)
             self.set_btn_status_style("disconnected")
             self._set_home_status_text("PORT CHECK FAILED")
-            self.connect_btn.setEnabled(True)
+            self._set_connect_enabled(True)
             QMessageBox.warning(
                 self,
                 "Connection preflight",
@@ -3315,11 +3398,12 @@ class ProxyWindow(QWidget):
             # Recompute Home and Tunnel actions now that preflight has ended.
             self._update_proxy_buttons()
             # always re-enable the button
-            self.connect_btn.setEnabled(True)
+            self._set_connect_enabled(True)
 
     # ===== helper worker (runs in background) =====
     def _check_ports_worker(self):
         """Reconcile any previous TorProxy TUN session before starting Tor."""
+        from torproxy.system_tunnel import SystemTunnelCancelled
         from torproxy.tor_manager import TorManagerError
 
         messages = []
@@ -3390,12 +3474,18 @@ class ProxyWindow(QWidget):
 
     def _stop_services_worker(self) -> str:
         """Perform blocking OS cleanup away from Qt's GUI thread; never touch widgets."""
+        from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
+
         messages: list[str] = []
-        tunnel_status = self.system_tunnel_manager.status()
-        tunnel_record_exists = self.system_tunnel_manager.process_state_path.exists()
+        # The user may close the app while first-run preparation is still loading.
+        # Reconstruct the manager on this shutdown worker so stale routes are still
+        # reconciled safely instead of dereferencing an uninitialized Home field.
+        tunnel_manager = self.system_tunnel_manager or SystemTunnelManager()
+        tunnel_status = tunnel_manager.status()
+        tunnel_record_exists = tunnel_manager.process_state_path.exists()
         if tunnel_record_exists or tunnel_status.get("active") or not tunnel_status.get("verified", True):
             try:
-                messages.append(self.system_tunnel_manager.cleanup_previous_session())
+                messages.append(tunnel_manager.cleanup_previous_session())
             except SystemTunnelCancelled:
                 raise
             except Exception as exc:
@@ -3767,16 +3857,368 @@ class ProxyWindow(QWidget):
 
 
     def start_deferred_startup(self) -> None:
-        """Start nonessential Home checks only after the first frame is visible."""
+        """Prepare connection-critical local state only after Home has painted."""
         if self._deferred_startup_enabled:
             return
         self._deferred_startup_enabled = True
-        self._refresh_system_tunnel_status_async()
+        self._start_core_preparation_async()
         self._update_tunnel_hint()
+
+    def _start_core_preparation_async(self) -> None:
+        """Run disk, socket, bundle-discovery and local-state checks off the GUI thread."""
+        if self._core_preparation_busy or getattr(self._parent, "_closing", False):
+            return
+        self._core_preparation_busy = True
+        self._core_preparation_complete = False
+        self._connect_prerequisites_ready = False
+        owner = self._parent
+        if owner is not None:
+            page_load_timer = getattr(owner, "_page_load_timer", None)
+            page_build_timer = getattr(owner, "_page_build_timer", None)
+            if page_load_timer is not None:
+                page_load_timer.stop()
+            if page_build_timer is not None:
+                page_build_timer.stop()
+            loading_index = getattr(owner, "_page_loading_index", None)
+            if loading_index is not None:
+                owner._page_states[loading_index] = "queued"
+                owner._page_loading_index = None
+        self._startup_block_reason = ""
+        self.connect_btn.setEnabled(False)
+        self.btn_retry_startup.setVisible(False)
+        self.connect_btn.setToolTip("TorProxy is preparing the connection services.")
+        set_localized_text(self.btn_status, "PREPARING CORE SERVICES")
+        self.set_btn_status_style("connecting")
+        worker = Worker(self._prepare_core_startup)
+        worker.signals.finished.connect(self._on_core_preparation_finished)
+        worker.signals.error.connect(self._on_core_preparation_failed)
+        self._core_preparation_worker = worker
+        self.thread_pool.start(worker)
+
+    def _prepare_core_startup(self) -> str:
+        """Load only connection-critical local state; never touch Qt widgets here."""
+        started = time.perf_counter()
+        diagnostics: dict[str, float] = {}
+        errors: list[str] = []
+
+        phase = time.perf_counter()
+        try:
+            load_blocked()
+            load_exclude()
+            rules_ready = True
+        except Exception as exc:
+            rules_ready = False
+            errors.append(f"Could not load host rules: {exc}")
+        diagnostics["host_rules_ms"] = (time.perf_counter() - phase) * 1000.0
+
+        phase = time.perf_counter()
+        ports: dict[str, int] = {}
+        port_messages: list[str] = []
+        ports_ready = False
+        port_error = ""
+        try:
+            selected, port_messages = resolve_listener_ports(CONFIG, strict_manual=True)
+            ports = {key: int(value) for key, value in selected.items()}
+            ports_ready = True
+        except PortAllocationError as exc:
+            port_error = str(exc)
+            for key in ("proxy_port", "tor_port", "control_port", "dns_port"):
+                ports[key] = _configured_listener_port(key)
+        except Exception as exc:
+            port_error = f"Listener port preparation failed: {exc}"
+            for key in ("proxy_port", "tor_port", "control_port", "dns_port"):
+                ports[key] = _configured_listener_port(key)
+        diagnostics["listener_ports_ms"] = (time.perf_counter() - phase) * 1000.0
+
+        phase = time.perf_counter()
+        installation: dict[str, str | None] = {"tor_path": None, "bundle_root": None}
+        tor_error = ""
+        try:
+            installation = inspect_tor_installation(CONFIG.get("tor_path"))
+            if not installation.get("tor_path"):
+                tor_error = "No compatible Tor Expert Bundle was found. Install one from Updates before connecting."
+        except Exception as exc:
+            tor_error = f"Tor bundle discovery failed: {exc}"
+        diagnostics["tor_discovery_ms"] = (time.perf_counter() - phase) * 1000.0
+
+        proxy_snapshot = False
+        phase = time.perf_counter()
+        try:
+            proxy_snapshot = bool(has_proxy_snapshot())
+        except Exception as exc:
+            errors.append(f"Could not inspect the previous system-proxy snapshot: {exc}")
+        diagnostics["proxy_snapshot_ms"] = (time.perf_counter() - phase) * 1000.0
+
+        manager_ready = False
+        manager_error = ""
+        prepared_manager = None
+        phase = time.perf_counter()
+        try:
+            # Import the optional tunnel stack lazily after Home is visible.
+            # This manager is a safety prerequisite: Connect must reconcile a
+            # previous TorProxy TUN process before launching new Tor services.
+            from torproxy.system_tunnel import SystemTunnelManager
+
+            prepared_manager = SystemTunnelManager()
+            manager_ready = True
+        except Exception as exc:
+            manager_error = f"System tunnel state could not be initialized: {exc}"
+        diagnostics["tunnel_manager_init_ms"] = (time.perf_counter() - phase) * 1000.0
+        diagnostics["local_state_ms"] = (
+            diagnostics["proxy_snapshot_ms"] + diagnostics["tunnel_manager_init_ms"]
+        )
+        if prepared_manager is not None:
+            # The queue transfers a plain Python manager instance to the GUI
+            # callback without touching QWidget/QObject state from this worker.
+            self._startup_prepared_objects.put(prepared_manager)
+        diagnostics["total_ms"] = (time.perf_counter() - started) * 1000.0
+        logger.info(
+            "Core startup preparation: host rules %.1f ms; listener ports %.1f ms; "
+            "Tor discovery %.1f ms; proxy snapshot %.1f ms; tunnel manager %.1f ms; "
+            "total %.1f ms.",
+            diagnostics["host_rules_ms"], diagnostics["listener_ports_ms"],
+            diagnostics["tor_discovery_ms"], diagnostics["proxy_snapshot_ms"],
+            diagnostics["tunnel_manager_init_ms"], diagnostics["total_ms"],
+        )
+        return json.dumps({
+            "ports": ports,
+            "ports_ready": ports_ready,
+            "port_messages": port_messages,
+            "port_error": port_error,
+            "installation": installation,
+            "tor_error": tor_error,
+            "rules_ready": rules_ready,
+            "errors": errors,
+            "proxy_set": proxy_snapshot,
+            "manager_ready": manager_ready,
+            "manager_error": manager_error,
+            "diagnostics": diagnostics,
+        })
+
+    def _on_core_preparation_finished(self, result: str) -> None:
+        """Apply immutable worker results on the GUI thread and unlock Connect safely."""
+        self._core_preparation_worker = None
+        self._core_preparation_busy = False
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            while True:
+                try:
+                    self._startup_prepared_objects.get_nowait()
+                except Empty:
+                    break
+            return
+        try:
+            payload = json.loads(str(result))
+            if not isinstance(payload, dict):
+                raise ValueError("Core startup result is not an object.")
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            self._on_core_preparation_failed(str(exc))
+            return
+
+        ports = payload.get("ports") if isinstance(payload.get("ports"), dict) else {}
+        self.listener_ports = {
+            key: int(ports.get(key, 0) or 0)
+            for key in ("proxy_port", "tor_port", "control_port", "dns_port")
+        }
+        self.proxy_port = self.listener_ports["proxy_port"]
+        self.tor_socks_port = self.listener_ports["tor_port"]
+        self.tor_control_port = self.listener_ports["control_port"]
+        self.tor_dns_port = self.listener_ports["dns_port"]
+        self.proxy.port = self.proxy_port
+        self.proxy.tor_socks_port = self.tor_socks_port
+        self.tor.socks_port = self.tor_socks_port
+        self.tor.contorl_port = self.tor_control_port
+        self.tor.control_port = self.tor_control_port
+        self.tor.dns_port = self.tor_dns_port
+        installation = payload.get("installation")
+        if not isinstance(installation, dict):
+            installation = {"tor_path": None, "bundle_root": None}
+        self.tor.apply_prepared_installation(installation)
+        self.proxy_set = bool(payload.get("proxy_set", False))
+        prepared_manager = None
+        while True:
+            try:
+                prepared_manager = self._startup_prepared_objects.get_nowait()
+            except Empty:
+                break
+        # Keep the most recent manager produced by this preparation attempt.
+        self.system_tunnel_manager = prepared_manager
+        # A Tunnel page may already exist after a recoverable preparation failure.
+        tunnel_page = getattr(self._parent, "tunnel_window", None)
+        if tunnel_page is not None:
+            tunnel_page.manager = self.system_tunnel_manager
+            if hasattr(tunnel_page, "_versions_populated"):
+                tunnel_page._versions_populated = False
+            refresh_tunnel = getattr(tunnel_page, "_refresh_state", None)
+            if callable(refresh_tunnel):
+                refresh_tunnel()
+
+        self._core_preparation_complete = True
+
+        blockers: list[str] = []
+        if not bool(payload.get("rules_ready", False)):
+            blockers.extend(str(item) for item in payload.get("errors", []) if item)
+        if not bool(payload.get("ports_ready", False)):
+            blockers.append(str(payload.get("port_error") or "Listener ports could not be validated."))
+        if not self.tor.path_set:
+            blockers.append(str(payload.get("tor_error") or "A compatible Tor Expert Bundle is required."))
+        if not bool(payload.get("manager_ready", False)) or self.system_tunnel_manager is None:
+            blockers.append(str(payload.get("manager_error") or "System tunnel state is unavailable."))
+        self._connect_prerequisites_ready = not blockers
+        # Tunnel status is optional for Tor connectivity, but the manager is
+        # initialized here regardless so Home never reports a false missing state.
+        if self.system_tunnel_manager is not None:
+            self._refresh_system_tunnel_status_async()
+        if self._connect_prerequisites_ready:
+            self._startup_block_reason = ""
+            self.connect_btn.setToolTip("Connect to the verified Tor service.")
+            self._set_connect_enabled(True)
+            self.btn_retry_startup.setVisible(False)
+            self._set_home_status_text("NOT CONNECTED")
+            self.set_btn_status_style("disconnected")
+        else:
+            self._startup_block_reason = "\n".join(blockers)
+            self.connect_btn.setEnabled(False)
+            self.connect_btn.setToolTip(self._startup_block_reason)
+            self.btn_retry_startup.setToolTip(
+                "Retry startup checks after correcting the listed issue(s).\n" + self._startup_block_reason
+            )
+            self.btn_retry_startup.setVisible(True)
+            self._set_home_status_text("STARTUP CHECK FAILED")
+            self.set_btn_status_style("disconnected")
+            for message in blockers:
+                self.logs_widget.update_log(message, level="warning")
+        for message in payload.get("port_messages", []) or []:
+            self.logs_widget.update_log(str(message), level="info")
+        for message in payload.get("errors", []) or []:
+            self.logs_widget.update_log(str(message), level="warning")
+        self._update_proxy_buttons()
+        self._update_tunnel_hint()
+        update_global_state = getattr(self._parent, "_update_global_state", None)
+        if callable(update_global_state):
+            update_global_state()
+        owner = self._parent
+        preload_pages = getattr(owner, "_start_deferred_page_preloading", None)
+        if callable(preload_pages):
+            preload_pages()
+        else:
+            schedule_pages = getattr(owner, "_schedule_deferred_page_load", None)
+            if callable(schedule_pages):
+                schedule_pages(0)
+        self._start_optional_home_info_async()
+        start_hotkeys = getattr(owner, "_start_hotkey_manager_async", None)
+        if callable(start_hotkeys):
+            start_hotkeys()
+
+    def _on_core_preparation_failed(self, error: str) -> None:
+        """Keep Connect fail-closed but leave Settings/Updates reachable for recovery."""
+        self._core_preparation_worker = None
+        self._core_preparation_busy = False
+        while True:
+            try:
+                self._startup_prepared_objects.get_nowait()
+            except Empty:
+                break
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        self._core_preparation_complete = True
+        self._connect_prerequisites_ready = False
+        self._startup_block_reason = str(error or "Core startup preparation failed.")
+        self.connect_btn.setEnabled(False)
+        self.connect_btn.setToolTip(self._startup_block_reason)
+        self.btn_retry_startup.setToolTip(
+            "Retry startup checks after correcting the issue.\n" + self._startup_block_reason
+        )
+        self.btn_retry_startup.setVisible(True)
+        self._set_home_status_text("STARTUP CHECK FAILED")
+        self.set_btn_status_style("disconnected")
+        logger.error("Core startup preparation failed: %s", error)
+        self.logs_widget.update_log(self._startup_block_reason, level="error")
+        owner = self._parent
+        preload_pages = getattr(owner, "_start_deferred_page_preloading", None)
+        if callable(preload_pages):
+            preload_pages()
+        else:
+            schedule_pages = getattr(owner, "_schedule_deferred_page_load", None)
+            if callable(schedule_pages):
+                schedule_pages(0)
+        update_global_state = getattr(self._parent, "_update_global_state", None)
+        if callable(update_global_state):
+            update_global_state()
+        self._start_optional_home_info_async()
+        start_hotkeys = getattr(owner, "_start_hotkey_manager_async", None)
+        if callable(start_hotkeys):
+            start_hotkeys()
+        self._update_tunnel_hint()
+
+    def _start_optional_home_info_async(self) -> None:
+        """Load display-only LAN and monthly traffic data without delaying Connect."""
+        if self._home_info_worker is not None or getattr(self._parent, "_closing", False):
+            return
+        worker = Worker(self._read_optional_home_info_worker)
+        worker.signals.finished.connect(self._on_optional_home_info_finished)
+        worker.signals.error.connect(self._on_optional_home_info_failed)
+        self._home_info_worker = worker
+        self.thread_pool.start(worker)
+
+    def _read_optional_home_info_worker(self) -> str:
+        """Resolve display-only information on a worker-owned SQLite/socket context."""
+        started = time.perf_counter()
+        monthly_bytes = 0
+        history_store = TrafficHistoryStore(initialize=False)
+        try:
+            monthly_bytes = _monthly_traffic_bytes(history_store)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            logger.debug("Could not read startup traffic totals.", exc_info=True)
+        finally:
+            history_store.close()
+
+        lan_ip = None
+        if bool(CONFIG.get("tor_socks_bind_all_interfaces", False)) or bool(
+            CONFIG.get("http_proxy_bind_all_interfaces", False)
+        ):
+            try:
+                lan_ip = self._resolve_lan_ipv4()
+            except Exception:
+                logger.debug("Could not resolve the local LAN address during startup.", exc_info=True)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        logger.info("Optional Home information loaded in %.1f ms.", elapsed_ms)
+        return json.dumps({"monthly_bytes": monthly_bytes, "lan_ip": lan_ip})
+
+    def _on_optional_home_info_finished(self, result: str) -> None:
+        self._home_info_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        try:
+            payload = json.loads(str(result))
+            if not isinstance(payload, dict):
+                raise ValueError("Optional Home information is not an object.")
+            monthly_bytes = max(0, int(payload.get("monthly_bytes", 0) or 0))
+        except (TypeError, ValueError, OverflowError, json.JSONDecodeError) as exc:
+            self._on_optional_home_info_failed(str(exc))
+            return
+        self._home_lan_ipv4 = str(payload.get("lan_ip") or "") or None
+        self._refresh_home_endpoint_display(
+            resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
+        )
+        set_localized_text(
+            self.lbl_data_usage,
+            f"Monthly traffic  ·  {monthly_bytes / 1024**2:.2f} MiB",
+        )
+
+    def _on_optional_home_info_failed(self, error: str) -> None:
+        self._home_info_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        logger.debug("Optional Home information could not be loaded: %s", error)
+        self._home_lan_ipv4 = None
+        self._refresh_home_endpoint_display(resolve_lan_ip=False, lan_ip=None)
+        set_localized_text(self.lbl_data_usage, "Monthly traffic  ·  0.00 MiB")
 
     def _read_system_tunnel_home_snapshot(self) -> str:
         """Collect local Tunnel status off the GUI thread for the Home summary."""
         manager = self.system_tunnel_manager
+        if manager is None:
+            raise RuntimeError("The system tunnel manager is not initialized yet.")
         return json.dumps({
             "checked": True,
             "installed_version": manager.installed_version,
@@ -3851,7 +4293,13 @@ class ProxyWindow(QWidget):
         action_tooltip = "Connect to Tor before starting the system tunnel."
         self._home_tunnel_action = "toggle"
 
-        if manager is None:
+        if manager is None and not self._core_preparation_complete:
+            message = "Preparing system tunnel status…"
+            action_text = "Preparing…"
+            action_icon = "fa6s.arrows-rotate"
+            action_tooltip = "System tunnel information is loading in the background."
+            show_action = True
+        elif manager is None:
             message = "System tunnel is unavailable · Open Updates → Tunnel"
             show_manage = True
         else:

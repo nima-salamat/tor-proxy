@@ -1888,9 +1888,9 @@ class Window(QMainWindow):
                 start_proxy_deferred()
             except Exception:
                 logger.exception("Could not schedule the deferred system-tunnel status check.")
-        self._start_hotkey_manager_async()
-        # Home has already been shown and painted by main.py before this hook.
-        # Warm feature pages afterwards, never as part of the first window frame.
+        # Optional hotkeys and secondary pages are queued by the Home core-
+        # preparation completion callback. The first worker gets priority over
+        # nonessential global registrations and QWidget page construction.
         QTimer.singleShot(650, self._start_deferred_page_preloading)
 
     def _ensure_hotkey_manager(self):
@@ -2045,6 +2045,12 @@ class Window(QMainWindow):
         self._schedule_deferred_page_load(90)
 
     def _schedule_deferred_page_load(self, delay_ms=180):
+        # Secondary pages may depend on the resolved ports, Tor installation,
+        # host rules and tunnel manager. Keep them as placeholders until the
+        # Home core-preparation worker has published its result.
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+            return
         if (
             getattr(self, "_closing", False)
             or self._page_loading_index is not None
@@ -2056,8 +2062,11 @@ class Window(QMainWindow):
             self._page_load_timer.start(max(0, int(delay_ms)))
 
     def _start_deferred_page_preloading(self):
-        """Queue every secondary page only after Home has had time to become interactive."""
-        if self._page_preload_started or getattr(self, "_closing", False):
+        """Queue secondary pages after Home core preparation has completed."""
+        if getattr(self, "_closing", False):
+            return
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
             return
         self._page_preload_started = True
         self._schedule_deferred_page_load(0)
@@ -2078,6 +2087,9 @@ class Window(QMainWindow):
         self._schedule_deferred_page_load(90)
 
     def _load_next_deferred_page(self):
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+            return
         if getattr(self, "_closing", False) or self._page_loading_index is not None:
             return
         while self._page_load_queue:
@@ -2098,6 +2110,12 @@ class Window(QMainWindow):
 
     def _construct_active_deferred_page(self):
         index = self._page_loading_index
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+            if index is not None:
+                self._page_states[index] = "queued"
+                self._page_loading_index = None
+            return
         if index is None:
             self._schedule_deferred_page_load(0)
             return

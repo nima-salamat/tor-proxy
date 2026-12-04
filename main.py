@@ -233,21 +233,27 @@ def main() -> int:
                 (time.perf_counter() - window_constructed) * 1000.0,
                 (time.perf_counter() - startup_started) * 1000.0,
             )
-            deferred_started = time.perf_counter()
-            try:
-                win.start_deferred_startup()
-            except Exception:
-                LOGGER.exception("Could not schedule deferred desktop startup tasks.")
-            LOGGER.info(
-                "Startup phase: deferred Home checks and global hotkeys scheduled in %.1f ms.",
-                (time.perf_counter() - deferred_started) * 1000.0,
-            )
+            # READY means that the real Home window has been shown and its first
+            # paint events have been processed. Connection checks and page warm-up
+            # are deliberately not part of launcher readiness.
             launcher_expected = bool(
                 os.environ.get("TORPROXY_LAUNCHER_STATUS_FILE")
                 or os.environ.get("TORPROXY_LAUNCHER_SERVER")
             )
             if launcher_expected and not notify_launcher("ready"):
                 LOGGER.error("The launcher readiness signal could not be delivered; the application will continue running.")
+
+            deferred_started = time.perf_counter()
+            try:
+                # Yield to the real Qt event loop before kicking off any disk,
+                # socket, bundle or page-preparation work.
+                QTimer.singleShot(0, win.start_deferred_startup)
+            except Exception:
+                LOGGER.exception("Could not schedule deferred desktop startup tasks.")
+            LOGGER.info(
+                "Startup phase: deferred Home checks and global hotkeys queued in %.1f ms.",
+                (time.perf_counter() - deferred_started) * 1000.0,
+            )
             signal.signal(signal.SIGINT, lambda *_: QTimer.singleShot(0, app.quit))
             try:
                 return app.exec()
