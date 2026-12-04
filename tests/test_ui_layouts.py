@@ -6197,9 +6197,11 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "if not inside_popup and not on_toggle_target:" in popup
     assert "def mousePressEvent(self, event) -> None:" in combo
     assert "def mouseReleaseEvent(self, event) -> None:" in combo
-    assert "event.position().toPoint()" in combo
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
+    assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
+    assert "if on_toggle_target:" in popup
+    assert "self.hide()\n                return True" in popup
     assert "combo_rect.contains(cursor_pos)" in dismiss
     assert "popup_rect.contains(cursor_pos)" in dismiss
     assert "self.visibility_changed.emit(True)" in popup
@@ -6214,7 +6216,7 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
 ):
     from types import MethodType, SimpleNamespace
 
-    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtCore import QPoint, Qt, QTimer
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
     import ui_.window.proxy_window as proxy_window
@@ -6273,12 +6275,38 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         assert popup is not None and popup.isVisible()
         assert combo.popup_open is True
 
-        # A second click must close the real popup. This also catches a second
-        # showPopup() invocation from QComboBox's default mouse-release path.
-        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        # While open, a press on the owning ComboBox is consumed by the
+        # popup's application event filter and closes it immediately. Releasing
+        # inside the ComboBox must not reopen it.
+        QTest.mousePress(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
         qt_app.processEvents()
         assert not popup.isVisible()
         assert combo.popup_open is False
+        QTest.mouseRelease(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+
+        # The result must be identical when the pointer is released outside
+        # the ComboBox after pressing it: release position is not the toggle.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+        QTest.mousePress(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        QTest.mouseRelease(
+            combo,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(combo.width() + 8, combo.height() // 2),
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
 
         QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
