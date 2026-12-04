@@ -923,6 +923,9 @@ class TorRunner(QObject):
                 quality_cost_ms = quality["quality_cost_ms"]
                 if quality_cost_ms is not None:
                     quality_cost_ms += circuit_penalty_ms
+                # The restart threshold is checked for both healthy and failed
+                # probes. A successful sample resets this cycle's failure count.
+                failures = 0
                 if result.healthy:
                     healthy_since = state.get("healthy_since")
                     if not was_healthy or not isinstance(healthy_since, (int, float)):

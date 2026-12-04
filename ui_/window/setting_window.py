@@ -2191,15 +2191,17 @@ class SettingWindow(QWidget):
             logger.warning("Could not save %s: %s", port, exc)
             return
 
-        lbl_status.setText(CORRECT)
         try:
             proxy = getattr(self._parent, "proxyWidget", None)
-            if proxy and hasattr(proxy, "set_port"):
-                proxy.set_port(port, port_value)
-            elif proxy:
-                setattr(proxy, port, port_value)
+            if proxy is not None:
+                update_port = getattr(proxy, "set_port", None)
+                if not callable(update_port):
+                    raise RuntimeError("The Home controller cannot synchronize listener ports.")
+                update_port(port, port_value)
+            lbl_status.setText(CORRECT)
         except Exception:
-            pass
+            lbl_status.setText(WRONG)
+            logger.exception("Could not synchronize the saved %s listener port.", port)
 
     def check_port_changed(self, state: int, inp_port: QLineEdit = None, lbl_status: QLabel = None, port: str = ""):
         enabled = bool(state)

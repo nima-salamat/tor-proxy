@@ -64,7 +64,11 @@ struct SplashAssets {
     std::wstring visualTheme = L"violet";
     std::wstring language = L"en";
     std::unique_ptr<Gdiplus::Bitmap> logo;
+    std::unique_ptr<Gdiplus::Bitmap> staticFrame;
+    int staticFrameWidth = 0, staticFrameHeight = 0;
 };
+
+void paintStaticFrame(State &s, Gdiplus::Graphics &graphics);
 
 bool loadSplashLogo(State &s) {
     const std::wstring candidates[] = {
@@ -319,7 +323,9 @@ std::wstring configuredSplashConfigPath() {
     return roamingDirectory + L"\\TorProxy\\config.json";
 }
 
-SplashAssets loadSplashAssets(const std::wstring &root) {
+SplashAssets loadSplashAssets(
+    const std::wstring &root, int frameWidth, int frameHeight, float frameScale
+) {
     SplashAssets assets;
     // One bounded config read supplies all three visual preferences. This is
     // deliberately executed by a worker after the Win32 splash message loop starts.
@@ -361,9 +367,39 @@ SplashAssets loadSplashAssets(const std::wstring &root) {
 
     State imageLoader;
     imageLoader.root = root;
+    imageLoader.darkTheme = assets.darkTheme;
+    imageLoader.visualTheme = assets.visualTheme;
+    imageLoader.language = assets.language;
+    imageLoader.width = frameWidth;
+    imageLoader.height = frameHeight;
+    imageLoader.scale = frameScale;
     loadSplashLogo(imageLoader);
+
+    // GDI+ gradients, glow and logo composition are the expensive static part
+    // of the splash. Build the final frame on this worker before publishing it
+    // to the Win32 message thread; that thread should only blit the cached frame
+    // and draw the lightweight spinner/progress animation.
+    if (frameWidth > 0 && frameHeight > 0) {
+        auto frame = std::make_unique<Gdiplus::Bitmap>(
+            frameWidth, frameHeight, PixelFormat32bppPARGB
+        );
+        if (frame && frame->GetLastStatus() == Gdiplus::Ok) {
+            Gdiplus::Graphics frameGraphics(frame.get());
+            paintStaticFrame(imageLoader, frameGraphics);
+            if (frameGraphics.GetLastStatus() == Gdiplus::Ok) {
+                assets.staticFrame = std::move(frame);
+                assets.staticFrameWidth = frameWidth;
+                assets.staticFrameHeight = frameHeight;
+            }
+        }
+    }
+
     assets.logo = std::move(imageLoader.logo);
     return assets;
+}
+
+SplashAssets loadSplashAssets(const std::wstring &root) {
+    return loadSplashAssets(root, 0, 0, 1.0f);
 }
 
 std::wstring logTail(const std::wstring &path) {
@@ -970,9 +1006,10 @@ void paintFrame(State &s, HDC dc) {
         return;
     }
 
-    const bool cacheNeedsRebuild =
-        s.staticFrameDirty || !s.staticFrame ||
-        s.staticFrameWidth != width || s.staticFrameHeight != height;
+    // The static frame is prepared off-thread and can be resampled after a
+    // DPI/monitor change. Rebuilding it here would block the message loop and
+    // freeze the spinner while GDI+ redraws gradients and the logo.
+    const bool cacheNeedsRebuild = s.staticFrameDirty || !s.staticFrame;
     if (cacheNeedsRebuild) {
         auto cache = std::make_unique<Gdiplus::Bitmap>(
             width, height, PixelFormat32bppPARGB
@@ -994,7 +1031,7 @@ void paintFrame(State &s, HDC dc) {
     }
 
     Gdiplus::Graphics graphics(dc);
-    graphics.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
     const auto drawStatus = graphics.DrawImage(
         s.staticFrame.get(),
         Gdiplus::Rect(0, 0, width, height),
@@ -1089,7 +1126,6 @@ void paint(State &s, HDC targetDc) {
 
 void updateMonitorLayout(State &s, UINT dpi) {
     if (!s.window) return;
-    s.staticFrameDirty = true;
     MONITORINFO monitorInfo{};
     monitorInfo.cbSize = sizeof(monitorInfo);
     HMONITOR monitor = MonitorFromWindow(s.window, MONITOR_DEFAULTTONEAREST);
@@ -1138,7 +1174,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             s->visualTheme = std::move(assets->visualTheme);
             s->language = std::move(assets->language);
             s->logo = std::move(assets->logo);
-            s->staticFrameDirty = true;
+            s->staticFrame = std::move(assets->staticFrame);
+            s->staticFrameWidth = assets->staticFrameWidth;
+            s->staticFrameHeight = assets->staticFrameHeight;
+            s->staticFrameDirty = !s->staticFrame;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -1400,10 +1439,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     startApp(state);
     const HWND splashWindow = state.window;
     const std::wstring splashRoot = state.root;
+    const int splashWidth = state.width;
+    const int splashHeight = state.height;
+    const float splashScale = state.scale;
     const auto assetsFinished = std::make_shared<std::atomic<bool>>(false);
     std::thread assetsThread;
     try {
-        assetsThread = std::thread([splashWindow, splashRoot, assetsFinished]() {
+        assetsThread = std::thread([
+            splashWindow, splashRoot, splashWidth, splashHeight, splashScale, assetsFinished
+        ]() {
             struct CompletionFlag {
                 std::shared_ptr<std::atomic<bool>> value;
                 ~CompletionFlag() { value->store(true, std::memory_order_release); }
@@ -1411,7 +1455,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             static_cast<void>(completion);
             std::unique_ptr<SplashAssets> assets;
             try {
-                assets = std::make_unique<SplashAssets>(loadSplashAssets(splashRoot));
+                assets = std::make_unique<SplashAssets>(
+                    loadSplashAssets(splashRoot, splashWidth, splashHeight, splashScale)
+                );
             } catch (...) {
                 // Theme/logo loading is decorative and must never prevent TorProxy
                 // from opening. The native system-theme splash remains usable.

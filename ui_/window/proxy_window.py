@@ -20,6 +20,7 @@ from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
+    QObject,
     QEvent,
     Property,
     QPropertyAnimation,
@@ -60,6 +61,12 @@ from queue import Empty, SimpleQueue
 import qtawesome as qta
 
 logger = logging.getLogger(__name__)
+
+
+class CoreStartupProgress(QObject):
+    """Thread-safe progress relay from the dedicated startup worker to Home."""
+
+    changed = Signal(str)
 
 
 def _hysteretic_below(
@@ -591,6 +598,15 @@ class ProxyWindow(QWidget):
         self._core_preparation_busy = False
         self._connect_prerequisites_ready = False
         self._core_preparation_worker = None
+        self._core_startup_progress = CoreStartupProgress(self)
+        self._core_startup_progress.changed.connect(
+            self._on_core_preparation_progress
+        )
+        self._core_preparation_started_at = 0.0
+        self._core_preparation_last_progress_at = 0.0
+        self._core_preparation_current_stage = "Starting startup checks"
+        self._core_preparation_stall_logged = False
+        self._pending_listener_ports: dict[str, int] = {}
         self._home_info_worker = None
         self._startup_prepared_objects = SimpleQueue()
         self._startup_block_reason = ""
@@ -1007,6 +1023,15 @@ class ProxyWindow(QWidget):
         self.home_layout.addLayout(utility_row)
 
         self.thread_pool = QThreadPool(self)
+        # Connection-critical preparation must not queue behind unrelated page,
+        # traffic, or browser tasks in the general desktop worker pool.
+        self._core_startup_pool = QThreadPool(self)
+        self._core_startup_pool.setMaxThreadCount(1)
+        self._core_preparation_watchdog = QTimer(self)
+        self._core_preparation_watchdog.setInterval(1000)
+        self._core_preparation_watchdog.timeout.connect(
+            self._tick_core_preparation_watchdog
+        )
         self.tor.log_message.connect(self.logs_widget.update_log)
         self.tor.service_failed.connect(self._on_tor_failed)
         self.tor.bridge_usage_changed.connect(self._on_tor_pool_health_changed)
@@ -1717,6 +1742,67 @@ class ProxyWindow(QWidget):
             or bool(CONFIG.get("http_proxy_bind_all_interfaces", False))
         ) and not self._home_lan_ipv4:
             self._start_optional_home_info_async()
+
+    def set_port(self, port: str, value: int) -> bool:
+        """Synchronize a saved listener port with every adapter that owns it.
+
+        Changes made while a service is active are held until it has stopped;
+        an already-bound socket is never presented as if it moved to the new port.
+        """
+        if port not in {"proxy_port", "tor_port", "control_port", "dns_port"}:
+            raise ValueError(f"Unsupported listener port: {port!r}")
+        try:
+            selected = int(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{port} must be an integer between 1 and 65535.") from exc
+        if not 1 <= selected <= 65535:
+            raise ValueError(f"{port} must be an integer between 1 and 65535.")
+
+        busy = bool(
+            getattr(self, "running", False)
+            or getattr(self, "connected", False)
+            or getattr(self, "_connect_operation_busy", False)
+            or getattr(self, "_core_preparation_busy", False)
+            or getattr(self, "_stopping", False)
+        )
+        if busy:
+            self._pending_listener_ports[port] = selected
+            return False
+
+        ports = dict(self.listener_ports)
+        ports[port] = selected
+        self.listener_ports = ports
+        self.proxy_port = int(ports["proxy_port"])
+        self.tor_socks_port = int(ports["tor_port"])
+        self.tor_control_port = int(ports["control_port"])
+        self.tor_dns_port = int(ports["dns_port"])
+        self.proxy.port = self.proxy_port
+        self.proxy.tor_socks_port = self.tor_socks_port
+        self.tor.socks_port = self.tor_socks_port
+        self.tor.contorl_port = self.tor_control_port
+        self.tor.control_port = self.tor_control_port
+        self.tor.dns_port = self.tor_dns_port
+        self._pending_listener_ports.pop(port, None)
+        self._refresh_home_endpoint_display(
+            resolve_lan_ip=False,
+            lan_ip=getattr(self, "_home_lan_ipv4", None),
+        )
+        return True
+
+    def _apply_pending_listener_ports(self) -> None:
+        """Apply edits deferred while a listener or connection operation was active."""
+        if (
+            not self._pending_listener_ports
+            or self.running
+            or self.connected
+            or self._connect_operation_busy
+            or self._core_preparation_busy
+            or self._stopping
+        ):
+            return
+        pending = dict(self._pending_listener_ports)
+        for port, value in pending.items():
+            self.set_port(port, value)
 
     def _copy_home_endpoint_part(self, key: str, part: str) -> None:
         value = str(self._home_endpoint_values.get(key, {}).get(part, "") or "")
@@ -2847,7 +2933,9 @@ class ProxyWindow(QWidget):
         self.connected = connected
         if connected:
             self.connect_btn.set_connected(True)
-        elif self.running and not self._stopping:
+        elif bool(getattr(self, "running", False)) and not bool(
+            getattr(self, "_stopping", False)
+        ):
             # Losing egress is not a stopped service. Keep the primary action
             # in an explicit reconnecting state so its click still means Stop.
             self.connect_btn.set_reconnecting()
@@ -2981,6 +3069,7 @@ class ProxyWindow(QWidget):
         self.connected = False
         self._stopping = False
         self._disconnect_worker = None
+        self._apply_pending_listener_ports()
         self.lbl_percent.setText("0%")
         self._set_home_status_text(self._disconnect_final_status)
         self.set_btn_status_style("disconnected")
@@ -3354,21 +3443,27 @@ class ProxyWindow(QWidget):
 
         # ok==True -> attempt to set ports and start services (on main thread)
         try:
-            # set ports from the ports dict (only keys that passed checks)
-            if "proxy_port" in ports:
-                self.proxy.port = ports["proxy_port"]
-            if "tor_port" in ports:
-                self.tor_socks_port = ports["tor_port"]
-                self.tor.socks_port = ports["tor_port"]
-                self.proxy.tor_socks_port = ports["tor_port"]
-            if "control_port" in ports:
-                self.tor_control_port = ports["control_port"]
-                self.tor.contorl_port = ports["control_port"]
-                self.tor.control_port = ports["control_port"]
-            if "dns_port" in ports:
-                self.tor_dns_port = ports["dns_port"]
-                self.tor.dns_port = ports["dns_port"]
+            # Publish the exact ports that passed preflight to every runtime
+            # adapter before starting either local listener or Tor.
             self.listener_ports = dict(ports)
+            if "proxy_port" in ports:
+                self.proxy_port = int(ports["proxy_port"])
+                self.proxy.port = self.proxy_port
+            if "tor_port" in ports:
+                self.tor_socks_port = int(ports["tor_port"])
+                self.tor.socks_port = self.tor_socks_port
+                self.proxy.tor_socks_port = self.tor_socks_port
+            if "control_port" in ports:
+                self.tor_control_port = int(ports["control_port"])
+                self.tor.contorl_port = self.tor_control_port
+                self.tor.control_port = self.tor_control_port
+            if "dns_port" in ports:
+                self.tor_dns_port = int(ports["dns_port"])
+                self.tor.dns_port = self.tor_dns_port
+            self._pending_listener_ports.clear()
+            self._refresh_home_endpoint_display(
+                resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
+            )
             settings_page = getattr(self._parent, "settingWidget", None)
             sync_listener_ports = getattr(settings_page, "sync_listener_ports", None)
             if callable(sync_listener_ports):
@@ -3903,16 +3998,70 @@ class ProxyWindow(QWidget):
                 owner._page_states[loading_index] = "queued"
                 owner._page_loading_index = None
         self._startup_block_reason = ""
+        self._core_preparation_started_at = time.monotonic()
+        self._core_preparation_last_progress_at = self._core_preparation_started_at
+        self._core_preparation_current_stage = "Starting startup checks"
+        self._core_preparation_stall_logged = False
+        self._core_preparation_watchdog.start()
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
         set_localized_text(self.btn_status, "PREPARING CORE SERVICES")
         self.set_btn_status_style("connecting")
+        self._update_core_preparation_tooltip()
         worker = Worker(self._prepare_core_startup)
         worker.signals.finished.connect(self._on_core_preparation_finished)
         worker.signals.error.connect(self._on_core_preparation_failed)
         self._core_preparation_worker = worker
-        self.thread_pool.start(worker)
+        self._core_startup_pool.start(worker)
+
+    def _on_core_preparation_progress(self, stage: str) -> None:
+        """Receive a worker phase change on the GUI thread."""
+        stage = str(stage or "Preparing startup checks")
+        if stage != self._core_preparation_current_stage:
+            self._core_preparation_stall_logged = False
+        self._core_preparation_current_stage = stage
+        self._core_preparation_last_progress_at = time.monotonic()
+        if self._core_preparation_stall_logged:
+            self._set_home_status_text("PREPARING CORE SERVICES")
+            self._core_preparation_stall_logged = False
+        self._update_core_preparation_tooltip()
+
+    def _update_core_preparation_tooltip(self) -> None:
+        if not hasattr(self, "btn_status"):
+            return
+        elapsed = max(0.0, time.monotonic() - self._core_preparation_started_at)
+        stage = translate_text(self._core_preparation_current_stage)
+        tooltip = (
+            f"{translate_text('Current stage')}: {stage}\n"
+            f"{translate_text('Elapsed')}: {elapsed:.0f}s"
+        )
+        set_localized_tooltip(self.btn_status, tooltip)
+
+    def _tick_core_preparation_watchdog(self) -> None:
+        """Expose a stalled startup phase without abandoning a live worker thread."""
+        if not self._core_preparation_busy:
+            self._core_preparation_watchdog.stop()
+            return
+        self._update_core_preparation_tooltip()
+        idle_seconds = time.monotonic() - self._core_preparation_last_progress_at
+        if idle_seconds >= 20.0 and not self._core_preparation_stall_logged:
+            self._core_preparation_stall_logged = True
+            self._set_home_status_text("STARTUP CHECKS TAKING LONGER…")
+            message = (
+                f"Core startup has made no phase progress for {idle_seconds:.0f}s; "
+                f"current stage: {self._core_preparation_current_stage}."
+            )
+            logger.warning(message)
+            self.logs_widget.update_log(message, level="warning")
+
+    def _stop_core_preparation_watchdog(self) -> None:
+        watchdog = getattr(self, "_core_preparation_watchdog", None)
+        if watchdog is not None:
+            watchdog.stop()
+        status = getattr(self, "btn_status", None)
+        if status is not None:
+            status.setToolTip("")
 
     def _prepare_core_startup(self) -> str:
         """Load only connection-critical local state; never touch Qt widgets here."""
@@ -3920,6 +4069,7 @@ class ProxyWindow(QWidget):
         diagnostics: dict[str, float] = {}
         errors: list[str] = []
 
+        self._core_startup_progress.changed.emit("Loading host rules")
         phase = time.perf_counter()
         try:
             load_blocked()
@@ -3930,6 +4080,7 @@ class ProxyWindow(QWidget):
             errors.append(f"Could not load host rules: {exc}")
         diagnostics["host_rules_ms"] = (time.perf_counter() - phase) * 1000.0
 
+        self._core_startup_progress.changed.emit("Checking listener ports")
         phase = time.perf_counter()
         ports: dict[str, int] = {}
         port_messages: list[str] = []
@@ -3949,6 +4100,7 @@ class ProxyWindow(QWidget):
                 ports[key] = _configured_listener_port(key)
         diagnostics["listener_ports_ms"] = (time.perf_counter() - phase) * 1000.0
 
+        self._core_startup_progress.changed.emit("Inspecting the Tor installation")
         phase = time.perf_counter()
         installation: dict[str, str | None] = {"tor_path": None, "bundle_root": None}
         tor_error = ""
@@ -3960,6 +4112,7 @@ class ProxyWindow(QWidget):
             tor_error = f"Tor bundle discovery failed: {exc}"
         diagnostics["tor_discovery_ms"] = (time.perf_counter() - phase) * 1000.0
 
+        self._core_startup_progress.changed.emit("Checking the previous system-proxy state")
         proxy_snapshot = False
         phase = time.perf_counter()
         try:
@@ -3968,6 +4121,7 @@ class ProxyWindow(QWidget):
             errors.append(f"Could not inspect the previous system-proxy snapshot: {exc}")
         diagnostics["proxy_snapshot_ms"] = (time.perf_counter() - phase) * 1000.0
 
+        self._core_startup_progress.changed.emit("Initializing the system-tunnel manager")
         manager_ready = False
         manager_error = ""
         prepared_manager = None
@@ -3990,6 +4144,7 @@ class ProxyWindow(QWidget):
             # The queue transfers a plain Python manager instance to the GUI
             # callback without touching QWidget/QObject state from this worker.
             self._startup_prepared_objects.put(prepared_manager)
+        self._core_startup_progress.changed.emit("Completing startup checks")
         diagnostics["total_ms"] = (time.perf_counter() - started) * 1000.0
         logger.info(
             "Core startup preparation: host rules %.1f ms; listener ports %.1f ms; "
@@ -4018,6 +4173,7 @@ class ProxyWindow(QWidget):
         """Apply immutable worker results on the GUI thread and unlock Connect safely."""
         self._core_preparation_worker = None
         self._core_preparation_busy = False
+        self._stop_core_preparation_watchdog()
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             while True:
                 try:
@@ -4077,6 +4233,7 @@ class ProxyWindow(QWidget):
         self._refresh_home_endpoint_display(
             resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
         )
+        self._apply_pending_listener_ports()
         self._core_preparation_complete = True
 
         blockers: list[str] = []
@@ -4136,6 +4293,7 @@ class ProxyWindow(QWidget):
         """Keep Connect fail-closed but leave Settings/Updates reachable for recovery."""
         self._core_preparation_worker = None
         self._core_preparation_busy = False
+        self._stop_core_preparation_watchdog()
         while True:
             try:
                 self._startup_prepared_objects.get_nowait()
