@@ -1732,8 +1732,21 @@ class TorServicesPage(QWidget):
             set_localized_text(self.lbl_runtime_status, "Restoring saved profiles before starting them…")
             return
 
+        # Capture request tokens on the GUI thread before the Start-all worker
+        # is queued. A Stop clicked immediately afterwards invalidates them,
+        # even if this worker does not begin running until after Stop returns.
+        try:
+            start_generations = {
+                service_id: pool.start_request_generation(service_id)
+                for service_id in pool.service_ids
+            }
+        except Exception as exc:
+            set_localized_text(self.lbl_runtime_status, str(exc))
+            QMessageBox.warning(self, "Tor service", str(exc))
+            return
+
         def start_registered():
-            results = pool.start_all()
+            results = pool.start_all(expected_generations=start_generations)
             failures = {
                 key: value for key, value in results.items()
                 if value and not value.startswith("Cancelled:")
