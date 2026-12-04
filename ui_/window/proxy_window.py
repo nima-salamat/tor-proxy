@@ -2497,6 +2497,8 @@ class ProxyWindow(QWidget):
     def set_system_proxy_automatic(self, enabled: bool) -> None:
         """Apply a newly selected automatic/manual preference without surprise cleanup."""
         enabled = bool(enabled)
+        if not enabled:
+            self._hide_system_proxy_auto_hint()
         unchanged_index = self.system_proxy_mode.findData("unchanged")
         if unchanged_index >= 0 and self.system_proxy_mode.currentIndex() != unchanged_index:
             self.system_proxy_mode.blockSignals(True)
