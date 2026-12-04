@@ -1153,11 +1153,12 @@ class WindowFrameOverlay(QWidget):
         """Only square the two corners that actually touch a hard monitor edge."""
         edges = WindowFrameOverlay._normalize_square_edges(square_edges)
         radius = max(0.0, float(radius))
+        corner_radius = 0.0 if edges else radius
         return {
-            "top_left": 0.0 if {"left", "top"} <= edges else radius,
-            "top_right": 0.0 if {"right", "top"} <= edges else radius,
-            "bottom_right": 0.0 if {"right", "bottom"} <= edges else radius,
-            "bottom_left": 0.0 if {"left", "bottom"} <= edges else radius,
+            "top_left": corner_radius,
+            "top_right": corner_radius,
+            "bottom_right": corner_radius,
+            "bottom_left": corner_radius,
         }
 
     @staticmethod
@@ -2618,9 +2619,16 @@ class Window(QMainWindow):
         detected_edges = (
             native_edges if native_edges is not None else logical_edges
         )
-        return set(detected_edges or ()) & {
+        valid_edges = set(detected_edges or ()) & {
             "left", "right", "top", "bottom"
         }
+        # DWM's corner preference is per-window. Once a real edge contact
+        # selects square native corners, expose that as a global frame policy.
+        return (
+            {"left", "right", "top", "bottom"}
+            if valid_edges
+            else set()
+        )
 
     @staticmethod
     def _native_snap_edge_tolerance(dpi_scale: float) -> int:
@@ -2695,12 +2703,10 @@ class Window(QMainWindow):
             CONFIG.get("mode", "dark"),
             square_edges=square_edges,
         )
-        # DWM exposes one corner policy per HWND. Let Windows choose how
-        # partial Snap placements meet monitor edges; do not force all four
-        # corners square because a single edge touches the work area.
-        native_corner_mode = (
-            1 if (maximized or full_screen) else (0 if square_edges else 2)
-        )
+        # DWM exposes one corner policy per HWND. Keep it and the custom
+        # painter in the same two states: all-square on Snap/Maximize, all-round
+        # for a floating window.
+        native_corner_mode = 1 if (maximized or full_screen or square_edges) else 2
         previous_native_mode = getattr(self, "_native_window_corner_mode", None)
         if IS_WINDOWS and (
             force_native or changed or native_corner_mode != previous_native_mode
@@ -2785,16 +2791,12 @@ class Window(QMainWindow):
             # DWMWA_WINDOW_CORNER_PREFERENCE = 33
             # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
             # DWMWA_WINDOW_CORNER_PREFERENCE is whole-HWND, not per-corner.
-            # Use DEFAULT for partial Snap placements so Windows can decide which
-            # monitor-touching corners should be hard; ordinary floating windows
-            # explicitly request round corners. Maximized/full-screen windows are
-            # intentionally square and have no custom frame.
+            # Use one explicit decision shared by the custom frame: square all
+            # corners for Snap/Maximize/Fullscreen, otherwise round all four.
             if square_edges is None:
                 square_edges = self._window_frame_square_edges()
-            if self.isMaximized() or self.isFullScreen():
+            if self.isMaximized() or self.isFullScreen() or square_edges:
                 native_preference = 1  # DWMWCP_DONOTROUND
-            elif square_edges:
-                native_preference = 0  # DWMWCP_DEFAULT
             else:
                 native_preference = 2  # DWMWCP_ROUND
             preference = ctypes.c_int(native_preference)

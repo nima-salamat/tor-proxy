@@ -5258,48 +5258,35 @@ def test_window_frame_renders_one_smooth_continuous_ring_with_transparent_interi
         qt_app.processEvents()
 
 
-def test_window_frame_corner_radii_only_square_corners_touching_hard_edges():
+def test_window_frame_corner_radii_mirror_the_whole_window_dwm_policy():
     from ui import WindowFrameOverlay
 
     assert WindowFrameOverlay._normalize_square_edges({"left"}) == frozenset({"left"})
-    assert WindowFrameOverlay._corner_radii_for_edges({"left"}, 8.0) == {
+    assert WindowFrameOverlay._corner_radii_for_edges(set(), 8.0) == {
         "top_left": 8.0,
         "top_right": 8.0,
         "bottom_right": 8.0,
         "bottom_left": 8.0,
     }
-    assert WindowFrameOverlay._corner_radii_for_edges({"top"}, 8.0) == {
-        "top_left": 8.0,
-        "top_right": 8.0,
-        "bottom_right": 8.0,
-        "bottom_left": 8.0,
-    }
-    assert WindowFrameOverlay._corner_radii_for_edges({"top", "left"}, 8.0) == {
-        "top_left": 0.0,
-        "top_right": 8.0,
-        "bottom_right": 8.0,
-        "bottom_left": 8.0,
-    }
-    assert WindowFrameOverlay._corner_radii_for_edges({"top", "right"}, 8.0) == {
-        "top_left": 8.0,
-        "top_right": 0.0,
-        "bottom_right": 8.0,
-        "bottom_left": 8.0,
-    }
-    assert WindowFrameOverlay._corner_radii_for_edges({"bottom", "left"}, 8.0) == {
-        "top_left": 8.0,
-        "top_right": 8.0,
-        "bottom_right": 8.0,
-        "bottom_left": 0.0,
-    }
-    assert WindowFrameOverlay._corner_radii_for_edges(
-        {"left", "top", "right", "bottom"}, 8.0
-    ) == {
-        "top_left": 0.0,
-        "top_right": 0.0,
-        "bottom_right": 0.0,
-        "bottom_left": 0.0,
-    }
+    # DWM's corner preference applies to the whole HWND. Contact with any
+    # monitor edge therefore switches the custom outline to the same all-square
+    # state, avoiding a native-square/custom-rounded mismatch at the opposite side.
+    for edges in (
+        {"left"},
+        {"top"},
+        {"right"},
+        {"bottom"},
+        {"top", "left"},
+        {"top", "right"},
+        {"bottom", "left"},
+        {"bottom", "right"},
+    ):
+        assert WindowFrameOverlay._corner_radii_for_edges(edges, 8.0) == {
+            "top_left": 0.0,
+            "top_right": 0.0,
+            "bottom_right": 0.0,
+            "bottom_left": 0.0,
+        }
 
 
 
@@ -5320,24 +5307,25 @@ def test_window_frame_inner_corner_radius_tracks_border_inset():
         }
 
 
-def test_window_frame_hard_edges_preserve_dwm_edges_and_use_qt_only_as_fallback():
+def test_window_frame_hard_edges_mirror_the_whole_window_dwm_policy():
     from ui import Window
 
+    all_edges = {"left", "right", "top", "bottom"}
     assert Window._window_frame_hard_edges(set()) == set()
-    assert Window._window_frame_hard_edges({"left"}) == {"left"}
-    assert Window._window_frame_hard_edges({"right", "top"}) == {"right", "top"}
+    assert Window._window_frame_hard_edges({"left"}) == all_edges
+    assert Window._window_frame_hard_edges({"right", "top"}) == all_edges
     assert Window._window_frame_hard_edges(
         {"left", "right", "top", "bottom"}
-    ) == {"left", "right", "top", "bottom"}
+    ) == all_edges
 
     # A successful but empty DWM result is authoritative: a stale Qt geometry
-    # estimate must not invent an edge and make the custom frame disagree.
+    # estimate must not invent an edge and switch the global native corner mode.
     assert Window._window_frame_hard_edges(set(), {"top", "left"}) == set()
-    assert Window._window_frame_hard_edges({"left"}, {"top"}) == {"left"}
+    assert Window._window_frame_hard_edges({"left"}, {"top"}) == all_edges
 
     # When DWM cannot provide bounds (None), Qt is the only available fallback.
-    assert Window._window_frame_hard_edges(None, {"bottom"}) == {"bottom"}
-    assert Window._window_frame_hard_edges(None, {"right", "top"}) == {"right", "top"}
+    assert Window._window_frame_hard_edges(None, {"bottom"}) == all_edges
+    assert Window._window_frame_hard_edges(None, {"right", "top"}) == all_edges
 
     assert Window._native_snap_edge_tolerance(1.0) == 12
     assert Window._native_snap_edge_tolerance(1.25) == 15
@@ -5410,7 +5398,9 @@ def test_snap_corner_detection_prefers_visible_frame_bounds_and_avoids_resize_gu
     assert "return self._window_frame_hard_edges(native_edges)" in helper
     assert "return self._window_frame_hard_edges(None, logical_edges)" in helper
     assert "native_edges if native_edges is not None else logical_edges" in source
-    assert "native_preference = 0  # DWMWCP_DEFAULT" in dwm
+    assert 'return (\n            {"left", "right", "top", "bottom"}\n            if valid_edges' in source
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in dwm
+    assert "native_preference = 2  # DWMWCP_ROUND" in dwm
 
     from PySide6.QtCore import QRect
     from ui import Window
