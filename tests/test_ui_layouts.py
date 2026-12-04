@@ -3775,7 +3775,7 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
-def test_pulse_button_pauses_and_resumes_pulses_during_live_resize(qt_app, monkeypatch):
+def test_pulse_button_keeps_pulses_running_during_live_resize(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
     from ui_.btn import pulse_button
 
@@ -3788,8 +3788,8 @@ def test_pulse_button_pauses_and_resumes_pulses_during_live_resize(qt_app, monke
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
         button.set_live_resize_active(True)
-        assert button.outer_anim.state() == QAbstractAnimation.State.Paused
-        assert button.halo_anim.state() == QAbstractAnimation.State.Paused
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
         button.set_live_resize_active(False)
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
@@ -3848,8 +3848,9 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self._resize_timer" not in button_source
     assert "self._sync_button_geometry()" in button_source
     assert "def set_live_resize_active(self, active: bool) -> None:" in button_source
-    assert "animation.pause()" in button_source
-    assert "animation.resume()" in button_source
+    assert "including live window resizing" in button_source
+    assert "animation.pause()" not in button_source
+    assert "animation.resume()" not in button_source
     assert "self.button.set_diameter(diameter)" in button_source
     assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[

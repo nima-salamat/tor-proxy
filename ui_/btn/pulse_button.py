@@ -202,6 +202,11 @@ class PulseButton(QPushButton):
         # Avoid a parent layout negotiation every time the circle changes size.
         self.update()
 
+    def set_live_resize_active(self, active: bool) -> None:
+        """Compatibility hook; live resizing must never pause the Connect animation."""
+        del active
+        self._sync_animations()
+
     def _apply_motion_timing(self):
         # Bootstrap stays more energetic than idle, at each theme's own tempo.
         duration, halo_duration = self._STATE_TIMING[self._state]
