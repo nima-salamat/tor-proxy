@@ -4813,7 +4813,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     ).read_text(encoding="utf-8")
     assert "widget.setAutoFillBackground(False)" in settings_source
     assert "widget.setAutoFillBackground(True)" not in settings_source
-    assert "popup.setAutoFillBackground(True)" in settings_source
+    assert "popup.setAutoFillBackground(True)" not in settings_source
 
 
 
@@ -5194,8 +5194,10 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
 
     assert "QComboBox, QAbstractSpinBox" in settings_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in settings_source
-    assert "QPalette.ColorRole.AlternateBase" in settings_source
-    assert "popup.setPalette(palette)" in settings_source
+    assert "QPalette.ColorRole.PlaceholderText" in settings_source
+    assert "QPalette.ColorRole.AlternateBase" not in settings_source
+    assert "popup.setPalette(palette)" not in settings_source
+    assert "widget.setAutoFillBackground(False)" in settings_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in dialog_source
     assert "QComboBox::drop-down" in dialog_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in developer_source
