@@ -2907,17 +2907,24 @@ class ProxyWindow(QWidget):
             self._parent is not None
             and getattr(self._parent, "_shutdown_in_progress", False)
         )
-        if bool(CONFIG.get("system_proxy_auto", True)) and (
+        if shutdown_requested and (
             self.proxy_set or self._system_proxy_action_busy
         ):
-            if shutdown_requested:
-                self._proxy_clear_waiting_for_shutdown = True
+            # Exit always restores a proxy snapshot, regardless of Auto/Manual
+            # mode. This also covers Exit arriving after the main disconnect
+            # worker already passed its earlier restore-proxy checkpoint.
+            self._proxy_clear_waiting_for_shutdown = True
             if self.proxy_set and not self._system_proxy_action_busy:
                 self.clear_proxy_clicked(automatic=True)
             # If Set/Clear is already in flight, its completion callback owns
-            # cleanup and will complete application shutdown after restoration.
-            if shutdown_requested:
-                return
+            # cleanup and starts the final independent Tor shutdown stage.
+            return
+
+        if bool(CONFIG.get("system_proxy_auto", True)) and (
+            self.proxy_set or self._system_proxy_action_busy
+        ):
+            if self.proxy_set and not self._system_proxy_action_busy:
+                self.clear_proxy_clicked(automatic=True)
 
         if shutdown_requested:
             self._start_application_exit_tor_cleanup()
