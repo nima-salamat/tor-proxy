@@ -2457,7 +2457,7 @@ class ProxyWindow(QWidget):
         self._system_proxy_auto_hint_timer.start(3000)
 
     def _dismiss_system_proxy_auto_hint_if_unhovered(self) -> None:
-        """Keep the hint open while the pointer is over it; otherwise dismiss it."""
+        """Keep the hint open while the pointer is over it or its ComboBox."""
         popup = self._system_proxy_auto_hint_popup
         if popup is None or not popup.isVisible():
             return
