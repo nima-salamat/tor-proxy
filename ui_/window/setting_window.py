@@ -650,40 +650,18 @@ class SettingWindow(QWidget):
             + self.findChildren(QComboBox)
             + self.findChildren(QAbstractSpinBox)
         )
+        placeholder_color = QColor(placeholder)
         for widget in input_widgets:
+            # QSS already owns every rounded input surface, including its text,
+            # selection, disabled and popup colors. Only Qt's placeholder role
+            # needs a palette override; setting Base/Window/Button plus
+            # auto-fill creates a rectangular layer behind rounded QSS edges.
             palette = widget.palette()
-            for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Window, QPalette.ColorRole.Button):
-                palette.setColor(role, QColor(field))
-            palette.setColor(QPalette.ColorRole.AlternateBase, QColor(panel))
-            palette.setColor(QPalette.ColorRole.Text, QColor(text))
-            palette.setColor(QPalette.ColorRole.ButtonText, QColor(text))
-            palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(placeholder))
-            palette.setColor(QPalette.ColorRole.Highlight, QColor(p.primary))
-            palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
-            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
-            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(disabled))
-            widget.setPalette(palette)
-            # QSS owns the rounded input surface. Palette auto-fill paints a
-            # rectangular Base/Window layer behind it, creating hard edges
-            # during the old/new theme cross-fade.
-            widget.setAutoFillBackground(False)
-            if isinstance(widget, QComboBox):
-                popup = widget.view()
-                popup.setPalette(palette)
-                popup.viewport().setPalette(palette)
-                popup.setAutoFillBackground(True)
-                popup.viewport().setAutoFillBackground(True)
-                popup.setStyleSheet(f"""
-                    QAbstractItemView {{
-                        background-color: {panel}; color: {text};
-                        selection-background-color: {p.selected};
-                        selection-color: {text};
-                    }}
-                    QAbstractItemView::item {{ background-color: {panel}; color: {text}; }}
-                    QAbstractItemView::item:selected {{
-                        background-color: {p.selected}; color: {text};
-                    }}
-                """)
+            if palette.color(QPalette.ColorRole.PlaceholderText) != placeholder_color:
+                palette.setColor(QPalette.ColorRole.PlaceholderText, placeholder_color)
+                widget.setPalette(palette)
+            if widget.autoFillBackground():
+                widget.setAutoFillBackground(False)
         self._sync_settings_nav_icons(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
