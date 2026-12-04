@@ -5875,7 +5875,8 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "background: {starting_surface}; color: {p.accent};" in shell
     assert "border: 1px solid {starting_border};" in shell
     assert "background: {stopping_surface}; color: {p.warning};" in shell
-    assert "background: {failed_surface}; color: {p.danger};" in shell
+    assert "background: {failed_surface}; color: {exit_red};" in shell
+    assert "background: {qss_rgba(exit_red, 44)}; border: none;" in shell
     assert "background: rgba(255, 255, 255, 0.07);" not in shell
     assert "background: #a62d49;" not in shell
     assert "self.exit_nav_button.setThemeColors(" in shell
