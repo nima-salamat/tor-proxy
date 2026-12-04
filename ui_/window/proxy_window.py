@@ -21,6 +21,7 @@ from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
     QEvent,
+    Property,
     QPropertyAnimation,
     QThreadPool,
     QTimer,
@@ -102,6 +103,8 @@ def _system_proxy_auto_hint_stylesheet(palette) -> str:
 class SystemProxyAutoHintPopup(QFrame):
     """Frameless popup that paints one rounded surface into a transparent window."""
 
+    visibility_changed = Signal(bool)
+
     def __init__(self, parent=None):
         super().__init__(
             parent,
@@ -125,6 +128,14 @@ class SystemProxyAutoHintPopup(QFrame):
         self._border_color = QColor(palette.border)
         self.update()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.visibility_changed.emit(True)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.visibility_changed.emit(False)
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         if not painter.isActive():
@@ -137,6 +148,68 @@ class SystemProxyAutoHintPopup(QFrame):
             painter.setPen(QPen(self._border_color, 1.0))
             painter.setBrush(self._surface_color)
             painter.drawRoundedRect(rect, 9.0, 9.0)
+        painter.end()
+
+
+class SystemProxyDropdownIndicator(QWidget):
+    """A theme-aware chevron that rotates with the System Proxy popup state."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("systemProxyDropdownIndicator")
+        self.setFixedSize(14, 14)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._angle = 0.0
+        self._color = QColor("#667386")
+        self._animation = QPropertyAnimation(self, b"angle", self)
+        self._animation.setDuration(180)
+        self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+    def _get_angle(self) -> float:
+        return self._angle
+
+    def _set_angle(self, angle: float) -> None:
+        self._angle = float(angle)
+        self.update()
+
+    angle = Property(float, _get_angle, _set_angle)
+
+    @property
+    def target_angle(self) -> float:
+        return 180.0 if self._animation.endValue() == 180.0 else 0.0
+
+    def set_color(self, color: str) -> None:
+        self._color = QColor(color)
+        self.update()
+
+    def set_expanded(self, expanded: bool) -> None:
+        target = 180.0 if expanded else 0.0
+        if self._animation.state() == QAbstractAnimation.State.Running:
+            self._animation.stop()
+        if abs(self._angle - target) < 0.01:
+            self._set_angle(target)
+            return
+        self._animation.setStartValue(self._angle)
+        self._animation.setEndValue(target)
+        self._animation.start()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(self.width() / 2.0, self.height() / 2.0)
+        painter.rotate(self._angle)
+        painter.setPen(QPen(
+            self._color,
+            1.7,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        ))
+        painter.drawLine(-3, -1, 0, 2)
+        painter.drawLine(0, 2, 3, -1)
         painter.end()
 
 
@@ -170,15 +243,61 @@ def _system_proxy_settings_link_stylesheet(palette) -> str:
 
 
 class SystemProxyModeComboBox(QComboBox):
-    """Show an explanatory popup instead of a dead disabled control in auto mode."""
+    """System Proxy selector with an animated open/closed chevron indicator."""
 
     automatic_mode_requested = Signal()
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._popup_open = False
+        self._indicator = SystemProxyDropdownIndicator(self)
+        self._sync_indicator_geometry()
+        self._indicator.raise_()
+
+    @property
+    def popup_open(self) -> bool:
+        return self._popup_open
+
+    def set_popup_open(self, opened: bool) -> None:
+        opened = bool(opened)
+        if opened == self._popup_open:
+            return
+        self._popup_open = opened
+        self._indicator.set_expanded(opened)
+
+    def set_indicator_color(self, color: str) -> None:
+        self._indicator.set_color(color)
+
+    def _sync_indicator_geometry(self) -> None:
+        if not hasattr(self, "_indicator"):
+            return
+        indicator = self._indicator
+        x = 7 if self.layoutDirection() == Qt.LayoutDirection.RightToLeft else self.width() - indicator.width() - 8
+        y = max(0, (self.height() - indicator.height()) // 2)
+        indicator.move(x, y)
+        indicator.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_indicator_geometry()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.LayoutDirectionChange:
+            self._sync_indicator_geometry()
+
     def showPopup(self):
+        self.set_popup_open(True)
         if bool(CONFIG.get("system_proxy_auto", True)):
             self.automatic_mode_requested.emit()
             return
         super().showPopup()
+
+    def hidePopup(self):
+        try:
+            super().hidePopup()
+        finally:
+            self.set_popup_open(False)
 
 
 class ConnectionStatusPill(QWidget):
