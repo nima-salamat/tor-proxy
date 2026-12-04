@@ -1128,6 +1128,41 @@ def test_application_exit_final_worker_attempts_developer_and_custom_tor_cleanup
     assert events == ["developer", "custom-stop"]
 
 
+def test_application_exit_final_worker_closes_custom_tor_monitor_after_full_cleanup():
+    import json
+    from types import SimpleNamespace
+
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+
+    class DeveloperTor:
+        def shutdown_runtime(self):
+            events.append("developer")
+
+    class CustomTorPool:
+        service_ids = ("custom-a",)
+
+        def stop_all(self):
+            events.append("custom-stop")
+            return {"custom-a": None}
+
+        def close(self):
+            events.append("custom-close")
+
+    host = SimpleNamespace(
+        onion_hosting_manager=DeveloperTor(),
+        tor_service_pool=CustomTorPool(),
+    )
+
+    result = json.loads(ProxyWindow._stop_independent_tor_runtimes_worker(host))
+    assert events == ["developer", "custom-stop", "custom-close"]
+    assert result["messages"] == [
+        "Developer Tor and its Onion Services stopped.",
+        "Stopped 1 isolated Tor service(s).",
+    ]
+
+
 def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
     import threading
 
@@ -1138,6 +1173,8 @@ def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
     class FakeOnionManager:
         def __init__(self):
             self.cancel_start = None
+            self._shutdown_requested = True
+            self.resumed = False
 
         def request_runtime_stop(self, *, cancel_start=False):
             self.cancel_start = cancel_start
@@ -1145,6 +1182,10 @@ def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
 
         def stop_runtime(self):
             return None
+
+        def resume_after_cancelled_shutdown(self):
+            self._shutdown_requested = False
+            self.resumed = True
 
     manager = FakeOnionManager()
 
@@ -1173,6 +1214,9 @@ def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
     assert len(scheduled) == 1
     assert scheduled[0][0] == "runtime_stop"
     assert scheduled[0][1] == manager.stop_runtime
+    scheduled[0][3]["finished"]("stopped")
+    assert manager.resumed is True
+    assert manager._shutdown_requested is False
 
     page._workers["runtime_stop"] = object()
     page._update_action_states()
