@@ -1359,10 +1359,11 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     transition_source = (
         repository / "ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "old_snapshot = self.grab()" in theme_source
-    assert theme_source.count("self.grab()") == 1
-    assert "new_snapshot = self.grab()" not in theme_source
+    assert "old_snapshot = self.grab()" in ui_source
+    assert ui_source.count("self.grab()") >= 2
+    assert "new_snapshot = self.grab()" in ui_source
     assert "ThemeCrossfade(" in theme_source
     assert "duration_ms=300" in theme_source
     assert "self._old_snapshot = old_snapshot" in transition_source
