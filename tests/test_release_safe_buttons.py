@@ -55,6 +55,103 @@ def test_all_four_right_island_controls_clear_pressed_state_after_mouse_ungrab(q
         qt_app.processEvents()
 
 
+def test_home_island_guard_catches_release_delivered_outside_the_panel(qt_app):
+    from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+    from ui import (
+        HoverIconButton,
+        TopNotificationButton,
+        TopStatusButton,
+        _HomeIslandMouseReleaseGuard,
+        _ReleaseSafeButton,
+    )
+
+    panel = QWidget()
+    outside_target = QPushButton("outside panel", panel)
+    outside_target.setGeometry(0, 0, 100, 34)
+    buttons = [
+        HoverIconButton("Exit", "fa6s.right-from-bracket", "#ffffff", panel),
+        TopNotificationButton(panel),
+        _ReleaseSafeButton(panel),
+        TopStatusButton(panel),
+    ]
+    guard = _HomeIslandMouseReleaseGuard(panel)
+    guard.set_buttons(buttons)
+    app = QApplication.instance()
+    app.installEventFilter(guard)
+
+    try:
+        # Windows/Qt may deliver the release to the widget under the pointer,
+        # not to the button that originally received the press.
+        for button in buttons:
+            button.setDown(True)
+            assert button.isDown()
+
+        release = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(2, 2),
+            QPointF(2, 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QCoreApplication.sendEvent(outside_target, release)
+        qt_app.processEvents()
+        assert all(not button.isDown() for button in buttons)
+
+        # A capture-loss notification sent to another widget must also clear all
+        # four controls, not just whichever child happens to receive the event.
+        for button in buttons:
+            button.setDown(True)
+        QCoreApplication.sendEvent(
+            outside_target, QEvent(QEvent.Type.UngrabMouse)
+        )
+        assert all(not button.isDown() for button in buttons)
+
+        # Cleanup after the global release filter must not swallow a normal click.
+        clicked = []
+        theme_button = buttons[2]
+        theme_button.setGeometry(0, 0, 34, 34)
+        theme_button.clicked.connect(lambda: clicked.append(True))
+        press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(10, 10),
+            QPointF(10, 10),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        normal_release = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(10, 10),
+            QPointF(10, 10),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QCoreApplication.sendEvent(theme_button, press)
+        QCoreApplication.sendEvent(theme_button, normal_release)
+        qt_app.processEvents()
+        assert clicked == [True]
+        assert not theme_button.isDown()
+    finally:
+        app.removeEventFilter(guard)
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_installs_the_guard_as_an_application_event_filter():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "ui.py").read_text(
+        encoding="utf-8"
+    )
+    assert "self._home_island_mouse_guard = _HomeIslandMouseReleaseGuard(self)" in source
+    assert "app.installEventFilter(self._home_island_mouse_guard)" in source
+    assert "guard.release_pressed_buttons()" in source
+
+
 def test_exit_ip_timeout_is_presented_as_retryable_and_never_as_a_direct_fallback(qt_app, monkeypatch):
     from PySide6.QtWidgets import QLabel
     import ui_.window.proxy_window as proxy_window
