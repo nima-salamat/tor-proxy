@@ -2426,9 +2426,10 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert 'QPushButton#globalState[torState="ready"]:hover' in shell
     assert 'QPushButton#globalState[torState="failed"]:hover' in shell
     assert 'QPushButton#globalState:focus' in shell
-    assert 'border: 1px solid {border}; border-radius: 14px;' in shell
-    assert 'border: 1px solid {ready_border};' in shell
-    assert 'border: 1px solid {starting_border};' in shell
+    assert 'border: none; border-radius: 14px;' in shell
+    assert 'border: 1px solid {border};' not in shell
+    assert 'ready_border' not in shell
+    assert 'starting_border' not in shell
     assert 'def _set_global_state_display(self, status: str, state_key: str)' in source
     assert 'button.setProperty("torState", state_key)' in source
     assert 'button.set_status_state(state_key)' in source
