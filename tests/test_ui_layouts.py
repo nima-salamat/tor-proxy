@@ -6111,11 +6111,12 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
         # remains transparent so there is no rectangular backing surface.
         assert image.pixelColor(130, 43) == QColor(palette.surface)
         assert image.pixelColor(0, 0).alpha() == 0
-        assert all(
-            image.pixelColor(x, y) != QColor(palette.border)
-            for x in range(image.width())
-            for y in range(image.height())
-        )
+        # A continuous 1px border separates the popup from the background;
+        # the same theme token must be visible at the middle of all four sides.
+        assert image.pixelColor(130, 0) == QColor(palette.border)
+        assert image.pixelColor(259, 43) == QColor(palette.border)
+        assert image.pixelColor(130, 85) == QColor(palette.border)
+        assert image.pixelColor(0, 43) == QColor(palette.border)
     finally:
         popup.close()
         popup.deleteLater()
