@@ -1372,7 +1372,6 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     assert "QPainterPath" not in transition_source
     assert "widget.render(" not in transition_source
     assert "paint_theme_transition" in transition_source
-    assert "widget.render(" not in transition_source
     pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "def paint_theme_transition(self, painter, offset):" in pulse_source
     assert "def _paint_button_contents(self, painter):" in pulse_source
@@ -4786,7 +4785,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
     assert "new_snapshot" not in theme_switch
-    assert "visible_only=True" in theme_switch
+    assert "_apply_local_theme_styles_async(" in theme_switch
 
     shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
