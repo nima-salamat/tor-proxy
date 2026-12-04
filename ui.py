@@ -46,7 +46,7 @@ from ui_.window.design import (
 )
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
-from ui_.window.theme_transition import CircularThemeReveal
+from ui_.window.theme_transition import ThemeCrossfade
 from ui_.window.theme import (
     prefetch_system_animations_enabled,
     resolve_system_theme,
@@ -1022,6 +1022,50 @@ class HoverIconButton(QPushButton):
     def setHoverIconColor(self, color):
         self._hover_icon_color = str(color)
         self._sync_icon()
+
+    def setThemeColors(
+        self,
+        *,
+        normal_foreground: str,
+        normal_background: str,
+        border_color: str,
+        danger_color: str,
+        focus_color: str,
+    ) -> None:
+        """Apply an isolated, state-complete Exit style that cannot be masked by parent QSS."""
+        self._normal_icon_color = str(normal_foreground)
+        self._hover_icon_color = "#ffffff"
+        self._sync_icon()
+        self.setStyleSheet(f"""
+            QPushButton#topNavExitButton {{
+                color: {normal_foreground};
+                background: {normal_background};
+                border: 1px solid {border_color};
+                border-radius: 16px;
+                padding: 0 11px;
+                min-height: 32px;
+                max-height: 32px;
+                font-size: 9pt;
+                font-weight: 700;
+            }}
+            QPushButton#topNavExitButton[compact="true"] {{
+                min-width: 34px;
+                max-width: 34px;
+                min-height: 34px;
+                max-height: 34px;
+                border-radius: 17px;
+                padding: 0;
+            }}
+            QPushButton#topNavExitButton:hover,
+            QPushButton#topNavExitButton:pressed {{
+                color: #ffffff;
+                background: {danger_color};
+                border-color: {danger_color};
+            }}
+            QPushButton#topNavExitButton:focus {{
+                border-color: {focus_color};
+            }}
+        """)
 
     def setCompact(self, compact):
         compact = bool(compact)
@@ -3607,12 +3651,17 @@ class Window(QMainWindow):
             red, green, blue, _ = QColor(color).getRgb()
             return f"rgba({red}, {green}, {blue}, {max(0, min(255, int(alpha)))})"
 
-        ready_surface = qss_rgba(p.success, 36)
-        starting_surface = qss_rgba(p.selected, 238)
-        stopping_surface = qss_rgba(p.warning, 38)
-        failed_surface = qss_rgba(p.danger, 38)
-        notification_surface = qss_rgba(p.accent, 24)
-        exit_surface = qss_rgba(p.danger, 34)
+        ready_surface = qss_rgba(p.success, 28)
+        ready_border = qss_rgba(p.success, 112)
+        starting_surface = qss_rgba(p.accent, 26)
+        starting_border = qss_rgba(p.accent, 112)
+        stopping_surface = qss_rgba(p.warning, 28)
+        stopping_border = qss_rgba(p.warning, 112)
+        failed_surface = qss_rgba(p.danger, 28)
+        failed_border = qss_rgba(p.danger, 112)
+        notification_surface = qss_rgba(p.accent, 22)
+        notification_border = qss_rgba(p.accent, 104)
+        exit_surface = qss_rgba(p.danger, 24)
 
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
@@ -3699,9 +3748,11 @@ class Window(QMainWindow):
                 background: transparent; color: {text}; border: none; padding: 0 4px;
             }}
             QWidget#menuBarCorner QPushButton#globalState {{
+                min-height: 28px;
                 background: {p.field}; color: {p.muted};
-                border: none; border-radius: 14px; padding: 0 11px; margin: 0;
-                font-size: 9pt; font-weight: 650;
+                border: 1px solid {border}; border-radius: 14px;
+                padding: 0 11px; margin: 0;
+                font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#globalState[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
@@ -3709,16 +3760,36 @@ class Window(QMainWindow):
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
                 background: {ready_surface}; color: {p.success};
+                border: 1px solid {ready_border};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
                 background: {starting_surface}; color: {p.accent};
+                border: 1px solid {starting_border};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
                 background: {stopping_surface}; color: {p.warning};
+                border: 1px solid {stopping_border};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
                 background: {failed_surface}; color: {p.danger};
+                border: 1px solid {failed_border};
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="ready"]:hover {{
+                background: {qss_rgba(p.success, 46)}; border-color: {p.success};
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"]:hover,
+            QWidget#menuBarCorner QPushButton#globalState[torState="starting"]:hover {{
+                background: {qss_rgba(p.accent, 42)}; border-color: {p.accent};
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="stopping"]:hover {{
+                background: {qss_rgba(p.warning, 44)}; border-color: {p.warning};
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="failed"]:hover {{
+                background: {qss_rgba(p.danger, 44)}; border-color: {p.danger};
+            }}
+            QWidget#menuBarCorner QPushButton#globalState:focus {{
+                border-color: {accent};
             }}
             QWidget#menuBarCorner QPushButton {{
                 background: transparent; color: {text}; border: none; border-radius: 17px;
@@ -3727,7 +3798,7 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
                 background: {notification_surface}; color: {accent};
-                border: 1px solid {border}; border-radius: 17px;
+                border: 1px solid {notification_border}; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
@@ -3857,8 +3928,13 @@ class Window(QMainWindow):
         self.bundles_update_action.setIcon(qta.icon("fa6s.boxes-stacked", color=icon_color))
         self.tunnel_update_action.setIcon(qta.icon("fa6s.network-wired", color=icon_color))
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
-        self.exit_nav_button.setNormalIconColor(p.danger)
-        self.exit_nav_button.setHoverIconColor("#ffffff")
+        self.exit_nav_button.setThemeColors(
+            normal_foreground=p.danger,
+            normal_background=exit_surface,
+            border_color=qss_rgba(p.danger, 108),
+            danger_color=p.danger,
+            focus_color=accent,
+        )
         self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=accent))
         self.notification_btn.setIcon(qta.icon("fa6s.bell", color=accent))
         self.notification_btn.setCount(
@@ -4225,22 +4301,82 @@ class Window(QMainWindow):
         motion_allowed = system_animations_enabled() if transition_requested else False
         motion_preference_ms = (time.perf_counter() - motion_check_started) * 1000.0
         should_animate = transition_requested and motion_allowed
-        old_snapshot = None
-        reveal_origin = None
+
+        generation = getattr(self, "_theme_change_generation", 0) + 1
+        self._theme_change_generation = generation
         snapshot_ms = 0.0
         if should_animate:
-            # Keep one old frame only. The new theme is rendered live underneath
-            # the overlay; taking a second full-window snapshot adds a costly
-            # synchronous grab without adding useful information.
             self._cancel_theme_reveal()
             capture_started = time.perf_counter()
             old_snapshot = self.grab()
             snapshot_ms = (time.perf_counter() - capture_started) * 1000.0
-            reveal_origin = self._theme_reveal_origin()
-        else:
-            # Do not leave an in-flight overlay when the OS disables motion.
-            self._cancel_theme_reveal()
+            if not old_snapshot.isNull():
+                # Show and start the cached old frame first. The expensive theme
+                # update is queued to the next event-loop turn, so the transition
+                # is already active before QApplication and page styles are repolished.
+                overlay = ThemeCrossfade(self, old_snapshot, duration_ms=300)
+                overlay.setGeometry(self.rect())
+                overlay.finished.connect(
+                    lambda current=overlay: self._finish_theme_reveal(current)
+                )
+                self._theme_reveal = overlay
+                overlay.show()
+                overlay.raise_()
+                overlay.start()
+                crossfade_started_ms = (time.perf_counter() - theme_started) * 1000.0
+                QTimer.singleShot(
+                    0,
+                    lambda selected_mode=mode, selected_preference=preference,
+                    selected_visual_theme=visual_theme, selected_generation=generation,
+                    selected_start=theme_started, selected_motion_ms=motion_preference_ms,
+                    selected_snapshot_ms=snapshot_ms:
+                    self._apply_theme_change(
+                        selected_mode,
+                        preference=selected_preference,
+                        visual_theme=selected_visual_theme,
+                        generation=selected_generation,
+                        theme_started=selected_start,
+                        motion_preference_ms=selected_motion_ms,
+                        snapshot_ms=selected_snapshot_ms,
+                    ),
+                )
+                logger.info(
+                    "Theme cross-fade to %s started %.1f ms after click "
+                    "(motion preference %.1f ms, snapshot %.1f ms).",
+                    mode,
+                    crossfade_started_ms,
+                    motion_preference_ms,
+                    snapshot_ms,
+                )
+                return True
 
+        self._cancel_theme_reveal()
+        return self._apply_theme_change(
+            mode,
+            preference=preference,
+            visual_theme=visual_theme,
+            generation=generation,
+            theme_started=theme_started,
+            motion_preference_ms=motion_preference_ms,
+            snapshot_ms=snapshot_ms,
+        )
+
+    def _apply_theme_change(
+        self,
+        mode,
+        *,
+        preference=None,
+        visual_theme=None,
+        generation=None,
+        theme_started=None,
+        motion_preference_ms=0.0,
+        snapshot_ms=0.0,
+    ):
+        """Apply the theme after the transition overlay is already on screen."""
+        if generation != getattr(self, "_theme_change_generation", generation):
+            return False
+
+        theme_started = theme_started or time.perf_counter()
         persist_started = time.perf_counter()
         try:
             updates = {}
@@ -4254,10 +4390,12 @@ class Window(QMainWindow):
                 CONFIG.update_many(updates)
         except (ValueError, OSError, KeyError):
             logger.exception("Could not persist the selected theme preference.")
+            self._cancel_theme_reveal()
             return False
         persist_ms = (time.perf_counter() - persist_started) * 1000.0
 
         app_stylesheet_ms = 0.0
+        app = QApplication.instance()
         if app is not None:
             stylesheet = _theme_stylesheet(mode)
             # main.py has already installed the startup theme. Skip the second
@@ -4277,41 +4415,18 @@ class Window(QMainWindow):
         self._apply_window_frame_border()
         local_styles_ms = (time.perf_counter() - local_started) * 1000.0
 
-        pre_reveal_ms = (time.perf_counter() - theme_started) * 1000.0
-        overlay_ms = 0.0
-        if should_animate and old_snapshot is not None and not old_snapshot.isNull():
-            overlay_started = time.perf_counter()
-            overlay = CircularThemeReveal(
-                self,
-                old_snapshot,
-                reveal_origin,
-                duration_ms=300,
-            )
-            overlay.setGeometry(self.rect())
-            overlay.finished.connect(
-                lambda current=overlay: self._finish_theme_reveal(current)
-            )
-            self._theme_reveal = overlay
-            overlay.show()
-            overlay.raise_()
-            overlay.start()
-            overlay_ms = (time.perf_counter() - overlay_started) * 1000.0
-
         total_ms = (time.perf_counter() - theme_started) * 1000.0
         logger.info(
             "Theme switch to %s: %.1f ms total "
-            "(motion preference %.1f, pre-reveal %.1f, snapshot %.1f, "
-            "config %.1f, application QSS %.1f, visible-page styles %.1f, "
-            "reveal setup %.1f).",
+            "(motion preference %.1f, snapshot %.1f, config %.1f, "
+            "application QSS %.1f, visible-page and shell styles %.1f).",
             mode,
             total_ms,
             motion_preference_ms,
-            pre_reveal_ms,
             snapshot_ms,
             persist_ms,
             app_stylesheet_ms,
             local_styles_ms,
-            overlay_ms,
         )
         return True
 
