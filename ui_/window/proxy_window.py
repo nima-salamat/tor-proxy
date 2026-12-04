@@ -159,7 +159,15 @@ class SystemProxyAutoHintPopup(QFrame):
                 and toggle_target is not None
                 and toggle_target.isAncestorOf(target)
             )
-            if not inside_popup and not on_toggle_target:
+            if on_toggle_target:
+                # The Auto hint is a non-modal Tool window, so Qt will not
+                # close it automatically when its owner is clicked. Consume
+                # the owner's press here and close immediately; allowing the
+                # press through would let the ComboBox toggle it open again
+                # on release.
+                self.hide()
+                return True
+            if not inside_popup:
                 self.hide()
         elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
             self.hide()
@@ -285,7 +293,6 @@ class SystemProxyModeComboBox(QComboBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._popup_open = False
-        self._auto_click_armed = False
         self._indicator = SystemProxyDropdownIndicator(self)
         self._sync_indicator_geometry()
         self._indicator.raise_()
@@ -324,31 +331,24 @@ class SystemProxyModeComboBox(QComboBox):
 
     def mousePressEvent(self, event) -> None:
         if bool(CONFIG.get("system_proxy_auto", True)):
-            # In Auto mode the ComboBox is a toggle, not a native item list.
-            # Consume both halves of the click: letting QComboBox process the
-            # release can invoke showPopup() a second time and undo the toggle.
-            self._auto_click_armed = event.button() == Qt.MouseButton.LeftButton
-            if self._auto_click_armed:
+            # In Auto mode the control is a toggle, not a native item list.
+            # Open it on press. When already open, the popup's application
+            # event filter consumes this press and closes it before it reaches
+            # this handler, so the same gesture can never reopen the popup on
+            # release.
+            if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
                 self.setFocus(Qt.FocusReason.MouseFocusReason)
+                self.automatic_mode_requested.emit()
             event.accept()
             return
-        self._auto_click_armed = False
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        if bool(CONFIG.get("system_proxy_auto", True)) or getattr(
-            self, "_auto_click_armed", False
-        ):
-            should_toggle = (
-                getattr(self, "_auto_click_armed", False)
-                and event.button() == Qt.MouseButton.LeftButton
-                and self.rect().contains(event.position().toPoint())
-                and self.isEnabled()
-            )
-            self._auto_click_armed = False
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # Auto toggling is handled exactly once on MouseButtonPress.
+            # Accept the matching release without invoking QComboBox's native
+            # popup logic, regardless of where the pointer was released.
             event.accept()
-            if should_toggle:
-                self.automatic_mode_requested.emit()
             return
         super().mouseReleaseEvent(event)
 
