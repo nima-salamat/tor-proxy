@@ -628,6 +628,10 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
 
     assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in shell
     assert "color: {text};" in shell
@@ -636,19 +640,13 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in shell
     assert "_LABEL_LEFT_INSET = 16" in updates
     assert "_LABEL_RIGHT_INSET = 30" in updates
-    assert "group_rect" not in updates
     assert "def _label_geometry(self):" in updates
     assert "def _menu_indicator_path(self):" in updates
     assert "painter.drawText(" in updates
+    assert "painter.drawPath(self._menu_indicator_path())" in updates
     assert "style_painter.drawControl(" not in updates
     assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
     assert "image: none;" in shell
-    updates = source[
-        source.index("class UpdatesMenuButton"):
-        source.index("class HoverIconButton")
-    ]
-    assert "option.features = type(option.features)(0)" in updates
-    assert "SC_ToolButtonMenu" in updates
     assert "setMenuIndicatorColor" in updates
     assert "center_x = self.rect().right() - 13" in updates
     assert "center_y = self.rect().bottom() - 8" in updates
@@ -789,6 +787,10 @@ def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_stat
         source.index("def _createMenuBar"):
         source.index("def _show_notifications")
     ]
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
 
     assert "self._sync_updates_nav_icon()" in menu_builder
     assert "self._sync_updates_nav_icon(mode)" not in menu_builder
@@ -804,11 +806,15 @@ def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_stat
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "subcontrol-position: bottom right;" in source
     assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in source
-    assert "center_y = self.rect().bottom() - 8" in source
+    assert "_LABEL_LEFT_INSET = 16" in updates
+    assert "_LABEL_RIGHT_INSET = 30" in updates
+    assert "def _label_geometry(self):" in updates
+    assert "def _menu_indicator_path(self):" in updates
+    assert "center_y = self.rect().bottom() - 8" in updates
     assert "_updates_menu_open" not in source
     assert "image: none;" in source
-    assert "option.features = type(option.features)(0)" in source
-    assert "SC_ToolButtonMenu" in source
+    assert "painter.drawText(" in updates
+    assert "painter.drawPath(self._menu_indicator_path())" in updates
 
 def test_manage_proxy_disable_dispatches_explicit_clear_to_the_current_platform(monkeypatch):
     import set_proxy
