@@ -6067,10 +6067,8 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
             popup_stylesheet = _system_proxy_auto_hint_stylesheet(palette)
             link_stylesheet = _system_proxy_settings_link_stylesheet(palette)
 
-            assert (
-                f"background: {palette.surface}; color: {palette.text}; "
-                f"border: 1px solid {palette.border};"
-            ) in popup_stylesheet
+            assert f"color: {palette.text}; background: transparent; border: none;" in popup_stylesheet
+            assert f"color: {palette.accent};" in link_stylesheet
             assert f"color: {palette.accent};" in link_stylesheet
             assert f"color: {palette.text};" in link_stylesheet
             assert "background: transparent; background-color: transparent;" in link_stylesheet
@@ -6087,9 +6085,33 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
     assert "popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))" in popup
     assert "_system_proxy_settings_link_stylesheet(palette)" in popup
     assert "settings_link.setAutoFillBackground(False)" in popup
-    assert "popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in popup
-    assert "popup.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)" in popup
-    assert "popup.setAutoFillBackground(False)" in popup
-    assert "popup.setFrameShape(QFrame.Shape.NoFrame)" in popup
-    assert "popup.setLineWidth(0)" in popup
-    assert "popup.setMidLineWidth(0)" in popup
+    assert "popup = SystemProxyAutoHintPopup(self)" in popup
+    assert "popup.set_palette(palette)" in popup
+
+
+def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import SystemProxyAutoHintPopup
+
+    palette = desktop_palette("light", "lagoon")
+    popup = SystemProxyAutoHintPopup()
+    try:
+        popup.set_palette(palette)
+        popup.resize(260, 86)
+        image = QImage(
+            popup.size(), QImage.Format.Format_ARGB32_Premultiplied
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        popup.render(image)
+
+        # The center must be painted with the active surface, while a corner
+        # remains transparent so there is no rectangular backing surface.
+        assert image.pixelColor(130, 43) == QColor(palette.surface)
+        assert image.pixelColor(0, 0).alpha() == 0
+        assert image.pixelColor(130, 0).alpha() == 0
+    finally:
+        popup.close()
+        popup.deleteLater()
+        qt_app.processEvents()
