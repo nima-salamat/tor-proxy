@@ -142,30 +142,21 @@ def desktop_stylesheet(mode: str, visual_theme: str | None = None) -> str:
     return _cached_stylesheet(mode, visual_theme or visual_theme_key())
 
 
+def desktop_theme_overrides(mode: str, visual_theme: str | None = None) -> str:
+    """Return only the dynamic color rules, safe to apply to the main window.
+
+    The large QDarkStyle base is installed once on QApplication at startup.
+    Replacing that application-wide stylesheet for each theme change forces Qt
+    to repolish every widget in every window. These compact overrides inherit
+    the existing native QDarkStyle artwork and update only this window subtree.
+    """
+    return _cached_theme_overrides(mode, visual_theme or visual_theme_key())
+
+
 @lru_cache(maxsize=2 * len(VISUAL_THEMES))
-def _cached_stylesheet(mode: str, visual_theme: str) -> str:
-    # Keep QDarkStyle's resources and native control artwork (checks, arrows,
-    # progress widgets). Page-specific styles still take precedence as before.
-    import qdarkstyle
-    from qdarkstyle.dark.palette import DarkPalette
-    from qdarkstyle.light.palette import LightPalette
-
+def _cached_theme_overrides(mode: str, visual_theme: str) -> str:
     p = desktop_palette(mode, visual_theme)
-    base = qdarkstyle.load_stylesheet(palette=DarkPalette() if mode == "dark" else LightPalette())
-    # Strip only button focus selectors, preserving hover/press and editor focus.
-    # In particular, QDarkStyle otherwise swaps the glyph even on mouse focus.
-    base = re.sub(r"/\*.*?\*/", "", base, flags=re.S)
-
-    def button_focus_rule(match):
-        selectors = [selector.strip() for selector in match[1].split(",")]
-        selectors = [s for s in selectors if not (
-            re.search(r"\bQ(?:PushButton|ToolButton|AbstractButton|CheckBox|RadioButton)\b", s)
-            and re.search(r":focus\b", s)
-        )]
-        return ", ".join(selectors) + " {" + match[2] + "}\n" if selectors else ""
-
-    base = re.sub(r"([^{}]+)\{([^{}]*)\}", button_focus_rule, base)
-    return base + f"""
+    return f"""
         QWidget {{ background-color: {p.canvas}; color: {p.text}; }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
         QToolTip {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; padding: 5px 8px; }}
@@ -218,3 +209,28 @@ def _cached_stylesheet(mode: str, visual_theme: str) -> str:
         QLabel[desktopRole="title"] {{ color: {p.text}; font-size: 14pt; font-weight: 700; }}
         QLabel[desktopRole="subtitle"] {{ color: {p.muted}; font-size: 9pt; }}
     """
+
+
+@lru_cache(maxsize=2 * len(VISUAL_THEMES))
+def _cached_stylesheet(mode: str, visual_theme: str) -> str:
+    # Keep QDarkStyle's resources and native control artwork (checks, arrows,
+    # progress widgets). Page-specific styles still take precedence as before.
+    import qdarkstyle
+    from qdarkstyle.dark.palette import DarkPalette
+    from qdarkstyle.light.palette import LightPalette
+
+    base = qdarkstyle.load_stylesheet(palette=DarkPalette() if mode == "dark" else LightPalette())
+    # Strip only button focus selectors, preserving hover/press and editor focus.
+    # In particular, QDarkStyle otherwise swaps the glyph even on mouse focus.
+    base = re.sub(r"/\*.*?\*/", "", base, flags=re.S)
+
+    def button_focus_rule(match):
+        selectors = [selector.strip() for selector in match[1].split(",")]
+        selectors = [s for s in selectors if not (
+            re.search(r"\bQ(?:PushButton|ToolButton|AbstractButton|CheckBox|RadioButton)\b", s)
+            and re.search(r":focus\b", s)
+        )]
+        return ", ".join(selectors) + " {" + match[2] + "}\n" if selectors else ""
+
+    base = re.sub(r"([^{}]+)\{([^{}]*)\}", button_focus_rule, base)
+    return base + _cached_theme_overrides(mode, visual_theme)
