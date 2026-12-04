@@ -1065,6 +1065,23 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "_shutdown_in_progress" in close_event
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "onion_manager.shutdown_runtime()" in home_source
+    main_disconnect_worker = home_source[
+        home_source.index("    def _stop_services_worker("):
+        home_source.index("    def _start_application_exit_tor_cleanup(")
+    ]
+    exit_tor_worker = home_source[
+        home_source.index("    def _stop_independent_tor_runtimes_worker("):
+        home_source.index("    def _on_application_exit_tor_cleanup_finished(")
+    ]
+    stopped_callback = home_source[
+        home_source.index("    def _on_services_stopped("):
+        home_source.index("    def _on_services_stop_cancelled(")
+    ]
+    assert "onion_manager.shutdown_runtime()" not in main_disconnect_worker
+    assert "self.tor_service_pool.stop_all()" not in main_disconnect_worker
+    assert "onion_manager.shutdown_runtime()" in exit_tor_worker
+    assert "pool.stop_all()" in exit_tor_worker
+    assert "self._start_application_exit_tor_cleanup()" in stopped_callback
     assert '"resume_after_cancelled_shutdown"' in source
     page_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     rebuild = page_source[page_source.index("    def _rebuild_service_cards("):page_source.index("    def _service_card(")]
@@ -1072,6 +1089,42 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "self.empty_label.deleteLater()" not in rebuild
     assert "worker.signals.finished.connect(relay.on_finished)" in page_source
     assert "worker.signals.error.connect(relay.on_error)" in page_source
+
+
+def test_application_exit_final_worker_attempts_developer_and_custom_tor_cleanup():
+    from types import SimpleNamespace
+
+    import pytest
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+
+    class DeveloperTor:
+        def shutdown_runtime(self):
+            events.append("developer")
+            raise RuntimeError("Developer Tor process identity could not be verified.")
+
+    class CustomTorPool:
+        service_ids = ("custom-a", "custom-b")
+
+        def stop_all(self):
+            events.append("custom-stop")
+            return {"custom-a": None, "custom-b": None}
+
+        def close(self):
+            events.append("custom-close")
+
+    host = SimpleNamespace(
+        onion_hosting_manager=DeveloperTor(),
+        tor_service_pool=CustomTorPool(),
+    )
+
+    # A Developer Tor cleanup error must not skip stopping independent Custom
+    # Tor profiles; the combined error is returned so Exit remains blocked.
+    with pytest.raises(RuntimeError, match="Developer Tor shutdown failed"):
+        ProxyWindow._stop_independent_tor_runtimes_worker(host)
+
+    assert events == ["developer", "custom-stop", "custom-close"]
 
 
 def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
@@ -1082,7 +1135,11 @@ def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
     cancellation = threading.Event()
 
     class FakeOnionManager:
-        def request_runtime_stop(self):
+        def __init__(self):
+            self.cancel_start = None
+
+        def request_runtime_stop(self, *, cancel_start=False):
+            self.cancel_start = cancel_start
             cancellation.set()
 
         def stop_runtime(self):
@@ -1111,6 +1168,7 @@ def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
     page.stop_runtime()
 
     assert cancellation.is_set()
+    assert manager.cancel_start is True
     assert len(scheduled) == 1
     assert scheduled[0][0] == "runtime_stop"
     assert scheduled[0][1] == manager.stop_runtime
