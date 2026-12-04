@@ -191,8 +191,9 @@ class ShortcutsWindow(QWidget):
         """Mirror Help page layouts while keeping keyboard shortcuts LTR."""
         horizontal = self._horizontal_layout_direction()
         if isinstance(layout, QHBoxLayout):
-            # Shortcut rows use a stable physical LTR layout. Persian reverses
-            # the two row groups, while the text/icon group itself becomes RTL.
+            # Keep keyboard shortcut/keycap groups LTR; the content group
+            # follows the page reading direction. Physical row columns are set
+            # explicitly by the parent QGridLayout.
             keep_left_to_right = layout.objectName() in {
                 "shortcutsRowActionsLayout",
                 "shortcutsKeycapsLayout",
