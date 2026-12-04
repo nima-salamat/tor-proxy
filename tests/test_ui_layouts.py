@@ -1369,6 +1369,11 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     assert "self._progress = 0.0" in transition_source
     assert "painter.setOpacity(1.0 - self._progress)" in transition_source
     assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
+    assert "self._new_snapshot" in transition_source
+    assert "def set_new_snapshot(self, snapshot: QPixmap)" in transition_source
+    assert "if self._new_snapshot is None:" in transition_source
+    assert "overlay.set_new_snapshot(new_snapshot)" in ui_source
+    assert ui_source.index("new_snapshot = self.grab()") < ui_source.index("overlay.start()", ui_source.index("new_snapshot = self.grab()"))
     assert "QPainterPath" not in transition_source
     assert "widget.render(" not in transition_source
     assert "paint_theme_transition" in transition_source
@@ -1824,9 +1829,12 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
 
     old_snapshot = QPixmap(parent.size())
     old_snapshot.fill(QColor("red"))
+    new_snapshot = QPixmap(parent.size())
+    new_snapshot.fill(QColor("blue"))
     transition = ThemeCrossfade(
         parent, old_snapshot, duration_ms=400, live_widgets=(live_widget,)
     )
+    assert transition.set_new_snapshot(new_snapshot)
     transition.show()
     transition._set_progress(0.0)
     qt_app.processEvents()
@@ -4799,6 +4807,13 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "def apply_next(index: int)" in staged
     assert "QTimer.singleShot(0," in staged
     assert "_ensure_page_theme(page, mode)" in staged
+
+    settings_source = (
+        repository / "ui_/window/setting_window.py"
+    ).read_text(encoding="utf-8")
+    assert "widget.setAutoFillBackground(False)" in settings_source
+    assert "widget.setAutoFillBackground(True)" not in settings_source
+    assert "popup.setAutoFillBackground(True)" in settings_source
 
 
 
