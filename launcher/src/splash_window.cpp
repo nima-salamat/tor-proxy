@@ -14,6 +14,7 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QTimer>
+#include <QStringList>
 #include <QToolButton>
 
 namespace {
