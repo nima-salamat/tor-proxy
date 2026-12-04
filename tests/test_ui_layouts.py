@@ -6204,11 +6204,10 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
     assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
-    assert "if inside_popup:" in popup
-    assert "toggle_target = self._toggle_target" in popup
-    assert "if on_toggle_target:" in popup
-    assert popup.index("if inside_popup:") < popup.index("if on_toggle_target:")
-    assert "self.dismiss_requested.emit()\n                return True" in popup
+    assert "event.globalPosition()" in popup
+    assert "popup_rect.contains(global_pos)" in popup
+    assert "toggle_rect.contains(global_pos)" in popup
+    assert "self.dismiss_requested.emit()\n                    return True" in popup
     assert "combo_rect.contains(cursor_pos)" in dismiss
     assert "popup_rect.contains(cursor_pos)" in dismiss
     assert "self.visibility_changed.emit(True)" in popup
@@ -6337,11 +6336,21 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         assert not popup.isVisible()
         assert combo.popup_open is False
 
-        # Controls inside the Tool popup are not owner clicks: the Settings
-        # link must receive its click and close the popup through its handler.
-        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        # Clicking the popup surface or its informational label must not
+        # dismiss it; the pointer is inside the popup's visible global rect.
+        QTest.mouseClick(
+            popup,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(popup.width() - 6, popup.height() - 6),
+        )
         qt_app.processEvents()
         assert popup.isVisible()
+        message = host._system_proxy_auto_hint_message
+        QTest.mouseClick(message, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+
+        # The Settings link has its own action and closes the popup normally.
         link = host._system_proxy_auto_hint_link
         QTest.mouseClick(link, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
