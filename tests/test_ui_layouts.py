@@ -1794,16 +1794,27 @@ def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
 def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QWidget
 
     from ui_.window.theme_transition import ThemeCrossfade
 
+    class _LivePaintWidget(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.paint_color = QColor(0, 255, 0)
+
+        def paint_theme_transition(self, painter, offset):
+            painter.save()
+            painter.translate(offset)
+            painter.fillRect(QRect(0, 0, self.width(), self.height()), self.paint_color)
+            painter.restore()
+
     parent = QWidget()
     parent.resize(120, 80)
     parent.setStyleSheet("background-color: rgb(0, 0, 255);")
-    live_widget = QWidget(parent)
+    live_widget = _LivePaintWidget(parent)
     live_widget.setGeometry(70, 30, 30, 24)
-    live_widget.setStyleSheet("background-color: rgb(0, 255, 0);")
     live_widget.show()
     parent.show()
     qt_app.processEvents()
@@ -1837,7 +1848,8 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     assert mixed_live_pixel.green() > 240
     assert mixed_live_pixel.red() < 20
 
-    live_widget.setStyleSheet("background-color: rgb(255, 255, 0);")
+    live_widget.paint_color = QColor(255, 255, 0)
+    live_widget.update()
     qt_app.processEvents()
     changing_live_frame = parent.grab().toImage()
     changing_live_pixel = changing_live_frame.pixelColor(80, 40)
@@ -1879,8 +1891,9 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
     assert "WA_TransparentForMouseEvents" in transition_source
     assert "WA_TranslucentBackground" in transition_source
     assert "live_widgets=live_widgets" in ui_source
-    assert "visible_region.subtracted(widget_region)" in transition_source
+    assert "paint_theme_transition" in transition_source
     assert "widget.render(" not in transition_source
+    assert "QWidget.RenderFlag.DrawWindowBackground" not in transition_source
     assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
