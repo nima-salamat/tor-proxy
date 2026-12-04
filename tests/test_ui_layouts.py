@@ -1894,6 +1894,11 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
     assert "paint_theme_transition" in transition_source
     assert "widget.render(" not in transition_source
     assert "QWidget.RenderFlag.DrawWindowBackground" not in transition_source
+    assert "paint_theme_transition" in transition_source
+    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    assert "def paint_theme_transition(self, painter, offset):" in pulse_source
+    assert "def _paint_button_contents(self, painter):" in pulse_source
+    assert "WA_StyledBackground, False" in pulse_source
     assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
