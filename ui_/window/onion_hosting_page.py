@@ -60,7 +60,7 @@ class OnionServiceActivityDialog(_FramelessDialog):
             parent,
             f"Request logs · {service.get('display_name', 'Onion Service')}",
             "fa6s.list-ul",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=940,
         )
         self._manager = manager
@@ -208,7 +208,7 @@ class OnionServiceDialog(_FramelessDialog):
             parent,
             "Edit Onion Service" if editing else "Create Onion Service",
             "fa6s.network-wired",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=540,
         )
         self.service = dict(service or {})
@@ -421,7 +421,7 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
     """Network and transport settings for the independent Developer Tor runtime."""
 
     def __init__(self, parent, settings: dict):
-        super().__init__(parent, "Developer Tor Settings", "fa6s.sliders", "#287db5", width=640)
+        super().__init__(parent, "Developer Tor Settings", "fa6s.sliders", desktop_palette(CONFIG.get("mode", "dark")).accent, width=640)
         values = dict(settings or {})
         scroll = QScrollArea(self.body_host)
         scroll.setObjectName("dialogScroll")
@@ -762,7 +762,7 @@ class OnionHostingPage(QWidget):
 
         self.settings_button = QPushButton("Settings", hero)
         self.settings_button.setObjectName("onionActionButton")
-        self.settings_button.setIcon(qta.icon("fa6s.sliders"))
+        self._set_theme_icon(self.settings_button, "fa6s.sliders")
         self.settings_button.setMinimumHeight(32)
         self.settings_button.clicked.connect(self.open_settings)
         hero_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -805,22 +805,22 @@ class OnionHostingPage(QWidget):
         actions.setSpacing(6)
         self.start_runtime_button = QPushButton("Start runtime", runtime)
         self.start_runtime_button.setObjectName("onionActionPrimary")
-        self.start_runtime_button.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(self.start_runtime_button, "fa6s.play", "primary")
         self.start_runtime_button.clicked.connect(self.start_runtime)
         actions.addWidget(self.start_runtime_button)
         self.stop_runtime_button = QPushButton("Stop runtime", runtime)
         self.stop_runtime_button.setObjectName("onionActionButton")
-        self.stop_runtime_button.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(self.stop_runtime_button, "fa6s.stop")
         self.stop_runtime_button.clicked.connect(self.stop_runtime)
         actions.addWidget(self.stop_runtime_button)
         self.restart_runtime_button = QPushButton("Restart", runtime)
         self.restart_runtime_button.setObjectName("onionActionButton")
-        self.restart_runtime_button.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.restart_runtime_button, "fa6s.rotate")
         self.restart_runtime_button.clicked.connect(self.restart_runtime)
         actions.addWidget(self.restart_runtime_button)
         self.runtime_logs_button = QPushButton("Tor runtime logs", runtime)
         self.runtime_logs_button.setObjectName("onionActionButton")
-        self.runtime_logs_button.setIcon(qta.icon("fa6s.file-lines"))
+        self._set_theme_icon(self.runtime_logs_button, "fa6s.file-lines", "accent")
         self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
         actions.addWidget(self.runtime_logs_button)
         actions.addStretch(1)
@@ -891,12 +891,12 @@ class OnionHostingPage(QWidget):
 
         self.add_service_button = QPushButton("Create Onion Service", self)
         self.add_service_button.setObjectName("onionActionPrimary")
-        self.add_service_button.setIcon(qta.icon("fa6s.plus"))
+        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
         self.add_service_button.clicked.connect(self.create_service)
         service_header.addWidget(self.add_service_button)
         self.refresh_button = QPushButton("Refresh", self)
         self.refresh_button.setObjectName("onionActionButton")
-        self.refresh_button.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.refresh_button, "fa6s.rotate")
         self.refresh_button.clicked.connect(self.refresh_dashboard)
         service_header.addWidget(self.refresh_button)
         root.addLayout(service_header)
@@ -964,14 +964,36 @@ class OnionHostingPage(QWidget):
     def _manager(self):
         return self._proxy._ensure_onion_hosting_manager()
 
+    def _set_theme_icon(self, button: QPushButton, icon_name: str, role: str = "text") -> None:
+        """Register a button icon so it follows Developer Tor's active palette."""
+        button.setProperty("onionThemeIconName", icon_name)
+        button.setProperty("onionThemeIconRole", role)
+        self._refresh_theme_icon(button)
+
+    def _refresh_theme_icon(self, button: QPushButton, palette=None) -> None:
+        """Tint one registered icon using the current Developer Tor palette."""
+        icon_name = button.property("onionThemeIconName")
+        if not icon_name:
+            return
+        palette = palette or getattr(self, "_theme_palette", None)
+        if palette is None:
+            palette = desktop_palette(CONFIG.get("mode", "dark"))
+        role = str(button.property("onionThemeIconRole") or "text")
+        if role == "primary":
+            color = "#ffffff"
+        elif role == "accent":
+            color = palette.accent
+        else:
+            color = palette.text
+        button.setIcon(qta.icon(str(icon_name), color=color))
+
     def _apply_theme(self, mode):
         p = desktop_palette(mode)
+        self._theme_palette = p
         dark = mode == "dark"
         border, panel, text, muted = p.border, p.surface, p.text, p.muted
         field, accent, hover = p.field, p.accent, p.hover
         self._theme_accent = accent
-        self.settings_button.setIcon(qta.icon("fa6s.sliders", color=text))
-        self.runtime_logs_button.setIcon(qta.icon("fa6s.file-lines", color=accent))
         self.setStyleSheet(f"""
             QWidget {{ color: {text}; background: transparent; }}
             QFrame#onionPageHero {{ background: transparent; border: none; }}
@@ -1113,6 +1135,8 @@ class OnionHostingPage(QWidget):
                 background: {accent}; color: #ffffff;
             }}
         """)
+        for button in self.findChildren(QPushButton):
+            self._refresh_theme_icon(button, p)
         self._update_page_title_minimum_width()
 
     def eventFilter(self, watched, event):
@@ -1644,7 +1668,7 @@ class OnionHostingPage(QWidget):
 
         copy_url = QPushButton(card)
         copy_url.setObjectName("onionCopyUrlButton")
-        copy_url.setIcon(qta.icon("fa6s.copy", color=getattr(self, "_theme_accent", "#2878c8")))
+        self._set_theme_icon(copy_url, "fa6s.copy", "accent")
         copy_url.setFixedSize(36, 36)
         copy_url.setToolTip("Copy Onion address")
         copy_url.setAccessibleName("Copy Onion address")
@@ -1670,6 +1694,7 @@ class OnionHostingPage(QWidget):
             display_value=address if service.get("address") else None,
         )
         qr_button.setObjectName("onionQrButton")
+        self._set_theme_icon(qr_button, "fa6s.qrcode", "accent")
         qr_button.setFixedSize(36, 36)
         qr_button.setToolTip("Show Onion address as a QR code")
         qr_button.setEnabled(bool(service.get("address")))
@@ -1734,11 +1759,11 @@ class OnionHostingPage(QWidget):
         actions = QHBoxLayout()
         if service.get("running"):
             start = QPushButton("Stop", card)
-            start.setIcon(qta.icon("fa6s.stop"))
+            self._set_theme_icon(start, "fa6s.stop")
             start.clicked.connect(lambda _checked=False, key=service["id"]: self.stop_service(key))
         else:
             start = QPushButton("Start", card)
-            start.setIcon(qta.icon("fa6s.play"))
+            self._set_theme_icon(start, "fa6s.play")
             start.setEnabled(self._last_snapshot is not None and self._last_snapshot.get("state") == "ready")
             start.clicked.connect(lambda _checked=False, key=service["id"]: self.start_service(key))
         start.setObjectName("onionActionButton")
@@ -1747,14 +1772,14 @@ class OnionHostingPage(QWidget):
         if service.get("access_mode") == "private":
             auth = QPushButton("Copy client key", card)
             auth.setObjectName("onionActionButton")
-            auth.setIcon(qta.icon("fa6s.key"))
+            self._set_theme_icon(auth, "fa6s.key")
             auth.setEnabled(bool(service.get("address")))
             auth.clicked.connect(lambda _checked=False, key=service["id"]: self.copy_client_auth(key))
             actions.addWidget(auth)
 
         open_button = QPushButton("Open address", card)
         open_button.setObjectName("onionActionButton")
-        open_button.setIcon(qta.icon("fa6s.arrow-up-right-from-square"))
+        self._set_theme_icon(open_button, "fa6s.arrow-up-right-from-square")
         open_button.setEnabled(bool(service.get("address")))
         open_button.setToolTip("The default browser must be configured to route .onion addresses through Tor.")
         open_button.clicked.connect(lambda _checked=False, value=service.get("address", ""): self.open_address(value))
@@ -1762,7 +1787,7 @@ class OnionHostingPage(QWidget):
 
         activity = QPushButton("Request logs", card)
         activity.setObjectName("onionActionButton")
-        activity.setIcon(qta.icon("fa6s.chart-line"))
+        self._set_theme_icon(activity, "fa6s.chart-line")
         activity.setToolTip("Open request and traffic history for this Onion Service")
         activity.clicked.connect(
             lambda _checked=False, data=dict(service): self.open_service_activity(data)
@@ -1771,7 +1796,7 @@ class OnionHostingPage(QWidget):
 
         new_address = QPushButton("New address", card)
         new_address.setObjectName("onionActionButton")
-        new_address.setIcon(qta.icon("fa6s.arrows-rotate"))
+        self._set_theme_icon(new_address, "fa6s.arrows-rotate")
         new_address.setToolTip(
             "Rotate the identity. A running service is stopped and republished with a short interruption."
         )
@@ -1785,14 +1810,14 @@ class OnionHostingPage(QWidget):
 
         edit = QPushButton("Edit", card)
         edit.setObjectName("onionActionButton")
-        edit.setIcon(qta.icon("fa6s.pen"))
+        self._set_theme_icon(edit, "fa6s.pen")
         edit.setEnabled(not service.get("running"))
         edit.clicked.connect(lambda _checked=False, data=dict(service): self.edit_service(data))
         actions.addWidget(edit)
 
         delete = QPushButton("Delete", card)
         delete.setObjectName("onionActionButton")
-        delete.setIcon(qta.icon("fa6s.trash-can"))
+        self._set_theme_icon(delete, "fa6s.trash-can")
         delete.clicked.connect(lambda _checked=False, data=dict(service): self.delete_service(data))
         actions.addWidget(delete)
         actions.addStretch(1)
