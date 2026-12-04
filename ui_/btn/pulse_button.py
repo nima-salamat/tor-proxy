@@ -443,6 +443,7 @@ class PulseButton(QPushButton):
         painter.restore()
 
     def _paint_button_contents(self, painter):
+        painter.setFont(self.font())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         center = QRectF(self.rect()).center()
         p = self._palette
