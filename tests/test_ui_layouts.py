@@ -6121,3 +6121,61 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
         popup.close()
         popup.deleteLater()
         qt_app.processEvents()
+
+
+def test_system_proxy_dropdown_chevron_animates_open_and_closed(qt_app):
+    from PySide6.QtCore import Qt
+    from ui_.window.proxy_window import SystemProxyModeComboBox
+
+    combo = SystemProxyModeComboBox()
+    try:
+        combo.resize(180, 34)
+        combo.set_indicator_color("#64748b")
+        indicator = combo._indicator
+
+        combo.set_popup_open(True)
+        assert combo.popup_open is True
+        assert indicator.target_angle == 180.0
+        assert indicator._animation.duration() == 180
+
+        combo.set_popup_open(False)
+        assert combo.popup_open is False
+        assert indicator.target_angle == 0.0
+
+        combo.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        assert indicator.x() == 7
+        assert indicator.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    finally:
+        combo.hidePopup()
+        combo.deleteLater()
+        qt_app.processEvents()
+
+
+def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visibility():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    combo = source[
+        source.index("class SystemProxyModeComboBox"):
+        source.index("class ConnectionStatusPill")
+    ]
+    popup = source[
+        source.index("class SystemProxyAutoHintPopup"):
+        source.index("def _system_proxy_settings_link_stylesheet")
+    ]
+    home_theme = source[
+        source.index("def _apply_home_theme"):
+        source.index("def _sync_system_proxy_control_state")
+    ]
+    hint = source[
+        source.index("def _show_system_proxy_auto_hint"):
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
+    ]
+
+    assert "QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}" in home_theme
+    assert "self._indicator.set_expanded(opened)" in combo
+    assert "self.set_popup_open(True)" in combo
+    assert "self.set_popup_open(False)" in combo
+    assert "popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)" in hint
+    assert "self.visibility_changed.emit(True)" in popup
+    assert "self.visibility_changed.emit(False)" in popup
+    assert "popup.hide()" in hint
