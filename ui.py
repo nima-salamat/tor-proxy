@@ -982,8 +982,11 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         option.subControls &= ~QStyle.SubControl.SC_ToolButtonMenu
         style_painter = QStylePainter(self)
         try:
-            style_painter.drawComplexControl(
-                QStyle.ComplexControl.CC_ToolButton, option
+            # GlassButtonSurface already paints the capsule/background.
+            # Draw only the icon/text label here; the menu arrow is hand-painted
+            # below, so the platform complex-control renderer must not run.
+            style_painter.drawControl(
+                QStyle.ControlElement.CE_ToolButtonLabel, option
             )
         finally:
             style_painter.end()
