@@ -332,11 +332,16 @@ class _HomeIslandMouseReleaseGuard(QObject):
         QEvent.Type.ApplicationDeactivate,
         QEvent.Type.Hide,
         QEvent.Type.EnabledChange,
+        QEvent.Type.WindowStateChange,
+        QEvent.Type.Close,
     })
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._buttons = ()
+        self._release_timer = QTimer(self)
+        self._release_timer.setSingleShot(True)
+        self._release_timer.timeout.connect(self.release_pressed_buttons)
 
     def set_buttons(self, buttons):
         self._buttons = tuple(button for button in buttons if button is not None)
@@ -361,7 +366,8 @@ class _HomeIslandMouseReleaseGuard(QObject):
             # QApplication filters run before the receiving widget. Defer cleanup
             # one event-loop turn so an ordinary in-button release can still emit
             # clicked(); if the release went elsewhere, stale down states are reset.
-            QTimer.singleShot(0, self.release_pressed_buttons)
+            if not self._release_timer.isActive():
+                self._release_timer.start(0)
         elif kind in self._CAPTURE_LOSS_EVENTS:
             self.release_pressed_buttons()
         return super().eventFilter(watched, event)
