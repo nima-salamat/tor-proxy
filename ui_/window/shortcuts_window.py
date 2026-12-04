@@ -193,7 +193,6 @@ class ShortcutsWindow(QWidget):
             # Shortcut rows use a stable physical LTR layout. Persian reverses
             # the two row groups, while the text/icon group itself becomes RTL.
             keep_left_to_right = layout.objectName() in {
-                "shortcutsRowLayout",
                 "shortcutsRowActionsLayout",
                 "shortcutsKeycapsLayout",
             }
@@ -295,19 +294,6 @@ class ShortcutsWindow(QWidget):
                     # Reorder the two groups when language changes at runtime.
                     # The outer row remains LTR; only the physical group order
                     # changes, while the keycaps group itself stays LTR.
-                    # Rebuild the item order explicitly. takeAt() removes
-                    # the original layout items so switching languages at runtime
-                    # cannot leave the old left/right order behind.
-                    for child in (content_widget, actions_widget):
-                        item_index = row_layout.indexOf(child)
-                        if item_index >= 0:
-                            row_layout.takeAt(item_index)
-                    if is_rtl:
-                        row_layout.addWidget(actions_widget, 0)
-                        row_layout.addWidget(content_widget, 1)
-                    else:
-                        row_layout.addWidget(content_widget, 1)
-                        row_layout.addWidget(actions_widget, 0)
                 row_layout.invalidate()
                 row_layout.activate()
         self.updateGeometry()
@@ -319,12 +305,10 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
-            # The page refresh applies the active language direction after construction.
-            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            row.setLayoutDirection(self._page_layout_direction())
             layout = QHBoxLayout(row)
             layout.setObjectName("shortcutsRowLayout")
-            # refresh_localized_geometry() applies the active language direction.
-            layout.setDirection(QBoxLayout.Direction.LeftToRight)
+            layout.setDirection(self._horizontal_layout_direction())
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setSpacing(12)
 
@@ -332,8 +316,7 @@ class ShortcutsWindow(QWidget):
             # language so Persian puts the icon at the far right of the text.
             content_widget = QWidget(row)
             content_widget.setObjectName("shortcutsRowContent")
-            # The page refresh switches this group to the active reading direction.
-            content_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            content_widget.setLayoutDirection(self._page_layout_direction())
             content_layout = QHBoxLayout(content_widget)
             content_layout.setObjectName("shortcutsRowContentLayout")
             content_layout.setDirection(QBoxLayout.Direction.LeftToRight)
@@ -415,12 +398,11 @@ class ShortcutsWindow(QWidget):
                 actions_layout.addWidget(
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
-            if self._is_persian_language():
-                layout.addWidget(actions_widget, 0)
-                layout.addWidget(content_widget, 1)
-            else:
-                layout.addWidget(content_widget, 1)
-                layout.addWidget(actions_widget, 0)
+            # Preserve the same logical order in every language. The row's
+            # direction moves the content group to the right for Persian,
+            # while the actions widget and shortcut keycaps remain LTR.
+            layout.addWidget(content_widget, 1)
+            layout.addWidget(actions_widget, 0)
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
