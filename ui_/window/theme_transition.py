@@ -122,6 +122,13 @@ class ThemeCrossfade(QWidget):
         self.finished.emit()
         self.deleteLater()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # During style preparation the old snapshot stays opaque; repaint the
+        # live Connect artwork at its own 60 Hz cadence until the new frame lands.
+        if self._live_widgets and not self._live_refresh_timer.isActive():
+            self._live_refresh_timer.start()
+
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parent() and event.type() == QEvent.Type.Resize:
             self.setGeometry(self.parent().rect())
