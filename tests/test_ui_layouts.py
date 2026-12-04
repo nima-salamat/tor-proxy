@@ -5300,17 +5300,15 @@ def test_tor_instance_dashboards_show_persistent_process_identity():
 def test_shutdown_closes_empty_isolated_tor_pool_health_monitor():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    start = source.index(
-        'if getattr(self._parent, "_closing", False) and self.tor_service_pool is not None:'
-    )
-    end = source.index("if stop_errors:", start)
+    start = source.index("    def _stop_independent_tor_runtimes_worker(")
+    end = source.index("    def _on_application_exit_tor_cleanup_finished(", start)
     shutdown = source[start:end]
 
-    assert "service_ids = self.tor_service_pool.service_ids" in shutdown
+    assert "service_ids = tuple(pool.service_ids)" in shutdown
     assert "services_stopped = True" in shutdown
-    assert "if services_stopped:" in shutdown
-    assert "self.tor_service_pool.close()" in shutdown
-    assert shutdown.index("if services_stopped:") < shutdown.index("self.tor_service_pool.close()")
+    assert "if services_stopped and not errors:" in shutdown
+    assert "pool.close()" in shutdown
+    assert shutdown.index("if services_stopped and not errors:") < shutdown.index("pool.close()")
 
 
 
