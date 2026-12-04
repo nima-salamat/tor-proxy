@@ -3651,14 +3651,14 @@ class Window(QMainWindow):
             red, green, blue, _ = QColor(color).getRgb()
             return f"rgba({red}, {green}, {blue}, {max(0, min(255, int(alpha)))})"
 
+        # Use a true red for destructive and failed states in every theme;
+        # the violet palette's shared danger token leans pink in dark mode.
+        exit_red = "#D92D20" if not dark else "#F04438"
         ready_surface = qss_rgba(p.success, 28)
         starting_surface = qss_rgba(p.accent, 26)
         stopping_surface = qss_rgba(p.warning, 28)
-        failed_surface = qss_rgba(p.danger, 28)
+        failed_surface = qss_rgba(exit_red, 28)
         notification_surface = qss_rgba(p.accent, 22)
-        # Exit is a destructive action: keep its hue red in every visual theme
-        # rather than inheriting the violet theme's magenta-leaning danger token.
-        exit_red = "#D92D20" if not dark else "#F04438"
         exit_surface = qss_rgba(exit_red, 24)
 
         island = getattr(self, "menu_corner_widget", None)
@@ -3771,7 +3771,7 @@ class Window(QMainWindow):
                 border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
-                background: {failed_surface}; color: {p.danger};
+                background: {failed_surface}; color: {exit_red};
                 border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"]:hover {{
@@ -3785,7 +3785,7 @@ class Window(QMainWindow):
                 background: {qss_rgba(p.warning, 44)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"]:hover {{
-                background: {qss_rgba(p.danger, 44)}; border: none;
+                background: {qss_rgba(exit_red, 44)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState:focus {{
                 background: {p.selected};
