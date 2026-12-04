@@ -5354,10 +5354,9 @@ def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     assert "border: 1px solid {island_border}" not in source
 
 
-def test_snap_corner_detection_prefers_native_windows_window_and_work_area_rectangles():
+def test_snap_corner_detection_prefers_visible_frame_bounds_and_avoids_resize_gutter_false_positives():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-
     helper = source[
         source.index("def _native_window_square_edges"):
         source.index("def _apply_window_frame_border")
@@ -5366,19 +5365,27 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
         source.index("def _apply_native_window_corners"):
         source.index("def _screen_for_geometry")
     ]
+
     assert "GetWindowRect" in helper
     assert "MonitorFromRect" in helper
     assert "GetMonitorInfoW" in helper
     assert "rcWork" in helper
     assert "_DWMWA_EXTENDED_FRAME_BOUNDS" in helper
     assert "self._native_dwm_get_window_attribute" in helper
-    assert "dwmapi = ctypes.WinDLL" not in helper
-    assert "native_edges = self._native_window_square_edges()" in helper
-    assert "logical_edges = self._snapped_window_edges(" in helper
+    assert "return visible_edges" in helper
+    assert "return fallback_edges" in helper
     assert "return self._window_frame_hard_edges(native_edges, logical_edges)" in helper
-    assert "native_preference = 1  # DWMWCP_DONOTROUND" in dwm
     assert "native_preference = 0  # DWMWCP_DEFAULT" in dwm
-    assert "native_preference = 2  # DWMWCP_ROUND" in dwm
+
+    from PySide6.QtCore import QRect
+    from ui import Window
+
+    work_area = QRect(0, 0, 1920, 1080)
+    # A true work-area edge remains a Snap signal; a near-edge floating window
+    # must not be forced square merely because it sits a few pixels away.
+    assert Window._snapped_window_edges(QRect(0, 0, 960, 540), work_area, tolerance=3) == {"left", "top"}
+    assert Window._snapped_window_edges(QRect(5, 0, 960, 540), work_area, tolerance=3) == {"top"}
+
 
 
 

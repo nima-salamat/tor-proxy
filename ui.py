@@ -2526,7 +2526,7 @@ class Window(QMainWindow):
         return edges
 
     def _native_window_square_edges(self):
-        """Read Win32's live window/work-area rectangles during Snap and WM_SIZING."""
+        """Detect real Snap edges from the visible DWM frame, not the invisible resize gutter."""
         if not IS_WINDOWS:
             return None
         try:
@@ -2565,28 +2565,26 @@ class Window(QMainWindow):
             if not get_monitor_info(monitor, ctypes.byref(info)):
                 return None
 
-            # GetWindowRect includes the invisible resize frame. Scale its
-            # tolerance with monitor DPI or Snap edges stop matching above 125%.
-            tolerance = self._native_snap_edge_tolerance(
-                getattr(self, "_native_dpi_scale", 1.0)
-            )
             work = info.rcWork
-            edges = set()
-            if abs(native_rect.left - work.left) <= tolerance:
-                edges.add("left")
-            if abs(native_rect.right - work.right) <= tolerance:
-                edges.add("right")
-            if abs(native_rect.top - work.top) <= tolerance:
-                edges.add("top")
-            if abs(native_rect.bottom - work.bottom) <= tolerance:
-                edges.add("bottom")
+            scale = max(1.0, float(getattr(self, "_native_dpi_scale", 1.0)))
+            fallback_tolerance = self._native_snap_edge_tolerance(scale)
+            fallback_edges = set()
+            if abs(native_rect.left - work.left) <= fallback_tolerance:
+                fallback_edges.add("left")
+            if abs(native_rect.right - work.right) <= fallback_tolerance:
+                fallback_edges.add("right")
+            if abs(native_rect.top - work.top) <= fallback_tolerance:
+                fallback_edges.add("top")
+            if abs(native_rect.bottom - work.bottom) <= fallback_tolerance:
+                fallback_edges.add("bottom")
 
-            # GetWindowRect includes the invisible resize frame. Ask DWM for
-            # the visible frame too, then use its exact screen-space bounds as
-            # an independent Snap signal (with a smaller tolerance).
-            try:
-                get_window_attribute = self._native_dwm_get_window_attribute
-                if get_window_attribute is not None:
+            # GetWindowRect includes the invisible resize frame. When DWM can
+            # provide visible bounds, those are authoritative: do not union
+            # them with the resize-gutter rectangle or a floating window parked
+            # near a monitor edge can be mistaken for a snapped window.
+            get_window_attribute = self._native_dwm_get_window_attribute
+            if get_window_attribute is not None:
+                try:
                     visible_rect = wintypes.RECT()
                     result = get_window_attribute(
                         ctypes.c_void_p(hwnd),
@@ -2595,27 +2593,21 @@ class Window(QMainWindow):
                         ctypes.sizeof(visible_rect),
                     )
                     if result == 0:
-                        visible_tolerance = max(
-                            4,
-                            round(
-                                6 * max(
-                                    1.0,
-                                    float(getattr(self, "_native_dpi_scale", 1.0)),
-                                )
-                            ),
-                        )
+                        visible_tolerance = max(3, round(4 * scale))
+                        visible_edges = set()
                         if abs(visible_rect.left - work.left) <= visible_tolerance:
-                            edges.add("left")
+                            visible_edges.add("left")
                         if abs(visible_rect.right - work.right) <= visible_tolerance:
-                            edges.add("right")
+                            visible_edges.add("right")
                         if abs(visible_rect.top - work.top) <= visible_tolerance:
-                            edges.add("top")
+                            visible_edges.add("top")
                         if abs(visible_rect.bottom - work.bottom) <= visible_tolerance:
-                            edges.add("bottom")
-            except (AttributeError, OSError, TypeError, ValueError, OverflowError):
-                logger.debug("Could not read the DWM visible frame bounds.", exc_info=True)
+                            visible_edges.add("bottom")
+                        return visible_edges
+                except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+                    logger.debug("Could not read the DWM visible frame bounds.", exc_info=True)
 
-            return edges
+            return fallback_edges
         except (AttributeError, OSError, TypeError, ValueError):
             logger.debug("Could not read the native snapped window rectangle.", exc_info=True)
             return None
@@ -2662,7 +2654,7 @@ class Window(QMainWindow):
         logical_edges = set()
         if screen is not None:
             logical_edges = self._snapped_window_edges(
-                frame, screen.availableGeometry(), tolerance=10
+                frame, screen.availableGeometry(), tolerance=3
             )
         return self._window_frame_hard_edges(native_edges, logical_edges)
 
