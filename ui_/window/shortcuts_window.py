@@ -190,9 +190,16 @@ class ShortcutsWindow(QWidget):
         """Mirror Help page layouts while keeping keyboard shortcuts LTR."""
         horizontal = self._horizontal_layout_direction()
         if isinstance(layout, QHBoxLayout):
+            # Shortcut rows use a stable physical LTR layout. Persian reverses
+            # the two row groups, while the text/icon group itself becomes RTL.
+            keep_left_to_right = layout.objectName() in {
+                "shortcutsRowLayout",
+                "shortcutsRowActionsLayout",
+                "shortcutsKeycapsLayout",
+            }
             layout.setDirection(
                 QBoxLayout.Direction.LeftToRight
-                if layout.objectName() == "shortcutsKeycapsLayout"
+                if keep_left_to_right
                 else horizontal
             )
         elif isinstance(layout, QVBoxLayout):
@@ -210,7 +217,7 @@ class ShortcutsWindow(QWidget):
                 continue
             object_name = child_widget.objectName()
             keep_ltr = (
-                object_name in {"shortcutsKeycap", "shortcutsPlus"}
+                object_name in {"shortcutsRow", "shortcutsKeycap", "shortcutsPlus"}
                 or isinstance(child_widget, QPushButton)
             )
             child_widget.setLayoutDirection(
@@ -338,8 +345,6 @@ class ShortcutsWindow(QWidget):
             copy.addWidget(name_label)
             copy.addWidget(desc_label)
             content_layout.addLayout(copy, 1)
-            layout.addWidget(content_widget, 1)
-
             actions_widget = QWidget(row)
             actions_widget.setObjectName("shortcutsRowActions")
             actions_widget.setLayoutDirection(self._page_layout_direction())
@@ -384,7 +389,12 @@ class ShortcutsWindow(QWidget):
                 actions_layout.addWidget(
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
-            layout.addWidget(actions_widget, 0)
+            if self._is_persian_language():
+                layout.addWidget(actions_widget, 0)
+                layout.addWidget(content_widget, 1)
+            else:
+                layout.addWidget(content_widget, 1)
+                layout.addWidget(actions_widget, 0)
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
