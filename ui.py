@@ -1069,11 +1069,6 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setFont(self.font())
 
-        color_group = (
-            QPalette.ColorGroup.Disabled
-            if not self.isEnabled()
-            else QPalette.ColorGroup.Active
-        )
         text_color = (
             self.palette().color(
                 QPalette.ColorGroup.Disabled,
