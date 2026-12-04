@@ -22,6 +22,7 @@ from config import CONFIG
 from torproxy.tor_manager import TorManagerError
 from torproxy.log_reader import READ_CHUNK_SIZE, read_log_page_before, read_log_tail
 from ui_.window.design import desktop_palette
+from ui_.window.log_highlighting import apply_log_token_highlighting
 from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.i18n import set_localized_text
 
@@ -232,6 +233,18 @@ class TorLogDialog(_FramelessDialog):
             fmt.setFontWeight(700 if category != "warning" else 600)
         return fmt
 
+    def _token_palette(self) -> dict[str, str]:
+        return {
+            "debug": "#8793a3" if self._dark else "#778395",
+            "info": "#d6e1ed" if self._dark else "#344357",
+            "success": "#5bd49a" if self._dark else "#16824b",
+            "warning": "#ffc857" if self._dark else "#a56600",
+            "error": "#ff7b82" if self._dark else "#c62833",
+            "critical": "#ff4d5a" if self._dark else "#a50f1b",
+            "muted": self._colors["muted"],
+            "accent": self._accent,
+        }
+
     def _restore_scroll_position(
         self,
         vertical_value: int,
@@ -256,7 +269,11 @@ class TorLogDialog(_FramelessDialog):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not cursor.atStart():
             cursor.insertBlock()
+        line_start = cursor.position()
         cursor.insertText(text, self._format_for_line(text))
+        apply_log_token_highlighting(
+            self.log_view.document(), line_start, text, self._token_palette()
+        )
 
     def _render_all(
         self,
@@ -277,7 +294,11 @@ class TorLogDialog(_FramelessDialog):
         for index, (_offset, text) in enumerate(self._visible_lines):
             if index:
                 cursor.insertBlock()
+            line_start = cursor.position()
             cursor.insertText(text, self._format_for_line(text))
+            apply_log_token_highlighting(
+                self.log_view.document(), line_start, text, self._token_palette()
+            )
 
         if restore_scroll:
             self._restore_scroll_position(

@@ -14,6 +14,7 @@ import re
 import qtawesome as qta
 
 from ui_.window.design import desktop_palette
+from ui_.window.log_highlighting import apply_log_token_highlighting
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -247,14 +248,16 @@ class LogWindow(QWidget):
         """Append plain text with a severity color, without interpreting log text as HTML."""
         text = str(message)
         category = self._message_level(text, level)
-        color = self._log_palette().get(category, self._log_palette()["info"])
-
         fmt = self._format_for_category(category)
         cursor = self.text_edit.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not cursor.atStart():
             cursor.insertBlock()
+        line_start = cursor.position()
         cursor.insertText(text, fmt)
+        apply_log_token_highlighting(
+            self.text_edit.document(), line_start, text, self._token_palette()
+        )
         self.text_edit.setTextCursor(cursor)
         self.text_edit.ensureCursorVisible()
 
@@ -283,7 +286,19 @@ class LogWindow(QWidget):
                 cursor = QTextCursor(block)
                 cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
                 cursor.mergeCharFormat(self._format_for_category(stored_level))
+                apply_log_token_highlighting(
+                    self.text_edit.document(),
+                    block.position(),
+                    text,
+                    self._token_palette(),
+                )
             block = block.next()
+
+    def _token_palette(self):
+        palette = self._log_palette()
+        theme = desktop_palette("dark" if self._dark_mode else "light")
+        palette.update({"muted": theme.muted, "accent": theme.accent})
+        return palette
 
     def _log_palette(self):
         dark = getattr(self, "_dark_mode", True)
