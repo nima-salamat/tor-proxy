@@ -376,6 +376,11 @@ def test_stop_invalidates_a_queued_start_generation_and_allows_a_fresh_retry(tmp
     assert manager.start_calls == 0
     assert manager.state == "stopped"
 
+    # Start all must honor a token captured by the UI before its worker queues.
+    all_results = pool.start_all(expected_generations={"queued": queued_generation})
+    assert all_results["queued"].startswith("Cancelled:")
+    assert manager.start_calls == 0
+
     # A new user request gets the new generation and can start normally.
     fresh_generation = pool.start_request_generation("queued")
     pool.start_service("queued", expected_generation=fresh_generation)
