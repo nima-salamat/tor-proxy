@@ -124,7 +124,8 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     for theme in ("violet", "lagoon", "ember", "glacier"):
         assert f'L"{theme}"' in source
     assert source.count("themePalette(s.darkTheme, s.visualTheme)") == 3
-    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\\n#include <cerrno") ]
+    linux_boundary = source.rfind("\\n#else\\n#include <cerrno")
+    win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
     assert win_main.index("startApp(state)") < win_main.index("resolveConfiguredVisualTheme()")
     assert "--expect-visual-theme=" in win_main
 
