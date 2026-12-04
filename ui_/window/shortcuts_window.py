@@ -217,6 +217,7 @@ class ShortcutsWindow(QWidget):
             object_name = child_widget.objectName()
             keep_ltr = (
                 object_name in {
+                    "shortcutsRow",
                     "shortcutsRowActions",
                     "shortcutsKeycap",
                     "shortcutsPlus",
@@ -298,7 +299,8 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
-            row.setLayoutDirection(self._page_layout_direction())
+            # Keep the container LTR; the row layout itself is mirrored once for Persian.
+            row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             layout = QHBoxLayout(row)
             layout.setObjectName("shortcutsRowLayout")
             layout.setDirection(self._horizontal_layout_direction())
