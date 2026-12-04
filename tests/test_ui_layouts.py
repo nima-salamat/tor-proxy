@@ -6191,15 +6191,20 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "self._indicator.set_expanded(opened)" in combo
     assert "self.set_popup_open(True)" in combo
     assert "self.set_popup_open(False)" in combo
-    assert "popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)" in hint
-    assert "Qt.WindowType.Tool" in popup
-    assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" in popup
+    assert "SystemProxyAutoHintPopup(combo.window(), combo)" in hint
+    assert "popup.visibility_changed.connect(combo.set_popup_open)" in hint
+    assert "popup_parent.mapFromGlobal(QPoint(x, y))" in hint
+    assert "super().__init__(parent)" in popup
+    assert "self._toggle_target = toggle_target" in popup
+    assert "Qt.WindowType.Tool" not in popup
+    assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" not in popup
     assert "def mousePressEvent(self, event) -> None:" in combo
     assert "def mouseReleaseEvent(self, event) -> None:" in combo
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
     assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
     assert "if inside_popup:" in popup
+    assert "toggle_target = self._toggle_target" in popup
     assert "if on_toggle_target:" in popup
     assert popup.index("if inside_popup:") < popup.index("if on_toggle_target:")
     assert "self.hide()\n                return True" in popup
