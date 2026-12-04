@@ -346,6 +346,44 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
         qt_app.processEvents()
 
 
+def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app):
+    try:
+        from ui import DeferredPagePlaceholder
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"Desktop UI native dependencies are unavailable in this environment: {exc}")
+
+    placeholder = DeferredPagePlaceholder("Settings")
+    try:
+        placeholder.resize(640, 480)
+        placeholder.set_loading()
+        placeholder.show()
+        qt_app.processEvents()
+
+        assert placeholder.title_label.isHidden()
+        assert placeholder.detail_label.isHidden()
+        assert placeholder.retry_button.isHidden()
+        assert not placeholder.spinner.isHidden()
+        assert placeholder.spinner.size().width() == 38
+        assert placeholder.spinner.size().height() == 38
+
+        spinner_center = placeholder.spinner.geometry().center()
+        placeholder_center = placeholder.rect().center()
+        assert abs(spinner_center.x() - placeholder_center.x()) <= 1
+        assert abs(spinner_center.y() - placeholder_center.y()) <= 1
+
+        # Error handling remains informative and retryable; only the transient
+        # loading state is reduced to the spinner.
+        placeholder.set_error("temporary initialization failure")
+        qt_app.processEvents()
+        assert not placeholder.title_label.isHidden()
+        assert not placeholder.detail_label.isHidden()
+        assert placeholder.spinner.isHidden()
+        assert not placeholder.retry_button.isHidden()
+    finally:
+        placeholder.close()
+        placeholder.deleteLater()
+        qt_app.processEvents()
+
 def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets_in_workers():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
