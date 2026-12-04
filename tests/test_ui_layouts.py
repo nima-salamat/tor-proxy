@@ -406,10 +406,6 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
         top_menu.index("def resizeEvent"):
         top_menu.index("def changeEvent")
     ]
-    responsive = top_menu[
-        top_menu.index("def _apply_responsive_layout"):
-        top_menu.index("def refresh_responsive_layout")
-    ]
     native = source[
         source.index("if native_message.message == _WM_ENTERSIZEMOVE"):
         source.index("if native_message.message == _WM_MOVING")
