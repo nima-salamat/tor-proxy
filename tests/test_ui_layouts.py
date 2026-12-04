@@ -6081,7 +6081,8 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
         source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
     ]
     assert 'palette = desktop_palette(CONFIG.get("mode", "dark"))' in popup
-    assert "popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))" in popup
+    assert "self._system_proxy_auto_hint_message.setStyleSheet(" in popup
+    assert "popup.setStyleSheet(" not in popup
     assert "_system_proxy_settings_link_stylesheet(palette)" in popup
     assert "settings_link.setAutoFillBackground(False)" in popup
     assert "popup = SystemProxyAutoHintPopup(self)" in popup
