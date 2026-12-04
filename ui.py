@@ -39,6 +39,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QLinearGradient,
     QPen,
+    QPalette,
     QMouseEvent,
     QPixmap,
 )
@@ -1058,7 +1059,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     def paintEvent(self, event):
         del event
         self._paint_glass_surface()
-        label_area, icon_rect, text_rect, shown_text = self._label_geometry()
+        _label_area, icon_rect, text_rect, shown_text = self._label_geometry()
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
