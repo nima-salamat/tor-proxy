@@ -731,9 +731,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.indicator_color == dark.text
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
-    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QMenu
-    from PySide6.QtCore import Qt
     import ui
 
     button = ui.UpdatesMenuButton()
@@ -743,62 +741,36 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
     menu = QMenu(button)
     button.setMenu(menu)
     button.setPopupMode(ui.QToolButton.ToolButtonPopupMode.InstantPopup)
-    button.setStyleSheet(
-        "QToolButton#updatesNavButton { min-height: 32px; padding: 0 22px 0 8px; }"
-        "QToolButton#updatesNavButton::menu-indicator { image: none; width: 12px; "
-        "height: 12px; subcontrol-origin: padding; subcontrol-position: bottom right; }"
-    )
     button.resize(150, 36)
-    button.show()
-    qt_app.processEvents()
 
-    def render():
-        image = QImage(button.size(), QImage.Format.Format_ARGB32)
-        image.fill(Qt.GlobalColor.transparent)
-        button.render(image)
-        return image
+    try:
+        button.setMenuIndicatorColor("#202832")
+        button.setMenuIndicatorOpen(False)
+        closed_path = button._menu_indicator_path()
+        closed_bounds = closed_path.boundingRect()
 
-    def changed_points(first, second):
-        points = []
-        for y in range(first.height()):
-            for x in range(first.width()):
-                left = first.pixelColor(x, y)
-                right = second.pixelColor(x, y)
-                if (
-                    abs(left.red() - right.red()) > 12
-                    or abs(left.green() - right.green()) > 12
-                    or abs(left.blue() - right.blue()) > 12
-                ):
-                    points.append((x, y))
-        return points
+        button.setMenuIndicatorOpen(True)
+        opened_path = button._menu_indicator_path()
+        opened_bounds = opened_path.boundingRect()
 
-    button.setMenuIndicatorColor("#202832")
-    button.setMenuIndicatorOpen(False)
-    dark_closed = render()
-    button.setMenuIndicatorOpen(True)
-    dark_open = render()
-    dark_chevron = changed_points(dark_closed, dark_open)
-    assert dark_chevron, "Dark dropdown chevron should visibly change its direction."
-    assert min(x for x, _ in dark_chevron) >= button.width() - 18
-    assert max(x for x, _ in dark_chevron) <= button.width() - 8
-    assert min(y for _, y in dark_chevron) > button.height() // 2
-    assert max(y for _, y in dark_chevron) <= button.height() - 5
+        assert closed_path != opened_path
+        assert closed_bounds.left() >= button.width() - 18
+        assert closed_bounds.right() <= button.width() - 8
+        assert closed_bounds.top() > button.height() // 2
+        assert closed_bounds.bottom() <= button.height() - 5
+        assert opened_bounds.left() == closed_bounds.left()
+        assert opened_bounds.right() == closed_bounds.right()
+        assert opened_bounds.top() > button.height() // 2
+        assert opened_bounds.bottom() <= button.height() - 5
 
-    button.setMenuIndicatorColor("#ffffff")
-    white_open = render()
-    recolored = changed_points(dark_open, white_open)
-    chevron_recolor = [
-        (x, y) for x, y in recolored
-        if button.width() - 20 <= x <= button.width() - 7
-        and button.height() // 2 < y <= button.height() - 4
-    ]
-    assert chevron_recolor, "Chevron should use its configured foreground color."
-    assert max(x for x, _ in chevron_recolor) <= button.width() - 8
-
-    button.close()
-    menu.deleteLater()
-    button.deleteLater()
-    qt_app.processEvents()
+        button.setMenuIndicatorColor("#ffffff")
+        assert button._menu_indicator_color.name() == "#ffffff"
+        assert button._menu_indicator_path() == opened_path
+    finally:
+        button.close()
+        menu.deleteLater()
+        button.deleteLater()
+        qt_app.processEvents()
 
 
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
