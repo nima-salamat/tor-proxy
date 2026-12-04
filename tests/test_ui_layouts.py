@@ -1371,6 +1371,8 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
     assert "QPainterPath" not in transition_source
     assert "widget.render(" not in transition_source
+    assert "visible_region = QRegion(self.rect())" in transition_source
+    assert "visible_region.subtracted(widget_region)" in transition_source
     assert "WA_TranslucentBackground" in transition_source
     assert "WA_TransparentForMouseEvents" in transition_source
 
@@ -1877,7 +1879,8 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
     assert "WA_TransparentForMouseEvents" in transition_source
     assert "WA_TranslucentBackground" in transition_source
     assert "live_widgets=live_widgets" in ui_source
-    assert "widget.render(" in transition_source
+    assert "visible_region.subtracted(widget_region)" in transition_source
+    assert "widget.render(" not in transition_source
     assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
