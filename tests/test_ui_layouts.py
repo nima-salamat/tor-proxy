@@ -4226,7 +4226,8 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "target_width = (" in source
     assert "self._logs_overlay_width" in source
     assert "Re-docking must keep the exact width used by the floating" in source
-    assert "return min(360, proportional_width)" in source
+    assert "return 360" in source
+    assert "proportional_width" not in source
     assert "animation.valueChanged.connect(" not in source[
         source.index("def _start_logs_animation"):source.index("def _sync_logs_overlay_mode")
     ]
@@ -5856,4 +5857,15 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "background: #a62d49;" not in shell
     assert "self.exit_nav_button.setHoverIconColor(p.surface)" in shell
 
+
+def test_event_log_drawer_width_stays_fixed_when_home_resizes():
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    width = {"value": 1440}
+    window = SimpleNamespace(width=lambda: width["value"])
+
+    for resized_width in (1440, 1180, 900, 600):
+        width["value"] = resized_width
+        assert ProxyWindow._logs_drawer_width(window) == 360
 
