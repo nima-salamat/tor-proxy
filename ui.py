@@ -953,7 +953,11 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
 
 
 class UpdatesMenuButton(GlassButtonSurface, QToolButton):
-    """QToolButton with a theme-aware dropdown chevron."""
+    """QToolButton with centered icon/text and a reserved dropdown chevron lane."""
+
+    _LABEL_LEFT_INSET = 16
+    _LABEL_RIGHT_INSET = 30
+    _ICON_TEXT_SPACING = 7
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -977,56 +981,140 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             self._menu_indicator_color = resolved
             self.update()
 
+    def _label_geometry(self):
+        """Center the icon/text pair in the area left of the chevron lane."""
+        label_area = self.rect().adjusted(
+            self._LABEL_LEFT_INSET,
+            0,
+            -self._LABEL_RIGHT_INSET,
+            0,
+        )
+        icon = self.icon()
+        has_icon = not icon.isNull()
+        has_text = bool(self.text())
+        icon_size = self.iconSize() if has_icon else QSize(0, 0)
+        spacing = (
+            self._ICON_TEXT_SPACING
+            if has_icon and has_text
+            else 0
+        )
+        text_width = (
+            self.fontMetrics().horizontalAdvance(self.text())
+            if has_text
+            else 0
+        )
+        max_text_width = max(
+            0,
+            label_area.width() - icon_size.width() - spacing,
+        )
+        shown_text = (
+            self.fontMetrics().elidedText(
+                self.text(),
+                Qt.TextElideMode.ElideRight,
+                max_text_width,
+            )
+            if has_text
+            else ""
+        )
+        text_width = (
+            self.fontMetrics().horizontalAdvance(shown_text)
+            if shown_text
+            else 0
+        )
+        group_width = icon_size.width() + spacing + text_width
+        start_x = label_area.left() + max(
+            0,
+            (label_area.width() - group_width) // 2,
+        )
+        icon_rect = QRect(
+            start_x,
+            (self.height() - icon_size.height()) // 2,
+            icon_size.width(),
+            icon_size.height(),
+        )
+        text_rect = QRect(
+            start_x + icon_size.width() + spacing,
+            0,
+            text_width,
+            self.height(),
+        )
+        return label_area, icon_rect, text_rect, shown_text
+
+    def _menu_indicator_path(self):
+        """Return the custom chevron geometry in widget coordinates."""
+        center_x = self.rect().right() - 13
+        center_y = self.rect().bottom() - 8
+        path = QPainterPath()
+        if self._menu_indicator_open:
+            path.moveTo(center_x - 3, center_y + 1)
+            path.lineTo(center_x, center_y - 2)
+            path.lineTo(center_x + 3, center_y + 1)
+        else:
+            path.moveTo(center_x - 3, center_y - 1)
+            path.lineTo(center_x, center_y + 2)
+            path.lineTo(center_x + 3, center_y - 1)
+        return path
+
     def paintEvent(self, event):
         del event
         self._paint_glass_surface()
-
-        # Match GlassNavigationButton: keep the deliberately drawn keyboard
-        # focus ring, but suppress the platform focus frame. Otherwise the
-        # native QToolButton frame is painted on top of the rounded glass edge.
-        option = QStyleOptionToolButton()
-        self.initStyleOption(option)
-        option.state &= ~(
-            QStyle.StateFlag.State_HasFocus
-            | QStyle.StateFlag.State_KeyboardFocusChange
-        )
-        # The QSS indicator is image:none and the accent-colored chevron is
-        # painted below. Draw the native button as a plain toolbutton to avoid
-        # a second platform arrow occupying the rounded lower-right corner.
-        option.features = type(option.features)(0)
-        option.subControls &= ~QStyle.SubControl.SC_ToolButtonMenu
-        style_painter = QStylePainter(self)
-        try:
-            # GlassButtonSurface already paints the capsule/background.
-            # Draw only the icon/text label here; the menu arrow is hand-painted
-            # below, so the platform complex-control renderer must not run.
-            style_painter.drawControl(
-                QStyle.ControlElement.CE_ToolButtonLabel, option
-            )
-        finally:
-            style_painter.end()
-
-        # QSS disables only Qt's platform-painted indicator. Draw the same
-        # compact chevron ourselves so it follows the Updates label color.
-        if self.menu() is None:
-            return
+        label_area, icon_rect, text_rect, shown_text = self._label_geometry()
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        pen = QPen(self._menu_indicator_color)
-        pen.setWidthF(1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setFont(self.font())
 
-        # Reserve a dedicated lower-right slot. Keep the glyph inset from the
-        # rounded border and away from the label/icon content area.
-        path = self._menu_indicator_path()
-        try:
-            painter.drawPath(path)
-        finally:
-            painter.end()
+        color_group = (
+            QPalette.ColorGroup.Disabled
+            if not self.isEnabled()
+            else QPalette.ColorGroup.Active
+        )
+        text_color = self.palette().color(
+            color_group,
+            QPalette.ColorRole.ButtonText,
+        )
+        painter.setPen(text_color)
+
+        icon = self.icon()
+        if not icon.isNull() and not icon_rect.isEmpty():
+            icon_mode = (
+                QIcon.Mode.Disabled
+                if not self.isEnabled()
+                else QIcon.Mode.Active
+                if self.underMouse()
+                else QIcon.Mode.Normal
+            )
+            icon_state = (
+                QIcon.State.On
+                if self.isChecked()
+                else QIcon.State.Off
+            )
+            icon.paint(
+                painter,
+                icon_rect,
+                Qt.AlignmentFlag.AlignCenter,
+                icon_mode,
+                icon_state,
+            )
+
+        if shown_text and not text_rect.isEmpty():
+            painter.drawText(
+                text_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                shown_text,
+            )
+
+        if self.menu() is not None:
+            pen = QPen(self._menu_indicator_color)
+            pen.setWidthF(1.8)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self._menu_indicator_path())
+
+        painter.end()
+
 
 class HoverIconButton(QPushButton):
     """Push button whose icon follows its normal and hover foreground colors."""
@@ -3753,7 +3841,7 @@ class Window(QMainWindow):
                 color: {p.disabled};
             }}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
-            QToolButton#updatesNavButton {{ padding-right: 22px; }}
+            QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}
             QToolButton#updatesNavButton::menu-indicator {{
                 image: none;
                 width: 12px;
