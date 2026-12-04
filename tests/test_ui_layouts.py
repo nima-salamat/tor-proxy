@@ -6193,6 +6193,7 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "self.set_popup_open(False)" in combo
     assert "SystemProxyAutoHintPopup(combo.window(), combo)" in hint
     assert "popup.visibility_changed.connect(combo.set_popup_open)" in hint
+    assert "popup.dismiss_requested.connect(self._hide_system_proxy_auto_hint)" in hint
     assert "popup_parent.mapFromGlobal(QPoint(x, y))" in hint
     assert "super().__init__(parent)" in popup
     assert "self._toggle_target = toggle_target" in popup
@@ -6291,6 +6292,7 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         qt_app.processEvents()
         assert not popup.isVisible()
         assert combo.popup_open is False
+        assert not host._system_proxy_auto_hint_timer.isActive()
         QTest.mouseRelease(
             combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
         )
