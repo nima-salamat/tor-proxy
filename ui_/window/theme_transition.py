@@ -21,14 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 class ThemeCrossfade(QWidget):
-    """Fade one cached old frame over the newly themed live widget tree.
+    """Blend complete old/new window frames after all visible controls are themed.
 
-    Telegram Android animates registered theme colors between their old and new
-    values on each frame. Qt stylesheets do not expose equivalent per-widget
-    color bindings, so TorProxy uses one alpha-composited old-frame snapshot:
-    the full new interface remains live underneath and is revealed uniformly.
-    This avoids the expensive antialiased path/clip work of the former circular
-    reveal and gives every part of the window the same smooth transition.
+    Qt stylesheets do not expose Telegram Android's per-widget color
+    interpolation. Capturing the fully themed target frame first lets TorProxy
+    blend every pixel on the same timeline, avoiding the visible ordering that
+    occurs when backgrounds and child controls are restyled in separate turns.
+    The live Connect artwork is drawn separately so its animation keeps running.
     """
 
     finished = Signal()
