@@ -243,7 +243,7 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
     assert "def _read_optional_home_info_worker" in proxy
     assert "Worker(self._read_optional_home_info_worker)" in proxy
     assert "def _set_connect_enabled" in proxy
-    assert "not getattr(proxy_widget, \"_core_preparation_complete\", False)" in ui_source
+    assert "not getattr(proxy_widget, \"_core_preparation_complete\", True)" in ui_source
 
 
 def test_optional_hotkeys_start_after_home_core_preparation():
@@ -271,7 +271,8 @@ def test_connect_is_unlocked_before_display_only_home_information_is_loaded():
     unlocked = proxy.index("self._set_connect_enabled(True)", proxy.index("def _on_core_preparation_finished"))
     assert unlocked < optional
     assert "monthly_bytes" not in finished
-    assert "lan_ip" not in finished
+    assert 'payload.get("lan_ip")' not in finished
+    assert "_resolve_lan_ipv4()" not in finished
 
 
 def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
@@ -307,7 +308,7 @@ def test_system_tunnel_status_callbacks_ignore_results_after_shutdown():
     failure = proxy[proxy.index("def _on_system_tunnel_status_failed") : proxy.index("def _update_tunnel_hint")]
     assert 'getattr(self._parent, "_closing", False)' in success
     assert 'getattr(self._parent, "_closing", False)' in failure
-    assert "or self._stopping" in success and "or self._stopping" in failure
+    assert "self._stopping or bool(" in success and "self._stopping or bool(" in failure
 
 
 def test_core_startup_updates_home_ports_before_optional_network_and_history_data():

@@ -2049,7 +2049,7 @@ class Window(QMainWindow):
         # host rules and tunnel manager. Keep them as placeholders until the
         # Home core-preparation worker has published its result.
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
             return
         if (
             getattr(self, "_closing", False)
@@ -2066,7 +2066,7 @@ class Window(QMainWindow):
         if getattr(self, "_closing", False):
             return
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
             return
         self._page_preload_started = True
         self._schedule_deferred_page_load(0)
@@ -2088,7 +2088,7 @@ class Window(QMainWindow):
 
     def _load_next_deferred_page(self):
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
             return
         if getattr(self, "_closing", False) or self._page_loading_index is not None:
             return
@@ -2111,7 +2111,7 @@ class Window(QMainWindow):
     def _construct_active_deferred_page(self):
         index = self._page_loading_index
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", False):
+        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
             if index is not None:
                 self._page_states[index] = "queued"
                 self._page_loading_index = None

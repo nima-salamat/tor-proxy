@@ -655,8 +655,10 @@ def test_home_open_browser_button_requires_verified_tor_and_persistent_listener_
     assert "self.btn_open_browser.clicked.connect(self.open_browser_dialog)" in home_source
     assert "self.running and self.connected" in home_source
     assert "resolve_listener_ports(" in home_source
-    assert "strict_manual=False" in home_source
-    assert "strict_manual=True" in home_source
+    # Startup now validates fixed ports strictly before unlocking Connect;
+    # a conflicting manually pinned port is shown as a recoverable blocker.
+    assert "strict_manual=False" not in home_source
+    assert home_source.count("resolve_listener_ports(CONFIG, strict_manual=True)") >= 2
     assert "reusing saved port" in ports_source
     assert "switched to and saved port" in ports_source
     settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
