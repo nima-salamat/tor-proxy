@@ -633,7 +633,7 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     assert "color: {text};" in shell
     assert "QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{" in shell
     assert "color: {accent};" in shell
-    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in shell
+    assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in shell
     assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
     assert "image: none;" in shell
     updates = source[
@@ -731,47 +731,48 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.indicator_color == dark.text
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
-    from PySide6.QtWidgets import QMenu
     import ui
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QMenu
 
     button = ui.UpdatesMenuButton()
-    button.setObjectName("updatesNavButton")
-    button.setText("Updates")
-    button.setToolButtonStyle(ui.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    menu = QMenu(button)
-    button.setMenu(menu)
-    button.setPopupMode(ui.QToolButton.ToolButtonPopupMode.InstantPopup)
-    button.resize(150, 36)
-
     try:
-        button.setMenuIndicatorColor("#202832")
+        button.setObjectName("updatesNavButton")
+        button.setIcon(ui.qta.icon("fa6s.cloud-arrow-down", color="#64748b"))
+        button.setIconSize(ui.QSize(17, 17))
+        button.setText("Updates")
+        button.resize(160, 36)
+        button.setMenu(QMenu(button))
+
+        label_area, icon_rect, text_rect, shown_text = button._label_geometry()
+        group_rect = icon_rect.united(text_rect)
+        assert shown_text == "Updates"
+        assert group_rect.width() > 0
+        assert abs(group_rect.center().x() - label_area.center().x()) <= 1
+        assert icon_rect.left() >= button._LABEL_LEFT_INSET
+        assert text_rect.right() <= button.width() - button._LABEL_RIGHT_INSET - 1
+        assert text_rect.left() - icon_rect.right() - 1 == button._ICON_TEXT_SPACING
+
         button.setMenuIndicatorOpen(False)
-        closed_path = button._menu_indicator_path()
-        closed_bounds = closed_path.boundingRect()
-
+        down = button._menu_indicator_path().boundingRect()
         button.setMenuIndicatorOpen(True)
-        opened_path = button._menu_indicator_path()
-        opened_bounds = opened_path.boundingRect()
+        up = button._menu_indicator_path().boundingRect()
+        assert down.center().x() == up.center().x() == button.rect().right() - 13
+        assert down.center().y() != up.center().y()
+        assert down.left() > label_area.right() - 2
 
-        assert closed_path != opened_path
-        assert closed_bounds.left() >= button.width() - 18
-        assert closed_bounds.right() <= button.width() - 8
-        assert closed_bounds.top() > button.height() // 2
-        assert closed_bounds.bottom() <= button.height() - 5
-        assert opened_bounds.left() == closed_bounds.left()
-        assert opened_bounds.right() == closed_bounds.right()
-        assert opened_bounds.top() > button.height() // 2
-        assert opened_bounds.bottom() <= button.height() - 5
-
-        button.setMenuIndicatorColor("#ffffff")
-        assert button._menu_indicator_color.name() == "#ffffff"
-        assert button._menu_indicator_path() == opened_path
+        # Persian labels use exactly the same centered group geometry.
+        button.setText("به‌روزرسانی‌ها")
+        label_area, icon_rect, text_rect, shown_text = button._label_geometry()
+        group_rect = icon_rect.united(text_rect)
+        assert shown_text
+        assert abs(group_rect.center().x() - label_area.center().x()) <= 1
+        assert icon_rect.left() >= button._LABEL_LEFT_INSET
+        assert text_rect.right() <= button.width() - button._LABEL_RIGHT_INSET - 1
     finally:
         button.close()
-        menu.deleteLater()
         button.deleteLater()
         qt_app.processEvents()
-
 
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
     repository = Path(__file__).resolve().parents[1]
@@ -794,7 +795,7 @@ def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_stat
     assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in source
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "subcontrol-position: bottom right;" in source
-    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in source
+    assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in source
     assert "center_y = self.rect().bottom() - 8" in source
     assert "_updates_menu_open" not in source
     assert "image: none;" in source
