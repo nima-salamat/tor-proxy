@@ -148,26 +148,35 @@ class SystemProxyAutoHintPopup(QFrame):
             return False
         event_type = event.type()
         if event_type == QEvent.Type.MouseButtonPress:
-            target = watched if isinstance(watched, QWidget) else None
-            toggle_target = self._toggle_target
-            inside_popup = target is self or (
-                target is not None and self.isAncestorOf(target)
+            # Decide from the actual global click position, not QObject
+            # ancestry. Qt may deliver a press to a parent/viewport widget
+            # even when the pointer is visually over a child overlay.
+            global_pos_getter = getattr(event, "globalPosition", None)
+            global_pos = (
+                global_pos_getter().toPoint()
+                if callable(global_pos_getter)
+                else QCursor.pos()
             )
-            on_toggle_target = target is toggle_target or (
-                target is not None
-                and toggle_target is not None
-                and toggle_target.isAncestorOf(target)
-            )
-            if inside_popup:
-                # Let controls hosted by the overlay (especially its Settings
-                # link) receive their normal press and release events.
+            popup_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
+            if popup_rect.contains(global_pos):
+                # Any click on the visible popup surface or its child controls
+                # belongs to the popup; only controls with their own handlers
+                # (such as Settings) may close it.
                 return False
-            if on_toggle_target:
-                # Consume the owner's press and close before it reaches the
-                # ComboBox. That prevents this same click from being treated
-                # as a second open request.
-                self.dismiss_requested.emit()
-                return True
+
+            toggle_target = self._toggle_target
+            if toggle_target is not None:
+                toggle_rect = QRect(
+                    toggle_target.mapToGlobal(QPoint(0, 0)),
+                    toggle_target.size(),
+                )
+                if toggle_rect.contains(global_pos):
+                    # Consume the System Proxy button press before the
+                    # ComboBox can process it and accidentally reopen the hint.
+                    self.dismiss_requested.emit()
+                    return True
+
+            # Preserve the existing outside-click dismissal behavior.
             self.dismiss_requested.emit()
         elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
             self.dismiss_requested.emit()
