@@ -332,6 +332,7 @@ _FA = {
     "Unverified": "تأییدنشده",
     "Could not display result · See Event Log": "نمایش نتیجه ممکن نبود · گزارش رویدادها را ببینید",
     "Check failed · no direct fallback used": "بررسی ناموفق بود · از اتصال مستقیم جایگزین استفاده نشد",
+    "Timed out · Retry the exit-IP check": "مهلت بررسی پایان یافت · بررسی IP خروجی را دوباره اجرا کنید",
     "System proxy setting": "تنظیم پراکسی سیستم",
     "Will apply the system proxy automatically after Tor connects.": "پس از اتصال Tor، پراکسی سیستم به‌صورت خودکار اعمال می‌شود.",
     "TorProxy will not change the system proxy automatically.": "TorProxy پراکسی سیستم را به‌صورت خودکار تغییر نمی‌دهد.",

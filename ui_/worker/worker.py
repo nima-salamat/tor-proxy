@@ -2,6 +2,7 @@ import logging
 
 from PySide6.QtCore import Signal, QObject, QRunnable, Slot
 from torproxy.bundle import BundleVerificationError
+from torproxy.ip_check import ProxyCheckError
 
 from .utils import QRWorkerSignals
 
@@ -25,6 +26,13 @@ class Worker(QRunnable):
             result = self.fn(*self.args, **self.kwargs)
             result = "" if result is None else result
             self.signals.finished.emit(str(result))
+        except ProxyCheckError as exc:
+            task_name = getattr(self.fn, "__qualname__", type(self.fn).__name__)
+            logger.warning("Background proxy verification failed (%s): %s", task_name, exc)
+            try:
+                self.signals.error.emit(f"{type(exc).__name__}: {exc}")
+            except RuntimeError:
+                logger.debug("Could not notify the GUI about a proxy verification failure.")
         except BundleVerificationError as exc:
             task_name = getattr(self.fn, "__qualname__", type(self.fn).__name__)
             logger.warning("Background task failed (%s): %s", task_name, exc)
