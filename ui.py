@@ -4432,11 +4432,11 @@ class Window(QMainWindow):
                 self._theme_reveal = overlay
                 overlay.show()
                 overlay.raise_()
-                # Force the cached old frame onto the screen before the queued
-                # style repolish can occupy the GUI thread.
+                # Keep the old frame fully opaque while all visible pages and
+                # controls are restyled. Connect is repainted independently by
+                # the overlay's live-control timer during this preparation phase.
                 overlay.repaint()
-                overlay.start()
-                crossfade_started_ms = (time.perf_counter() - theme_started) * 1000.0
+                preparation_started_ms = (time.perf_counter() - theme_started) * 1000.0
                 QTimer.singleShot(
                     0,
                     lambda selected_mode=mode, selected_preference=preference,
@@ -4454,10 +4454,10 @@ class Window(QMainWindow):
                     ),
                 )
                 logger.info(
-                    "Theme cross-fade to %s started %.1f ms after click "
+                    "Theme transition preparation to %s shown %.1f ms after click "
                     "(motion preference %.1f ms, snapshot %.1f ms).",
                     mode,
-                    crossfade_started_ms,
+                    preparation_started_ms,
                     motion_preference_ms,
                     snapshot_ms,
                 )
@@ -4521,12 +4521,41 @@ class Window(QMainWindow):
             if generation != getattr(self, "_theme_change_generation", None):
                 return
             self._apply_window_frame_border()
+
+            # All visible pages now use the same target palette. Capture that
+            # complete state behind the still-opaque old frame, then blend the
+            # two full-window images. This avoids background/input colors
+            # appearing in separate visual waves as individual QSS rules land.
+            overlay = getattr(self, "_theme_reveal", None)
+            if overlay is not None:
+                overlay.hide()
+                new_snapshot = self.grab()
+                if overlay.set_new_snapshot(new_snapshot):
+                    overlay.show()
+                    overlay.raise_()
+                    overlay.start()
+                    crossfade_started_ms = (
+                        time.perf_counter() - theme_started
+                    ) * 1000.0
+                    logger.info(
+                        "Theme cross-fade to %s started %.1f ms after click "
+                        "(style preparation %.1f ms, motion preference %.1f ms, "
+                        "old snapshot %.1f ms).",
+                        mode,
+                        crossfade_started_ms,
+                        (time.perf_counter() - local_started) * 1000.0,
+                        motion_preference_ms,
+                        snapshot_ms,
+                    )
+                else:
+                    self._cancel_theme_reveal()
+
             local_styles_ms = (time.perf_counter() - local_started) * 1000.0
             total_ms = (time.perf_counter() - theme_started) * 1000.0
             logger.info(
-                "Theme switch to %s: %.1f ms total "
-                "(motion preference %.1f, snapshot %.1f, config %.1f, "
-                "window-scoped/page styling %.1f).",
+                "Theme styling for %s prepared in %.1f ms "
+                "(motion preference %.1f, old snapshot %.1f, config %.1f, "
+                "visible-page and shell styling %.1f).",
                 mode,
                 total_ms,
                 motion_preference_ms,
