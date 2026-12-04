@@ -1237,6 +1237,7 @@ def test_stop_during_popen_never_leaves_a_late_tor_child(tmp_path, monkeypatch):
     assert not starter.is_alive()
     assert not stopper.is_alive()
     assert start_errors
+    assert getattr(start_errors[0], "expected_cancellation", False) is True
     assert not stop_errors
     assert child.returncode is not None
     assert manager.process is None
