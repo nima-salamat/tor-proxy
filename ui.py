@@ -3641,7 +3641,7 @@ class Window(QMainWindow):
         self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))
         self.updates_nav_button.setMenuIndicatorColor(color)
 
-    def _apply_shell_styles(self, mode=None):
+    def _apply_shell_styles(self, mode=None, *, apply_home=True):
         mode = mode or CONFIG["mode"]
         dark = mode == "dark"
         p = desktop_palette(mode)
@@ -3952,7 +3952,7 @@ class Window(QMainWindow):
         self._rebuild_notifications_menu(mode)
         if IS_WINDOWS and hasattr(self, "title_bar"):
             self.title_bar.update_theme(icon_color)
-        if hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
+        if apply_home and hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
             self.proxyWidget._apply_home_theme()
         if IS_WINDOWS and self.isVisible():
             # Theme changes must use the same snap/rounding policy as the frame
@@ -4219,23 +4219,44 @@ class Window(QMainWindow):
 
             if generation != getattr(self, "_theme_change_generation", None):
                 return
-            shell_started = time.perf_counter()
-            self._apply_shell_styles(mode)
-            if hasattr(self, "window_system_menu"):
-                self._sync_window_system_menu_theme(mode)
-            if hasattr(self, "tray_menu"):
-                self._sync_tray_menu_theme(mode)
-            shell_ms = (time.perf_counter() - shell_started) * 1000.0
-            if shell_ms >= 8.0:
-                logger.info("Theme shell styling took %.1f ms.", shell_ms)
 
-            total_ms = (time.perf_counter() - started_at) * 1000.0
-            logger.info(
-                "Theme page/style sequence completed in %.1f ms.",
-                total_ms,
-            )
-            if callable(on_complete):
-                on_complete()
+            # Home owns the animated Connect control. Update it in its own event
+            # loop turn before the top navigation stylesheet is repolished.
+            proxy_widget = getattr(self, "proxyWidget", None)
+            apply_home = getattr(proxy_widget, "_apply_home_theme", None)
+            if callable(apply_home):
+                home_started = time.perf_counter()
+                try:
+                    apply_home()
+                except Exception:
+                    logger.exception("Could not update the Home page theme.")
+                else:
+                    home_ms = (time.perf_counter() - home_started) * 1000.0
+                    if home_ms >= 8.0:
+                        logger.info("Theme Home styling took %.1f ms.", home_ms)
+
+            def finish_shell() -> None:
+                if generation != getattr(self, "_theme_change_generation", None):
+                    return
+                shell_started = time.perf_counter()
+                self._apply_shell_styles(mode, apply_home=False)
+                if hasattr(self, "window_system_menu"):
+                    self._sync_window_system_menu_theme(mode)
+                if hasattr(self, "tray_menu"):
+                    self._sync_tray_menu_theme(mode)
+                shell_ms = (time.perf_counter() - shell_started) * 1000.0
+                if shell_ms >= 8.0:
+                    logger.info("Theme shell styling took %.1f ms.", shell_ms)
+
+                total_ms = (time.perf_counter() - started_at) * 1000.0
+                logger.info(
+                    "Theme page/style sequence completed in %.1f ms.",
+                    total_ms,
+                )
+                if callable(on_complete):
+                    on_complete()
+
+            QTimer.singleShot(0, finish_shell)
 
         QTimer.singleShot(0, lambda: apply_next(0))
 
