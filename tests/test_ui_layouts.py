@@ -6208,7 +6208,7 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "toggle_target = self._toggle_target" in popup
     assert "if on_toggle_target:" in popup
     assert popup.index("if inside_popup:") < popup.index("if on_toggle_target:")
-    assert "self.hide()\n                return True" in popup
+    assert "self.dismiss_requested.emit()\n                return True" in popup
     assert "combo_rect.contains(cursor_pos)" in dismiss
     assert "popup_rect.contains(cursor_pos)" in dismiss
     assert "self.visibility_changed.emit(True)" in popup
