@@ -46,6 +46,7 @@ from updater import get_verified_bundle_inventory
 
 logger = logging.getLogger(__name__)
 _SERVICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_COPY_FEEDBACK_DURATION_MS = 1500
 
 
 class TorServicesSettingsPage(QWidget):
@@ -1042,23 +1043,23 @@ class TorServicesPage(QWidget):
         actions.setSpacing(6)
         self.btn_add = QPushButton("Create service", self)
         self.btn_add.setObjectName("customTorPrimaryButton")
-        self.btn_add.setIcon(qta.icon("fa6s.plus"))
+        self._set_theme_icon(self.btn_add, "fa6s.plus", "primary")
         self.btn_add.setToolTip("Create a new isolated Custom Tor profile.")
         self.btn_add.clicked.connect(self.add_service)
         actions.addWidget(self.btn_add)
         self.btn_start_all = QPushButton("Start all", self)
         self.btn_start_all.setObjectName("settingsActionButton")
-        self.btn_start_all.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(self.btn_start_all, "fa6s.play")
         self.btn_start_all.clicked.connect(self.start_all)
         actions.addWidget(self.btn_start_all)
         self.btn_stop_all = QPushButton("Stop all", self)
         self.btn_stop_all.setObjectName("settingsActionButton")
-        self.btn_stop_all.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(self.btn_stop_all, "fa6s.stop")
         self.btn_stop_all.clicked.connect(self.stop_all)
         actions.addWidget(self.btn_stop_all)
         self.btn_refresh = QPushButton("Refresh", self)
         self.btn_refresh.setObjectName("settingsActionButton")
-        self.btn_refresh.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.btn_refresh, "fa6s.rotate")
         self.btn_refresh.clicked.connect(self.refresh_services)
         actions.addWidget(self.btn_refresh)
         actions.addStretch(1)
@@ -1101,8 +1102,70 @@ class TorServicesPage(QWidget):
     def set_stop_worker_limit(self, value: int) -> None:
         self._stop_thread_pool.setMaxThreadCount(max(1, min(8, int(value))))
 
+    def _set_theme_icon(self, button: QPushButton, icon_name: str, role: str = "text") -> None:
+        """Register a button glyph so it can be recolored on every theme change."""
+        button.setProperty("themeIconName", icon_name)
+        button.setProperty("themeIconRole", role)
+        self._refresh_theme_icon(button)
+
+    def _refresh_theme_icon(self, button: QPushButton, palette=None) -> None:
+        """Keep registered button icons synchronized with the current palette."""
+        palette = palette or getattr(self, "_theme_palette", None)
+        if palette is None:
+            palette = desktop_palette(CONFIG.get("mode", "dark"))
+        role = str(button.property("themeIconRole") or "")
+        icon_name = button.property("themeIconName")
+        # Preserve compatibility with previously registered copy buttons.
+        if not icon_name and role == "copy":
+            icon_name = "fa6s.copy"
+            button.setProperty("themeIconName", icon_name)
+        if not icon_name:
+            return
+
+        if role == "primary":
+            color = "#ffffff"
+        elif role == "copy":
+            if bool(button.property("copyFeedbackActive")):
+                icon_name, color = "fa6s.check", palette.success
+            else:
+                icon_name, color = "fa6s.copy", palette.accent
+        elif role == "accent":
+            color = palette.accent
+        else:
+            color = palette.text
+        button.setIcon(qta.icon(str(icon_name), color=color))
+
+    def _copy_service_endpoint(self, endpoint: str, button: QPushButton) -> None:
+        """Copy an endpoint and briefly acknowledge success with a check glyph."""
+        try:
+            QApplication.clipboard().setText(str(endpoint))
+        except Exception:
+            logger.exception("Could not copy the Custom Tor SOCKS endpoint to the clipboard.")
+            return
+
+        button.setProperty("copyFeedbackActive", True)
+        button.setToolTip("SOCKS endpoint copied to clipboard.")
+        timer = button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        if timer is None:
+            timer = QTimer(button)
+            timer.setObjectName("customTorCopyFeedbackTimer")
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda target=button: self._restore_copy_feedback(target))
+        timer.start(_COPY_FEEDBACK_DURATION_MS)
+        self._refresh_theme_icon(button)
+
+    def _restore_copy_feedback(self, button: QPushButton) -> None:
+        """Restore the normal copy glyph after its acknowledgement interval."""
+        button.setProperty("copyFeedbackActive", False)
+        button.setToolTip(
+            str(button.property("copyFeedbackDefaultToolTip") or
+                "Copy the loopback SOCKS endpoint for this isolated Tor profile.")
+        )
+        self._refresh_theme_icon(button)
+
     def apply_theme(self, mode: str) -> None:
         p = desktop_palette(mode)
+        self._theme_palette = p
         border, accent, panel, field = p.border, p.accent, p.surface, p.field
         text, muted, hover = p.text, p.muted, p.hover
         self._theme_icon_color = text
@@ -1165,17 +1228,8 @@ class TorServicesPage(QWidget):
                 color: {muted}; background: {field}; border-color: {border};
             }}
         """)
-        for button, name in (
-            (getattr(self, "btn_add", None), "fa6s.plus"),
-            (getattr(self, "btn_start_all", None), "fa6s.play"),
-            (getattr(self, "btn_stop_all", None), "fa6s.stop"),
-            (getattr(self, "btn_refresh", None), "fa6s.rotate"),
-        ):
-            if button is not None:
-                button.setIcon(qta.icon(name, color="#ffffff" if button is self.btn_add else text))
         for button in self.findChildren(QPushButton):
-            if button.property("themeIconRole") == "copy":
-                button.setIcon(qta.icon("fa6s.copy", color=text))
+            self._refresh_theme_icon(button, p)
 
     @staticmethod
     def _section_title(title: str) -> QLabel:
@@ -1746,7 +1800,7 @@ class TorServicesPage(QWidget):
             empty_body.setAlignment(Qt.AlignmentFlag.AlignCenter)
             create_first = QPushButton("Create first profile", empty)
             create_first.setObjectName("customTorEmptyAction")
-            create_first.setIcon(qta.icon("fa6s.plus"))
+            self._set_theme_icon(create_first, "fa6s.plus", "primary")
             create_first.clicked.connect(self.add_service)
             empty_layout.addWidget(empty_title)
             empty_layout.addWidget(empty_body)
@@ -1939,11 +1993,12 @@ class TorServicesPage(QWidget):
         service_id = str(profile.get("id", ""))
         copy_button = QPushButton("Copy SOCKS endpoint", card)
         copy_button.setObjectName("settingsActionButton")
-        copy_button.setProperty("themeIconRole", "copy")
-        copy_button.setIcon(qta.icon("fa6s.copy", color=self._theme_icon_color))
+        self._set_theme_icon(copy_button, "fa6s.copy", "copy")
+        copy_button.setProperty("copyFeedbackDefaultToolTip", "Copy the loopback SOCKS endpoint for this isolated Tor profile.")
         copy_button.setToolTip("Copy the loopback SOCKS endpoint for this isolated Tor profile.")
         copy_button.clicked.connect(
-            lambda _checked=False, endpoint=socks_endpoint: QApplication.clipboard().setText(endpoint)
+            lambda _checked=False, endpoint=socks_endpoint, button=copy_button:
+                self._copy_service_endpoint(endpoint, button)
         )
         actions.addWidget(copy_button)
         is_busy = self._busy_all or service_id in self._busy_services
@@ -1959,7 +2014,7 @@ class TorServicesPage(QWidget):
 
         start_button = QPushButton("Start", card)
         start_button.setObjectName("settingsActionButton")
-        start_button.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(start_button, "fa6s.play")
         start_button.setEnabled(bool(pool) and can_start and not self._busy_all and service_id not in self._pending_stops and service_id not in self._pending_force_stops)
         self._service_start_buttons[service_id] = start_button
         start_button.clicked.connect(lambda _checked=False, key=service_id: self._service_operation(key, "start"))
@@ -1967,7 +2022,7 @@ class TorServicesPage(QWidget):
 
         stop_button = QPushButton("Stop", card)
         stop_button.setObjectName("settingsActionButton")
-        stop_button.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(stop_button, "fa6s.stop")
         stop_button.setEnabled(bool(pool) and can_stop and service_id not in self._pending_stops and service_id not in self._pending_force_stops)
         stop_button.setToolTip("Stop this service, including cancelling an ongoing startup.")
         self._service_stop_buttons[service_id] = stop_button
@@ -1976,7 +2031,7 @@ class TorServicesPage(QWidget):
 
         force_button = QPushButton("Force stop", card)
         force_button.setObjectName("settingsActionButton")
-        force_button.setIcon(qta.icon("fa6s.bolt"))
+        self._set_theme_icon(force_button, "fa6s.bolt")
         force_button.setToolTip("Immediately terminate the managed Tor process. Use if normal Stop does not complete.")
         force_button.setEnabled(bool(pool) and can_stop and service_id not in self._pending_force_stops)
         self._service_force_stop_buttons[service_id] = force_button
@@ -1985,7 +2040,7 @@ class TorServicesPage(QWidget):
 
         logs_button = QPushButton("Logs", card)
         logs_button.setObjectName("settingsActionButton")
-        logs_button.setIcon(qta.icon("fa6s.file-lines"))
+        self._set_theme_icon(logs_button, "fa6s.file-lines")
         logs_button.setToolTip("View this service's live Tor log, including startup output.")
         self._service_logs_buttons[service_id] = logs_button
         logs_button.clicked.connect(lambda _checked=False, key=service_id: self.open_service_logs(key))
@@ -1993,14 +2048,14 @@ class TorServicesPage(QWidget):
 
         edit_button = QPushButton("Edit", card)
         edit_button.setObjectName("settingsActionButton")
-        edit_button.setIcon(qta.icon("fa6s.pen"))
+        self._set_theme_icon(edit_button, "fa6s.pen")
         edit_button.setEnabled(not is_busy and state in {"stopped", "bundle unavailable", "not registered", "needs attention"})
         edit_button.clicked.connect(lambda _checked=False, item=dict(profile): self.edit_service(item))
         actions.addWidget(edit_button)
 
         remove_button = QPushButton("Remove", card)
         remove_button.setObjectName("settingsActionButton")
-        remove_button.setIcon(qta.icon("fa6s.trash"))
+        self._set_theme_icon(remove_button, "fa6s.trash")
         remove_button.setEnabled(not is_busy and state in {"stopped", "bundle unavailable", "not registered", "needs attention"})
         remove_button.clicked.connect(lambda _checked=False, item=dict(profile): self.remove_service(item))
         actions.addWidget(remove_button)
