@@ -40,6 +40,7 @@ class _ServiceEntry:
     stop_calls: int = 0
     active_calls: int = 0
     stopping: bool = False
+    start_generation: int = 0
     network_healthy: bool = False
     network_health: str = "unchecked"
     verified_tor: bool = False
@@ -540,11 +541,32 @@ class TorServicePool:
                 if self._health_thread is thread:
                     self._health_thread = None
 
-    def start_service(self, service_id: str) -> None:
+    def start_request_generation(self, service_id: str) -> int:
+        """Capture the current generation for a Start request before it is queued."""
         with self._lock:
             entry = self._services.get(service_id)
             if entry is None:
                 raise TorServicePoolError(f"Unknown Tor service '{service_id}'.")
+            if entry.stopping:
+                raise TorServicePoolError(f"Tor service '{service_id}' is stopping.")
+            return entry.start_generation
+
+    def start_service(
+        self,
+        service_id: str,
+        *,
+        expected_generation: int | None = None,
+    ) -> None:
+        with self._lock:
+            entry = self._services.get(service_id)
+            if entry is None:
+                raise TorServicePoolError(f"Unknown Tor service '{service_id}'.")
+            if expected_generation is not None and expected_generation != entry.start_generation:
+                error = TorServicePoolError(
+                    f"Tor service '{service_id}' startup was cancelled by a newer Stop request."
+                )
+                error.expected_cancellation = True
+                raise error
             if entry.stopping:
                 raise TorServicePoolError(f"Tor service '{service_id}' is stopping.")
             entry.start_cancel_event.clear()
@@ -585,6 +607,7 @@ class TorServicePool:
                 raise TorServicePoolError(f"Unknown Tor service '{service_id}'.")
             if entry.stopping:
                 raise TorServicePoolError(f"Tor service '{service_id}' is already stopping.")
+            entry.start_generation += 1
             entry.stopping = True
             entry.stop_calls += 1
             entry.start_cancel_event.set()
@@ -640,6 +663,7 @@ class TorServicePool:
             # Force-stop may intentionally join an in-progress graceful stop.
             # Count both operations so one completion cannot clear the other's
             # stopping state while the process is still being reconciled.
+            entry.start_generation += 1
             entry.stopping = True
             entry.stop_calls += 1
             entry.start_cancel_event.set()
@@ -681,7 +705,13 @@ class TorServicePool:
                 entry.stopping = entry.stop_calls > 0
                 entry.active_calls -= 1
 
-    def _run_many(self, service_ids: Iterable[str], operation: str) -> dict[str, str | None]:
+    def _run_many(
+        self,
+        service_ids: Iterable[str],
+        operation: str,
+        *,
+        expected_generations: dict[str, int] | None = None,
+    ) -> dict[str, str | None]:
         selected = tuple(dict.fromkeys(service_ids))
         with self._lock:
             unknown = [service_id for service_id in selected if service_id not in self._services]
@@ -694,21 +724,34 @@ class TorServicePool:
         worker_count = min(self._max_workers, len(selected))
         method = self.start_service if operation == "start" else self.stop_service
         with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix=f"torproxy-{operation}-all") as executor:
-            futures = {executor.submit(method, service_id): service_id for service_id in selected}
+            futures = {}
+            for service_id in selected:
+                kwargs = {}
+                if operation == "start" and expected_generations is not None:
+                    kwargs["expected_generation"] = expected_generations[service_id]
+                futures[executor.submit(method, service_id, **kwargs)] = service_id
             for future in as_completed(futures):
                 service_id = futures[future]
                 try:
                     future.result()
                     results[service_id] = None
                 except Exception as exc:
-                    results[service_id] = f"{type(exc).__name__}: {exc}"
+                    prefix = "Cancelled" if getattr(exc, "expected_cancellation", False) else type(exc).__name__
+                    results[service_id] = f"{prefix}: {exc}"
         return {service_id: results[service_id] for service_id in selected}
 
     def start_all(self, service_ids: Iterable[str] | None = None) -> dict[str, str | None]:
-        """Start registered services concurrently; None means that service succeeded."""
+        """Start selected profiles concurrently, invalidating queued starts after Stop."""
         with self._lock:
             selected = tuple(self._services) if service_ids is None else tuple(service_ids)
-        return self._run_many(selected, "start")
+            unknown = [service_id for service_id in selected if service_id not in self._services]
+            if unknown:
+                raise TorServicePoolError("Unknown Tor service(s): " + ", ".join(unknown))
+            generations = {
+                service_id: self._services[service_id].start_generation
+                for service_id in selected
+            }
+        return self._run_many(selected, "start", expected_generations=generations)
 
     def stop_all(self, service_ids: Iterable[str] | None = None) -> dict[str, str | None]:
         """Stop every selected service, joining/escalating any stop already in progress."""
