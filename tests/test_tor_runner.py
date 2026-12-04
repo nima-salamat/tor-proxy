@@ -558,6 +558,39 @@ def test_primary_pool_withdraws_a_previously_healthy_worker_after_two_failed_pro
     assert runner._ready_backend_endpoints() == [("127.0.0.1", 19462, None)]
 
 
+def test_primary_pool_restarts_a_previously_healthy_backend_after_sustained_egress_failure(
+    monkeypatch, tmp_path
+):
+    from torproxy.health import TorProbeResult
+
+    runner, _config = _runner(monkeypatch, tmp_path, "")
+    backend = _ready_fake_backend(19464)
+    runner._backend_managers = [backend]
+    runner._backend_statuses = {0: "READY"}
+    runner._backend_health = {
+        0: {"healthy": True, "latency_ms": 100.0, "consecutive_failures": 0}
+    }
+    runner._backend_ever_ready = {0}
+    runner._backend_ever_healthy = {0}
+    runner._pool_ever_healthy = True
+    runner._backend_restart_attempts = {0: 0}
+    monkeypatch.setattr(
+        tor,
+        "probe_tor_socks",
+        lambda *_args, **_kwargs: TorProbeResult(False, detail="all Tor egress checks failed"),
+    )
+
+    for _ in range(tor.TOR_BACKEND_RESTART_AFTER_FAILED_PROBES):
+        runner._probe_ready_backends()
+
+    assert runner._backend_statuses[0] == "FAILED"
+    assert "scheduling a managed restart" in runner._backend_errors[0]
+    # The OS process can still be alive while it is being withdrawn. It must
+    # no longer be selected as a traffic or identity-operation backend.
+    assert runner._process_ready_managers() == []
+    assert runner._healthy_managers() == []
+
+
 def test_primary_pool_does_not_report_connected_before_tor_check_passes(
     monkeypatch, tmp_path
 ):
@@ -1102,6 +1135,52 @@ def test_http_listener_restart_waits_for_previous_server_workers(monkeypatch):
     assert runner.thread is not previous_thread
     runner.stop()
 
+
+
+def test_http_listener_restart_does_not_wait_for_detached_dns_resolvers(monkeypatch):
+    runner = tor.Runner(0, 19491, app_window=None)
+
+    class ResolverOnlyServer:
+        def __init__(self):
+            self.shutdown_event = threading.Event()
+            self.closed = False
+
+        @property
+        def client_metrics(self):
+            return {
+                "active_clients": 0,
+                "active_operations": 1,
+                "active_connects": 0,
+                "active_resolvers": 1,
+            }
+
+        def begin_shutdown(self):
+            self.shutdown_event.set()
+
+        def shutdown(self):
+            pass
+
+        def server_close(self):
+            self.closed = True
+
+    class DeadThread:
+        def join(self, timeout=None):
+            pass
+
+        def is_alive(self):
+            return False
+
+    previous_server = ResolverOnlyServer()
+    previous_thread = DeadThread()
+    runner.server = previous_server
+    runner.thread = previous_thread
+
+    runner._start_http_listener()
+
+    assert previous_server.closed is True
+    assert runner.server is not previous_server
+    assert runner.thread is not previous_thread
+    runner.stop()
 
 
 def test_primary_tor_supervisor_thread_start_failure_stops_started_gateway(monkeypatch, tmp_path):

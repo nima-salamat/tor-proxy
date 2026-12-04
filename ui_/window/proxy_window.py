@@ -2845,7 +2845,14 @@ class ProxyWindow(QWidget):
         if bool(self.connected) == connected:
             return False
         self.connected = connected
-        self.connect_btn.set_connected(connected)
+        if connected:
+            self.connect_btn.set_connected(True)
+        elif self.running and not self._stopping:
+            # Losing egress is not a stopped service. Keep the primary action
+            # in an explicit reconnecting state so its click still means Stop.
+            self.connect_btn.set_reconnecting()
+        else:
+            self.connect_btn.set_connected(False)
         parent = getattr(self, "_parent", None)
         if connected and parent is not None:
             is_hidden = bool(parent.isHidden() or parent.isMinimized())

@@ -20,6 +20,12 @@ from utils import resource_path
 
 logger = logging.getLogger(__name__)
 
+# Restart a backend only after a worker that was previously usable has
+# failed several consecutive end-to-end egress checks. This avoids cycling
+# Tor on one transient probe failure while still recovering a stuck instance.
+TOR_BACKEND_RESTART_AFTER_FAILED_PROBES = 4
+TOR_BACKEND_HEALTHY_STABILITY_SECONDS = 300.0
+
 
 def probe_tor_socks(*args, **kwargs):
     """Load the health-probe implementation only when a Tor pool is checking readiness."""
@@ -245,6 +251,7 @@ class TorRunner(QObject):
             self._backend_selection_mode = "balanced"
         self._pool_ever_healthy = False
         self._backend_ever_ready: set[int] = set()
+        self._backend_ever_healthy: set[int] = set()
         self._backend_restart_attempts: dict[int, int] = {}
         self._backend_restart_at: dict[int, float] = {}
         self._backend_lock = threading.RLock()
@@ -668,10 +675,16 @@ class TorRunner(QObject):
         with self._backend_lock:
             managers = list(self._backend_managers)
             fallback = self.manager
+            backend_statuses = dict(self._backend_statuses)
         if not managers and fallback is not None:
             managers = [fallback]
         ready = []
         for index, manager in enumerate(managers):
+            # A backend marked FAILED is being safely stopped/replaced. Its
+            # process may still answer OS liveness checks during that window,
+            # but it must no longer receive traffic or control-plane commands.
+            if backend_statuses.get(index) == "FAILED":
+                continue
             state = getattr(manager, "state", None)
             state = str(getattr(state, "value", state)).lower().split(".")[-1]
             if state != "ready":
@@ -874,6 +887,7 @@ class TorRunner(QObject):
                     )
 
         changed = []
+        restart_requests: list[tuple[int, int]] = []
         with self._backend_lock:
             current_managers = list(self._backend_managers)
             for index, result in results.items():
@@ -884,6 +898,7 @@ class TorRunner(QObject):
                     continue
                 state = dict(self._backend_health.get(index, {}))
                 was_healthy = bool(state.get("healthy", False))
+                checked_at = time.monotonic()
                 quality_window = self._backend_quality_windows.setdefault(
                     index, NetworkQualityWindow()
                 )
@@ -909,6 +924,9 @@ class TorRunner(QObject):
                 if quality_cost_ms is not None:
                     quality_cost_ms += circuit_penalty_ms
                 if result.healthy:
+                    healthy_since = state.get("healthy_since")
+                    if not was_healthy or not isinstance(healthy_since, (int, float)):
+                        healthy_since = checked_at
                     sample_latency = (
                         max(0.0, float(result.latency_ms))
                         if result.latency_ms is not None else None
@@ -939,9 +957,21 @@ class TorRunner(QObject):
                         "successful_targets": tuple(result.successful_targets),
                         "failed_targets": tuple(result.failed_targets),
                         "consecutive_failures": 0,
+                        "healthy_since": healthy_since,
                         "last_error": "" if result.verified_tor else result.detail,
-                        "last_check": time.monotonic(),
+                        "last_check": checked_at,
                     })
+                    self._backend_ever_healthy.add(index)
+                    attempts = self._backend_restart_attempts.get(index, 0)
+                    if (
+                        attempts
+                        and checked_at - float(healthy_since)
+                        >= TOR_BACKEND_HEALTHY_STABILITY_SECONDS
+                    ):
+                        # A worker that has remained healthy for five minutes
+                        # starts a fresh recovery budget for future outages.
+                        self._backend_restart_attempts[index] = 0
+                        self._backend_restart_at.pop(index, None)
                 else:
                     failures = int(state.get("consecutive_failures", 0)) + 1
                     # Require two consecutive failed multi-target probe cycles
@@ -962,12 +992,34 @@ class TorRunner(QObject):
                         "successful_targets": tuple(result.successful_targets),
                         "failed_targets": tuple(result.failed_targets),
                         "consecutive_failures": failures,
+                        "healthy_since": None,
                         "last_error": result.detail,
-                        "last_check": time.monotonic(),
+                        "last_check": checked_at,
                     })
                 self._backend_health[index] = state
+                if (
+                    failures >= TOR_BACKEND_RESTART_AFTER_FAILED_PROBES
+                    and index in self._backend_ever_healthy
+                    and self._backend_statuses.get(index) == "READY"
+                ):
+                    # Route withdrawal happens immediately; the supervisor's
+                    # existing serialized stop/replacement path will reconcile
+                    # the live process and its DataDirectory lock before relaunch.
+                    self._backend_statuses[index] = "FAILED"
+                    recovery_detail = (
+                        f"Tor worker lost end-to-end network access after {failures} "
+                        "consecutive health probes; scheduling a managed restart."
+                    )
+                    self._backend_errors[index] = recovery_detail
+                    restart_requests.append((index, failures))
                 if was_healthy != bool(state.get("healthy")):
                     changed.append((index, bool(state.get("healthy")), result))
+
+        for index, failures in restart_requests:
+            self.log_message.emit(
+                f"Primary Tor instance {index + 1} failed {failures} consecutive "
+                "egress checks; withdrawing it and scheduling a managed restart."
+            )
 
         healthy = self._healthy_managers()
         if healthy:
@@ -1086,6 +1138,7 @@ class TorRunner(QObject):
         self._routing_fallback_active = False
         self._pool_ever_healthy = False
         self._backend_ever_ready = set()
+        self._backend_ever_healthy = set()
         self._backend_restart_attempts = {}
         self._backend_restart_at = {}
         self._allocated_backend_ports = {int(self.socks_port), int(self.control_port)}
@@ -1851,6 +1904,7 @@ class TorRunner(QObject):
                     self._backend_event_monitors = {}
                     self._pool_ever_healthy = False
                     self._backend_ever_ready = set()
+                    self._backend_ever_healthy = set()
                     self._backend_restart_attempts = {index: 0 for index in range(len(managers))}
                     self._backend_restart_at = {}
 
@@ -2390,6 +2444,7 @@ class TorRunner(QObject):
         self._backend_quality_windows = {}
         self._backend_event_monitors = {}
         self._backend_ever_ready = set()
+        self._backend_ever_healthy = set()
         self._backend_restart_attempts = {}
         self._backend_restart_at = {}
         self._gateway = None
@@ -2482,7 +2537,7 @@ class Runner:
         if thread is not None and thread.is_alive():
             raise RuntimeError("HTTP listener is still active; shutdown is incomplete.")
 
-        def active_http_work() -> tuple[int, int]:
+        def active_http_work() -> tuple[int, int, int]:
             metrics = getattr(server, "client_metrics", None)
             if callable(metrics):
                 metrics = metrics()
@@ -2490,20 +2545,36 @@ class Runner:
                 try:
                     clients = max(0, int(metrics.get("active_clients", 0) or 0))
                     operations = max(0, int(metrics.get("active_operations", 0) or 0))
-                    return clients, operations
+                    resolvers = max(0, int(metrics.get("active_resolvers", 0) or 0))
+                    connects_value = metrics.get("active_connects")
+                    connects = (
+                        max(0, int(connects_value or 0))
+                        if connects_value is not None
+                        else max(0, operations - resolvers)
+                    )
+                    return clients, connects, resolvers
                 except (TypeError, ValueError):
-                    return 0, 0
-            return 0, 0
+                    return 0, 0, 0
+            return 0, 0, 0
 
         deadline = time.monotonic() + 5.0
-        active_clients, active_operations = active_http_work()
-        while (active_clients or active_operations) and time.monotonic() < deadline:
+        active_clients, active_connects, active_resolvers = active_http_work()
+        while (active_clients or active_connects) and time.monotonic() < deadline:
             time.sleep(0.05)
-            active_clients, active_operations = active_http_work()
-        if active_clients or active_operations:
+            active_clients, active_connects, active_resolvers = active_http_work()
+        if active_clients or active_connects:
             raise RuntimeError(
                 "Local HTTP proxy shutdown is incomplete; "
-                f"{active_clients} client handler(s) and {active_operations} resolver/connect worker(s) remain active."
+                f"{active_clients} client handler(s) and {active_connects} socket-owning connect worker(s) remain active."
+            )
+        if active_resolvers:
+            # A DNS resolver may remain inside the OS resolver after its handler
+            # was cancelled. It owns no listener or socket and cannot start a
+            # connection after shutdown, so it must not block safe listener reuse.
+            logger.info(
+                "HTTP proxy listener closed with %d detached DNS resolver worker(s) still completing; "
+                "no client handler or socket-owning connect operation remains.",
+                active_resolvers,
             )
         self.server = None
         self.thread = None
