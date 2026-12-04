@@ -963,6 +963,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         super().__init__(parent)
         self._init_glass_surface()
         self._menu_indicator_color = QColor("#202832")
+        self._label_color = QColor("#202832")
         self._menu_indicator_open = False
 
     def setMenuIndicatorOpen(self, opened):
@@ -979,6 +980,15 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             return
         if resolved != self._menu_indicator_color:
             self._menu_indicator_color = resolved
+            self.update()
+
+    def setLabelColor(self, color):
+        """Set the manually painted label to the active theme foreground."""
+        resolved = QColor(color)
+        if not resolved.isValid():
+            return
+        if resolved != self._label_color:
+            self._label_color = resolved
             self.update()
 
     def _label_geometry(self):
@@ -1064,9 +1074,13 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             if not self.isEnabled()
             else QPalette.ColorGroup.Active
         )
-        text_color = self.palette().color(
-            color_group,
-            QPalette.ColorRole.ButtonText,
+        text_color = (
+            self.palette().color(
+                QPalette.ColorGroup.Disabled,
+                QPalette.ColorRole.ButtonText,
+            )
+            if not self.isEnabled()
+            else self._label_color
         )
         painter.setPen(text_color)
 
@@ -3760,6 +3774,7 @@ class Window(QMainWindow):
         self.updates_nav_button.setChecked(selected)
         color = p.accent if selected else p.text
         self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))
+        self.updates_nav_button.setLabelColor(color)
         self.updates_nav_button.setMenuIndicatorColor(color)
 
     def _apply_shell_styles(self, mode=None, *, apply_home=True):
