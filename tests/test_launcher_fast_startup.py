@@ -308,3 +308,13 @@ def test_system_tunnel_status_callbacks_ignore_results_after_shutdown():
     assert 'getattr(self._parent, "_closing", False)' in success
     assert 'getattr(self._parent, "_closing", False)' in failure
     assert "or self._stopping" in success and "or self._stopping" in failure
+
+
+def test_core_startup_updates_home_ports_before_optional_network_and_history_data():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    finished = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
+    refresh = finished.index("self._refresh_home_endpoint_display(")
+    complete = finished.index("self._core_preparation_complete = True")
+    optional = finished.index("self._start_optional_home_info_async()")
+    assert refresh < complete < optional
+    assert "resolve_lan_ip=False" in finished

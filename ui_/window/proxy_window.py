@@ -4064,6 +4064,12 @@ class ProxyWindow(QWidget):
             if callable(refresh_tunnel):
                 refresh_tunnel()
 
+        # Publish the newly selected ports to Home immediately. A later
+        # display-only worker may replace the unavailable LAN placeholder, but
+        # port labels must not wait for SQLite or network-interface inspection.
+        self._refresh_home_endpoint_display(
+            resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
+        )
         self._core_preparation_complete = True
 
         blockers: list[str] = []
