@@ -3690,6 +3690,7 @@ class Window(QMainWindow):
         # Keep the application-wide QDarkStyle base unchanged at runtime.
         # The compact theme overrides are scoped to this main-window subtree and
         # avoid QApplication.setStyleSheet's full-process repolish.
+        root_stylesheet_started = time.perf_counter()
         self.setStyleSheet(desktop_theme_overrides(mode) + f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QFrame#menuBarCorner {{
@@ -3923,6 +3924,9 @@ class Window(QMainWindow):
                 padding: 0;
             }}
         """)
+        root_stylesheet_ms = (time.perf_counter() - root_stylesheet_started) * 1000.0
+        if self.isVisible() and root_stylesheet_ms >= 8.0:
+            logger.info("Theme window root stylesheet: %.1f ms.", root_stylesheet_ms)
         icon_color = text
         for index, (action, icon_name) in enumerate(zip(self.page_actions, self.page_icon_names)):
             color = p.accent if action.isChecked() else icon_color
