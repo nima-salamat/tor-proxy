@@ -507,10 +507,11 @@ class SettingWindow(QWidget):
         self.updateGeometry()
 
     def _sync_settings_nav_icons(self, mode=None):
-        """Keep every Settings navigation icon in sync with its label state."""
+        """Keep selected Settings destinations high-contrast in every theme."""
         p = desktop_palette(mode or CONFIG.get("mode", "dark"))
         for button, icon_name in zip(self.settings_nav_buttons, self.settings_nav_icon_names):
-            button.setIcon(qta.icon(icon_name, color=p.accent if button.isChecked() else p.text))
+            icon_color = "#ffffff" if button.isChecked() else p.text
+            button.setIcon(qta.icon(icon_name, color=icon_color))
 
     def apply_theme(self, mode):
         p = desktop_palette(mode)
@@ -581,6 +582,18 @@ class SettingWindow(QWidget):
                 background: transparent; color: {text}; font-weight: 650;
             }}
             {navigation_styles(p, "QPushButton#settingsNavButton")}
+            QPushButton#settingsNavButton:checked {{
+                color: #ffffff;
+                background: {p.primary};
+                border: 1px solid {p.primary};
+                font-weight: 750;
+            }}
+            QPushButton#settingsNavButton:checked:hover,
+            QPushButton#settingsNavButton:checked:pressed {{
+                color: #ffffff;
+                background: {p.primary_hover};
+                border-color: {p.primary_hover};
+            }}
             QStackedWidget#settingsPages {{ border: none; background: transparent; }}
             QScrollArea#settingsScrollArea {{ background: transparent; border: none; }}
             QFrame#settingsRowCard {{
@@ -663,6 +676,11 @@ class SettingWindow(QWidget):
             if widget.autoFillBackground():
                 widget.setAutoFillBackground(False)
         self._sync_settings_nav_icons(mode)
+        tor_services_panel = getattr(self, "tor_services_panel", None)
+        if tor_services_panel is not None:
+            apply_tor_theme = getattr(tor_services_panel, "apply_theme", None)
+            if callable(apply_tor_theme):
+                apply_tor_theme(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
 
