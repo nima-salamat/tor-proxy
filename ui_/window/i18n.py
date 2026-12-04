@@ -87,6 +87,8 @@ _FA = {
     "Error": "خطا",
     "Critical": "بحرانی",
     "Connection behavior": "رفتار اتصال",
+    
+    "The legacy all-time total is preserved; directional history starts with this tracking version. History records HTTP proxy traffic and cumulative TorProxy TUN adapter counters, with upload and download shown separately. Minute-level history is kept for up to 180 days; live rate and peak reset each launch. TUN counters are sampled in the background, independent of this page, and exclude unrelated system traffic.": "مجموع کل ترافیک از نسخه‌های قبلی حفظ شده است؛ تاریخچهٔ تفکیک‌شده از این نسخهٔ رهگیری آغاز می‌شود. تاریخچه، ترافیک پراکسی HTTP و شمارنده‌های تجمعی آداپتور TUN متعلق به TorProxy را ثبت می‌کند و بارگذاری و دریافت را جداگانه نشان می‌دهد. تاریخچهٔ دقیقه‌ای تا ۱۸۰ روز نگهداری می‌شود؛ نرخ زنده و بیشینه با هر بار اجرای برنامه بازنشانی می‌شوند. شمارنده‌های TUN در پس‌زمینه و مستقل از این صفحه نمونه‌برداری می‌شوند و شامل ترافیک نامرتبط سیستم نیستند.",
     "Ask before shutting down TorProxy. This setting is saved and can be changed later.": "پیش از بستن TorProxy تأیید گرفته شود. این تنظیم ذخیره می‌شود.",
     "Ask before exit": "پیش از خروج سؤال شود",
     "Circuit behavior": "رفتار مدار",
