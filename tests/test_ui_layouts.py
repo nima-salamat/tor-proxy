@@ -3689,7 +3689,12 @@ def test_custom_tor_profile_updates_are_persisted_atomically_and_exit_stops_serv
 
     assert 'CONFIG.update_many({"tor_services": updated})' in page
     assert 'getattr(self._parent, "_closing", False)' in proxy
-    assert "self.tor_service_pool.stop_all()" in proxy
+    exit_cleanup = proxy[
+        proxy.index("    def _stop_independent_tor_runtimes_worker("):
+        proxy.index("    def _on_application_exit_tor_cleanup_finished(")
+    ]
+    assert "pool.stop_all()" in exit_cleanup
+    assert "pool.close()" in exit_cleanup
     assert "def stop_all(self, service_ids" in pool
     assert "already_stopping" in pool
 
@@ -6196,20 +6201,23 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
     assert "popup.setStyleSheet(" not in popup
     assert "_system_proxy_settings_link_stylesheet(palette)" in popup
     assert "settings_link.setAutoFillBackground(False)" in popup
-    assert "popup = SystemProxyAutoHintPopup(self.system_proxy_mode)" in popup
+    assert "SystemProxyAutoHintPopup(combo.window(), combo)" in popup
     assert "popup.set_palette(palette)" in popup
 
 
 def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QWidget
     from ui_.window.design import desktop_palette
     from ui_.window.proxy_window import SystemProxyAutoHintPopup
 
     palette = desktop_palette("light", "lagoon")
-    popup = SystemProxyAutoHintPopup()
+    parent = QWidget()
+    popup = SystemProxyAutoHintPopup(parent, parent)
     try:
-        assert popup.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
+        assert popup.parentWidget() is parent
+        assert popup.isWindow() is False
         popup.set_palette(palette)
         popup.resize(260, 86)
         image = QImage(
@@ -6231,6 +6239,7 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
     finally:
         popup.close()
         popup.deleteLater()
+        parent.deleteLater()
         qt_app.processEvents()
 
 
@@ -6313,7 +6322,7 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
     assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
-    assert "event.globalPosition()" in popup
+    assert 'getattr(event, "globalPosition", None)' in popup
     assert "popup_rect.contains(global_pos)" in popup
     assert "toggle_rect.contains(global_pos)" in popup
     assert "self.dismiss_requested.emit()\n                    return True" in popup
@@ -6440,7 +6449,9 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         host._dismiss_system_proxy_auto_hint_if_unhovered()
         assert popup.isVisible()
 
-        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
+        # Click in the host's unused top-left margin, guaranteed to be
+        # outside both the ComboBox and the popup overlay.
+        QTest.mouseClick(host, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
         qt_app.processEvents()
         assert not popup.isVisible()
         assert combo.popup_open is False
