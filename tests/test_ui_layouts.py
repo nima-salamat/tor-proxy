@@ -3890,14 +3890,84 @@ def test_custom_tor_copy_socks_icon_tracks_light_and_dark_theme(qt_app, monkeypa
         page.apply_theme("dark")
         page.apply_theme("light")
 
-        assert ("fa6s.copy", "#edf3fa") in calls
-        assert ("fa6s.copy", "#243247") in calls
+        assert ("fa6s.copy", services_page.desktop_palette("dark").accent) in calls
+        assert ("fa6s.copy", services_page.desktop_palette("light").accent) in calls
         assert button.icon().isNull() is False
     finally:
         page.close()
         page.deleteLater()
         qt_app.processEvents()
 
+
+
+def test_custom_tor_service_copy_button_shows_temporary_success_check_and_restores(qt_app, monkeypatch):
+    pytest.importorskip("qtawesome")
+    import ui_.window.tor_services_page as services_page
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    page = services_page.TorServicesPage(management_only=True)
+    calls = []
+    original_icon = services_page.qta.icon
+
+    def capture_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(services_page.qta, "icon", capture_icon)
+    card = None
+    try:
+        profile = {
+            "id": "copy-feedback-test",
+            "display_name": "Copy feedback test",
+            "socks_port": 9150,
+            "control_port": 9151,
+            "dns_port": None,
+        }
+        card = page._create_service_card(profile, "bundle unavailable", {}, "")
+        copy_button = next(
+            button for button in card.findChildren(QPushButton)
+            if button.text() == "Copy SOCKS endpoint"
+        )
+
+        page.apply_theme("dark")
+        dark = services_page.desktop_palette("dark")
+        assert ("fa6s.copy", dark.accent) in calls
+
+        copy_button.click()
+        assert QApplication.clipboard().text() == "127.0.0.1:9150"
+        assert copy_button.property("copyFeedbackActive") is True
+        timer = copy_button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        assert timer is not None
+        assert timer.isSingleShot()
+        assert timer.interval() == services_page._COPY_FEEDBACK_DURATION_MS
+        assert timer.isActive()
+        assert copy_button.toolTip() == "SOCKS endpoint copied to clipboard."
+        assert ("fa6s.check", dark.success) in calls
+
+        # A palette change during the acknowledgement keeps the check visible
+        # and recolors it; the restore then uses the new accent color.
+        page.apply_theme("light")
+        light = services_page.desktop_palette("light")
+        assert ("fa6s.check", light.success) in calls
+
+        timer.stop()
+        timer.timeout.emit()
+        assert copy_button.property("copyFeedbackActive") is False
+        assert copy_button.toolTip() == "Copy the loopback SOCKS endpoint for this isolated Tor profile."
+        assert ("fa6s.copy", light.accent) in calls
+
+        # A second click reuses and restarts the button-local timer.
+        copy_button.click()
+        assert QApplication.clipboard().text() == "127.0.0.1:9150"
+        timer = copy_button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        assert timer.isActive()
+        assert copy_button.property("copyFeedbackActive") is True
+    finally:
+        if card is not None:
+            card.deleteLater()
+        page.deleteLater()
+        qt_app.processEvents()
 
 
 def test_main_socks_gateway_settings_and_authentication_are_wired_safely():
