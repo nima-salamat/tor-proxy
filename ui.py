@@ -1148,7 +1148,10 @@ class PageSpinner(QWidget):
         super().__init__(parent)
         self._phase = 0
         self._accent = QColor("#47a3f2")
-        self.setFixedSize(30, 30)
+        self.setFixedSize(38, 38)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAutoFillBackground(False)
         self._timer = QTimer(self)
         self._timer.setInterval(85)
         self._timer.timeout.connect(self._advance)
@@ -1179,8 +1182,8 @@ class PageSpinner(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         center_x = self.width() / 2.0
         center_y = self.height() / 2.0
-        inner_radius = 5.0
-        outer_radius = 11.5
+        inner_radius = 7.0
+        outer_radius = 14.0
         for index in range(12):
             distance = (self._phase - index) % 12
             alpha = max(28, int(255 * (1.0 - distance / 12.0) ** 1.7))
@@ -1219,15 +1222,15 @@ class DeferredPagePlaceholder(QWidget):
         self.setMinimumSize(0, 0)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addStretch(1)
 
         self.content = QWidget(self)
         self.content.setObjectName("deferredPageLoadingContent")
         content_layout = QVBoxLayout(self.content)
-        content_layout.setContentsMargins(18, 18, 18, 18)
-        content_layout.setSpacing(12)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
 
         self.title_label = QLabel(self.content)
         self.title_label.setObjectName("deferredPageLoadingTitle")
@@ -1276,17 +1279,19 @@ class DeferredPagePlaceholder(QWidget):
         self._torproxy_theme_signature = (mode, visual_theme_key())
 
     def set_queued(self) -> None:
-        set_localized_text(self.title_label, f"{self._page_title} is queued")
-        set_localized_text(self.detail_label, "This section will prepare automatically after Home is ready.")
+        self.title_label.hide()
+        self.detail_label.hide()
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.hide()
 
     def set_loading(self) -> None:
-        set_localized_text(self.title_label, f"Loading {self._page_title}")
-        set_localized_text(self.detail_label, "Preparing this section. It will appear here automatically when it is ready.")
-        self.spinner.start()
+        # Keep the transient loading surface intentionally silent: the spinner
+        # is the only visible element while a deferred page is being created.
+        self.title_label.hide()
+        self.detail_label.hide()
         self.retry_button.hide()
+        self.spinner.start()
 
     def set_error(self, error: Exception | str) -> None:
         detail = " ".join(str(error or "Unknown error").split())
@@ -1294,6 +1299,8 @@ class DeferredPagePlaceholder(QWidget):
             detail = detail[:257] + "..."
         set_localized_text(self.title_label, f"{self._page_title} could not be loaded")
         set_localized_text(self.detail_label, f"{detail}\nYou can retry without restarting TorProxy.")
+        self.title_label.show()
+        self.detail_label.show()
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.show()
