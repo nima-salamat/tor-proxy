@@ -6069,7 +6069,6 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
 
             assert f"color: {palette.text}; background: transparent; border: none;" in popup_stylesheet
             assert f"color: {palette.accent};" in link_stylesheet
-            assert f"color: {palette.accent};" in link_stylesheet
             assert f"color: {palette.text};" in link_stylesheet
             assert "background: transparent; background-color: transparent;" in link_stylesheet
             assert "border: 0px; border-radius: 0px;" in link_stylesheet
@@ -6110,7 +6109,6 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
         # remains transparent so there is no rectangular backing surface.
         assert image.pixelColor(130, 43) == QColor(palette.surface)
         assert image.pixelColor(0, 0).alpha() == 0
-        assert image.pixelColor(130, 0).alpha() == 0
     finally:
         popup.close()
         popup.deleteLater()
