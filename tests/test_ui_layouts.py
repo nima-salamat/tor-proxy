@@ -6182,8 +6182,8 @@ def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
     assert "QStyleOptionToolButton()" in updates
     assert "State_HasFocus" in updates
     assert "State_KeyboardFocusChange" in updates
-    assert "drawComplexControl(" in updates
-    assert "QStyle.ComplexControl.CC_ToolButton" in updates
+    assert "drawControl(" in updates
+    assert "QStyle.ControlElement.CE_ToolButtonLabel" in updates
     assert "QToolButton.paintEvent(self, event)" not in updates
 
 
