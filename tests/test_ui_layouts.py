@@ -3894,6 +3894,7 @@ def test_listener_port_changes_are_deferred_until_active_services_stop():
 
     home.running = False
     home.connected = False
+    home.set_port = lambda port, value: ProxyWindow.set_port(home, port, value)
     ProxyWindow._apply_pending_listener_ports(home)
     assert home.listener_ports["tor_port"] == 19060
     assert home.tor.socks_port == 19060
