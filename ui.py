@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QSystemTrayIcon,
     QWidgetAction,
-    QGraphicsDropShadowEffect
 )
 from PySide6.QtGui import (
     QAction,
