@@ -83,7 +83,7 @@ def test_previous_default_on_openpgp_preference_is_migrated_to_off(tmp_path):
 
     assert loaded["verify_tor_signatures"] is False
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 4
+    assert saved["schema_version"] == 5
     assert saved["verify_tor_signatures"] is False
     assert saved["theme_preference"] == "dark"
 
@@ -103,7 +103,7 @@ def test_schema_two_preserves_an_explicit_openpgp_opt_in(tmp_path):
     loaded = store.load()
     assert loaded["verify_tor_signatures"] is True
     assert loaded["theme_preference"] == "dark"
-    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 4
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 5
 
 
 def test_new_install_uses_system_theme_preference_by_default(tmp_path):
@@ -114,7 +114,10 @@ def test_new_install_uses_system_theme_preference_by_default(tmp_path):
     loaded = store.load()
 
     assert loaded["theme_preference"] == "system"
-    assert json.loads(store.path.read_text(encoding="utf-8"))["theme_preference"] == "system"
+    assert loaded["primary_tor_instances"] == 1
+    saved = json.loads(store.path.read_text(encoding="utf-8"))
+    assert saved["theme_preference"] == "system"
+    assert saved["primary_tor_instances"] == 1
 
 
 def test_existing_theme_preference_is_preserved_during_schema_migration(tmp_path):
@@ -132,7 +135,7 @@ def test_existing_theme_preference_is_preserved_during_schema_migration(tmp_path
     assert loaded["mode"] == "light"
     assert loaded["theme_preference"] == "light"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 4
+    assert saved["schema_version"] == 5
     assert saved["theme_preference"] == "light"
     assert saved["verify_tor_signatures"] is True
 
@@ -242,6 +245,35 @@ def test_primary_tor_instance_count_is_bounded_to_four():
         data["primary_tor_instances"] = invalid
         with pytest.raises(AppConfigError, match="primary_tor_instances"):
             AppConfig._validate(data)
+
+
+def test_primary_tor_instances_default_to_one_when_missing():
+    assert DEFAULT_DATA["primary_tor_instances"] == 1
+    data = dict(DEFAULT_DATA)
+    data.pop("primary_tor_instances")
+    AppConfig._validate(data)
+
+
+@pytest.mark.parametrize(("saved_count", "expected_count"), [(2, 1), (3, 3), (4, 4)])
+def test_schema_four_migrates_old_primary_pool_default_and_preserves_custom_sizes(
+    tmp_path, saved_count, expected_count
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "schema_version": 4,
+        "primary_tor_instances": saved_count,
+        "theme_preference": "system",
+        "mode": "dark",
+    }), encoding="utf-8")
+    store = AppConfig()
+    store.path = path
+
+    loaded = store.load()
+
+    assert loaded["primary_tor_instances"] == expected_count
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["schema_version"] == 5
+    assert saved["primary_tor_instances"] == expected_count
 
 
 def test_primary_backend_selection_mode_is_validated():
@@ -428,7 +460,7 @@ def test_schema_three_migrates_unused_automatic_proxy_default_and_frame_default(
 
     assert loaded["system_proxy_auto"] is True
     assert loaded["window_border_width"] == 1
-    assert saved["schema_version"] == 4
+    assert saved["schema_version"] == 5
 
 
 def test_schema_four_preserves_an_explicit_manual_system_proxy_preference(tmp_path):
