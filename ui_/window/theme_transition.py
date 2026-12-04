@@ -5,7 +5,6 @@ import logging
 import time
 
 from PySide6.QtCore import (
-    QAbstractAnimation,
     QEvent,
     QEasingCurve,
     Qt,
