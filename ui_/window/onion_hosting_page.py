@@ -1223,7 +1223,7 @@ class OnionHostingPage(QWidget):
         # once, even if the worker pool is temporarily busy with a dashboard.
         request_stop = getattr(manager, "request_runtime_stop", None)
         if callable(request_stop):
-            request_stop()
+            request_stop(cancel_start=startup_in_flight)
         self._set_status_message("Stopping Onion Services and Developer Tor…")
         self._run(
             "runtime_stop",
