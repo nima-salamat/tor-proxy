@@ -5805,8 +5805,10 @@ def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
     repository = Path(__file__).resolve().parents[1]
     design = (repository / "ui_/window/design.py").read_text(encoding="utf-8")
     settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    tor_services = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    onion_hosting = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
 
-    for source in (design, settings):
+    for source in (design, settings, tor_services, onion_hosting):
         assert "subcontrol-origin: padding; subcontrol-position: top right;" in source
         assert "subcontrol-origin: padding; subcontrol-position: bottom right;" in source
         assert "margin: 2px 2px 0 0;" in source
@@ -5814,8 +5816,12 @@ def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
         assert "border-top-right-radius: 4px;" in source
         assert "border-bottom-right-radius: 4px;" in source
 
+    for source in (tor_services, onion_hosting):
+        assert "QSpinBox::up-button {{" in source
+        assert "QSpinBox::down-button {{" in source
+
     # No later rectangular field-colored rule is allowed to paint over the
-    # right edge of the spinbox after the inset rules have been declared.
+    # right edge of the Settings spinbox after the inset rules have been declared.
     settings_spin_rules = settings[
         settings.index("QAbstractSpinBox::up-button {{"):
         settings.index("QPushButton#settingsActionButton {{")

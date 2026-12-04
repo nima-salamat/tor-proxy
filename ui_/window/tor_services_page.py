@@ -608,6 +608,18 @@ class TorServiceEditorDialog(_FramelessDialog):
                 border: 1px solid {self._colors['border']}; border-radius: 7px; padding: 7px 9px;
             }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {self._accent}; }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
             QCheckBox {{ color: {self._colors['text']}; spacing: 7px; }}
             QScrollArea#dialogScroll {{
                 background: transparent;

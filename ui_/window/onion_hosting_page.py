@@ -597,6 +597,18 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
                 border-radius: 7px; background: {self._colors["panel"]};
                 color: {self._colors["text"]};
             }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
             QTextEdit {{ min-height: 100px; padding: 7px; }}
             QCheckBox {{ color: {self._colors["text"]}; spacing: 8px; }}
         """)
@@ -1070,6 +1082,18 @@ class OnionHostingPage(QWidget):
             }}
             QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTextEdit:focus {{
                 border-color: {accent};
+            }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
             }}
             QComboBox::drop-down {{
                 subcontrol-origin: padding; subcontrol-position: right center;
