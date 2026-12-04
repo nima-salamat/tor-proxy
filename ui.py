@@ -1154,10 +1154,10 @@ class WindowFrameOverlay(QWidget):
         edges = WindowFrameOverlay._normalize_square_edges(square_edges)
         radius = max(0.0, float(radius))
         return {
-            "top_left": 0.0 if {"left", "top"} & edges else radius,
-            "top_right": 0.0 if {"right", "top"} & edges else radius,
-            "bottom_right": 0.0 if {"right", "bottom"} & edges else radius,
-            "bottom_left": 0.0 if {"left", "bottom"} & edges else radius,
+            "top_left": 0.0 if {"left", "top"} <= edges else radius,
+            "top_right": 0.0 if {"right", "top"} <= edges else radius,
+            "bottom_right": 0.0 if {"right", "bottom"} <= edges else radius,
+            "bottom_left": 0.0 if {"left", "bottom"} <= edges else radius,
         }
 
     @staticmethod
@@ -2614,9 +2614,13 @@ class Window(QMainWindow):
 
     @staticmethod
     def _window_frame_hard_edges(native_edges, logical_edges=()):
-        """Combine native and Qt geometry before choosing one global corner mode."""
-        detected_edges = set(native_edges or ()) | set(logical_edges or ())
-        return detected_edges & {"left", "right", "top", "bottom"}
+        """Prefer the DWM visible frame; use Qt geometry only as a native fallback."""
+        detected_edges = (
+            native_edges if native_edges is not None else logical_edges
+        )
+        return set(detected_edges or ()) & {
+            "left", "right", "top", "bottom"
+        }
 
     @staticmethod
     def _native_snap_edge_tolerance(dpi_scale: float) -> int:
@@ -2649,6 +2653,11 @@ class Window(QMainWindow):
         # area do not always line up. Always cross-check Qt's logical geometry;
         # an empty native result must not suppress a positive Qt edge match.
         native_edges = self._native_window_square_edges()
+        if native_edges is not None:
+            return self._window_frame_hard_edges(native_edges)
+
+        # Only use Qt's logical geometry when the native DWM query could not
+        # provide visible bounds. Never merge its estimate with DWM's answer.
         frame = self.frameGeometry()
         screen = self._screen_for_geometry(frame)
         logical_edges = set()
@@ -2656,7 +2665,7 @@ class Window(QMainWindow):
             logical_edges = self._snapped_window_edges(
                 frame, screen.availableGeometry(), tolerance=3
             )
-        return self._window_frame_hard_edges(native_edges, logical_edges)
+        return self._window_frame_hard_edges(None, logical_edges)
 
     def _schedule_window_frame_border_refresh(self) -> None:
         """Coalesce snap-edge/DWM checks until interactive move/resize settles."""
