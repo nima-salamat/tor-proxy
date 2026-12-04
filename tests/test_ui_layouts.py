@@ -6322,6 +6322,17 @@ def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
     assert "State_KeyboardFocusChange" in navigation
     assert "painter.end()" in navigation
 
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
+    assert "QStyleOptionToolButton()" in updates
+    assert "State_HasFocus" in updates
+    assert "State_KeyboardFocusChange" in updates
+    assert "drawComplexControl(" in updates
+    assert "QStyle.ComplexControl.CC_ToolButton" in updates
+    assert "QToolButton.paintEvent(self, event)" not in updates
+
 def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
     repository = Path(__file__).resolve().parents[1]
     design = (repository / "ui_/window/design.py").read_text(encoding="utf-8")
