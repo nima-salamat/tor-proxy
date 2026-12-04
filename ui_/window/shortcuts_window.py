@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 
 import qtawesome as qta
-from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QScrollArea,
     QPushButton,
+    QSizePolicy,
     QDialog,
     QVBoxLayout,
     QWidget,
@@ -22,6 +23,114 @@ from ui_.window.design import desktop_palette
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox, ShortcutCaptureDialog
 from ui_.window.i18n import get_language_manager
+
+
+class ShortcutRowFrame(QFrame):
+    """Help shortcut row with explicit physical group placement for LTR/RTL."""
+
+    _HORIZONTAL_INSET = 8
+    _VERTICAL_INSET = 9
+    _GROUP_GAP = 12
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._content_widget = None
+        self._actions_widget = None
+        self._is_rtl = False
+        policy = QSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMinimumWidth(0)
+
+    def set_group_widgets(self, content_widget, actions_widget, *, is_rtl: bool) -> None:
+        self._content_widget = content_widget
+        self._actions_widget = actions_widget
+        content_widget.setParent(self)
+        actions_widget.setParent(self)
+        self.set_persian(is_rtl)
+        self.updateGeometry()
+
+    def set_persian(self, is_rtl: bool) -> None:
+        self._is_rtl = bool(is_rtl)
+        if self._content_widget is not None:
+            self._content_widget.setLayoutDirection(
+                Qt.LayoutDirection.RightToLeft
+                if self._is_rtl
+                else Qt.LayoutDirection.LeftToRight
+            )
+        if self._actions_widget is not None:
+            self._actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self._apply_group_geometry()
+        self.updateGeometry()
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def _group_heights(self, content_width: int) -> tuple[int, int]:
+        content = self._content_widget
+        actions = self._actions_widget
+        content_height = 0
+        actions_height = 0
+        if content is not None:
+            content_height = (
+                content.heightForWidth(max(0, content_width))
+                if content.hasHeightForWidth()
+                else content.sizeHint().height()
+            )
+        if actions is not None:
+            actions_height = actions.sizeHint().height()
+        return content_height, actions_height
+
+    def heightForWidth(self, width: int) -> int:
+        inner_width = max(0, int(width) - 2 * self._HORIZONTAL_INSET)
+        actions_width = 0
+        if self._actions_widget is not None:
+            actions_width = min(
+                self._actions_widget.sizeHint().width(),
+                max(0, inner_width // 2),
+            )
+        gap = min(self._GROUP_GAP, max(0, inner_width - actions_width))
+        content_width = max(0, inner_width - actions_width - gap)
+        content_height, actions_height = self._group_heights(content_width)
+        return max(content_height, actions_height, 24) + 2 * self._VERTICAL_INSET
+
+    def sizeHint(self) -> QSize:
+        return QSize(600, self.heightForWidth(600))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.heightForWidth(240))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_group_geometry()
+
+    def _apply_group_geometry(self) -> None:
+        if self._content_widget is None or self._actions_widget is None:
+            return
+        left = self._HORIZONTAL_INSET
+        top = self._VERTICAL_INSET
+        width = max(0, self.width() - 2 * self._HORIZONTAL_INSET)
+        height = max(0, self.height() - 2 * self._VERTICAL_INSET)
+        actions_width = min(
+            self._actions_widget.sizeHint().width(),
+            max(0, width // 2),
+        )
+        gap = min(self._GROUP_GAP, max(0, width - actions_width))
+        content_width = max(0, width - actions_width - gap)
+
+        if self._is_rtl:
+            self._actions_widget.setGeometry(left, top, actions_width, height)
+            self._content_widget.setGeometry(
+                left + actions_width + gap, top, content_width, height
+            )
+        else:
+            self._content_widget.setGeometry(left, top, content_width, height)
+            self._actions_widget.setGeometry(
+                left + content_width + gap, top, actions_width, height
+            )
 
 
 class ShortcutsWindow(QWidget):
@@ -287,30 +396,8 @@ class ShortcutsWindow(QWidget):
             root_layout.invalidate()
             root_layout.activate()
         for row, _key_caps in self._shortcut_rows:
-            row_layout = row.layout()
-            content_widget = row.findChild(QWidget, "shortcutsRowContent")
-            actions_widget = row.findChild(QWidget, "shortcutsRowActions")
-            if (
-                isinstance(row_layout, QHBoxLayout)
-                and content_widget is not None
-                and actions_widget is not None
-            ):
-                row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-                row_layout.setDirection(QBoxLayout.Direction.LeftToRight)
-                while row_layout.count():
-                    row_layout.takeAt(0)
-                # The row and layout always flow physically LTR. Add the
-                # Actions group first for Persian so it occupies the left;
-                # the content group then occupies the right-hand side.
-                if is_rtl:
-                    row_layout.addWidget(actions_widget, 0)
-                    row_layout.addWidget(content_widget, 1)
-                else:
-                    row_layout.addWidget(content_widget, 1)
-                    row_layout.addWidget(actions_widget, 0)
-            if row_layout is not None:
-                row_layout.invalidate()
-                row_layout.activate()
+            if isinstance(row, ShortcutRowFrame):
+                row.set_persian(is_rtl)
         self.updateGeometry()
 
     def _add_category(self, heading, entries):
@@ -318,17 +405,9 @@ class ShortcutsWindow(QWidget):
         category.setObjectName("shortcutsCategory")
         self.content_layout.addWidget(category)
         for title, description, keys, icon_name in entries:
-            row = QFrame(self)
+            row = ShortcutRowFrame(self)
             row.setObjectName("shortcutsRow")
-            # Keep the container physically LTR. The two grid columns are
-            # assigned explicitly so Persian never depends on Qt's implicit
-            # QBoxLayout mirroring rules.
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-            layout = QHBoxLayout(row)
-            layout.setObjectName("shortcutsRowLayout")
-            layout.setDirection(QBoxLayout.Direction.LeftToRight)
-            layout.setContentsMargins(8, 9, 8, 9)
-            layout.setSpacing(12)
 
             # The icon and copy form one group; its direction follows the UI
             # language so Persian puts the icon at the far right of the text.
@@ -416,12 +495,11 @@ class ShortcutsWindow(QWidget):
                 actions_layout.addWidget(
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
-            if self._is_persian_language():
-                layout.addWidget(actions_widget, 0)
-                layout.addWidget(content_widget, 1)
-            else:
-                layout.addWidget(content_widget, 1)
-                layout.addWidget(actions_widget, 0)
+            row.set_group_widgets(
+                content_widget,
+                actions_widget,
+                is_rtl=self._is_persian_language(),
+            )
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
