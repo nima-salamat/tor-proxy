@@ -217,7 +217,6 @@ class ShortcutsWindow(QWidget):
             object_name = child_widget.objectName()
             keep_ltr = (
                 object_name in {
-                    "shortcutsRow",
                     "shortcutsRowActions",
                     "shortcutsKeycap",
                     "shortcutsPlus",
