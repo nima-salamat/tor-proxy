@@ -876,10 +876,54 @@ class SettingWindow(QWidget):
         exit_layout.addWidget(self.chk_confirm_exit, 0, Qt.AlignmentFlag.AlignVCenter)
         self.first_page_layout.addWidget(exit_row)
 
+        self.first_page_layout.addWidget(self._section_title("Application logging"))
+        logging_row = QFrame(self)
+        logging_row.setObjectName("settingsRowCard")
+        logging_layout = QHBoxLayout(logging_row)
+        logging_layout.setContentsMargins(14, 10, 14, 10)
+        logging_layout.setSpacing(12)
+
+        logging_copy = QVBoxLayout()
+        logging_copy.setSpacing(3)
+        logging_title = QLabel("Log level")
+        logging_title.setObjectName("settingsFieldLabel")
+        logging_description = self._description(
+            "Choose how much detail TorProxy writes to its log. Debug mode adds diagnostic detail; review logs before sharing them."
+        )
+        logging_copy.addWidget(logging_title)
+        logging_copy.addWidget(logging_description)
+        logging_layout.addLayout(logging_copy, 1)
+
+        self.log_level_selector = QComboBox(logging_row)
+        self.log_level_selector.setObjectName("applicationLogLevel")
+        for label, value in (
+            ("Debug", "DEBUG"),
+            ("Info", "INFO"),
+            ("Warning", "WARNING"),
+            ("Error", "ERROR"),
+            ("Critical", "CRITICAL"),
+        ):
+            self.log_level_selector.addItem(label, value)
+        current_log_level = str(CONFIG.get("log_level", "INFO") or "INFO").upper()
+        selected_log_level = self.log_level_selector.findData(current_log_level)
+        self.log_level_selector.setCurrentIndex(
+            selected_log_level if selected_log_level >= 0 else self.log_level_selector.findData("INFO")
+        )
+        self.log_level_selector.currentIndexChanged.connect(
+            lambda _index: self._set_log_level_preference(
+                str(self.log_level_selector.currentData() or "INFO")
+            )
+        )
+        self.log_level_selector.setToolTip(
+            "DEBUG records more diagnostic information. INFO is the recommended default."
+        )
+        logging_layout.addWidget(self.log_level_selector, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.first_page_layout.addWidget(logging_row)
+
         self.first_page_layout.addStretch(1)
 
     def initialize_tor_circuit_settings(self):
-        """Keep circuit lifecycle controls beside the Main Tor bridge settings."""
+        """Keep circuit lifecycle controls with the other Main Tor parameters."""
         self.tor_page_layout.addWidget(self._section_title("Circuit behavior"))
         self.tor_page_layout.addWidget(
             self._description("These values are used when Tor starts. Changing them while connected applies them on the next connection.")
@@ -2533,6 +2577,31 @@ class SettingWindow(QWidget):
             self.chk_confirm_exit.setChecked(bool(CONFIG["confirm_exit"]))
             self.chk_confirm_exit.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
+
+    def _set_log_level_preference(self, level: str) -> None:
+        """Persist the logging threshold and apply it to the running process."""
+        level = str(level or "INFO").strip().upper()
+        allowed_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if level not in allowed_levels:
+            return
+
+        previous = str(CONFIG.get("log_level", "INFO") or "INFO").upper()
+        try:
+            CONFIG["log_level"] = level
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the application log level.")
+            selector = getattr(self, "log_level_selector", None)
+            if selector is not None:
+                selector.blockSignals(True)
+                previous_index = selector.findData(previous)
+                if previous_index >= 0:
+                    selector.setCurrentIndex(previous_index)
+                selector.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        logging.getLogger().setLevel(getattr(logging, level))
+        logger.info("Application log level changed to %s.", level)
 
     def _set_system_proxy_auto_preference(self, enabled: bool) -> None:
         """Save automatic/manual mode and hand the transition to Home."""

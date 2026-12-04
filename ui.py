@@ -1257,12 +1257,17 @@ class WindowFrameOverlay(QWidget):
         }
         return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
 
-    def _sync_segment_geometry(self) -> None:
+    def _sync_segment_geometry(self, *, raise_segments: bool = False) -> None:
         parent = self.parentWidget()
         if parent is None:
             return
 
         width = max(0, int(self._border_width))
+        if width <= 0:
+            for segment in self._segments.values():
+                if not segment.isHidden():
+                    segment.hide()
+            return
         parent_width = max(0, int(parent.width()))
         parent_height = max(0, int(parent.height()))
         radius = min(
@@ -1303,16 +1308,20 @@ class WindowFrameOverlay(QWidget):
             segment.set_frame_style(
                 width, self._border_color, radius, square
             )
-            segment.setGeometry(rectangles[key])
-            if width > 0 and rectangles[key].width() > 0 and rectangles[key].height() > 0:
+            target = rectangles[key]
+            if segment.geometry() != target:
+                segment.setGeometry(target)
+            visible = target.width() > 0 and target.height() > 0
+            if visible and segment.isHidden():
                 segment.show()
-            else:
+            elif not visible and not segment.isHidden():
                 segment.hide()
 
-        for key in ("top", "bottom", "left", "right"):
-            self._segments[key].raise_()
-        for key in ("top_left", "top_right", "bottom_left", "bottom_right"):
-            self._segments[key].raise_()
+        if raise_segments:
+            for key in ("top", "bottom", "left", "right"):
+                self._segments[key].raise_()
+            for key in ("top_left", "top_right", "bottom_left", "bottom_right"):
+                self._segments[key].raise_()
 
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the frame color and geometry without covering the page surface."""
@@ -1334,7 +1343,7 @@ class WindowFrameOverlay(QWidget):
                 self.show()
         elif not self.isHidden():
             self.hide()
-        self._sync_segment_geometry()
+        self._sync_segment_geometry(raise_segments=changed)
         return changed
 
     def eventFilter(self, watched, event):

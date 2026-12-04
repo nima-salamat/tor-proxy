@@ -453,7 +453,7 @@ def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     assert "startSystemMove" in titlebar_source
     assert "HighDpiScaleFactorRoundingPolicy.PassThrough" in main_source
     assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in ui_source
-    assert 'self.notification_btn = QPushButton(self)' in ui_source
+    assert 'self.notification_btn = TopNotificationButton(self)' in ui_source
     assert 'qta.icon("fa6s.bell"' in ui_source
     assert "def notify_user(self, title, message, level=\"info\")" in ui_source
     assert "page_description" not in ui_source
@@ -5780,3 +5780,15 @@ def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
         menu.close()
         menu.deleteLater()
         qt_app.processEvents()
+
+def test_application_log_level_is_exposed_and_applied_without_restart():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "config.py").read_text(encoding="utf-8")
+    main = (repository / "main.py").read_text(encoding="utf-8")
+
+    assert '"log_level": "INFO"' in config
+    assert 'self.log_level_selector = QComboBox(logging_row)' in settings
+    assert 'self._set_log_level_preference(' in settings
+    assert 'logging.getLogger().setLevel(getattr(logging, level))' in settings
+    assert 'CONFIG["log_level"]' in main
