@@ -322,10 +322,14 @@ class SystemProxyModeComboBox(QComboBox):
             self._sync_indicator_geometry()
 
     def mousePressEvent(self, event) -> None:
-        if bool(CONFIG.get("system_proxy_auto", True)):
+        if (
+            bool(CONFIG.get("system_proxy_auto", True))
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
             # Consume the click and toggle the custom Auto hint directly.
             # Calling QComboBox.mousePressEvent would invoke showPopup after
             # Qt's native popup-dismiss handling and could immediately reopen it.
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
             self.automatic_mode_requested.emit()
             event.accept()
             return
