@@ -1055,14 +1055,14 @@ class HoverIconButton(QPushButton):
                 border-radius: 17px;
                 padding: 0;
             }}
+            QPushButton#topNavExitButton:focus {{
+                background: {focus_background};
+                border: none;
+            }}
             QPushButton#topNavExitButton:hover,
             QPushButton#topNavExitButton:pressed {{
                 color: #ffffff;
                 background: {danger_color};
-                border: none;
-            }}
-            QPushButton#topNavExitButton:focus {{
-                background: {focus_background};
                 border: none;
             }}
         """)
