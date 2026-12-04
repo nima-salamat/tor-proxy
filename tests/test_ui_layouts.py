@@ -6501,6 +6501,12 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         assert not popup.isVisible()
         assert combo.popup_open is False
 
+        # Reopen through the System Proxy control before testing clicks in the
+        # overlay itself; hidden popups naturally receive no pointer events.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+
         # Clicking the popup surface or its informational label must not
         # dismiss it; the pointer is inside the popup's visible global rect.
         QTest.mouseClick(
