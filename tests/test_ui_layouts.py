@@ -5681,6 +5681,8 @@ def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creati
     ]
     assert "self.refresh_localized_geometry()" in selected_page
 
+
+
 def test_window_frame_overlay_masks_the_translucent_surface_to_its_border(qt_app):
     from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QWidget
