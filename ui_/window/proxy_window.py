@@ -159,6 +159,11 @@ class SystemProxyAutoHintPopup(QFrame):
                 and toggle_target is not None
                 and toggle_target.isAncestorOf(target)
             )
+            if inside_popup:
+                # Do not intercept controls hosted by the hint itself (notably
+                # its Settings link), even though the hint is parented to the
+                # ComboBox for ownership.
+                return False
             if on_toggle_target:
                 # The Auto hint is a non-modal Tool window, so Qt will not
                 # close it automatically when its owner is clicked. Consume
@@ -167,8 +172,7 @@ class SystemProxyAutoHintPopup(QFrame):
                 # on release.
                 self.hide()
                 return True
-            if not inside_popup:
-                self.hide()
+            self.hide()
         elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
             self.hide()
             return True
