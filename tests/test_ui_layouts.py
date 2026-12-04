@@ -5680,3 +5680,41 @@ def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creati
         source.index("def show_blocked_hosts")
     ]
     assert "self.refresh_localized_geometry()" in selected_page
+
+def test_window_frame_overlay_masks_the_translucent_surface_to_its_border(qt_app):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(400, 300)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        overlay.set_border(2, "dark")
+        parent.show()
+        qt_app.processEvents()
+
+        mask = overlay.mask()
+        assert mask.contains(QPoint(0, 150))
+        assert mask.contains(QPoint(399, 150))
+        assert mask.contains(QPoint(200, 0))
+        assert mask.contains(QPoint(200, 299))
+        assert not mask.contains(QPoint(200, 150))
+
+        # The native child keeps tracking the frame, but its drawable region
+        # remains limited to the narrow perimeter after each resize.
+        parent.resize(520, 500)
+        qt_app.processEvents()
+        resized_mask = overlay.mask()
+        assert resized_mask.contains(QPoint(0, 250))
+        assert resized_mask.contains(QPoint(519, 250))
+        assert resized_mask.contains(QPoint(260, 0))
+        assert not resized_mask.contains(QPoint(260, 250))
+        assert overlay.geometry() == parent.rect()
+
+        overlay.set_border(0, "dark")
+        assert overlay.mask().isEmpty()
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()

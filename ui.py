@@ -40,6 +40,7 @@ from PySide6.QtGui import (
     QLinearGradient,
     QPen,
     QMouseEvent,
+    QRegion,
 )
 from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, visual_theme_key,
@@ -1122,6 +1123,20 @@ class WindowFrameOverlay(QWidget):
         }
         return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
 
+    def _update_visible_region(self) -> None:
+        """Clip the translucent child to the narrow perimeter it actually paints."""
+        if self._border_width <= 0:
+            self.clearMask()
+            return
+
+        outer = self.rect()
+        thickness = int(self._border_width)
+        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
+        visible_region = QRegion(outer)
+        if inner.width() > 0 and inner.height() > 0:
+            visible_region = visible_region.subtracted(QRegion(inner))
+        self.setMask(visible_region)
+
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the outline without changing layout or intercepting input."""
         width = max(0, min(8, int(width)))
@@ -1137,6 +1152,7 @@ class WindowFrameOverlay(QWidget):
         self._border_color = color
         self._square_edges = edges
         self._last_border_width = width
+        self._update_visible_region()
 
         if width:
             # Raising a transparent overlay on every WM_SIZE repaint causes
@@ -1150,6 +1166,11 @@ class WindowFrameOverlay(QWidget):
         if changed:
             self.update()
         return changed
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._border_width > 0:
+            self._update_visible_region()
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
