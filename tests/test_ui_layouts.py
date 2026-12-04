@@ -152,6 +152,7 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
         BLOCKED_HOSTS_PAGE_INDEX=4,
         EXCLUDED_HOSTS_PAGE_INDEX=4,
         RECOVERY_PAGE_INDEX=5,
+        refresh_localized_geometry=lambda: None,
     )
     fake._sync_settings_nav_icons = MethodType(
         settings.SettingWindow._sync_settings_nav_icons, fake
@@ -2488,7 +2489,9 @@ def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, 
         assert notification.geometry().right() < theme.geometry().left()
         assert theme.width() == 38
 
-        bar.resize(410, 50)
+        # The right-hand island remains compact while the user continues
+        # resizing within the compact range.
+        bar.resize(524, 50)
         qt_app.processEvents()
         assert status.width() == status._COMPACT_SIZE
         assert notification.width() == notification._COMPACT_SIZE
