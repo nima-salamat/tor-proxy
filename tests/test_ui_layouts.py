@@ -1847,7 +1847,8 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     new_background = new_frame.pixelColor(10, 10)
     new_live_widget = new_frame.pixelColor(80, 40)
     assert new_background.blue() > 240 and new_background.red() < 20
-    assert new_live_widget.green() > 240 and new_live_widget.red() < 20
+    assert new_live_widget.red() > 240 and new_live_widget.green() > 240
+    assert new_live_widget.blue() < 20
 
     transition.cancel()
     parent.close()
