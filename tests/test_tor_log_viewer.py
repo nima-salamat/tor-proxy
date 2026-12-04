@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 from torproxy.tor_manager import TorManager, TorSettings
 from torproxy.log_reader import read_log_page_before, read_log_tail
 
@@ -96,3 +102,89 @@ def test_live_log_viewer_has_a_clear_confirmation_and_bounded_buffer():
     assert "_poll_file" in names
     assert "QMessageBox.question" in source
     assert "AVAILABLE_LINE_LIMITS = (500, 1000, 2000, 5000)" in source
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _selected_color(editor, token: str) -> str:
+    from PySide6.QtGui import QTextCursor
+
+    text = editor.toPlainText()
+    start = text.index(token)
+    cursor = QTextCursor(editor.document())
+    cursor.setPosition(start)
+    cursor.setPosition(start + len(token), QTextCursor.MoveMode.KeepAnchor)
+    return cursor.charFormat().foreground().color().name()
+
+
+def test_both_log_views_highlight_timestamps_severity_and_network_details(
+    qt_app, tmp_path
+):
+    from ui_.window.log_window import LogWindow
+    from ui_.window.tor_log_dialog import TorLogDialog
+
+    event_log = LogWindow()
+    event_log.apply_theme("dark")
+    event_line = (
+        "2026-12-05 13:45:12 [WARN] Bridge retrying at 127.0.0.1:9155"
+    )
+    event_log.update_log(event_line, level="warning")
+    qt_app.processEvents()
+
+    assert _selected_color(event_log.text_edit, "2026-12-05 13:45:12") == (
+        event_log._token_palette()["muted"]
+    )
+    assert _selected_color(event_log.text_edit, "[WARN]") == (
+        event_log._token_palette()["warning"]
+    )
+    assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
+        event_log._token_palette()["accent"]
+    )
+
+    # Recoloring after a theme switch must preserve the inline formatting,
+    # rather than flattening every character back to the line's base color.
+    event_log.apply_theme("light")
+    assert _selected_color(event_log.text_edit, "[WARN]") == (
+        event_log._token_palette()["warning"]
+    )
+    assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
+        event_log._token_palette()["accent"]
+    )
+
+    path = tmp_path / "tor.log"
+    path.write_text(
+        "Dec  5 13:45:12.123 [notice] Bootstrapped 100% (done): Done\n"
+        "Dec  5 13:45:13.123 [warn] Bridge retrying at 127.0.0.1:9155\n",
+        encoding="utf-8",
+    )
+    tor_log = TorLogDialog(None, path)
+    try:
+        qt_app.processEvents()
+        assert _selected_color(tor_log.log_view, "Dec  5 13:45:12.123") == (
+            tor_log._token_palette()["muted"]
+        )
+        assert _selected_color(tor_log.log_view, "[notice]") == (
+            tor_log._token_palette()["info"]
+        )
+        assert _selected_color(tor_log.log_view, "100%") == (
+            tor_log._token_palette()["success"]
+        )
+        assert _selected_color(tor_log.log_view, "[warn]") == (
+            tor_log._token_palette()["warning"]
+        )
+        assert _selected_color(tor_log.log_view, "127.0.0.1:9155") == (
+            tor_log._token_palette()["accent"]
+        )
+    finally:
+        tor_log._timer.stop()
+        tor_log.close()
+        tor_log.deleteLater()
+
+    event_log.deleteLater()
+    qt_app.processEvents()
