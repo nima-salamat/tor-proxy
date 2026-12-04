@@ -4495,21 +4495,29 @@ class Window(QMainWindow):
                 sync_theme(mode)
 
         local_started = time.perf_counter()
-        self._apply_local_theme_styles(mode, visible_only=True)
-        self._apply_window_frame_border()
-        local_styles_ms = (time.perf_counter() - local_started) * 1000.0
 
-        total_ms = (time.perf_counter() - theme_started) * 1000.0
-        logger.info(
-            "Theme switch to %s: %.1f ms total "
-            "(motion preference %.1f, snapshot %.1f, config %.1f, "
-            "window-scoped and visible-page styles %.1f).",
+        def finish_theme_apply() -> None:
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+            self._apply_window_frame_border()
+            local_styles_ms = (time.perf_counter() - local_started) * 1000.0
+            total_ms = (time.perf_counter() - theme_started) * 1000.0
+            logger.info(
+                "Theme switch to %s: %.1f ms total "
+                "(motion preference %.1f, snapshot %.1f, config %.1f, "
+                "window-scoped/page styling %.1f).",
+                mode,
+                total_ms,
+                motion_preference_ms,
+                snapshot_ms,
+                persist_ms,
+                local_styles_ms,
+            )
+
+        self._apply_local_theme_styles_async(
             mode,
-            total_ms,
-            motion_preference_ms,
-            snapshot_ms,
-            persist_ms,
-            local_styles_ms,
+            generation=generation,
+            on_complete=finish_theme_apply,
         )
         return True
 
