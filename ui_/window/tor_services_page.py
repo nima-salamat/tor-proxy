@@ -77,7 +77,7 @@ class TorServicesSettingsPage(QWidget):
         pool_title = QLabel("Main Tor worker pool")
         pool_title.setObjectName("settingsSectionTitle")
         layout.addWidget(pool_title)
-        self._add_setting(layout, "Main Tor instances", "Number of isolated Tor workers behind the primary SOCKS endpoint.", "primary_tor_instances", 1, 4, " instances", 2)
+        self._add_setting(layout, "Main Tor instances", "Number of isolated Tor workers behind the primary SOCKS endpoint.", "primary_tor_instances", 1, 4, " instances", 1)
         self._add_choice_setting(
             layout,
             "Backend selection strategy",
@@ -960,7 +960,7 @@ class TorServicesPage(QWidget):
         self.spin_primary_instances = NoWheelSpinBox(self)
         self.spin_primary_instances.setRange(1, 4)
         self.spin_primary_instances.setSuffix(" instances")
-        self.spin_primary_instances.setValue(int(CONFIG["primary_tor_instances"] or 2))
+        self.spin_primary_instances.setValue(int(CONFIG["primary_tor_instances"] or 1))
         self.spin_primary_instances.setToolTip("Number of Tor workers backing the primary connection. Allowed range: 1–4.")
         self.spin_primary_instances.valueChanged.connect(self._save_primary_tor_instances)
         primary_pool_layout.addWidget(self.spin_primary_instances)
