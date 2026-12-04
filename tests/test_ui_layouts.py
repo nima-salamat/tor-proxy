@@ -2413,6 +2413,7 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert '"ready": "Ready"' in source
     assert '"failed": "Failed"' in source
     assert '"#5bd69a" if dark else "#16834f"' in source
+    assert "border: none; border-radius: 17px;" in source
     assert '"#ff858a" if dark else "#b4232c"' in source
 
 

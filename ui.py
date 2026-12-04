@@ -593,7 +593,7 @@ class TopStatusButton(QPushButton):
     _ICON_SIZE = 12
     _ICON_GAP = 6
     _INSET = 7  # Horizontal padding plus border in the shell stylesheet.
-    _TEXT_ROOM = 12  # Breathing room beyond the longest caption.
+    _TEXT_ROOM = 22  # Extra room for Persian shaping and native style insets.
     _COMPACT_SIZE = 34
     CAPTIONS = {
         "initializing": "Initializing",
@@ -3516,7 +3516,7 @@ class Window(QMainWindow):
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
                 background: {"rgba(46, 174, 105, 0.20)" if dark else "rgba(234, 247, 239, 0.95)"};
-                color: {"#72e0ab" if dark else "#16834f"};
+                color: {"#5bd69a" if dark else "#16834f"};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
