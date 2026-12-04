@@ -6056,19 +6056,26 @@ def test_theme_motion_preference_is_prefetched_during_window_initialization():
 
 def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette():
     from ui_.window.design import desktop_palette
-    from ui_.window.proxy_window import _system_proxy_auto_hint_stylesheet
+    from ui_.window.proxy_window import (
+        _system_proxy_auto_hint_stylesheet,
+        _system_proxy_settings_link_stylesheet,
+    )
 
     for mode in ("light", "dark"):
         for visual_theme in ("violet", "lagoon", "ember", "glacier"):
             palette = desktop_palette(mode, visual_theme)
-            stylesheet = _system_proxy_auto_hint_stylesheet(palette)
+            popup_stylesheet = _system_proxy_auto_hint_stylesheet(palette)
+            link_stylesheet = _system_proxy_settings_link_stylesheet(palette)
 
             assert (
                 f"background: {palette.surface}; color: {palette.text}; "
                 f"border: 1px solid {palette.border};"
-            ) in stylesheet
-            assert f"color: {palette.accent}; background: transparent;" in stylesheet
-            assert f"color: {palette.text}; background: transparent;" in stylesheet
+            ) in popup_stylesheet
+            assert f"color: {palette.accent};" in link_stylesheet
+            assert f"color: {palette.text};" in link_stylesheet
+            assert "background: transparent; background-color: transparent;" in link_stylesheet
+            assert "border: 0px; border-radius: 0px;" in link_stylesheet
+            assert "padding: 0px; margin: 0px; min-height: 0px; min-width: 0px;" in link_stylesheet
 
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
@@ -6078,3 +6085,5 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
     ]
     assert 'palette = desktop_palette(CONFIG.get("mode", "dark"))' in popup
     assert "popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))" in popup
+    assert "_system_proxy_settings_link_stylesheet(palette)" in popup
+    assert "settings_link.setAutoFillBackground(False)" in popup
