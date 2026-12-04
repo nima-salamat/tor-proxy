@@ -2143,6 +2143,14 @@ class ProxyWindow(QWidget):
                 Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint,
             )
             popup.setObjectName("systemProxyAutomaticHintPopup")
+            # This is a frameless top-level popup: keep its window surface
+            # transparent so only the single rounded QSS panel is visible.
+            popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            popup.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            popup.setAutoFillBackground(False)
+            popup.setFrameShape(QFrame.Shape.NoFrame)
+            popup.setLineWidth(0)
+            popup.setMidLineWidth(0)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
             popup_layout.setContentsMargins(13, 10, 13, 10)
