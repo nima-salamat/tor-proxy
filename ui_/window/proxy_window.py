@@ -108,11 +108,14 @@ class SystemProxyAutoHintPopup(QFrame):
     def __init__(self, parent=None):
         super().__init__(
             parent,
-            Qt.WindowType.Popup
+            Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.NoDropShadowWindowHint,
         )
         self.setObjectName("systemProxyAutomaticHintPopup")
+        # Do not use Qt.Popup here: Qt closes that window before a click on
+        # the owning ComboBox is delivered, which makes the same click reopen it.
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -130,11 +133,36 @@ class SystemProxyAutoHintPopup(QFrame):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
         self.visibility_changed.emit(True)
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self.visibility_changed.emit(False)
+
+    def eventFilter(self, watched, event) -> bool:
+        if not self.isVisible():
+            return False
+        event_type = event.type()
+        if event_type == QEvent.Type.MouseButtonPress:
+            target = watched if isinstance(watched, QWidget) else None
+            toggle_target = self.parentWidget()
+            inside_popup = target is self or (
+                target is not None and self.isAncestorOf(target)
+            )
+            on_toggle_target = target is toggle_target or (
+                target is not None
+                and toggle_target is not None
+                and toggle_target.isAncestorOf(target)
+            )
+            if not inside_popup and not on_toggle_target:
+                self.hide()
+        elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            self.hide()
+            return True
+        return False
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -290,6 +318,16 @@ class SystemProxyModeComboBox(QComboBox):
         super().changeEvent(event)
         if event.type() == QEvent.Type.LayoutDirectionChange:
             self._sync_indicator_geometry()
+
+    def mousePressEvent(self, event) -> None:
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # Consume the click and toggle the custom Auto hint directly.
+            # Calling QComboBox.mousePressEvent would invoke showPopup after
+            # Qt's native popup-dismiss handling and could immediately reopen it.
+            self.automatic_mode_requested.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def showPopup(self):
         self.set_popup_open(True)
@@ -2307,7 +2345,7 @@ class ProxyWindow(QWidget):
             popup.hide()
             return
         if popup is None:
-            popup = SystemProxyAutoHintPopup(self)
+            popup = SystemProxyAutoHintPopup(self.system_proxy_mode)
             popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
