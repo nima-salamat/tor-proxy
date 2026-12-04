@@ -105,17 +105,15 @@ class SystemProxyAutoHintPopup(QFrame):
 
     visibility_changed = Signal(bool)
 
-    def __init__(self, parent=None):
-        super().__init__(
-            parent,
-            Qt.WindowType.Tool
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.NoDropShadowWindowHint,
-        )
+    def __init__(self, parent=None, toggle_target=None):
+        # This is deliberately a normal child widget in the main window, not
+        # Qt.Popup or Qt.Tool. A native transient window can be deactivated by
+        # the window manager during a click on its owner, then reopened by that
+        # same click as it reaches the ComboBox.
+        super().__init__(parent)
+        self._toggle_target = toggle_target
         self.setObjectName("systemProxyAutomaticHintPopup")
-        # Do not use Qt.Popup here: Qt closes that window before a click on
-        # the owning ComboBox is delivered, which makes the same click reopen it.
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -150,7 +148,7 @@ class SystemProxyAutoHintPopup(QFrame):
         event_type = event.type()
         if event_type == QEvent.Type.MouseButtonPress:
             target = watched if isinstance(watched, QWidget) else None
-            toggle_target = self.parentWidget()
+            toggle_target = self._toggle_target
             inside_popup = target is self or (
                 target is not None and self.isAncestorOf(target)
             )
@@ -2389,8 +2387,9 @@ class ProxyWindow(QWidget):
             return
         popup = self._system_proxy_auto_hint_popup
         if popup is None:
-            popup = SystemProxyAutoHintPopup(self.system_proxy_mode)
-            popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)
+            combo = self.system_proxy_mode
+            popup = SystemProxyAutoHintPopup(combo.window(), combo)
+            popup.visibility_changed.connect(combo.set_popup_open)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
             popup_layout.setContentsMargins(13, 10, 13, 10)
@@ -2455,7 +2454,10 @@ class ProxyWindow(QWidget):
             max(y, available.top()),
             max(available.top(), available.bottom() - popup.height() + 1),
         )
-        popup.move(x, y)
+        # The hint is a child overlay in the top-level window, so convert
+        # the available-screen position back into that parent's coordinates.
+        popup_parent = popup.parentWidget()
+        popup.move(popup_parent.mapFromGlobal(QPoint(x, y)))
         popup.show()
         popup.raise_()
         self._system_proxy_auto_hint_timer.start(3000)
