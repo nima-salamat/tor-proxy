@@ -20,8 +20,10 @@ public:
 
     bool logoLoaded() const noexcept;
     void setThemeMode(const QString &mode);
+    void setVisualTheme(const QString &theme);
     void setLanguage(const QString &language);
     QString themeMode() const;
+    QString visualTheme() const;
     QString language() const;
     void centerOnPrimaryScreen();
     void beginLoading();
@@ -44,6 +46,7 @@ protected:
 private:
     void updateActionGeometry();
     void rebuildBackgroundCache();
+    void applyThemePalette();
 
     QPixmap m_logo;
     QPixmap m_backgroundCache;
@@ -56,6 +59,7 @@ private:
     QString m_errorMessage;
     QString m_logPath;
     QString m_themeMode = QStringLiteral("dark");
+    QString m_visualTheme = QStringLiteral("violet");
     QString m_language = QStringLiteral("en");
     int m_spinnerAngle = 0;
     int m_progressOffset = 0;
