@@ -288,12 +288,6 @@ class ShortcutsWindow(QWidget):
         for row, _key_caps in self._shortcut_rows:
             row_layout = row.layout()
             if row_layout is not None:
-                content_widget = row.findChild(QWidget, "shortcutsRowContent")
-                actions_widget = row.findChild(QWidget, "shortcutsRowActions")
-                if content_widget is not None and actions_widget is not None:
-                    # Reorder the two groups when language changes at runtime.
-                    # The outer row remains LTR; only the physical group order
-                    # changes, while the keycaps group itself stays LTR.
                 row_layout.invalidate()
                 row_layout.activate()
         self.updateGeometry()
