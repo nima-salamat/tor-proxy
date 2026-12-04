@@ -586,7 +586,7 @@ class TopMenuBar(QWidget):
 
 
 class TopStatusButton(QPushButton):
-    """Reserve room for localized lifecycle captions without forcing the window wider."""
+    """Localized Tor status chip with an animated lifecycle spinner."""
 
     _MIN_WIDTH = 32
     _HEIGHT = 28
@@ -595,6 +595,9 @@ class TopStatusButton(QPushButton):
     _INSET = 7  # Horizontal padding plus border in the shell stylesheet.
     _TEXT_ROOM = 22  # Extra room for Persian shaping and native style insets.
     _COMPACT_SIZE = 34
+    _SPINNER_STATES = frozenset({"starting", "bootstrapping"})
+    _SPINNER_INTERVAL_MS = 40
+    _SPINNER_STEP_DEGREES = 18
     CAPTIONS = {
         "initializing": "Initializing",
         "stopped": "Stopped",
@@ -619,7 +622,12 @@ class TopStatusButton(QPushButton):
         self.setObjectName("globalState")
         self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._status_language = "en"
+        self._status_state = str(self.property("torState") or "initializing")
         self._compact = False
+        self._spinner_angle = 0
+        self._spinner_timer = QTimer(self)
+        self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)
+        self._spinner_timer.timeout.connect(self._advance_spinner)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -629,6 +637,41 @@ class TopStatusButton(QPushButton):
         if language != self._status_language:
             self._status_language = language
             self.refresh_full_width()
+
+    def set_status_state(self, state_key: str) -> None:
+        """Switch between the normal state glyph and the lifecycle spinner."""
+        state_key = str(state_key or "initializing")
+        if state_key == self._status_state:
+            return
+        self._status_state = state_key
+        self._sync_spinner_animation()
+        self.update()
+
+    def _sync_spinner_animation(self) -> None:
+        should_animate = (
+            self._status_state in self._SPINNER_STATES
+            and self.isVisible()
+            and system_animations_enabled()
+        )
+        if should_animate:
+            if not self._spinner_timer.isActive():
+                self._spinner_timer.start()
+        elif self._spinner_timer.isActive():
+            self._spinner_timer.stop()
+
+    def _advance_spinner(self) -> None:
+        self._spinner_angle = (
+            self._spinner_angle + self._SPINNER_STEP_DEGREES
+        ) % 360
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_spinner_animation()
+
+    def hideEvent(self, event):
+        self._spinner_timer.stop()
+        super().hideEvent(event)
 
     def refresh_full_width(self):
         if not self._compact:
@@ -667,6 +710,9 @@ class TopStatusButton(QPushButton):
             return QSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
         return QSize(max(self._MIN_WIDTH, self.fullWidthHint()), self._HEIGHT)
 
+    def _current_icon_size(self) -> int:
+        return self._COMPACT_SIZE // 2 if self._compact else self._ICON_SIZE
+
     def _display_text(self, option):
         if self._compact:
             return ""
@@ -676,12 +722,93 @@ class TopStatusButton(QPushButton):
             return ""
         return self.fontMetrics().elidedText(option.text, Qt.TextElideMode.ElideRight, available)
 
+    def _paint_lifecycle_spinner(self, painter, option, contents, text, icon_size):
+        """Draw a small rounded arc in exactly the icon slot beside the caption."""
+        center_y = float(self.height()) / 2.0
+        if text:
+            text_width = self.fontMetrics().horizontalAdvance(text)
+            group_width = icon_size + self._ICON_GAP + text_width
+            group_left = contents.left() + max(
+                0.0, (contents.width() - group_width) / 2.0
+            )
+            center_x = group_left + icon_size / 2.0
+            text_left = group_left + icon_size + self._ICON_GAP
+            text_rect = QRectF(
+                text_left,
+                contents.top(),
+                max(0.0, contents.right() - text_left + 1.0),
+                contents.height(),
+            )
+        else:
+            center_x = float(self.width()) / 2.0
+            text_rect = QRectF()
+
+        # Keep the spinner within the same icon-sized box as the normal glyph.
+        inset = max(1.0, icon_size * 0.14)
+        spinner_rect = QRectF(
+            center_x - icon_size / 2.0 + inset,
+            center_y - icon_size / 2.0 + inset,
+            icon_size - inset * 2.0,
+            icon_size - inset * 2.0,
+        )
+        foreground = option.palette.buttonText().color()
+        track = QColor(foreground)
+        track.setAlpha(max(28, min(72, foreground.alpha() // 3)))
+
+        track_pen = QPen(track)
+        track_pen.setWidthF(1.35 if icon_size <= self._ICON_SIZE else 1.7)
+        track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        track_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(track_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(spinner_rect)
+
+        arc_pen = QPen(foreground)
+        arc_pen.setWidthF(1.55 if icon_size <= self._ICON_SIZE else 1.9)
+        arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        arc_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(arc_pen)
+        painter.drawArc(
+            spinner_rect,
+            int(self._spinner_angle * 16),
+            int(238 * 16),
+        )
+
+        if text_rect.width() > 0.0 and text:
+            painter.setFont(option.font)
+            painter.setPen(foreground)
+            painter.drawText(
+                text_rect,
+                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                text,
+            )
+
     def paintEvent(self, event):
+        del event
         option = QStyleOptionButton()
         self.initStyleOption(option)
-        glyph = self._GLYPHS.get(self.property("torState"), self._GLYPHS["initializing"])
+        state_key = self._status_state or self.property("torState")
+        icon_size = self._current_icon_size()
+
+        if state_key in self._SPINNER_STATES:
+            # Draw the button surface separately so the spinner occupies exactly
+            # the same slot and diameter as the normal Font Awesome status icon.
+            contents = self.style().subElementRect(
+                QStyle.SubElement.SE_PushButtonContents, option, self
+            )
+            display_text = self._display_text(option)
+            option.icon = QIcon()
+            option.text = ""
+            painter = QStylePainter(self)
+            painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+            self._paint_lifecycle_spinner(
+                painter, option, contents, display_text, icon_size
+            )
+            return
+
+        glyph = self._GLYPHS.get(state_key, self._GLYPHS["initializing"])
         option.icon = qta.icon(glyph, color=option.palette.buttonText().color())
-        icon_size = self._COMPACT_SIZE // 2 if self._compact else self._ICON_SIZE
         option.iconSize = QSize(icon_size, icon_size)
         option.text = self._display_text(option)
         painter = QStylePainter(self)
@@ -3783,7 +3910,8 @@ class Window(QMainWindow):
             button.setProperty("torState", state_key)
             button.style().unpolish(button)
             button.style().polish(button)
-            button.update()
+        button.set_status_state(state_key)
+        button.update()
 
     def _update_global_state(self):
         proxy_widget = getattr(self, "proxyWidget", None)

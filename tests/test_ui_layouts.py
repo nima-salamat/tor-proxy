@@ -2410,11 +2410,17 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert 'QPushButton#globalState[torState="failed"]' in source
     assert 'def _set_global_state_display(self, status: str, state_key: str)' in source
     assert 'button.setProperty("torState", state_key)' in source
+    assert 'button.set_status_state(state_key)' in source
+    assert 'self._SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in source
+    assert 'self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)' in source
+    assert 'system_animations_enabled()' in source
     assert '"ready": "Ready"' in source
     assert '"failed": "Failed"' in source
     assert '"#5bd69a" if dark else "#16834f"' in source
     assert "border: none; border-radius: 17px;" in source
     assert '"#ff858a" if dark else "#b4232c"' in source
+
+
 
 
 def test_global_status_chip_uses_language_aware_single_owner_renderer():
@@ -5642,4 +5648,64 @@ def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
     assert '    "newnym_interval": 0,' in config
     assert "def newnym_inp_changed" not in settings
     assert 'self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))' not in home
+
+def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, monkeypatch):
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    button = TopStatusButton(None)
+    try:
+        button.show()
+        qt_app.processEvents()
+
+        button.set_status_state("starting")
+        assert button._spinner_timer.isActive()
+        first_angle = button._spinner_angle
+        button._advance_spinner()
+        assert button._spinner_angle == (
+            first_angle + button._SPINNER_STEP_DEGREES
+        ) % 360
+
+        button.set_status_state("bootstrapping")
+        assert button._spinner_timer.isActive()
+        button.set_status_state("ready")
+        assert not button._spinner_timer.isActive()
+
+        button.set_status_state("stopped")
+        assert not button._spinner_timer.isActive()
+        assert button._current_icon_size() == button._ICON_SIZE
+
+        button.setCompact(True)
+        assert button._current_icon_size() == button._COMPACT_SIZE // 2
+        button.set_status_state("starting")
+        assert button._spinner_timer.isActive()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(qt_app, monkeypatch):
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: False)
+    button = TopStatusButton(None)
+    try:
+        button.show()
+        qt_app.processEvents()
+        button.set_status_state("bootstrapping")
+
+        assert button._status_state in button._SPINNER_STATES
+        assert not button._spinner_timer.isActive()
+        assert button._current_icon_size() == button._ICON_SIZE
+
+        button.set_status_state("failed")
+        assert not button._spinner_timer.isActive()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
 
