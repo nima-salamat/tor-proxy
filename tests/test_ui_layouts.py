@@ -2191,7 +2191,8 @@ def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_
     repository = Path(__file__).resolve().parents[1]
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
-    assert 'QLabel("Monthly traffic  ·  0.00 MiB")' in home_source
+    assert 'QLabel("Loading monthly traffic…")' in home_source
+    assert "Worker(self._read_monthly_traffic_worker)" in home_source
     assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
     assert "self.data_note" not in stats_source
     assert "statisticsNote" not in stats_source
@@ -2650,7 +2651,8 @@ def test_connect_preflight_reconciles_previous_sing_box_state_before_starting_to
     preflight = home_source[home_source.index("def _check_ports_worker"):home_source.index("def _request_stop_services")]
     assert 'self.system_tunnel_manager.cleanup_previous_session()' in preflight
     assert "Tor was not started to avoid connecting while stale system routes may remain." in preflight
-    assert 'tunnel_record_exists = self.system_tunnel_manager.process_state_path.exists()' in home_source
+    assert 'tunnel_record_exists = tunnel_manager.process_state_path.exists()' in home_source
+    assert 'tunnel_manager = self.system_tunnel_manager or SystemTunnelManager()' in home_source
     assert 'if tunnel_record_exists or tunnel_status.get("active")' in home_source
     assert 'def cleanup_previous_session(self)' in tunnel_source
 
@@ -3103,7 +3105,7 @@ def test_home_disconnect_preserves_uac_cancellation_and_restores_connected_state
     assert "except SystemTunnelCancelled:" in source
     callback = source[source.index("def _on_services_stop_cancelled"):source.index("def _on_services_stop_failed")]
     assert "self._stopping = False" in callback
-    assert "self.connect_btn.setEnabled(True)" in callback
+    assert "self._set_connect_enabled(True)" in callback
     assert 'level="info"' in callback
     assert 'level="error"' not in callback
     assert "QMessageBox.warning" not in callback
@@ -3154,7 +3156,7 @@ def test_connection_preflight_treats_declined_tunnel_recovery_as_cancellation():
     assert "except SystemTunnelCancelled:" in source
     callback = source[source.index("def _on_port_check_cancelled"):source.index("def _on_port_check_error")]
     assert "self._connect_operation_busy = False" in callback
-    assert "self.connect_btn.setEnabled(True)" in callback
+    assert "self._set_connect_enabled(True)" in callback
     assert 'level="info"' in callback
     assert 'level="error"' not in callback
     assert "CONNECTION CANCELLED" in callback
