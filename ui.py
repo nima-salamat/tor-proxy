@@ -3686,10 +3686,13 @@ class Window(QMainWindow):
                 border-radius: 17px; padding: 0;
             }}
             QPushButton#topNavExitButton:hover,
-            QPushButton#topNavExitButton:pressed {{
+            QWidget#menuBarCorner QPushButton#topNavExitButton:hover,
+            QPushButton#topNavExitButton:pressed,
+            QWidget#menuBarCorner QPushButton#topNavExitButton:pressed {{
                 color: #ffffff; background: {p.danger}; border-color: {p.danger};
             }}
-            QPushButton#topNavExitButton:focus {{
+            QPushButton#topNavExitButton:focus,
+            QWidget#menuBarCorner QPushButton#topNavExitButton:focus {{
                 border: 1px solid {accent};
             }}
             QWidget#menuBarCorner QLabel {{
