@@ -92,11 +92,10 @@ def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
 
 
 def _system_proxy_auto_hint_stylesheet(palette) -> str:
-    """Style the text inside the custom-painted, single-surface popup."""
+    """Style the popup message without applying any stylesheet to its window."""
     return (
-        "QLabel#systemProxyAutomaticHintText {"
         f"color: {palette.text}; background: transparent; border: none; "
-        "font-size: 11px; font-weight: 650;}"
+        "font-size: 11px; font-weight: 650;"
     )
 
 
@@ -2198,7 +2197,9 @@ class ProxyWindow(QWidget):
 
         palette = desktop_palette(CONFIG.get("mode", "dark"))
         popup.set_palette(palette)
-        popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))
+        self._system_proxy_auto_hint_message.setStyleSheet(
+            _system_proxy_auto_hint_stylesheet(palette)
+        )
         self._system_proxy_auto_hint_link.setStyleSheet(
             _system_proxy_settings_link_stylesheet(palette)
         )
