@@ -101,12 +101,36 @@ def _system_proxy_auto_hint_stylesheet(palette) -> str:
         "QLabel#systemProxyAutomaticHintText {"
         f"color: {palette.text}; background: transparent; border: none; "
         "font-size: 11px; font-weight: 650;}"
+        
+    )
+
+
+def _system_proxy_settings_link_stylesheet(palette) -> str:
+    """Keep the Settings shortcut as plain link text, not a nested button surface."""
+    return (
+        "QPushButton#systemProxySettingsLink, "
+        "QPushButton#systemProxySettingsLink:hover, "
+        "QPushButton#systemProxySettingsLink:pressed, "
+        "QPushButton#systemProxySettingsLink:focus, "
+        "QPushButton#systemProxySettingsLink:checked, "
+        "QPushButton#systemProxySettingsLink:disabled {"
+        "background: transparent; background-color: transparent; "
+        "border: 0px; border-radius: 0px; outline: none; "
+        "padding: 0px; margin: 0px; min-height: 0px; min-width: 0px; "
+        "font-size: 10px; font-weight: 750; text-align: left; "
+        "text-decoration: underline;}"
         "QPushButton#systemProxySettingsLink {"
-        f"color: {palette.accent}; background: transparent; border: none; "
-        "padding: 2px 0; font-size: 10px; font-weight: 750; "
-        "text-align: left; text-decoration: underline;}"
+        f"color: {palette.accent}; "
+        "}"
         "QPushButton#systemProxySettingsLink:hover {"
-        f"color: {palette.text}; background: transparent; border: none; }}"
+        f"color: {palette.text}; "
+        "}"
+        "QPushButton#systemProxySettingsLink:pressed {"
+        f"color: {palette.accent}; "
+        "}"
+        "QPushButton#systemProxySettingsLink:disabled {"
+        f"color: {palette.muted}; "
+        "}"
     )
 
 
@@ -2134,6 +2158,7 @@ class ProxyWindow(QWidget):
             settings_link.setFlat(True)
             settings_link.setCursor(Qt.CursorShape.PointingHandCursor)
             settings_link.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            settings_link.setAutoFillBackground(False)
             settings_link.clicked.connect(self._open_system_proxy_automatic_settings)
             popup_layout.addWidget(
                 settings_link, 0, Qt.AlignmentFlag.AlignLeft
@@ -2145,6 +2170,9 @@ class ProxyWindow(QWidget):
 
         palette = desktop_palette(CONFIG.get("mode", "dark"))
         popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))
+        self._system_proxy_auto_hint_link.setStyleSheet(
+            _system_proxy_settings_link_stylesheet(palette)
+        )
         set_localized_text(
             self._system_proxy_auto_hint_message,
             "Automatic mode is on."
