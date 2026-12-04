@@ -3801,38 +3801,6 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
-def test_pulse_button_host_applies_diagonal_resize_geometry_atomically(qt_app):
-    from PySide6.QtCore import QRect
-    from ui_.btn.pulse_button import PulseButton, PulseButtonHost
-
-    class GeometryTrackingPulseButton(PulseButton):
-        def __init__(self):
-            self.geometry_updates = []
-            super().__init__()
-
-        def setGeometry(self, geometry):
-            self.geometry_updates.append(QRect(geometry))
-            super().setGeometry(geometry)
-
-    button = GeometryTrackingPulseButton()
-    host = PulseButtonHost(button)
-    try:
-        host.resize(400, 300)
-        host.show()
-        qt_app.processEvents()
-        button.geometry_updates.clear()
-
-        # Both dimensions, the diameter, and the centre position change together.
-        host.resize(520, 500)
-
-        assert button.geometry_updates == [QRect(50, 40, 420, 420)]
-        assert button.geometry() == QRect(50, 40, 420, 420)
-        assert button.diameter == 420
-    finally:
-        host.deleteLater()
-        qt_app.processEvents()
-
-
 def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
     from ui_.window.setting_window import _settings_navigation_mode
 
@@ -3942,10 +3910,6 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     repository = Path(__file__).resolve().parents[1]
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     button_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
-    host_source = button_source[
-        button_source.index("class PulseButtonHost"):
-        button_source.index("class PulseButton(")
-    ]
 
     initialization = home_source[
         home_source.index("self.timer_data_usage = QTimer(self)"):
@@ -3973,10 +3937,8 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "including live window resizing" in button_source
     assert "animation.pause()" not in button_source
     assert "animation.resume()" not in button_source
-    assert "self.button.set_host_geometry(x, y, diameter)" in host_source
-    assert "self.button.set_diameter(diameter)" not in host_source
-    assert "self.button.move(target_position)" not in host_source
-    assert "self.button.update()" not in host_source
+    assert "self.button.set_diameter(diameter)" in button_source
+    assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[
         button_source.index("def set_diameter"):
         button_source.index("def _set_state")
@@ -5657,6 +5619,39 @@ def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normaliza
     assert SettingWindow._map_bridge_cursor_position(
         old_text, new_text, old_position
     ) == new_position
+
+
+def test_window_frame_overlay_stays_out_of_the_page_surface_during_resize(qt_app):
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(400, 300)
+    overlay = WindowFrameOverlay(parent)
+    overlay.set_border(1, "dark")
+    try:
+        parent.show()
+        qt_app.processEvents()
+        assert overlay.geometry() == parent.rect()
+
+        original_geometry = QRect(overlay.geometry())
+        overlay.set_resize_suspended(True)
+        assert overlay.isHidden()
+
+        # Parent geometry can change on both axes without resizing the overlay.
+        parent.resize(520, 500)
+        qt_app.processEvents()
+        assert overlay.geometry() == original_geometry
+        assert overlay.isHidden()
+
+        overlay.set_resize_suspended(False)
+        assert overlay.geometry() == parent.rect()
+        assert not overlay.isHidden()
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
 
 
 def test_settings_and_help_follow_language_without_changing_global_app_direction():

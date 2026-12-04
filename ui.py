@@ -103,6 +103,7 @@ _WM_MOUSEMOVE = 0x0200
 _WM_LBUTTONUP = 0x0202
 _WM_CAPTURECHANGED = 0x0215
 _WM_NCMOUSELEAVE = 0x02A2
+_WM_SIZING = 0x0214
 _WM_MOVING = 0x0216
 _WM_ENTERSIZEMOVE = 0x0231
 _WM_EXITSIZEMOVE = 0x0232
@@ -1084,6 +1085,7 @@ class WindowFrameOverlay(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self._border_width = 0
+        self._resize_suspended = False
         self._border_color = QColor("#66768b")
         self._corner_radius = 8.0
         self._square_edges = frozenset()
@@ -1109,6 +1111,26 @@ class WindowFrameOverlay(QWidget):
         }
         return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
 
+    def set_resize_suspended(self, suspended: bool) -> None:
+        """Remove the full-surface translucent overlay while the window is resizing."""
+        suspended = bool(suspended)
+        if suspended == self._resize_suspended:
+            return
+
+        self._resize_suspended = suspended
+        if suspended:
+            if not self.isHidden():
+                self.hide()
+            return
+
+        parent = self.parentWidget()
+        if parent is not None and self.geometry() != parent.rect():
+            self.setGeometry(parent.rect())
+        if self._border_width > 0 and self.isHidden():
+            self.show()
+            self.raise_()
+        self.update()
+
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update the outline without changing layout or intercepting input."""
         width = max(0, min(8, int(width)))
@@ -1126,9 +1148,8 @@ class WindowFrameOverlay(QWidget):
         self._last_border_width = width
 
         if width:
-            # Raising a transparent overlay on every WM_SIZE repaint causes
-            # visible child repaint churn. It only needs raising on first show.
-            if self.isHidden():
+            # Never reintroduce the full-surface overlay during an active resize.
+            if self.isHidden() and not self._resize_suspended:
                 self.show()
                 self.raise_()
         elif not self.isHidden():
@@ -1140,11 +1161,13 @@ class WindowFrameOverlay(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            # The overlay is anchored at (0, 0), so only its size changes.
-            # Avoid a redundant setGeometry() move+resize path on every frame.
-            target_size = watched.size()
-            if self.size() != target_size:
-                self.resize(target_size)
+            # A hidden overlay is intentionally left at its last geometry until
+            # the resize settles. Resizing a translucent child that covers the
+            # entire page stack invalidates a second full-window surface.
+            if not self._resize_suspended:
+                target_size = watched.size()
+                if self.size() != target_size:
+                    self.resize(target_size)
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
@@ -1218,7 +1241,7 @@ class Window(QMainWindow):
 
         self._window_frame_refresh_timer = QTimer(self)
         self._window_frame_refresh_timer.setSingleShot(True)
-        self._window_frame_refresh_timer.setInterval(90)
+        self._window_frame_refresh_timer.setInterval(240)
         self._window_frame_refresh_timer.timeout.connect(
             self._apply_window_frame_border
         )
@@ -2209,6 +2232,12 @@ class Window(QMainWindow):
                 self._set_native_max_button_hovered(False)
                 return super().nativeEvent(event_type, message)
 
+            if native_message.message == _WM_SIZING:
+                overlay = getattr(self, "window_frame_overlay", None)
+                if overlay is not None:
+                    overlay.set_resize_suspended(True)
+                return super().nativeEvent(event_type, message)
+
             if native_message.message == _WM_ENTERSIZEMOVE:
                 self._native_move_loop_active = True
                 menu_bar = getattr(self, "menu_bar", None)
@@ -2555,6 +2584,11 @@ class Window(QMainWindow):
             configured_width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
             configured_width = 1
+        # Windows delivers a modal native move/size loop. Do not restore or
+        # repaint the full-window translucent overlay until that loop exits.
+        if getattr(self, "_native_move_loop_active", False):
+            return
+        overlay.set_resize_suspended(False)
         width = self._window_frame_visible_width(
             configured_width, full_screen=self.isFullScreen()
         )
@@ -2703,9 +2737,12 @@ class Window(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # WindowFrameOverlay tracks the central widget's geometry independently.
-        # Defer snap-edge/DWM policy checks until the resize drag settles.
-        if hasattr(self, "window_frame_overlay"):
+        # Hide the full-surface translucent child during resize. It spans every
+        # page in the stack, so repeatedly resizing/repainting it causes broad
+        # compositing work unrelated to the active page.
+        overlay = getattr(self, "window_frame_overlay", None)
+        if overlay is not None:
+            overlay.set_resize_suspended(True)
             self._schedule_window_frame_border_refresh()
 
     def moveEvent(self, event):
