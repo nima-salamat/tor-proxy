@@ -722,7 +722,9 @@ class OnionHostingPage(QWidget):
         self._dashboard_refresh_pending = False
         self._dashboard_worker = None
         self._thread_pool = QThreadPool(self)
-        self._thread_pool.setMaxThreadCount(2)
+        # One slot each for Tor startup, dashboard refresh, and an immediate
+        # Stop operation. Stop must never sit queued behind a bootstrap.
+        self._thread_pool.setMaxThreadCount(3)
         self.runtime_progress.connect(self._on_runtime_progress)
 
         root = QVBoxLayout(self)
@@ -1177,19 +1179,25 @@ class OnionHostingPage(QWidget):
     @Slot(object)
     def _on_runtime_progress(self, update):
         state, progress, message = update
-        text = str(message or state.title())
+        state_value = str(state).lower().split(".")[-1]
+        text = str(message or state_value.title())
         if progress is not None:
             text = f"{int(progress)}% · {text}"
         set_localized_text(self.runtime_message, text)
-        set_localized_text(self.runtime_state, str(state).replace("_", " ").upper())
-        self.runtime_state.setProperty("runtimeState", str(state).lower())
+        set_localized_text(self.runtime_state, state_value.replace("_", " ").upper())
+        self.runtime_state.setProperty("runtimeState", state_value)
         self.runtime_state.style().unpolish(self.runtime_state)
         self.runtime_state.style().polish(self.runtime_state)
+        # Keep Stop available as soon as the first STARTING/BOOTSTRAPPING
+        # update arrives, even before the next dashboard snapshot completes.
+        self._update_action_states()
 
     def _runtime_callback(self, state, progress, message):
         self.runtime_progress.emit((state, progress, message))
 
     def start_runtime(self):
+        if "runtime_stop" in self._workers:
+            return
         self._set_status_message("Starting the independent Developer Tor process…")
         self._run(
             "runtime",
@@ -1199,13 +1207,24 @@ class OnionHostingPage(QWidget):
         )
 
     def stop_runtime(self):
-        snapshot = self._manager().runtime_snapshot()
-        if snapshot["state"] == "stopped":
+        if "runtime_stop" in self._workers:
             return
+        manager = self._manager()
+        startup_in_flight = "runtime" in self._workers
+        known_state = str((self._last_snapshot or {}).get("state") or "").lower()
+        if not startup_in_flight and known_state == "stopped":
+            return
+
+        # Set the manager's cancellation Event on the GUI thread before
+        # scheduling the joining/cleanup worker. This interrupts bootstrap at
+        # once, even if the worker pool is temporarily busy with a dashboard.
+        request_stop = getattr(manager, "request_runtime_stop", None)
+        if callable(request_stop):
+            request_stop()
         self._set_status_message("Stopping Onion Services and Developer Tor…")
         self._run(
-            "runtime",
-            self._manager().stop_runtime,
+            "runtime_stop",
+            manager.stop_runtime,
             finished=lambda _result: self._set_status_message("Developer Tor has stopped."),
         )
 
@@ -1221,11 +1240,22 @@ class OnionHostingPage(QWidget):
         )
 
     def _update_action_states(self):
-        busy = "runtime" in self._workers
+        starting = "runtime" in self._workers
+        stopping = "runtime_stop" in self._workers
+        busy = starting or stopping
+        state = str((self._last_snapshot or {}).get("state") or "stopped").lower()
+        runtime_active = starting or state != "stopped"
+
         self.settings_button.setEnabled(not busy)
-        self.start_runtime_button.setEnabled(not busy)
-        self.stop_runtime_button.setEnabled(not busy)
-        self.restart_runtime_button.setEnabled(not busy)
+        self.start_runtime_button.setEnabled(
+            not busy and state in {"stopped", "failed"}
+        )
+        # Unlike Start/Restart, Stop remains enabled during STARTING and
+        # BOOTSTRAPPING. It is disabled only after a Stop worker is accepted.
+        self.stop_runtime_button.setEnabled(runtime_active and not stopping)
+        self.restart_runtime_button.setEnabled(
+            not busy and state != "stopped"
+        )
         self.add_service_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
 
@@ -1508,12 +1538,8 @@ class OnionHostingPage(QWidget):
             f"{len(services)} service" + ("" if len(services) == 1 else "s")
         )
         self._refresh_cached_service_cards()
-        state = str(runtime["state"]).lower()
-        self.start_runtime_button.setEnabled(state in {"stopped", "failed"} and "runtime" not in self._workers)
-        self.stop_runtime_button.setEnabled(state != "stopped" and "runtime" not in self._workers)
-        self.restart_runtime_button.setEnabled(state != "stopped" and "runtime" not in self._workers)
+        self._update_action_states()
         self.runtime_logs_button.setEnabled(True)
-        self.add_service_button.setEnabled(True)
 
         if self._dashboard_refresh_pending:
             self._dashboard_refresh_pending = False
