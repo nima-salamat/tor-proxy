@@ -6098,6 +6098,7 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
     palette = desktop_palette("light", "lagoon")
     popup = SystemProxyAutoHintPopup()
     try:
+        assert popup.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
         popup.set_palette(palette)
         popup.resize(260, 86)
         image = QImage(
