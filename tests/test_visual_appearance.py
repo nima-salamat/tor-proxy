@@ -217,7 +217,7 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
     from ui_.window.theme_transition import ThemeCrossfade
 
     monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
-    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "lagoon")
 
     parent = QWidget()
     parent.resize(240, 220)
@@ -228,8 +228,17 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
     parent.show()
     qt_app.processEvents()
     try:
+        button.set_appearance("light")
         button.set_connecting()
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
+
+        # On the green Lagoon theme, the circle is green but its rectangular
+        # widget corners must remain the parent's neutral background.
+        button_image = button.grab().toImage()
+        normal_corner = button_image.pixelColor(5, 5)
+        normal_center = button_image.pixelColor(80, 80)
+        assert normal_center.green() > normal_center.red() * 1.4
+        assert normal_corner.green() < 90
         button.outer_anim.setCurrentTime(100)
         before = button.outer_anim.currentLoopTime()
 
