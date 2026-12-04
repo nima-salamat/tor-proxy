@@ -49,6 +49,12 @@ class OnionHostingError(RuntimeError):
     """Developer Tor or an Onion Service operation could not be completed."""
 
 
+class OnionHostingCancelled(OnionHostingError):
+    """Developer Tor startup was intentionally cancelled and cleanup can continue."""
+
+    expected_cancellation = True
+
+
 def _b32(raw: bytes) -> str:
     return base64.b32encode(raw).decode("ascii").rstrip("=").lower()
 
@@ -726,13 +732,17 @@ class OnionHostingManager:
                         ) from exc
                     self._manager = None
 
-                manager = self._manager_factory(self._settings_factory())
+                # Publish the cancellation event before constructing the
+                # TorManager. A Stop request arriving during settings/manager
+                # creation can then cancel startup before it launches a child.
                 cancel_event = threading.Event()
-                # TorManager checks this before launching and throughout bootstrap.
-                # Signalling it from application shutdown prevents a late Start
-                # call from creating a child after the UI has begun exiting.
-                manager._start_cancel_event = cancel_event
                 self._runtime_cancel_event = cancel_event
+                try:
+                    manager = self._manager_factory(self._settings_factory())
+                except Exception:
+                    self._runtime_cancel_event = None
+                    raise
+                manager._start_cancel_event = cancel_event
                 self._manager = manager
                 self._started_at = time.monotonic()
 
@@ -749,11 +759,15 @@ class OnionHostingManager:
             try:
                 with self._lock:
                     if self._shutdown_requested or cancel_event.is_set():
-                        raise OnionHostingError("Developer Tor startup was cancelled because the runtime is stopping.")
+                        raise OnionHostingCancelled(
+                            "Developer Tor startup was cancelled because the runtime is stopping."
+                        )
                 manager.start(on_status=report)
                 with self._lock:
                     if self._shutdown_requested or cancel_event.is_set():
-                        raise OnionHostingError("Developer Tor startup was cancelled because the runtime is stopping.")
+                        raise OnionHostingCancelled(
+                            "Developer Tor startup was cancelled because the runtime is stopping."
+                        )
                     self._started_at = time.monotonic()
             except Exception:
                 with self._lock:
@@ -773,10 +787,8 @@ class OnionHostingManager:
         finally:
             self._runtime_start_lock.release()
 
-    def _stop_runtime_serialized(self, *, force: bool = False, shutdown: bool = False) -> None:
-        # Signal startup before waiting for the lifecycle lock. TorManager will
-        # abort an in-flight bootstrap and release its DataDirectory lock; we
-        # then own the lifecycle lock before attempting final process cleanup.
+    def request_runtime_stop(self, *, shutdown: bool = False) -> None:
+        """Publish cancellation immediately without waiting for startup to unwind."""
         with self._lock:
             if shutdown:
                 self._shutdown_requested = True
@@ -785,18 +797,38 @@ class OnionHostingManager:
             if cancel_event is not None:
                 cancel_event.set()
             manager_cancel = getattr(manager, "_start_cancel_event", None)
-        if manager is None:
-            manager = self._discover_orphaned_manager()
-        manager_cancel = getattr(manager, "_start_cancel_event", None)
         if callable(getattr(manager_cancel, "set", None)):
             manager_cancel.set()
 
-        if not self._runtime_start_lock.acquire(timeout=30.0):
+    def _stop_runtime_serialized(self, *, force: bool = False, shutdown: bool = False) -> None:
+        # Cancellation is published before waiting for either lifecycle lock.
+        # The UI can also call request_runtime_stop() synchronously so a queued
+        # stop worker still interrupts a bootstrap immediately.
+        self.request_runtime_stop(shutdown=shutdown)
+        with self._lock:
+            manager = self._manager
+        if manager is None:
+            manager = self._discover_orphaned_manager()
+
+        settings = getattr(manager, "settings", None)
+        startup_timeout = max(
+            0.0, float(getattr(settings, "startup_timeout_seconds", 180.0) or 0.0)
+        )
+        shutdown_timeout = max(
+            0.0, float(getattr(settings, "shutdown_timeout_seconds", 5.0) or 0.0)
+        )
+        # Match TorManager's own bounded wait for its startup lock. A fixed
+        # 30-second outer wait could expire while the inner start thread was
+        # still performing its guaranteed cancellation cleanup.
+        lifecycle_timeout = max(30.0, startup_timeout + shutdown_timeout + 10.0)
+
+        if not self._runtime_start_lock.acquire(timeout=lifecycle_timeout):
             raise OnionHostingError(
-                "Developer Tor did not finish its current start/stop operation within 30 seconds. "
-                "Its process ownership is retained; retry shutdown after inspecting the runtime."
+                "Developer Tor did not finish its current start/stop operation within "
+                f"{lifecycle_timeout:.0f} seconds. Its process ownership is retained; "
+                "retry shutdown after inspecting the runtime."
             )
-        if not self._service_lifecycle_lock.acquire(timeout=30.0):
+        if not self._service_lifecycle_lock.acquire(timeout=lifecycle_timeout):
             self._runtime_start_lock.release()
             raise OnionHostingError(
                 "An Onion Service operation is still active; Tor shutdown was not allowed to race it. "
