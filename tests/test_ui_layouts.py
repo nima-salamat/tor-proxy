@@ -77,9 +77,11 @@ def test_exit_button_hover_event_handlers_sync_the_icon():
     assert "self._set_hovered(True)" in source
     assert "def leaveEvent(self, event):" in source
     assert "self._set_hovered(False)" in source
-    assert 'color: #ffffff; background: {p.danger}; border-color: {p.danger};' in source
-    assert 'self.exit_nav_button.setNormalIconColor(p.danger)' in source
-    assert 'self.exit_nav_button.setHoverIconColor("#ffffff")' in source
+    assert "def setThemeColors(" in source
+    assert "QPushButton#topNavExitButton:hover," in source
+    assert "background: {danger_color};" in source
+    assert "border-color: {danger_color};" in source
+    assert "self.exit_nav_button.setThemeColors(" in source
 
 
 @pytest.fixture(scope="module")
@@ -1786,73 +1788,50 @@ def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
     assert "self._timer.stop()" in source
 
 
-def test_circular_theme_reveal_transitions_between_opaque_widget_frames(qt_app):
-    from PySide6.QtCore import QPoint, Qt
+def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     from PySide6.QtGui import QColor, QPixmap
     from PySide6.QtWidgets import QWidget
 
-    from ui_.window.theme_transition import CircularThemeReveal
+    from ui_.window.theme_transition import ThemeCrossfade
 
     parent = QWidget()
     parent.resize(120, 80)
-    parent.show()
+    parent.setStyleSheet("background-color: rgb(0, 0, 255);")
     live_widget = QWidget(parent)
     live_widget.setGeometry(70, 30, 30, 24)
     live_widget.setStyleSheet("background-color: rgb(0, 255, 0);")
     live_widget.show()
+    parent.show()
+    qt_app.processEvents()
 
     old_snapshot = QPixmap(parent.size())
     old_snapshot.fill(QColor("red"))
-    parent.setStyleSheet("background-color: rgb(0, 0, 255);")
-    transition = CircularThemeReveal(
-        parent,
-        old_snapshot,
-        QPoint(10, 12),
-        duration_ms=400,
-        live_widgets=(live_widget,),
-    )
-    transition.setGeometry(parent.rect())
+    transition = ThemeCrossfade(parent, old_snapshot, duration_ms=400)
     transition.show()
-    transition._set_radius(0)
+    transition._set_progress(0.0)
     qt_app.processEvents()
 
     assert transition.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    assert not transition.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert transition.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     assert transition._animation.duration() == 400
-    old_frame = transition.grab().toImage()
-    outside = old_frame.pixelColor(100, 60)
-    assert outside.alpha() > 240
-    assert outside.red() > 240
-    assert outside.blue() < 20
-    live_pixel = old_frame.pixelColor(80, 40)
-    assert live_pixel.green() > 240
-    assert live_pixel.red() < 20
+    old_frame = parent.grab().toImage()
+    old_pixel = old_frame.pixelColor(10, 10)
+    assert old_pixel.red() > 240 and old_pixel.blue() < 20
 
-    transition._set_radius(8)
+    transition._set_progress(0.5)
     qt_app.processEvents()
-    mixed_frame = transition.grab().toImage()
-    revealed = mixed_frame.pixelColor(10, 12)
-    outside_during_animation = mixed_frame.pixelColor(100, 60)
-    assert revealed.alpha() > 240
-    assert revealed.blue() > 240
-    assert revealed.red() < 20
-    assert outside_during_animation.red() > 240
-    assert outside_during_animation.blue() < 20
-    live_widget.setStyleSheet("background-color: rgb(255, 255, 0);")
-    qt_app.processEvents()
-    live_frame = transition.grab().toImage()
-    updated_live_pixel = live_frame.pixelColor(80, 40)
-    assert updated_live_pixel.red() > 240
-    assert updated_live_pixel.green() > 240
-    assert updated_live_pixel.blue() < 20
+    mixed_frame = parent.grab().toImage()
+    mixed_pixel = mixed_frame.pixelColor(10, 10)
+    assert 80 < mixed_pixel.red() < 180
+    assert 80 < mixed_pixel.blue() < 180
 
-    transition._set_radius(1000)
+    transition._set_progress(1.0)
     qt_app.processEvents()
-    new_frame = transition.grab().toImage()
-    fully_revealed = new_frame.pixelColor(100, 60)
-    assert fully_revealed.alpha() > 240
-    assert fully_revealed.blue() > 240
-    assert fully_revealed.red() < 20
+    new_frame = parent.grab().toImage()
+    new_background = new_frame.pixelColor(10, 10)
+    new_live_widget = new_frame.pixelColor(80, 40)
+    assert new_background.blue() > 240 and new_background.red() < 20
+    assert new_live_widget.green() > 240 and new_live_widget.red() < 20
 
     transition.cancel()
     parent.close()
@@ -1860,26 +1839,29 @@ def test_circular_theme_reveal_transitions_between_opaque_widget_frames(qt_app):
     qt_app.processEvents()
 
 
-def test_main_window_theme_changes_use_circular_reveal_for_visible_mode_switches():
+def test_main_window_theme_changes_use_a_low_cost_crossfade():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
     transition_source = (
         repository / "ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
 
-    assert "CircularThemeReveal(" in ui_source
-    assert "self._theme_reveal_origin()" in ui_source
+    assert "ThemeCrossfade(" in ui_source
     assert "overlay.start()" in ui_source
-    assert "QVariantAnimation" in transition_source
-    assert "painter.setClipPath(old_frame_region)" in transition_source
+    assert "QTimer.singleShot(" in ui_source[
+        ui_source.index("def _set_theme(self, mode,"):
+        ui_source.index("def _apply_theme_change", ui_source.index("def _set_theme(self, mode,"))
+    ]
+    assert "painter.setOpacity(1.0 - self._progress)" in transition_source
     assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
-    assert "painter.drawPixmap(self.rect(), self._new_snapshot)" not in transition_source
+    assert "painter.setClipPath(" not in transition_source
+    assert "QPainterPath" not in transition_source
     assert "self._paint_max_ms" in transition_source
-    assert "old_frame_region.subtracted(reveal_region)" not in transition_source
+    assert "WA_TransparentForMouseEvents" in transition_source
+    assert "WA_TranslucentBackground" in transition_source
+    assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
-    assert "only one captured pixmap" in transition_source
-    assert "WA_TransparentForMouseEvents" in transition_source
 
 
 
@@ -2412,25 +2394,31 @@ def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
 def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
+    status_class = source[
+        source.index("class TopStatusButton"):
+        source.index("class GlassButtonSurface")
+    ]
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
 
     assert 'self.global_state.setProperty("torState", "initializing")' in source
-    assert 'QPushButton#globalState[torState="ready"]' in source
-    assert 'QPushButton#globalState[torState="bootstrapping"]' in source
-    assert 'QPushButton#globalState[torState="starting"]' in source
-    assert 'QPushButton#globalState[torState="stopping"]' in source
-    assert 'QPushButton#globalState[torState="failed"]' in source
+    for state in ("ready", "bootstrapping", "starting", "stopping", "failed"):
+        assert f'QPushButton#globalState[torState="{state}"]' in shell
+    assert 'QPushButton#globalState[torState="ready"]:hover' in shell
+    assert 'QPushButton#globalState[torState="failed"]:hover' in shell
+    assert 'QPushButton#globalState:focus' in shell
+    assert 'border: 1px solid {border}; border-radius: 14px;' in shell
+    assert 'border: 1px solid {ready_border};' in shell
+    assert 'border: 1px solid {starting_border};' in shell
     assert 'def _set_global_state_display(self, status: str, state_key: str)' in source
     assert 'button.setProperty("torState", state_key)' in source
     assert 'button.set_status_state(state_key)' in source
-    assert 'self._SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in source
-    assert 'self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)' in source
-    assert 'system_animations_enabled()' in source
-    assert '"ready": "Ready"' in source
-    assert '"failed": "Failed"' in source
-    assert '"#5bd69a" if dark else "#16834f"' in source
-    assert "border: none; border-radius: 17px;" in source
-    assert '"#ff858a" if dark else "#b4232c"' in source
-
+    assert '_SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in status_class
+    assert 'self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)' in status_class
+    assert 'system_animations_enabled()' in status_class
+    assert '"ready": "Ready"' in status_class
+    assert '"failed": "Failed"' in status_class
 
 
 
@@ -4745,7 +4733,9 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "snapshot_ms" in theme_switch
     assert "motion_preference_ms" in theme_switch
     assert "motion_allowed = system_animations_enabled() if transition_requested else False" in theme_switch
-    assert "pre_reveal_ms" in theme_switch
+    assert "crossfade_started_ms" in theme_switch
+    assert "QTimer.singleShot(" in theme_switch
+    assert "def _apply_theme_change(" in source
     assert "app_stylesheet_ms" in theme_switch
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
@@ -5088,6 +5078,9 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
 
     assert "motion_allowed = system_animations_enabled() if transition_requested else False" in method
     assert "self._cancel_theme_reveal()" in method
+    assert "overlay.start()" in method
+    assert "QTimer.singleShot(" in method
+    assert "def _apply_theme_change(" in source
 
 
 def test_theme_motion_detection_supports_gnome_and_kde_preferences(monkeypatch):
@@ -5853,19 +5846,19 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "island.set_palette(p.surface, p.header, p.border)" in shell
     assert "tinted(p.surface, 232)" in shell
     assert "tinted(p.header, 224)" in shell
-    assert "background: {p.field}; color: {p.text};" in shell
+    assert "background: {p.field}; color: {p.muted};" in shell
     assert "background: {notification_surface}; color: {accent};" in shell
-    assert "border: 1px solid {border}; border-radius: 17px;" in shell
+    assert "border: 1px solid {notification_border}; border-radius: 17px;" in shell
     assert "background: {p.selected}; border-color: {accent};" in shell
-    assert "background: {exit_surface};" in shell
-    assert "color: {p.danger}; background: {exit_surface};" in shell
     assert "background: {ready_surface}; color: {p.success};" in shell
+    assert "border: 1px solid {ready_border};" in shell
+    assert "background: {starting_surface}; color: {p.accent};" in shell
+    assert "border: 1px solid {starting_border};" in shell
     assert "background: {stopping_surface}; color: {p.warning};" in shell
     assert "background: {failed_surface}; color: {p.danger};" in shell
     assert "background: rgba(255, 255, 255, 0.07);" not in shell
     assert "background: #a62d49;" not in shell
-    assert 'self.exit_nav_button.setHoverIconColor("#ffffff")' in shell
-    assert "self.exit_nav_button.setNormalIconColor(p.danger)" in shell
+    assert "self.exit_nav_button.setThemeColors(" in shell
 
 
 def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
