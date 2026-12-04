@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStyle,
     QStyleOptionButton,
+    QStyleOptionToolButton,
     QStylePainter,
     QToolButton,
     QButtonGroup,
@@ -933,9 +934,6 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
         try:
             painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
         finally:
-            painter.end()
-
-
 class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     """QToolButton with a theme-aware dropdown chevron."""
 
@@ -962,10 +960,28 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             self.update()
 
     def paintEvent(self, event):
+        del event
         self._paint_glass_surface()
+
+        # Match GlassNavigationButton: keep the deliberately drawn keyboard
+        # focus ring, but suppress the platform focus frame. Otherwise the
+        # native QToolButton frame is painted on top of the rounded glass edge.
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.state &= ~(
+            QStyle.StateFlag.State_HasFocus
+            | QStyle.StateFlag.State_KeyboardFocusChange
+        )
+        style_painter = QStylePainter(self)
+        try:
+            style_painter.drawComplexControl(
+                QStyle.ComplexControl.CC_ToolButton, option
+            )
+        finally:
+            style_painter.end()
+
         # QSS disables only Qt's platform-painted indicator. Draw the same
         # compact chevron ourselves so it follows the Updates label color.
-        QToolButton.paintEvent(self, event)
         if self.menu() is None:
             return
 
@@ -994,6 +1010,8 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         try:
             painter.drawPath(path)
         finally:
+            painter.end()
+:
             painter.end()
 
 
