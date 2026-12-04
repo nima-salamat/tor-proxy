@@ -185,6 +185,9 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     assert "assetsThread.detach()" in source
     assert "attempt < 50" in source
     assert "if (!detachedAssetWorker) Gdiplus::GdiplusShutdown(gdiplusToken)" in source
+    assert "SplashPreferences loadSplashPreferences()" in source
+    assert "const SplashPreferences initialPreferences = loadSplashPreferences();" in source
+    assert "state.visualTheme = initialPreferences.visualTheme;" in source
     assert "themePalette(bool dark, const std::wstring &theme)" in source
     for theme in ("violet", "lagoon", "ember", "glacier"):
         assert f'L"{theme}"' in source
@@ -193,7 +196,11 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
     normal_start = win_main[win_main.index("// The lightweight splash has already painted"):]
     assert normal_start.index("startApp(state)") < normal_start.index("std::thread assetsThread")
-    assert "loadSplashAssets(splashRoot, splashWidth, splashHeight, splashScale)" in normal_start
+    assert "loadSplashAssets(splashRoot, splashPreferences," in normal_start
+    assert "const SplashPreferences initialPreferences = loadSplashPreferences();" in win_main
+    assert win_main.index("loadSplashPreferences()") < win_main.index("createWindow(state, instance)")
+    assert "Gdiplus::UnitPixel" in source
+    assert "s.staticFrameWidth, s.staticFrameHeight" in source
     assert "case kSplashAssetsReady:" in source
     assert "paintStaticFrame(imageLoader, frameGraphics)" in source
     assert "s->staticFrame = std::move(assets->staticFrame);" in source
