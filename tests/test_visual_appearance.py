@@ -209,6 +209,7 @@ def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
 
 
 def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypatch):
+    from PySide6.QtCore import QAbstractAnimation
     from PySide6.QtGui import QColor, QPixmap
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QWidget
