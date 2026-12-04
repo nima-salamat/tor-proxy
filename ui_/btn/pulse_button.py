@@ -277,14 +277,43 @@ class PulseButton(QPushButton):
             (halo_elapsed % halo_period) / halo_period
         )
 
+    @staticmethod
+    def _set_animation_duration_preserving_phase(animation, target_duration):
+        """Retiming a live animation must not reset its current loop position."""
+        target_duration = max(1, int(target_duration))
+        old_duration = max(1, int(animation.duration()))
+        if old_duration == target_duration:
+            return
+
+        state = animation.state()
+        active = state in (
+            QAbstractAnimation.State.Running,
+            QAbstractAnimation.State.Paused,
+        )
+        loop_index = animation.currentLoop() if active else 0
+        loop_progress = (
+            (animation.currentTime() % old_duration) / old_duration
+            if active
+            else 0.0
+        )
+        was_running = state == QAbstractAnimation.State.Running
+
+        if was_running:
+            animation.pause()
+        animation.setDuration(target_duration)
+        if active:
+            new_loop_time = round(loop_progress * target_duration)
+            animation.setCurrentTime(loop_index * target_duration + new_loop_time)
+        if was_running:
+            animation.resume()
+
     def _apply_motion_timing(self):
         # Bootstrap stays more energetic than idle, at each theme's own tempo.
         duration, halo_duration = self._STATE_TIMING[self._state]
         tempo = self._MOTION_TEMPO[self._motion]
         for animation, base in ((self.outer_anim, duration), (self.halo_anim, halo_duration)):
             target = round(base * tempo)
-            if animation.duration() != target:
-                animation.setDuration(target)
+            self._set_animation_duration_preserving_phase(animation, target)
 
     def _set_state(self, state, text):
         self._connected_feedback_timer.stop()
