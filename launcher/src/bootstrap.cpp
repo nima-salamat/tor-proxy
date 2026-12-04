@@ -9,6 +9,7 @@
 #include <shobjidl.h>
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 #include <string>
 #include <memory>
 #include <gdiplus.h>
@@ -43,6 +44,7 @@ struct State {
     std::wstring status = L"Preparing the desktop experience";
     std::wstring error, lastPayload;
     std::wstring language = L"en";
+    std::wstring visualTheme = L"violet";
     ULONGLONG lastProgress = 0;
     unsigned int angle = 0, progress = 0, pollCount = 0;
     int width = kDesignWidth, height = kDesignHeight;
@@ -323,6 +325,39 @@ bool resolveConfiguredDarkTheme() {
     return windowsUsesDarkTheme();
 }
 
+std::wstring resolveConfiguredVisualTheme() {
+    std::wstring roamingDirectory;
+    DWORD required = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
+    if (required > 1 && required < 32768) {
+        roamingDirectory.resize(required);
+        const DWORD copied = GetEnvironmentVariableW(
+            L"APPDATA", roamingDirectory.data(), required
+        );
+        if (copied > 0 && copied < required) roamingDirectory.resize(copied);
+        else roamingDirectory.clear();
+    }
+    if (roamingDirectory.empty()) {
+        PWSTR knownFolder = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(
+                FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &knownFolder)) &&
+            knownFolder) {
+            roamingDirectory = knownFolder;
+            CoTaskMemFree(knownFolder);
+        }
+    }
+    if (roamingDirectory.empty()) return L"violet";
+
+    const std::wstring configPath = roamingDirectory + L"\\TorProxy\\config.json";
+    const std::wstring config = readFile(configPath, 1024u * 1024u);
+    std::wstring selected;
+    if (readJsonStringProperty(config, L"visual_theme", selected) &&
+        (selected == L"violet" || selected == L"lagoon" ||
+         selected == L"ember" || selected == L"glacier")) {
+        return selected;
+    }
+    return L"violet";
+}
+
 std::wstring resolveConfiguredLanguage() {
     std::wstring roamingDirectory;
     DWORD required = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
@@ -559,53 +594,83 @@ struct ThemePalette {
     Gdiplus::Color primaryText, secondaryText, buttonBorder, buttonHoverBorder;
 };
 
-ThemePalette themePalette(bool dark) {
-    using Gdiplus::Color;
-    if (dark) {
-        return {
-            Color(255, 20, 34, 47), Color(255, 10, 19, 29),
-            Color(42, 37, 172, 153), Color(0, 37, 172, 153),
-            Color(70, 143, 185, 198),
-            Color(255, 57, 210, 187), Color(255, 39, 127, 157),
-            Color(255, 143, 170, 182), Color(255, 100, 127, 141),
-            Color(32, 232, 245, 248), Color(155, 220, 234, 238),
-            Color(245, 220, 234, 238), Color(30, 77, 221, 194),
-            Color(255, 241, 247, 249), Color(255, 151, 174, 184),
-            Color(65, 139, 174, 184), Color(255, 65, 220, 195),
-            Color(255, 202, 219, 224),
-            Color(55, 130, 164, 176), Color(255, 50, 205, 181),
-            Color(255, 44, 137, 167), Color(255, 102, 132, 145),
-            Color(255, 244, 247, 248), Color(255, 159, 181, 190),
-            Color(255, 172, 191, 198),
-            Color(255, 36, 151, 137), Color(255, 25, 119, 111),
-            Color(255, 48, 178, 161), Color(255, 34, 145, 133),
-            Color(255, 31, 48, 62), Color(255, 23, 37, 50),
-            Color(255, 42, 64, 79), Color(255, 29, 47, 62),
-            Color(255, 234, 245, 247), Color(255, 234, 245, 247),
-            Color(65, 125, 190, 190), Color(125, 125, 190, 190)
-        };
+struct DesktopTokens {
+    const wchar_t *canvas, *surface, *header, *border, *text, *muted, *disabled;
+    const wchar_t *accent, *primary, *primaryHover, *selected, *hover, *pressed, *danger;
+};
+
+DesktopTokens desktopTokens(bool dark, const std::wstring &theme) {
+    if (theme == L"lagoon") {
+        return dark
+            ? DesktopTokens{L"#142423",L"#1c2e2e",L"#172827",L"#3c5452",L"#e7f6f3",L"#b0cbc7",L"#8aaba7",L"#87e1d4",L"#116c65",L"#13746b",L"#244a46",L"#28403e",L"#345653",L"#ff9aab"}
+            : DesktopTokens{L"#eff7f6",L"#fbfefd",L"#e0f0ee",L"#c7dedb",L"#172e2d",L"#45615f",L"#607e7b",L"#00615c",L"#086762",L"#07524e",L"#d4ebe8",L"#e2f2f0",L"#c5e4e0",L"#a62d49"};
     }
+    if (theme == L"ember") {
+        return dark
+            ? DesktopTokens{L"#2c211d",L"#382a24",L"#30231e",L"#564039",L"#fff1e6",L"#dfc0b0",L"#b69a8c",L"#ffb692",L"#9d482b",L"#a24829",L"#55382c",L"#44322a",L"#5e4033",L"#ff9aab"}
+            : DesktopTokens{L"#fbf4ed",L"#fffdf8",L"#f5e7dc",L"#e6d3c4",L"#352520",L"#6d5146",L"#886e63",L"#883c20",L"#973f21",L"#7d331b",L"#f6dfd1",L"#f8eade",L"#f0d3c0",L"#a62d49"};
+    }
+    if (theme == L"glacier") {
+        return dark
+            ? DesktopTokens{L"#182434",L"#202e41",L"#192737",L"#3c5068",L"#edf4ff",L"#bbcee3",L"#93abc5",L"#acd4ff",L"#2a5f9c",L"#3267a2",L"#293f5c",L"#293b52",L"#364f70",L"#ff9aab"}
+            : DesktopTokens{L"#eef4fb",L"#fbfdff",L"#e5eef9",L"#ccdcec",L"#1c2e42",L"#495f78",L"#657b94",L"#155294",L"#225c9a",L"#194c83",L"#d9e9fa",L"#e4eef9",L"#cedff3",L"#a62d49"};
+    }
+    return dark
+        ? DesktopTokens{L"#211f25",L"#2a272f",L"#25222b",L"#443e4d",L"#f4f0f8",L"#c1b7cc",L"#968ba2",L"#d4b5ff",L"#7847ad",L"#8655bc",L"#443354",L"#37303f",L"#4b3d58",L"#ff9aab"}
+        : DesktopTokens{L"#f6f5f8",L"#ffffff",L"#f0edf4",L"#dcd7e3",L"#25212c",L"#625b6c",L"#82798d",L"#5c318d",L"#673b9b",L"#583184",L"#eae0f5",L"#f0eaf6",L"#e1d6ed",L"#a62d49"};
+}
+
+Gdiplus::Color tokenColor(const wchar_t *hex, BYTE alpha = 255) {
+    auto digit = [](wchar_t value) -> unsigned int {
+        if (value >= L'0' && value <= L'9') return static_cast<unsigned int>(value - L'0');
+        if (value >= L'a' && value <= L'f') return static_cast<unsigned int>(value - L'a' + 10);
+        if (value >= L'A' && value <= L'F') return static_cast<unsigned int>(value - L'A' + 10);
+        return 0;
+    };
+    if (!hex || hex[0] != L'#' || std::wcslen(hex) != 7) {
+        return Gdiplus::Color(alpha, 0, 0, 0);
+    }
+    const unsigned int red = (digit(hex[1]) << 4) | digit(hex[2]);
+    const unsigned int green = (digit(hex[3]) << 4) | digit(hex[4]);
+    const unsigned int blue = (digit(hex[5]) << 4) | digit(hex[6]);
+    return Gdiplus::Color(alpha, static_cast<BYTE>(red),
+                          static_cast<BYTE>(green), static_cast<BYTE>(blue));
+}
+
+Gdiplus::Color withAlpha(const Gdiplus::Color &color, BYTE alpha) {
+    return Gdiplus::Color(alpha, color.GetR(), color.GetG(), color.GetB());
+}
+
+ThemePalette themePalette(bool dark, const std::wstring &theme) {
+    const DesktopTokens t = desktopTokens(dark, theme);
+    using Gdiplus::Color;
+    const Color canvas = tokenColor(t.canvas);
+    const Color surface = tokenColor(t.surface);
+    const Color header = tokenColor(t.header);
+    const Color border = tokenColor(t.border);
+    const Color text = tokenColor(t.text);
+    const Color muted = tokenColor(t.muted);
+    const Color disabled = tokenColor(t.disabled);
+    const Color accent = tokenColor(t.accent);
+    const Color primary = tokenColor(t.primary);
+    const Color primaryHover = tokenColor(t.primaryHover);
+    const Color selected = tokenColor(t.selected);
+    const Color hover = tokenColor(t.hover);
+    const Color pressed = tokenColor(t.pressed);
+    const Color danger = tokenColor(t.danger);
     return {
-        Color(255, 248, 251, 252), Color(255, 230, 238, 242),
-        Color(30, 33, 151, 139), Color(0, 33, 151, 139),
-        Color(95, 93, 125, 139),
-        Color(255, 24, 148, 135), Color(255, 42, 118, 157),
-        Color(255, 76, 103, 115), Color(255, 108, 129, 140),
-        Color(28, 28, 52, 64), Color(190, 42, 66, 77),
-        Color(255, 26, 46, 56), Color(36, 45, 160, 150),
-        Color(255, 22, 40, 50), Color(255, 74, 97, 108),
-        Color(65, 74, 109, 122), Color(255, 20, 143, 133),
-        Color(255, 58, 80, 92),
-        Color(60, 91, 119, 132), Color(255, 32, 155, 142),
-        Color(255, 37, 130, 165), Color(255, 111, 132, 143),
-        Color(255, 22, 40, 50), Color(255, 84, 104, 114),
-        Color(255, 76, 96, 107),
-        Color(255, 24, 137, 126), Color(255, 20, 113, 105),
-        Color(255, 40, 158, 145), Color(255, 30, 133, 124),
-        Color(255, 229, 239, 243), Color(255, 219, 232, 237),
-        Color(255, 212, 227, 233), Color(255, 199, 218, 225),
-        Color(255, 247, 252, 253), Color(255, 33, 57, 67),
-        Color(95, 72, 112, 130), Color(145, 72, 112, 130)
+        dark ? header : surface, canvas,
+        withAlpha(accent, dark ? 42 : 28), withAlpha(accent, 0),
+        withAlpha(border, 190),
+        accent, primary, muted, disabled,
+        withAlpha(hover, dark ? 72 : 54), muted, text,
+        withAlpha(accent, 28),
+        text, muted, withAlpha(border, 130), accent, text,
+        withAlpha(border, 85), primary, primaryHover, muted,
+        danger, muted, text,
+        primary, primaryHover, primaryHover, primary,
+        surface, header, hover, selected,
+        Color(255, 255, 255), text, withAlpha(border, 210), withAlpha(accent, 235)
     };
 }
 
@@ -642,7 +707,7 @@ int hitAction(const State &s, int x, int y) {
 }
 void paintFrameUncached(State &s, HDC dc) {
     using namespace Gdiplus;
-    const ThemePalette colors = themePalette(s.darkTheme);
+    const ThemePalette colors = themePalette(s.darkTheme, s.visualTheme);
     Graphics graphics(dc);
     graphics.Clear(colors.backgroundEnd);
     graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -767,13 +832,13 @@ void paintFrameUncached(State &s, HDC dc) {
                    launcherText(s, L"Close", L"بستن"), false, s.hoverAction == 2, colors);
     }
 
-    Pen footerLine(s.darkTheme ? Color(30, 137, 174, 187) : Color(55, 92, 119, 132), 1.0f);
+    Pen footerLine(colors.outline, 1.0f);
     graphics.DrawLine(&footerLine, 34.0f, 461.0f, 726.0f, 461.0f);
 }
 
 void paintStaticFrame(State &s, Gdiplus::Graphics &graphics) {
     using namespace Gdiplus;
-    const ThemePalette colors = themePalette(s.darkTheme);
+    const ThemePalette colors = themePalette(s.darkTheme, s.visualTheme);
     graphics.Clear(colors.backgroundEnd);
     graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     graphics.SetPixelOffsetMode(PixelOffsetModeHighQuality);
@@ -821,13 +886,13 @@ void paintStaticFrame(State &s, Gdiplus::Graphics &graphics) {
         graphics.DrawImage(s.logo.get(), RectF(331.0f, 85.0f, 98.0f, 98.0f));
     }
 
-    Pen footerLine(s.darkTheme ? Color(30, 137, 174, 187) : Color(55, 92, 119, 132), 1.0f);
+    Pen footerLine(colors.outline, 1.0f);
     graphics.DrawLine(&footerLine, 34.0f, 461.0f, 726.0f, 461.0f);
 }
 
 void paintDynamicFrame(State &s, Gdiplus::Graphics &graphics) {
     using namespace Gdiplus;
-    const ThemePalette colors = themePalette(s.darkTheme);
+    const ThemePalette colors = themePalette(s.darkTheme, s.visualTheme);
     graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     graphics.SetPixelOffsetMode(PixelOffsetModeHighQuality);
     graphics.SetCompositingQuality(CompositingQualityHighQuality);
