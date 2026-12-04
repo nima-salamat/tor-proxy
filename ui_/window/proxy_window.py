@@ -101,7 +101,7 @@ def _system_proxy_auto_hint_stylesheet(palette) -> str:
 
 
 class SystemProxyAutoHintPopup(QFrame):
-    """Frameless popup that paints one rounded surface into a transparent window."""
+    """Frameless in-window overlay that paints a single rounded surface."""
 
     visibility_changed = Signal(bool)
 
@@ -158,16 +158,13 @@ class SystemProxyAutoHintPopup(QFrame):
                 and toggle_target.isAncestorOf(target)
             )
             if inside_popup:
-                # Do not intercept controls hosted by the hint itself (notably
-                # its Settings link), even though the hint is parented to the
-                # ComboBox for ownership.
+                # Let controls hosted by the overlay (especially its Settings
+                # link) receive their normal press and release events.
                 return False
             if on_toggle_target:
-                # The Auto hint is a non-modal Tool window, so Qt will not
-                # close it automatically when its owner is clicked. Consume
-                # the owner's press here and close immediately; allowing the
-                # press through would let the ComboBox toggle it open again
-                # on release.
+                # Consume the owner's press and close before it reaches the
+                # ComboBox. That prevents this same click from being treated
+                # as a second open request.
                 self.hide()
                 return True
             self.hide()
@@ -183,8 +180,8 @@ class SystemProxyAutoHintPopup(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if rect.width() > 0 and rect.height() > 0:
-            # Draw one continuous, uniform rounded outline. Native window
-            # shadows stay disabled, so all four edges have the same weight.
+            # Draw one continuous, uniform rounded outline on the overlay;
+            # there is no separate native window or window-manager shadow.
             painter.setPen(QPen(self._border_color, 1.0))
             painter.setBrush(self._surface_color)
             painter.drawRoundedRect(rect, 9.0, 9.0)
