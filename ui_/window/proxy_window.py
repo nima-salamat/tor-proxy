@@ -160,7 +160,11 @@ class SystemProxyDropdownIndicator(QWidget):
         self.setFixedSize(14, 14)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setStyleSheet("background: transparent; border: none;")
         self._angle = 0.0
+        self._target_angle = 0.0
         self._color = QColor("#667386")
         self._animation = QPropertyAnimation(self, b"angle", self)
         self._animation.setDuration(180)
@@ -177,7 +181,7 @@ class SystemProxyDropdownIndicator(QWidget):
 
     @property
     def target_angle(self) -> float:
-        return 180.0 if self._animation.endValue() == 180.0 else 0.0
+        return self._target_angle
 
     def set_color(self, color: str) -> None:
         self._color = QColor(color)
@@ -185,6 +189,7 @@ class SystemProxyDropdownIndicator(QWidget):
 
     def set_expanded(self, expanded: bool) -> None:
         target = 180.0 if expanded else 0.0
+        self._target_angle = target
         if self._animation.state() == QAbstractAnimation.State.Running:
             self._animation.stop()
         if abs(self._angle - target) < 0.01:
@@ -2255,7 +2260,7 @@ class ProxyWindow(QWidget):
 
         hint_popup = getattr(self, "_system_proxy_auto_hint_popup", None)
         if hint_popup is not None and hint_popup.isVisible():
-            self._show_system_proxy_auto_hint()
+            self._show_system_proxy_auto_hint(toggle_if_visible=False)
 
         self.logs_widget.apply_theme(CONFIG["mode"])
         icon_color = "#eff1f4" if dark else "#202832"
@@ -2291,13 +2296,13 @@ class ProxyWindow(QWidget):
         if callable(sync_tray):
             sync_tray()
 
-    def _show_system_proxy_auto_hint(self) -> None:
-        """Display a temporary menu-style explanation while automatic mode is on."""
+    def _show_system_proxy_auto_hint(self, *, toggle_if_visible: bool = True) -> None:
+        """Display or refresh the temporary menu-style Auto explanation."""
         if not bool(CONFIG.get("system_proxy_auto", True)):
             return
 
         popup = self._system_proxy_auto_hint_popup
-        if popup is not None and popup.isVisible():
+        if popup is not None and popup.isVisible() and toggle_if_visible:
             self._system_proxy_auto_hint_timer.stop()
             popup.hide()
             return
