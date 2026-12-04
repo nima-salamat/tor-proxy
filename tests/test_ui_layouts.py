@@ -1802,7 +1802,7 @@ def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
 
 def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtGui import QColor, QPainter, QPixmap
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QWidget
 
@@ -1830,8 +1830,14 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
 
     old_snapshot = QPixmap(parent.size())
     old_snapshot.fill(QColor("red"))
+    old_painter = QPainter(old_snapshot)
+    old_painter.fillRect(QRect(50, 20, 20, 20), QColor("yellow"))
+    old_painter.end()
     new_snapshot = QPixmap(parent.size())
     new_snapshot.fill(QColor("blue"))
+    new_painter = QPainter(new_snapshot)
+    new_painter.fillRect(QRect(50, 20, 20, 20), QColor("cyan"))
+    new_painter.end()
     transition = ThemeCrossfade(
         parent, old_snapshot, duration_ms=400, live_widgets=(live_widget,)
     )
@@ -1845,8 +1851,11 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     assert transition._animation.duration() == 400
     old_frame = parent.grab().toImage()
     old_pixel = old_frame.pixelColor(10, 10)
+    old_input_pixel = old_frame.pixelColor(55, 25)
     live_pixel = old_frame.pixelColor(80, 40)
     assert old_pixel.red() > 240 and old_pixel.blue() < 20
+    assert old_input_pixel.red() > 240 and old_input_pixel.green() > 240
+    assert old_input_pixel.blue() < 20
     # The animated child stays live above the cached full-window snapshot.
     assert live_pixel.green() > 240 and live_pixel.red() < 20
 
@@ -1854,9 +1863,13 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     qt_app.processEvents()
     mixed_frame = parent.grab().toImage()
     mixed_pixel = mixed_frame.pixelColor(10, 10)
+    mixed_input_pixel = mixed_frame.pixelColor(55, 25)
     mixed_live_pixel = mixed_frame.pixelColor(80, 40)
     assert 80 < mixed_pixel.red() < 180
     assert 80 < mixed_pixel.blue() < 180
+    assert 80 < mixed_input_pixel.red() < 180
+    assert mixed_input_pixel.green() > 240
+    assert 80 < mixed_input_pixel.blue() < 180
     assert mixed_live_pixel.green() > 240
     assert mixed_live_pixel.red() < 20
 
@@ -1871,8 +1884,11 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     qt_app.processEvents()
     new_frame = parent.grab().toImage()
     new_background = new_frame.pixelColor(10, 10)
+    new_input_pixel = new_frame.pixelColor(55, 25)
     new_live_widget = new_frame.pixelColor(80, 40)
     assert new_background.blue() > 240 and new_background.red() < 20
+    assert new_input_pixel.green() > 240 and new_input_pixel.blue() > 240
+    assert new_input_pixel.red() < 20
     assert new_live_widget.red() > 240 and new_live_widget.green() > 240
     assert new_live_widget.blue() < 20
 
