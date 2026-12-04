@@ -124,9 +124,10 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     for theme in ("violet", "lagoon", "ember", "glacier"):
         assert f'L"{theme}"' in source
     assert source.count("themePalette(s.darkTheme, s.visualTheme)") == 3
-    linux_boundary = source.rfind("\\n#else\\n#include <cerrno")
+    linux_boundary = source.rfind("\n#else\n#include <cerrno")
     win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
-    assert win_main.index("startApp(state)") < win_main.index("resolveConfiguredVisualTheme()")
+    normal_start = win_main[win_main.index("// UpdateWindow() has already shown"): ]
+    assert normal_start.index("startApp(state)") < normal_start.index("state.visualTheme = resolveConfiguredVisualTheme()")
     assert "--expect-visual-theme=" in win_main
 
 def test_tor_connection_only_dependencies_are_imported_on_demand():
