@@ -8,6 +8,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _proxy_window_constructor(source: str) -> str:
+    class_start = source.index("class ProxyWindow(QWidget)")
+    constructor_start = source.index("    def __init__", class_start)
+    next_method = source.index("\n    def ", constructor_start + len("    def __init__"))
+    return source[constructor_start:next_method]
+
+
 def test_linux_bootstrap_starts_python_before_loading_qt_runtime():
     source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
     linux = source[source.index("bool reapChildWithin"):]
@@ -216,7 +223,7 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
     repository = Path(__file__).resolve().parents[1]
     proxy = (repository / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    constructor = proxy[proxy.index("class ProxyWindow(QWidget)") : proxy.index("def _logs_drawer_width")]
+    constructor = _proxy_window_constructor(proxy)
     assert "load_blocked()" not in constructor
     assert "load_exclude()" not in constructor
     assert "resolve_listener_ports(" not in constructor
@@ -277,7 +284,7 @@ def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
 
 def test_listener_endpoint_updates_never_scan_network_interfaces_on_the_gui_thread():
     proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    constructor = proxy[proxy.index("class ProxyWindow(QWidget)") : proxy.index("def _logs_drawer_width")]
+    constructor = _proxy_window_constructor(proxy)
     public_refresh = proxy[proxy.index("def refresh_home_endpoint_display") : proxy.index("def _copy_home_endpoint_part")]
     assert "self._refresh_home_endpoint_display(resolve_lan_ip=False)" in constructor
     assert "self._resolve_lan_ipv4()" not in constructor
