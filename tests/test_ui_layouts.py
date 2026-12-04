@@ -3784,6 +3784,9 @@ def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
     assert "manager._start_cancel_event = entry.start_cancel_event" in pool
     assert "entry.start_cancel_event.set()" in pool
     assert "def force_stop_service(self, service_id: str)" in pool
+    assert "pool.start_all(expected_generations=start_generations)" in page
+    assert "worker.signals.cancelled.connect(" in page
+    assert "def _on_operation_cancelled(" in page
     assert "def force_stop(self) -> None:" in manager
     assert "process.kill()" in manager
 
