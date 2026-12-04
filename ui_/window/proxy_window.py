@@ -104,6 +104,7 @@ class SystemProxyAutoHintPopup(QFrame):
     """Frameless in-window overlay that paints a single rounded surface."""
 
     visibility_changed = Signal(bool)
+    dismiss_requested = Signal()
 
     def __init__(self, parent=None, toggle_target=None):
         # This is deliberately a normal child widget in the main window, not
@@ -165,11 +166,11 @@ class SystemProxyAutoHintPopup(QFrame):
                 # Consume the owner's press and close before it reaches the
                 # ComboBox. That prevents this same click from being treated
                 # as a second open request.
-                self.hide()
+                self.dismiss_requested.emit()
                 return True
-            self.hide()
+            self.dismiss_requested.emit()
         elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
-            self.hide()
+            self.dismiss_requested.emit()
             return True
         return False
 
@@ -2387,6 +2388,7 @@ class ProxyWindow(QWidget):
             combo = self.system_proxy_mode
             popup = SystemProxyAutoHintPopup(combo.window(), combo)
             popup.visibility_changed.connect(combo.set_popup_open)
+            popup.dismiss_requested.connect(self._hide_system_proxy_auto_hint)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
             popup_layout.setContentsMargins(13, 10, 13, 10)
