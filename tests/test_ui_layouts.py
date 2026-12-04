@@ -1074,6 +1074,57 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "worker.signals.error.connect(relay.on_error)" in page_source
 
 
+def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
+    import threading
+
+    from ui_.window.onion_hosting_page import OnionHostingPage
+
+    cancellation = threading.Event()
+
+    class FakeOnionManager:
+        def request_runtime_stop(self):
+            cancellation.set()
+
+        def stop_runtime(self):
+            return None
+
+    manager = FakeOnionManager()
+
+    class FakeProxy:
+        def _ensure_onion_hosting_manager(self):
+            return manager
+
+    page = OnionHostingPage(FakeProxy())
+    page._timer.stop()
+    page._last_snapshot = {"state": "stopped"}
+    page._workers["runtime"] = object()
+    page._update_action_states()
+
+    assert page.start_runtime_button.isEnabled() is False
+    assert page.stop_runtime_button.isEnabled() is True
+    assert page._thread_pool.maxThreadCount() >= 3
+
+    scheduled = []
+    page._run = lambda key, callback, *args, **kwargs: scheduled.append(
+        (key, callback, args, kwargs)
+    )
+    page.stop_runtime()
+
+    assert cancellation.is_set()
+    assert len(scheduled) == 1
+    assert scheduled[0][0] == "runtime_stop"
+    assert scheduled[0][1] == manager.stop_runtime
+
+    page._workers["runtime_stop"] = object()
+    page._update_action_states()
+    assert page.stop_runtime_button.isEnabled() is False
+
+    page._workers.clear()
+    page._timer.stop()
+    page.deleteLater()
+    qt_app.processEvents()
+
+
 def test_onion_service_dashboard_keeps_empty_label_alive_across_card_refreshes(qt_app):
     from ui_.window.onion_hosting_page import OnionHostingPage
 
