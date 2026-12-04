@@ -116,11 +116,9 @@ class SystemProxyAutoHintPopup(QFrame):
         self.setLineWidth(0)
         self.setMidLineWidth(0)
         self._surface_color = QColor("#ffffff")
-        self._border_color = QColor("#dcd7e3")
 
     def set_palette(self, palette) -> None:
         self._surface_color = QColor(palette.surface)
-        self._border_color = QColor(palette.border)
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -128,9 +126,11 @@ class SystemProxyAutoHintPopup(QFrame):
         if not painter.isActive():
             return
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        rect = QRectF(self.rect()).adjusted(0.65, 0.65, -0.65, -0.65)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if rect.width() > 0 and rect.height() > 0:
-            painter.setPen(QPen(self._border_color, 1.0))
+            # Paint only the rounded fill. There is intentionally no outline,
+            # shadow, or second edge along the right and bottom sides.
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(self._surface_color)
             painter.drawRoundedRect(rect, 9.0, 9.0)
         painter.end()
