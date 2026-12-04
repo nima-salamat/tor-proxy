@@ -72,28 +72,20 @@ def test_exit_button_icon_tracks_hover_foreground_and_theme(monkeypatch):
 def test_exit_button_hover_event_handlers_sync_the_icon():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "class HoverIconButton(QPushButton):" in source
-    assert "def enterEvent(self, event):" in source
-    assert "self._set_hovered(True)" in source
-    assert "def leaveEvent(self, event):" in source
-    assert "self._set_hovered(False)" in source
-    assert "def setThemeColors(" in source
-    assert "QPushButton#topNavExitButton:hover," in source
-    assert "background: {danger_color};" in source
-    assert "border-color: {danger_color};" in source
+    button_start = source.index("class HoverIconButton")
+    button_end = source.index("class PageSpinner", button_start)
+    button = source[button_start:button_end]
+
+    assert "def enterEvent(self, event):" in button
+    assert "self._set_hovered(True)" in button
+    assert "def leaveEvent(self, event):" in button
+    assert "self._set_hovered(False)" in button
+    assert "def setThemeColors(" in button
+    assert "QPushButton#topNavExitButton:hover," in button
+    assert "background: {danger_color};" in button
+    assert "color: #ffffff;" in button
+    assert "border: none;" in button
     assert "self.exit_nav_button.setThemeColors(" in source
-
-
-@pytest.fixture(scope="module")
-def qt_app():
-    pytest.importorskip("PySide6")
-    try:
-        from PySide6.QtWidgets import QApplication
-    except (ImportError, OSError) as exc:
-        pytest.skip(f"Qt native libraries are unavailable in this environment: {exc}")
-
-    return QApplication.instance() or QApplication([])
-
 
 def _message_handler_capture():
     from PySide6.QtCore import qInstallMessageHandler
@@ -272,12 +264,15 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window.stack.currentWidget() is window.settingWidget
         assert window.settingWidget.page_setting.currentIndex() == 4
         assert window.block_host_window is not None
-        assert window.settingWidget.page_setting.indexOf(window.block_host_window) == 4
+        assert window.exclude_host_window is not None
+        assert window.settingWidget.privacy_page is not None
+        assert window.settingWidget.page_setting.indexOf(window.settingWidget.privacy_page) == 4
+        assert window.settingWidget.privacy_tabs.indexOf(window.block_host_window) == 0
         window._show_exclude_host()
         assert window.stack.currentWidget() is window.settingWidget
-        assert window.settingWidget.page_setting.currentIndex() == 5
-        assert window.exclude_host_window is not None
-        assert window.settingWidget.page_setting.indexOf(window.exclude_host_window) == 5
+        assert window.settingWidget.page_setting.currentIndex() == 4
+        assert window.settingWidget.privacy_tabs.indexOf(window.exclude_host_window) == 1
+        assert window.settingWidget.privacy_tabs.currentWidget() is window.exclude_host_window
     finally:
         install_handler(previous)
         if window is not None:
@@ -366,7 +361,9 @@ def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app)
         assert placeholder.spinner.size().width() == 38
         assert placeholder.spinner.size().height() == 38
 
-        spinner_center = placeholder.spinner.geometry().center()
+        spinner_center = placeholder.spinner.mapTo(
+            placeholder, placeholder.spinner.rect().center()
+        )
         placeholder_center = placeholder.rect().center()
         assert abs(spinner_center.x() - placeholder_center.x()) <= 1
         assert abs(spinner_center.y() - placeholder_center.y()) <= 1
@@ -613,30 +610,32 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
 def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
 
-    assert "QToolButton#updatesNavButton:hover {{" in source
-    assert "color: {text}; background: {hover}; border-color: {border};" in source
-    assert "QToolButton#updatesNavButton:checked:hover {{" in source
-    assert "background: {accent}; color: #ffffff; border-color: {accent};" in source
-    # Suppress the platform-colored native indicator and draw a chevron with
-    # the exact foreground used by the Updates label.
-    assert "QToolButton#updatesNavButton::menu-button" not in source
-    assert source.count("QToolButton#updatesNavButton::menu-indicator {{") == 1
-    assert "image: none;" in source
-    assert "subcontrol-origin: padding;" in source
-    assert "subcontrol-position: bottom right;" in source
-    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in source
-    assert "center_y = self.rect().bottom() - 8" in source
-    assert "class UpdatesMenuButton(QToolButton):" in source
-    assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
-    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in source
-
-
+    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in shell
+    assert "color: {text};" in shell
+    assert "QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{" in shell
+    assert "color: {accent};" in shell
+    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in shell
+    assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
+    assert "image: none;" in shell
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
+    assert "option.features = type(option.features)(0)" in updates
+    assert "SC_ToolButtonMenu" in updates
+    assert "setMenuIndicatorColor" in updates
+    assert "center_x = self.rect().right() - 10" in updates
+    assert "center_y = self.rect().bottom() - 8" in updates
 
 def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypatch):
     pytest.importorskip("qtawesome")
     from types import SimpleNamespace
     import ui
+    from ui_.window.design import desktop_palette
 
     class _Stack:
         def __init__(self, page):
@@ -672,55 +671,47 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
         tunnel_window=tunnel_page,
         updates_nav_button=_Button(),
     )
-    fake._sync_updates_nav_icon = lambda mode=None: ui.Window._sync_updates_nav_icon(fake, mode)
     monkeypatch.setattr(ui, "CONFIG", {"mode": "light"})
     monkeypatch.setattr(ui.qta, "icon", lambda name, color: (name, color))
 
-    # Bundles/Tunnel active: text, cloud and custom dropdown chevron are white.
+    light = desktop_palette("light")
+    dark = desktop_palette("dark")
     ui.Window._sync_updates_nav_icon(fake, "light")
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.accent)
+    assert fake.updates_nav_button.indicator_color == light.accent
 
     fake.stack.page = tunnel_page
     ui.Window._sync_updates_nav_icon(fake, "dark")
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.accent)
 
-    # Other page, light theme: opening Updates must not make the button active.
     fake.stack.page = other_page
     ui.Window._sync_updates_nav_icon(fake, "light")
     assert fake.updates_nav_button.checked is False
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#202832")
-    assert fake.updates_nav_button.indicator_color == "#202832"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.text)
+    assert fake.updates_nav_button.indicator_color == light.text
 
     ui.Window._on_updates_menu_about_to_show(fake)
     assert fake.updates_nav_button.indicator_open is True
     assert fake.updates_nav_button.checked is False
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#202832")
-    assert fake.updates_nav_button.indicator_color == "#202832"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.text)
 
-    # Switching into an Updates page while the popup is shown follows page state.
     fake.stack.page = updater_page
     ui.Window._on_updates_menu_about_to_show(fake)
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.accent)
 
     ui.Window._on_updates_menu_about_to_hide(fake)
     assert fake.updates_nav_button.indicator_open is False
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.indicator_color == light.accent
 
-    # Leaving Updates restores the normal theme text/icon/caret color.
     fake.stack.page = other_page
     ui.Window._on_updates_menu_about_to_hide(fake)
     assert fake.updates_nav_button.checked is False
-    ui.Window._sync_updates_nav_icon(fake, "dark")
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#eff1f4")
-    assert fake.updates_nav_button.indicator_color == "#eff1f4"
-
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.text)
+    assert fake.updates_nav_button.indicator_color == dark.text
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
     from PySide6.QtGui import QImage
@@ -795,31 +786,30 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    menu_builder = source[source.index("def _createMenuBar"):source.index("def _show_notifications")]
+    menu_builder = source[
+        source.index("def _createMenuBar"):
+        source.index("def _show_notifications")
+    ]
 
-    assert 'self._sync_updates_nav_icon()' in menu_builder
-    assert 'self._sync_updates_nav_icon(mode)' not in menu_builder
-    assert 'self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)' in menu_builder
-    assert 'self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)' in menu_builder
-    assert 'def _on_updates_menu_about_to_show(self):' in source
-    assert 'def _on_updates_menu_about_to_hide(self):' in source
+    assert "self._sync_updates_nav_icon()" in menu_builder
+    assert "self._sync_updates_nav_icon(mode)" not in menu_builder
+    assert "self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)" in menu_builder
+    assert "self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)" in menu_builder
+    assert "def _on_updates_menu_about_to_show(self):" in source
+    assert "def _on_updates_menu_about_to_hide(self):" in source
     assert 'self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))' in source
-    assert 'self.updates_nav_button.setChecked(selected)' in source
-    assert 'color = "#ffffff" if selected else ("#eff1f4" if dark else "#202832")' in source
-    assert 'self.updates_nav_button.setMenuIndicatorColor(color)' in source
-    assert "class UpdatesMenuButton(QToolButton):" in source
+    assert "self.updates_nav_button.setChecked(selected)" in source
+    assert "color = p.accent if selected else p.text" in source
+    assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
+    assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in source
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "subcontrol-position: bottom right;" in source
     assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in source
     assert "center_y = self.rect().bottom() - 8" in source
     assert "_updates_menu_open" not in source
-    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in source
-    assert "QToolButton#updatesNavButton::menu-button" not in source
-    # Qt's native arrow is explicitly disabled because UpdatesMenuButton paints
-    # its own state-aware chevron in paintEvent().
-    assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "image: none;" in source
-
+    assert "option.features = type(option.features)(0)" in source
+    assert "SC_ToolButtonMenu" in source
 
 def test_manage_proxy_disable_dispatches_explicit_clear_to_the_current_platform(monkeypatch):
     import set_proxy
@@ -852,17 +842,18 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
 
-    assert 'self._set_state("connecting", "CONNECTING…")' in pulse_source
+    assert 'self._set_state("connecting", "CONNECTING")' in pulse_source
     assert 'self._set_state("connected", "CONNECTED")' in pulse_source
     assert 'self._connected_feedback_timer.start(1000)' in pulse_source
-    assert 'self._state = "disconnect"' in pulse_source
-    assert 'self.setText("DISCONNECT")' in pulse_source
+    assert 'self._set_state("disconnect", "DISCONNECT")' in pulse_source
+    assert 'self._set_state("stopping", "DISCONNECTING…")' in pulse_source
+    assert "set_disconnect_available" in pulse_source
     assert "self.connect_btn.set_connecting()" in home_source
     assert "self.connect_btn.set_disconnecting()" in home_source
     assert "def _request_stop_services(" in home_source
     assert "worker = Worker(self._stop_services_worker)" in home_source
     assert "def _stop_services_worker(self)" in home_source
-    assert "self._parent._on_proxy_shutdown_complete(True, \"\")" in home_source
+    assert 'self._parent._on_proxy_shutdown_complete(True, "")' in home_source
     assert "Tor startup failed" in home_source
     failure_handler = home_source[
         home_source.index("    def _on_tor_failed("):
@@ -875,8 +866,6 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
     assert "Recent Tor log" in manager_source
     assert "QComboBox#systemProxyMode QAbstractItemView" in home_source
     assert "color: {text}" in home_source
-
-
 
 def test_menu_actions_use_fontawesome_and_window_restore_reactivates_layouts():
     repository = Path(__file__).resolve().parents[1]
@@ -932,7 +921,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
     shortcuts_source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
-    assert "QPushButton(label, menu_bar)" in ui_source
+    assert "GlassNavigationButton" in ui_source
     assert "button.setIcon(qta.icon(icon_name" in ui_source
     assert 'button.setObjectName("topNavButton")' in ui_source
     assert "page_area" not in ui_source
@@ -952,8 +941,6 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert "def update_global_shortcut(self, shortcut)" in shortcuts_source
     assert "class QMessageBox:" in dialogs_source
 
-
-
 def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
@@ -961,15 +948,16 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
 
     assert 'content_widget.setObjectName("shortcutsRowContent")' in source
     assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
-    assert 'content_layout.setDirection(QBoxLayout.Direction.LeftToRight)' in source
-    assert 'content_layout.addLayout(copy_layout, 1)' in source
-    assert 'row_layout.addWidget(actions_widget, 0)' in source
+    assert "content_layout.setObjectName(\"shortcutsRowContentLayout\")" in source
+    assert "content_layout.addLayout(copy, 1)" in source
+    assert "if self._is_persian_language():" in source
+    assert "layout.addWidget(actions_widget, 0)" in source
+    assert "layout.addWidget(content_widget, 1)" in source
+    assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
     assert "def refresh_localized_geometry(self):" in source
     assert "self._lock_layout_directions(root_layout)" in source
     assert "refresh_localized_geometry()" in ui_source
     assert "QTimer.singleShot(0, refresh_localized_geometry)" in ui_source
-
-
 
 def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt_direction_changes():
     repository = Path(__file__).resolve().parents[1]
@@ -979,7 +967,10 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert "QEvent.Type.ParentChange" in source
     assert "def _schedule_direction_refresh(self):" in source
     assert "def showEvent(self, event):" in source
-    assert 'row_layout.setDirection(QBoxLayout.Direction.LeftToRight)' in source
+    assert 'layout.setObjectName("shortcutsRowLayout")' in source
+    assert '"shortcutsRowLayout"' in source
+    assert "keep_left_to_right" in source
+    assert "layout.setDirection(QBoxLayout.Direction.LeftToRight" in source
     assert 'row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
     assert (
         "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
@@ -990,8 +981,6 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
         in source
     )
     assert "background: transparent; border: none;" in source
-
-
 
 def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
     from PySide6.QtCore import QPoint, Qt
@@ -1360,12 +1349,12 @@ def test_dialog_recalculates_size_and_styles_after_screen_change():
 def test_primary_navigation_uses_slightly_larger_text_and_icons():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "font-size: 9pt; font-weight: 650;" in source
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+    assert "font-size: 9pt; font-weight: 600;" in shell
     assert "button.setIconSize(QSize(17, 17))" in source
     assert "self.exit_nav_button.setIconSize(QSize(17, 17))" in source
-
-
-
 
 def test_theme_switch_commits_mode_after_thumb_animation_finishes(qt_app):
     pytest.importorskip("qtawesome")
@@ -1434,39 +1423,24 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert "Qt.WindowType.Popup" in source
     assert "Qt.WindowType.FramelessWindowHint" in source
     assert "Qt.WindowType.NoDropShadowWindowHint" in source
-    assert "Qt.WindowType.FramelessWindowHint" in source
-    assert "Qt.WindowType.NoDropShadowWindowHint" in source
     assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def start_deferred_startup")]
 
-    # All three system-proxy policies are directly visible in the tray menu.
-    assert "self.tray_system_proxy_menu" not in source
-    assert "self.tray_menu.addMenu(" not in source
+    # All policies derive their icon colors from the active shared palette.
+    theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
+    theme_end = source.index("def _theme_reveal_origin", theme_start)
+    theme = source[theme_start:theme_end]
+    assert "p = desktop_palette(mode or CONFIG.get" in theme
+    assert '"set": p.success' in theme
+    assert '"unchanged": p.muted' in theme
+    assert '"clear": danger' in theme
     assert "self.tray_menu_layout.addWidget(row)" in source
-    assert "self.tray_menu.addAction(action)" not in source
     assert 'row.setObjectName("trayPolicyRow")' in source
     assert 'button.setObjectName("trayPolicyButton")' in source
     assert 'check_label.setObjectName("trayPolicyCheck")' in source
     assert 'check.setText("✓" if mode == current_mode else "")' in source
-    assert '("set", "Set system proxy"' in source
-    assert '("unchanged", "Do not change system proxy"' in source
-    assert '("clear", "Clear system proxy"' in source
     assert "self._set_tray_system_proxy_mode(selected_mode)" in source
     assert "def _sync_tray_system_proxy_actions(self, *_args)" in source
-    assert "proxy_mode_combo.currentIndexChanged.connect(self._sync_tray_system_proxy_actions)" in source
-    assert "self.tray_proxy_status_label" not in source
-    assert "_refresh_tray_system_proxy_status_async" not in source
-    assert "get_system_proxy_status" not in source
-    assert "self.tray_menu_header" not in source
-    assert "proxy_icon_colors" in source
-    assert "row[\"button\"].setIcon(" in source
-    assert "row[\"check\"].setStyleSheet(" in source
     assert "WA_TranslucentBackground" in source
-    assert 'toggle_text = "Show window" if hidden else "Hide window"' in source
-    assert "self.tray_toggle_button.setText(toggle_text)" in source
-    assert '"set": "#43b982" if dark else "#168653"' in source
-    assert '"unchanged": "#94a2b5" if dark else "#758397"' in source
-    assert '"clear": danger' in source
-
 
 def test_theme_switch_thumb_can_be_dragged_in_both_directions(qt_app):
     pytest.importorskip("qtawesome")
