@@ -1027,6 +1027,8 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
             # Native RTL row flow places the content group on the right,
             # while the actions group and keycaps retain their LTR direction.
             assert isinstance(row.layout(), QGridLayout)
+            assert row.layoutDirection() == Qt.LayoutDirection.LeftToRight
+            assert row.layout().originCorner() == Qt.Corner.TopLeftCorner
             content = row.findChild(QWidget, "shortcutsRowContent")
             actions = row.findChild(QWidget, "shortcutsRowActions")
             assert content.layoutDirection() == Qt.LayoutDirection.RightToLeft
