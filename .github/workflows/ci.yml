@@ -46,3 +46,35 @@ jobs:
         run: pytest tests/test_qr_display.py -vv
       - name: Test core behavior and coverage
         run: pytest --cov=torproxy.host_rules --cov=torproxy.ip_check --cov-report=term-missing --cov-fail-under=75
+
+  native-launcher:
+    name: Native launcher / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6 desktop SDK for Linux launcher
+        if: runner.os == 'Linux'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          archives: qtbase icu
+          install-deps: true
+          cache: true
+      - name: Configure Windows native launcher
+        if: runner.os == 'Windows'
+        run: cmake -S launcher -B build/launcher -DCMAKE_BUILD_TYPE=Release
+      - name: Build Windows native launcher
+        if: runner.os == 'Windows'
+        run: cmake --build build/launcher --config Release --parallel 2
+      - name: Configure Linux native launcher
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cmake -S launcher -B build/launcher -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+      - name: Build Linux native launcher
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cmake --build build/launcher --parallel 2
