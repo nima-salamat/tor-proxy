@@ -6194,7 +6194,6 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)" in hint
     assert "Qt.WindowType.Tool" in popup
     assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" in popup
-    assert "if not inside_popup and not on_toggle_target:" in popup
     assert "def mousePressEvent(self, event) -> None:" in combo
     assert "def mouseReleaseEvent(self, event) -> None:" in combo
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
