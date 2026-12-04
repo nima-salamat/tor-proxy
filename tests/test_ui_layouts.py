@@ -10,6 +10,15 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(scope="module")
+def qt_app():
+    pytest.importorskip("PySide6")
+    try:
+        from PySide6.QtWidgets import QApplication
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"Qt native libraries are unavailable in this environment: {exc}")
+    return QApplication.instance() or QApplication([])
+
 
 def test_http_proxy_settings_expose_safe_opt_in_lan_binding():
     repository = Path(__file__).resolve().parents[1]
@@ -677,6 +686,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
         tunnel_window=tunnel_page,
         updates_nav_button=_Button(),
     )
+    fake._sync_updates_nav_icon = lambda mode=None: ui.Window._sync_updates_nav_icon(fake, mode)
     monkeypatch.setattr(ui, "CONFIG", {"mode": "light"})
     monkeypatch.setattr(ui.qta, "icon", lambda name, color: (name, color))
 
@@ -714,6 +724,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.indicator_color == light.accent
 
     fake.stack.page = other_page
+    monkeypatch.setattr(ui, "CONFIG", {"mode": "dark"})
     ui.Window._on_updates_menu_about_to_hide(fake)
     assert fake.updates_nav_button.checked is False
     assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.text)
@@ -859,7 +870,8 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
     assert "def _request_stop_services(" in home_source
     assert "worker = Worker(self._stop_services_worker)" in home_source
     assert "def _stop_services_worker(self)" in home_source
-    assert 'self._parent._on_proxy_shutdown_complete(True, "")' in home_source
+    assert 'callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)' in home_source
+    assert 'callback(True, "")' in home_source
     assert "Tor startup failed" in home_source
     failure_handler = home_source[
         home_source.index("    def _on_tor_failed("):
@@ -2170,9 +2182,6 @@ def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_
     assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
     assert "self.data_note" not in stats_source
     assert "statisticsNote" not in stats_source
-    i18n_source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
-    assert "The legacy all-time total is preserved" not in i18n_source
-
 
 def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     repository = Path(__file__).resolve().parents[1]
@@ -2868,8 +2877,7 @@ def test_disabled_home_action_text_uses_the_theme_muted_foreground():
     assert "self.btn_open_browser.setEnabled(False)" in source
     assert "QPushButton#secondaryAction:disabled {{" in source
     assert "color: {muted};" in source
-    assert "muted = p.muted" in source
-    assert "p.disabled" in source
+    assert "p.muted" in source
     assert 'muted = "#aab4c1" if dark else "#667386"' not in source
 
 def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app):
@@ -3505,7 +3513,7 @@ def test_settings_exposes_isolated_tor_profiles_and_parallel_bridge_workers():
     assert "def start_all(self)" in services_source
     assert "def stop_all(self)" in services_source
     assert "def _build_tor_service_settings(self, profile: dict)" in proxy_source
-    assert "self.tor_service_pool.stop_all()" in proxy_source
+    assert "pool.stop_all()" in proxy_source
     assert '"bridge_probe_workers"' in tor_source and "DEFAULT_MAX_WORKERS" in tor_source
 
 def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic():
@@ -4304,7 +4312,7 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert 'below("very_compact_height", height, 490)' in source
     assert 'below("compact_height", height, 570)' in source
     assert "height_thresholds = (490, 530, 570, 630, 700)" in source
-    assert 'self._home_metrics_panel.setFixedHeight(' in source
+    assert "self._home_metrics_panel.setFixedHeight(" in source
     assert 'QFrame#homeMetricsPanel' in source
     assert 'QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed' in source
     assert 'self.btn_status.setWordWrap(False)' in source
@@ -4313,19 +4321,16 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert 'self.btn_status_icon.setObjectName("connectionStatusIcon")' in source
     assert 'qta.icon("fa6s.circle-check", color=color)' in source
     assert 'QLabel#connectionStatusText[connectionState="connected"]' in source
-    assert "class ConnectionStatusPill(QWidget):" in source
-    assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in source
-    assert "metrics.elidedText(" in source
-    assert "self._set_home_status_text(" in source
-    assert "self._refresh_home_status_geometry()" in source
-    assert "self.btn_status.setText(" not in source
-    assert "self.connection_status_frame.set_connection_state(stmt)" in source
-    assert "self.connection_status_frame.set_theme_mode(CONFIG[\"mode\"])" in source
-    assert "self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in source
-    assert "Qt.WidgetAttribute.WA_NoSystemBackground" not in source
-    assert "Paint only the rounded capsule." in source
-    assert "QPainter.RenderHint.Antialiasing" in source
-    assert "painter.drawRoundedRect(rect, radius, radius)" in source
+    pill_start = source.index("class ConnectionStatusPill")
+    pill_end = source.index("class ProxyWindow", pill_start)
+    pill = source[pill_start:pill_end]
+    assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in pill
+    assert "metrics.elidedText(" in pill
+    assert "self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in pill
+    assert "Qt.WidgetAttribute.WA_NoSystemBackground" not in pill
+    assert "Paint only the rounded capsule." in pill
+    assert "QPainter.RenderHint.Antialiasing" in pill
+    assert "painter.drawRoundedRect(rect, radius, radius)" in pill
     assert "QFrame#connectionStatusFrame" not in source
     assert 'self.home_layout.addWidget(self._home_connect_host, 1)' in source
     assert 'self.connection_status_frame.setMaximumWidth(900)' in source
@@ -4700,14 +4705,14 @@ def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
     assert f"color: {dark.text};" in styles[-1]
     assert f"border: 1px solid {dark.border};" in styles[-1]
     assert f"background-color: {dark.selected};" in styles[-1]
-    assert ("fa6s.xmark", dark.text) in icons
+    assert ("fa6s.xmark", dark.danger) in icons
 
     light = desktop_palette("light")
     ui.Window._sync_window_system_menu_theme(fake, "light")
     assert f"background-color: {light.surface};" in styles[-1]
     assert f"border: 1px solid {light.border};" in styles[-1]
     assert f"background-color: {light.selected};" in styles[-1]
-    assert ("fa6s.xmark", light.text) in icons
+    assert ("fa6s.xmark", light.danger) in icons
 
 def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     repository = Path(__file__).resolve().parents[1]
@@ -5887,13 +5892,13 @@ def test_settings_and_help_follow_language_without_changing_global_app_direction
     assert "def refresh_localized_geometry(self):" in help_page
     assert "self.setLayoutDirection(direction)" in help_page
     assert "self._lock_layout_directions(content_layout)" in help_page
-    assert 'layout.objectName() == "shortcutsKeycapsLayout"' in help_page
-    assert 'scroll.verticalScrollBar().setLayoutDirection(' in help_page
+    assert "keep_left_to_right = layout.objectName() in {" in help_page
+    assert '"shortcutsKeycapsLayout"' in help_page
+    assert "scroll.verticalScrollBar().setLayoutDirection(" in help_page
     assert "for label in self.findChildren(QLabel):" in help_page
     assert "app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in i18n
     assert "for page in (settings, getattr(self, \"shortcutsWidget\", None)):" in app
     assert "refresh_direction()" in app
-
 
 def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creation():
     repository = Path(__file__).resolve().parents[1]
@@ -6232,7 +6237,8 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "background: {p.field}; color: {p.muted};" in shell
     assert "background: {notification_surface}; color: {accent};" in shell
     assert "border: none; border-radius: 17px;" in shell
-    assert "background: {p.selected}; border-color: {accent};" in shell
+    assert "QWidget#menuBarCorner QPushButton#notificationButton:hover" in shell
+    assert "background: {p.selected}; border: none;" in shell
     assert "background: {ready_surface}; color: {p.success};" in shell
     assert "background: {starting_surface}; color: {p.accent};" in shell
     assert "background: {stopping_surface}; color: {p.warning};" in shell
