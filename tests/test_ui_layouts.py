@@ -1790,6 +1790,7 @@ def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
 
 
 def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QPixmap
     from PySide6.QtWidgets import QWidget
 
