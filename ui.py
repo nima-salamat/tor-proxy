@@ -975,6 +975,11 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             QStyle.StateFlag.State_HasFocus
             | QStyle.StateFlag.State_KeyboardFocusChange
         )
+        # The QSS indicator is image:none and the accent-colored chevron is
+        # painted below. Draw the native button as a plain toolbutton to avoid
+        # a second platform arrow occupying the rounded lower-right corner.
+        option.features = type(option.features)(0)
+        option.subControls &= ~QStyle.SubControl.SC_ToolButtonMenu
         style_painter = QStylePainter(self)
         try:
             style_painter.drawComplexControl(
