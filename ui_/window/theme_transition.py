@@ -8,6 +8,7 @@ from PySide6.QtCore import (
     QEvent,
     QEasingCurve,
     QPoint,
+    QRect,
     Qt,
     QVariantAnimation,
     Signal,
@@ -114,28 +115,25 @@ class ThemeCrossfade(QWidget):
         # A single cached pixmap blit is substantially cheaper than rebuilding
         # and rasterizing a full-window odd-even clip path on every animation frame.
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.setOpacity(1.0 - self._progress)
-        painter.drawPixmap(self.rect(), self._old_snapshot)
 
-        # The Home Connect control has its own live pulse/orbit animation.
-        # Repaint it above the snapshot on every cross-fade frame so the
-        # transition never turns that animated control into a frozen bitmap.
-        painter.setOpacity(1.0)
+        # Leave live animated controls completely outside the snapshot layer.
+        # Qt can then deliver their native paint events and animation updates
+        # normally; they are not covered by a static or manually-rendered copy.
+        visible_region = QRegion(self.rect())
         for widget in self._live_widgets:
             try:
                 if not widget.isVisible():
                     continue
-                offset = widget.mapTo(self.parentWidget(), QPoint(0, 0))
-                widget.render(
-                    painter,
-                    offset,
-                    QRegion(),
-                    QWidget.RenderFlag.DrawWindowBackground
-                    | QWidget.RenderFlag.DrawChildren,
-                )
+                top_left = self.mapFromGlobal(widget.mapToGlobal(QPoint(0, 0)))
+                widget_region = QRegion(QRect(top_left, widget.size()))
+                visible_region = visible_region.subtracted(widget_region)
             except RuntimeError:
                 # A page may be destroyed while the main window is closing.
                 continue
+
+        painter.setClipRegion(visible_region, Qt.ClipOperation.ReplaceClip)
+        painter.setOpacity(1.0 - self._progress)
+        painter.drawPixmap(self.rect(), self._old_snapshot)
         painter.end()
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
