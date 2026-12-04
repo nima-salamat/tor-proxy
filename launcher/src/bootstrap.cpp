@@ -316,7 +316,7 @@ std::wstring configuredSplashConfigPath() {
         }
     }
     if (roamingDirectory.empty()) return {};
-    return roamingDirectory + L"\\\\TorProxy\\\\config.json";
+    return roamingDirectory + L"\\TorProxy\\config.json";
 }
 
 SplashAssets loadSplashAssets(const std::wstring &root) {

@@ -266,6 +266,7 @@ _FA = {
     "PREPARING CORE SERVICES": "در حال آماده‌سازی سرویس‌های اصلی",
     "STARTUP CHECK FAILED": "بررسی‌های اولیه ناموفق بود",
     "Loading monthly traffic…": "در حال بارگذاری آمار ترافیک ماهانه…",
+    "Monthly traffic unavailable": "آمار ترافیک ماهانه در دسترس نیست",
     "TorProxy is preparing the connection services.": "TorProxy در حال آماده‌سازی سرویس‌های اتصال است.",
     "Connect to the verified Tor service.": "اتصال به سرویس تأییدشدهٔ Tor",
     "Retry startup checks": "تلاش دوباره برای بررسی‌های شروع برنامه",
