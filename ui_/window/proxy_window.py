@@ -2920,7 +2920,7 @@ class ProxyWindow(QWidget):
                 return
 
         if shutdown_requested:
-            self._parent._on_proxy_shutdown_complete(True, "")
+            self._start_application_exit_tor_cleanup()
 
     def _on_services_stop_cancelled(self, reason: str) -> None:
         """Restore the connected UI when the user declines the elevated cleanup prompt."""
@@ -3448,54 +3448,9 @@ class ProxyWindow(QWidget):
                 logger.exception("Error stopping Tor.")
                 stop_errors.append(f"Tor shutdown failed: {exc}")
 
-        # Developer Tor is independent while the window is hidden or Main Tor disconnects.
-        # Only an explicit application exit owns and stops this separate hosting runtime.
-        if getattr(self._parent, "_closing", False):
-            onion_manager = getattr(self, "onion_hosting_manager", None)
-            if onion_manager is not None:
-                try:
-                    onion_manager.shutdown_runtime()
-                    messages.append("Developer Tor and its Onion Services stopped.")
-                except Exception as exc:
-                    logger.exception("Error stopping Developer Tor during application exit.")
-                    stop_errors.append(f"Developer Tor shutdown failed: {exc}")
-
-        # Additional Tor profiles are independent while the UI remains open.
-        # An explicit application exit, however, owns and must stop every child.
-        if getattr(self._parent, "_closing", False) and self.tor_service_pool is not None:
-            service_ids = self.tor_service_pool.service_ids
-            services_stopped = True
-            if service_ids:
-                try:
-                    service_results = self.tor_service_pool.stop_all()
-                    service_failures = {
-                        service_id: error for service_id, error in service_results.items() if error
-                    }
-                    if service_failures:
-                        services_stopped = False
-                        stop_errors.append(
-                            "Isolated Tor service shutdown failed: "
-                            + "; ".join(f"{key}: {value}" for key, value in service_failures.items())
-                        )
-                    else:
-                        messages.append(f"Stopped {len(service_ids)} isolated Tor service(s).")
-                except Exception as exc:
-                    services_stopped = False
-                    logger.exception("Error stopping isolated Tor services during application exit.")
-                    stop_errors.append(f"Isolated Tor service shutdown failed: {exc}")
-
-            # The monitor is also owned when there are no saved profiles: a
-            # user may have stopped/unregistered the last service before Exit.
-            # Close it whenever all service stops succeeded, including the
-            # empty-pool case. Keep it alive on failure so a retry can inspect
-            # and recover services whose process ownership is still unresolved.
-            if services_stopped:
-                try:
-                    self.tor_service_pool.close()
-                except Exception as monitor_error:
-                    stop_errors.append(
-                        f"Isolated Tor health monitor shutdown failed: {monitor_error}"
-                    )
+        # Independent Developer Tor and Custom Tor profiles are shut down in
+        # a dedicated final Exit worker after this main disconnect worker has
+        # completed. That sequencing also covers Exit arriving mid-disconnect.
 
         if stop_errors:
             raise RuntimeError(
@@ -3504,6 +3459,121 @@ class ProxyWindow(QWidget):
             )
 
         return json.dumps({"messages": messages})
+    def _start_application_exit_tor_cleanup(self) -> None:
+        """Stop the independent Developer and Custom Tor runtimes after disconnect."""
+        if (
+            self._parent is None
+            or not getattr(self._parent, "_shutdown_in_progress", False)
+            or getattr(self, "_application_exit_tor_cleanup_worker", None) is not None
+        ):
+            return
+        worker = Worker(self._stop_independent_tor_runtimes_worker)
+        worker.signals.finished.connect(self._on_application_exit_tor_cleanup_finished)
+        worker.signals.error.connect(self._on_application_exit_tor_cleanup_failed)
+        worker.signals.cancelled.connect(self._on_application_exit_tor_cleanup_cancelled)
+        self._application_exit_tor_cleanup_worker = worker
+        self.thread_pool.start(worker)
+
+    def _stop_independent_tor_runtimes_worker(self) -> str:
+        """Stop Developer Tor and every registered Custom Tor profile off the GUI thread."""
+        messages: list[str] = []
+        errors: list[str] = []
+
+        onion_manager = getattr(self, "onion_hosting_manager", None)
+        if onion_manager is not None:
+            try:
+                onion_manager.shutdown_runtime()
+                messages.append("Developer Tor and its Onion Services stopped.")
+            except Exception as exc:
+                logger.exception("Error stopping Developer Tor during application exit.")
+                errors.append(f"Developer Tor shutdown failed: {exc}")
+
+        pool = getattr(self, "tor_service_pool", None)
+        if pool is not None:
+            services_stopped = True
+            try:
+                service_ids = tuple(pool.service_ids)
+            except Exception as exc:
+                service_ids = ()
+                services_stopped = False
+                errors.append(f"Could not inspect isolated Tor services: {exc}")
+
+            if services_stopped and service_ids:
+                try:
+                    service_results = pool.stop_all()
+                    service_failures = {
+                        service_id: error
+                        for service_id, error in service_results.items()
+                        if error
+                    }
+                    if service_failures:
+                        services_stopped = False
+                        errors.append(
+                            "Isolated Tor service shutdown failed: "
+                            + "; ".join(
+                                f"{key}: {value}" for key, value in service_failures.items()
+                            )
+                        )
+                    else:
+                        messages.append(
+                            f"Stopped {len(service_ids)} isolated Tor service(s)."
+                        )
+                except Exception as exc:
+                    services_stopped = False
+                    logger.exception(
+                        "Error stopping isolated Tor services during application exit."
+                    )
+                    errors.append(f"Isolated Tor service shutdown failed: {exc}")
+
+            # Close the health monitor even when the pool has no profiles. On
+            # failure keep it alive so a later Exit attempt can retry cleanup.
+            if services_stopped:
+                try:
+                    pool.close()
+                except Exception as exc:
+                    logger.exception(
+                        "Error closing isolated Tor health monitor during application exit."
+                    )
+                    errors.append(
+                        f"Isolated Tor health monitor shutdown failed: {exc}"
+                    )
+
+        if errors:
+            raise RuntimeError(
+                "Application Tor cleanup was incomplete. "
+                + " | ".join(errors)
+            )
+        return json.dumps({"messages": messages})
+
+    def _on_application_exit_tor_cleanup_finished(self, result: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        try:
+            payload = json.loads(result)
+            messages = payload.get("messages", []) if isinstance(payload, dict) else []
+        except (TypeError, ValueError):
+            messages = [str(result)]
+        for message in messages:
+            self.logs_widget.update_log(str(message))
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(True, "")
+
+    def _on_application_exit_tor_cleanup_failed(self, error: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        detail = str(error or "Could not stop the independent Tor runtimes.")
+        self.logs_widget.update_log(detail, level="error")
+        logger.error("Application Tor cleanup failed: %s", detail)
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(False, detail)
+
+    def _on_application_exit_tor_cleanup_cancelled(self, detail: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        reason = str(detail or "Application Tor cleanup was cancelled.")
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(False, reason)
+
     def set_proxy_clicked(self, *, automatic: bool = False):
         """Set the operating-system proxy now, either for auto mode or a manual action."""
         automatic = bool(automatic)
@@ -3614,9 +3684,12 @@ class ProxyWindow(QWidget):
         if not self._proxy_clear_waiting_for_shutdown:
             return
         self._proxy_clear_waiting_for_shutdown = False
+        if success:
+            self._start_application_exit_tor_cleanup()
+            return
         callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
         if callable(callback):
-            callback(bool(success), str(detail or ""))
+            callback(False, str(detail or ""))
 
     def _on_clear_proxy_finished(self, result):
         self._system_proxy_action_busy = False
