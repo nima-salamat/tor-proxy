@@ -648,6 +648,7 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
     assert "image: none;" in shell
     assert "setMenuIndicatorColor" in updates
+    assert "setLabelColor" in updates
     assert "center_x = self.rect().right() - 13" in updates
     assert "center_y = self.rect().bottom() - 8" in updates
 
@@ -668,6 +669,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
         icon = None
         checked = None
         indicator_color = None
+        label_color = None
         indicator_open = False
 
         def setIcon(self, icon):
@@ -675,6 +677,9 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
 
         def setChecked(self, checked):
             self.checked = checked
+
+        def setLabelColor(self, color):
+            self.label_color = color
 
         def setMenuIndicatorColor(self, color):
             self.indicator_color = color
@@ -701,6 +706,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.checked is True
     assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.accent)
     assert fake.updates_nav_button.indicator_color == light.accent
+    assert fake.updates_nav_button.label_color == light.accent
 
     fake.stack.page = tunnel_page
     ui.Window._sync_updates_nav_icon(fake, "dark")
@@ -712,6 +718,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.checked is False
     assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.text)
     assert fake.updates_nav_button.indicator_color == light.text
+    assert fake.updates_nav_button.label_color == light.text
 
     ui.Window._on_updates_menu_about_to_show(fake)
     assert fake.updates_nav_button.indicator_open is True
@@ -734,6 +741,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     assert fake.updates_nav_button.checked is False
     assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.text)
     assert fake.updates_nav_button.indicator_color == dark.text
+    assert fake.updates_nav_button.label_color == dark.text
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
     import ui
@@ -801,6 +809,7 @@ def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_stat
     assert 'self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))' in source
     assert "self.updates_nav_button.setChecked(selected)" in source
     assert "color = p.accent if selected else p.text" in source
+    assert "self.updates_nav_button.setLabelColor(color)" in source
     assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
     assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in source
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
