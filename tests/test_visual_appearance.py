@@ -244,12 +244,14 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
 
         old_snapshot = QPixmap(parent.size())
         old_snapshot.fill(QColor("#ff0000"))
+        new_snapshot = parent.grab()
         overlay = ThemeCrossfade(
             parent,
             old_snapshot,
             duration_ms=300,
             live_widgets=(button,),
         )
+        assert overlay.set_new_snapshot(new_snapshot)
         overlay.setGeometry(parent.rect())
         overlay.show()
         overlay.raise_()
