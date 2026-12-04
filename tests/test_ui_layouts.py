@@ -168,7 +168,8 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
     assert [button.checked for button in buttons] == [
         False, False, True, False, False, False
     ]
-    assert buttons[0].icon == ("fa6s.sliders", "#243143")
+    light_palette = settings.desktop_palette("light")
+    assert buttons[0].icon == ("fa6s.sliders", light_palette.text)
     assert buttons[2].icon == ("fa6s.link", "#ffffff")
 
     settings.SettingWindow._set_settings_page(fake, 0)
@@ -176,11 +177,19 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
         True, False, False, False, False, False
     ]
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[2].icon == ("fa6s.link", "#243143")
+    assert buttons[2].icon == ("fa6s.link", light_palette.text)
 
     settings.SettingWindow._sync_settings_nav_icons(fake, "dark")
+    dark_palette = settings.desktop_palette("dark")
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[2].icon == ("fa6s.link", "#f3f6fa")
+    assert buttons[2].icon == ("fa6s.link", dark_palette.text)
+
+    source = (
+        __import__("pathlib").Path(settings.__file__).read_text(encoding="utf-8")
+    )
+    assert "QPushButton#settingsNavButton:checked {{" in source
+    assert "background: {p.primary};" in source
+    assert "border: 1px solid {p.primary};" in source
 
 
 def test_bundle_primary_action_icons_follow_button_text_in_both_themes():
@@ -3666,6 +3675,35 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
     assert ProxyWindow._set_home_connected_feedback(home, False) is False
     assert ProxyWindow._set_home_connected_feedback(home, True) is True
     assert home.connect_btn.transitions == [True, False, True]
+
+
+def test_open_custom_tor_settings_icon_tracks_light_and_dark_theme(qt_app, monkeypatch):
+    pytest.importorskip("qtawesome")
+    from types import SimpleNamespace
+    import ui_.window.tor_services_page as services_page
+
+    calls = []
+    original_icon = services_page.qta.icon
+
+    def capture_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(services_page.qta, "icon", capture_icon)
+    page = services_page.TorServicesSettingsPage(app_window=SimpleNamespace())
+    try:
+        light_color = services_page.desktop_palette("light").text
+        dark_color = services_page.desktop_palette("dark").text
+        page.apply_theme("light")
+        page.apply_theme("dark")
+
+        assert ("fa6s.arrow-up-right-from-square", light_color) in calls
+        assert ("fa6s.arrow-up-right-from-square", dark_color) in calls
+        assert page.open_manager_button.icon().isNull() is False
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
 
 
 def test_custom_tor_copy_socks_icon_tracks_light_and_dark_theme(qt_app, monkeypatch):
