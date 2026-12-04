@@ -367,27 +367,20 @@ class _EchoHandler(socketserver.BaseRequestHandler):
             self.request.sendall(data)
 
 
-def test_tor_http_proxy_allows_the_full_gateway_connect_budget(monkeypatch):
-    class FakeSocksSocket:
-        def __init__(self):
-            self.proxy = None
-            self.timeout = None
+def test_tor_http_proxy_preserves_the_full_gateway_connect_budget(monkeypatch):
+    remote = object()
+    captured = {}
 
-        def set_proxy(self, *args, **kwargs):
-            self.proxy = (args, kwargs)
+    def fake_connect(host, port, socks_port, *, server=None, timeout=None):
+        captured.update(host=host, port=port, socks_port=socks_port, server=server, timeout=timeout)
+        return remote
 
-        def settimeout(self, timeout):
-            self.timeout = timeout
-
-    remote = FakeSocksSocket()
-    monkeypatch.setattr(proxy_module.socks, "socksocket", lambda: remote)
-    monkeypatch.setattr(proxy_module, "_connect_with_shutdown", lambda *_args: None)
-
+    monkeypatch.setattr(proxy_module, "_connect_via_tor_socks", fake_connect)
     result = proxy_module._connect_upstream("149.154.167.50", 443, "tor", 19050)
 
     assert result is remote
-    assert remote.timeout == proxy_module.TOR_SOCKS_CONNECT_TIMEOUT_SECONDS
-    assert remote.timeout > 120.0
+    assert captured["timeout"] == proxy_module.TOR_SOCKS_CONNECT_TIMEOUT_SECONDS
+    assert captured["timeout"] > 120.0
 
 
 def test_http_connect_tunnels_raw_tcp_and_preserves_early_payload(monkeypatch):
@@ -700,38 +693,52 @@ def test_shutdown_cancels_an_idle_connect_relay_and_reaps_its_handler(monkeypatc
 
 
 def test_shutdown_interrupts_a_blocking_tor_socks_connect_on_windows(monkeypatch):
-    class BlockingSocksSocket:
+    class BlockingSocksServer:
         def __init__(self):
-            self.connect_started = threading.Event()
-            self.release_connect = threading.Event()
-            self.closed = False
+            self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.listener.bind(("127.0.0.1", 0))
+            self.listener.listen(1)
+            self.listener.settimeout(0.1)
+            self.port = self.listener.getsockname()[1]
+            self.connected = threading.Event()
+            self.peer_closed = threading.Event()
+            self.stopping = threading.Event()
+            self.thread = threading.Thread(target=self._serve, daemon=True)
+            self.thread.start()
 
-        def set_proxy(self, *_args, **_kwargs):
-            pass
-
-        def settimeout(self, _timeout):
-            pass
-
-        def connect(self, _address):
-            # Simulate a Winsock/PySocks connect that does not immediately
-            # unwind when another thread closes its socket.
-            self.connect_started.set()
-            self.release_connect.wait(timeout=10)
-            if self.closed:
-                raise OSError("socket was closed during connect")
-
-        def shutdown(self, _how):
-            self.closed = True
+        def _serve(self):
+            peer = None
+            try:
+                while not self.stopping.is_set():
+                    try:
+                        peer, _address = self.listener.accept()
+                        break
+                    except TimeoutError:
+                        continue
+                if peer is None:
+                    return
+                peer.settimeout(3)
+                greeting = _receive_exact(peer, 3)
+                assert greeting == b"\x05\x01\x00"
+                self.connected.set()
+                if peer.recv(1) == b"":
+                    self.peer_closed.set()
+            except (OSError, AssertionError, TimeoutError):
+                pass
+            finally:
+                if peer is not None:
+                    peer.close()
 
         def close(self):
-            self.closed = True
+            self.stopping.set()
+            self.listener.close()
+            self.thread.join(timeout=2)
 
-    remote = BlockingSocksSocket()
-    monkeypatch.setattr(proxy_module.socks, "socksocket", lambda: remote)
+    socks_server = BlockingSocksServer()
     monkeypatch.setattr(proxy_module, "_route_for_host", lambda _host: "tor")
-
     server = proxy_module.ThreadedHTTPServer(
-        ("127.0.0.1", 0), proxy_module.ProxyHandler, 9050
+        ("127.0.0.1", 0), proxy_module.ProxyHandler, socks_server.port
     )
     listener_thread = threading.Thread(target=server.serve_forever, daemon=True)
     listener_thread.start()
@@ -742,7 +749,7 @@ def test_shutdown_interrupts_a_blocking_tor_socks_connect_on_windows(monkeypatch
             b"Host: telegram.example:443\r\n"
             b"\r\n"
         )
-        assert remote.connect_started.wait(timeout=2)
+        assert socks_server.connected.wait(timeout=2)
 
         started = time.monotonic()
         server.begin_shutdown()
@@ -755,17 +762,19 @@ def test_shutdown_interrupts_a_blocking_tor_socks_connect_on_windows(monkeypatch
             time.sleep(0.01)
 
         assert not listener_thread.is_alive()
-        assert remote.closed is True
+        assert socks_server.peer_closed.wait(timeout=2)
         assert server.client_metrics["active_clients"] == 0
+        assert server.client_metrics["active_connects"] == 0
+        assert server.client_metrics["active_operations"] == 0
         assert not server._active_upstreams
         assert time.monotonic() - started < 2
     finally:
-        remote.release_connect.set()
         client.close()
         server.begin_shutdown()
         server.shutdown()
         server.server_close()
         listener_thread.join(timeout=2)
+        socks_server.close()
 
 
 def test_http_server_rejects_a_client_racing_with_shutdown():
@@ -846,19 +855,28 @@ def test_interruptible_upstream_worker_remains_owned_until_operation_exits():
         def __init__(self):
             self.shutdown_event = threading.Event()
             self.workers = set()
+            self.resolvers = set()
 
-        def register_operation_worker(self, worker):
+        def register_operation_worker(self, worker, *, operation_kind="connect"):
             if self.shutdown_event.is_set():
                 return False
             self.workers.add(worker)
+            if operation_kind == "resolver":
+                self.resolvers.add(worker)
             return True
 
         def unregister_operation_worker(self, worker):
             self.workers.discard(worker)
+            self.resolvers.discard(worker)
 
         @property
         def client_metrics(self):
-            return {"active_clients": 0, "active_operations": len(self.workers)}
+            return {
+                "active_clients": 0,
+                "active_operations": len(self.workers),
+                "active_resolvers": len(self.resolvers),
+                "active_connects": len(self.workers) - len(self.resolvers),
+            }
 
     server = FakeServer()
     entered = threading.Event()
@@ -876,6 +894,7 @@ def test_interruptible_upstream_worker_remains_owned_until_operation_exits():
                 blocking_resolution,
                 server,
                 thread_name="test-proxy-dns",
+                operation_kind="resolver",
             )
         except Exception as exc:
             errors.append(exc)
@@ -884,6 +903,8 @@ def test_interruptible_upstream_worker_remains_owned_until_operation_exits():
     handler.start()
     assert entered.wait(timeout=2)
     assert server.client_metrics["active_operations"] == 1
+    assert server.client_metrics["active_resolvers"] == 1
+    assert server.client_metrics["active_connects"] == 0
 
     server.shutdown_event.set()
     handler.join(timeout=2)
@@ -892,6 +913,8 @@ def test_interruptible_upstream_worker_remains_owned_until_operation_exits():
     # The request handler has returned, but getaddrinfo's worker is still
     # tracked by its owning HTTP server until the blocking operation returns.
     assert server.client_metrics["active_operations"] == 1
+    assert server.client_metrics["active_resolvers"] == 1
+    assert server.client_metrics["active_connects"] == 0
 
     release.set()
     deadline = time.monotonic() + 2

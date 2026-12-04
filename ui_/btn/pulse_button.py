@@ -75,6 +75,7 @@ class PulseButton(QPushButton):
     _STATE_TIMING = {
         "disconnected": (1800, 2600),
         "connecting": (760, 1280),
+        "reconnecting": (760, 1280),
         "connected": (1350, 2100),
         "disconnect": (2050, 2900),
         "stopping": (980, 1550),
@@ -193,7 +194,7 @@ class PulseButton(QPushButton):
         self._animations_enabled = system_animations_enabled()
         # A theme repaint is not a Tor lifecycle transition. Keep the existing
         # animation clocks and connecting-dot cadence instead of resetting them.
-        if self._state == "connecting":
+        if self._state in {"connecting", "reconnecting"}:
             if not self._connecting_dots_timer.isActive():
                 self._connecting_dots_timer.start()
         else:
@@ -313,8 +314,18 @@ class PulseButton(QPushButton):
         self._connecting_dots_timer.start()
         set_localized_tooltip(self, "Starting Tor and waiting for bootstrap to complete.")
 
+    def set_reconnecting(self):
+        """Keep the live service action visible while the supervisor restores Tor egress."""
+        self._connecting_dots = 0
+        self._set_state("reconnecting", "RECONNECTING")
+        self._connecting_dots_timer.start()
+        set_localized_tooltip(
+            self,
+            "Tor connectivity is being restored. Click to stop TorProxy.",
+        )
+
     def _advance_connecting_dots(self):
-        if self._state != "connecting":
+        if self._state not in {"connecting", "reconnecting"}:
             self._connecting_dots_timer.stop()
             return
         self._connecting_dots = (self._connecting_dots + 1) % 4
@@ -452,6 +463,7 @@ class PulseButton(QPushButton):
         colors = {
             "disconnected": (p.primary, p.primary_hover, p.accent),
             "connecting": theme_colors["connecting"],
+            "reconnecting": theme_colors["connecting"],
             "connected": theme_colors["connected"],
             "disconnect": theme_colors["disconnect"],
             "stopping": theme_colors["stopping"],
@@ -467,7 +479,7 @@ class PulseButton(QPushButton):
         if self.isEnabled():
             self._paint_decoration(
                 painter, center, scale, decoration,
-                activity=self._state in {"connecting", "stopping"},
+                activity=self._state in {"connecting", "reconnecting", "stopping"},
             )
 
         main_radius = int(96 * scale)
@@ -487,13 +499,14 @@ class PulseButton(QPushButton):
         painter.setPen(QColor("#ffffff" if self.isEnabled() else p.disabled))
         font = painter.font()
         font.setBold(True)
-        base_font_size = 13 if self._state in {"connecting", "stopping"} else 14
+        base_font_size = 13 if self._state in {"connecting", "reconnecting", "stopping"} else 14
         font.setPointSize(max(10, int(round(base_font_size * min(1.0, scale * 1.25)))))
         painter.setFont(font)
-        if self._state == "connecting":
+        if self._state in {"connecting", "reconnecting"}:
             manager = get_language_manager()
             language = manager.language if manager is not None else "en"
-            caption = translate_text("CONNECTING", language)
+            caption_key = "CONNECTING" if self._state == "connecting" else "RECONNECTING"
+            caption = translate_text(caption_key, language)
             metrics = painter.fontMetrics()
             caption_width = metrics.horizontalAdvance(caption)
             dots_width = metrics.horizontalAdvance("...")

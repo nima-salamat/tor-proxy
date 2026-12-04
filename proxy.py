@@ -1,6 +1,7 @@
 """Threaded HTTP proxy with explicit opt-in LAN binding and bounded accounting."""
 from __future__ import annotations
 
+import errno
 import ipaddress
 import json
 import os
@@ -565,7 +566,9 @@ def _unregister_upstream(server, remote: socket.socket | None) -> None:
         unregister(remote)
 
 
-def _run_interruptible_upstream_operation(operation, server=None, *, thread_name: str):
+def _run_interruptible_upstream_operation(
+    operation, server=None, *, thread_name: str, operation_kind: str = "connect"
+):
     """Run a blocking resolver/connect outside the HTTP handler's shutdown path.
 
     On Windows, closing a socket from another thread does not always interrupt
@@ -601,8 +604,14 @@ def _run_interruptible_upstream_operation(operation, server=None, *, thread_name
     )
     register = getattr(server, "register_operation_worker", None)
     registered = bool(callable(register))
-    if registered and not register(worker):
-        raise OSError("The local HTTP proxy is shutting down.")
+    if registered:
+        try:
+            accepted = register(worker, operation_kind=operation_kind)
+        except TypeError:
+            # Retain compatibility with small downstream server adapters.
+            accepted = register(worker)
+        if not accepted:
+            raise OSError("The local HTTP proxy is shutting down.")
     try:
         worker.start()
     except Exception:
@@ -620,12 +629,195 @@ def _run_interruptible_upstream_operation(operation, server=None, *, thread_name
     return results[0] if results else None
 
 
-def _connect_with_shutdown(remote: socket.socket, address, server=None) -> None:
-    _run_interruptible_upstream_operation(
-        lambda: remote.connect(address),
-        server,
-        thread_name="torproxy-http-upstream-connect",
+def _wait_socket_ready(
+    remote: socket.socket,
+    server,
+    deadline: float,
+    *,
+    readable: bool = False,
+    writable: bool = False,
+) -> None:
+    """Wait in short cancellable intervals instead of blocking inside connect()."""
+    stop_event = getattr(server, "shutdown_event", None)
+    while True:
+        if stop_event is not None and stop_event.is_set():
+            raise OSError("The local HTTP proxy is shutting down.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("The upstream connection timed out.")
+        try:
+            ready_read, ready_write, exceptional = select.select(
+                [remote] if readable else [],
+                [remote] if writable else [],
+                [remote],
+                min(remaining, RELAY_SHUTDOWN_POLL_SECONDS),
+            )
+        except (OSError, ValueError) as exc:
+            if stop_event is not None and stop_event.is_set():
+                raise OSError("The local HTTP proxy is shutting down.") from exc
+            raise OSError("The upstream socket could not be monitored.") from exc
+        if exceptional:
+            raise OSError("The upstream socket reported a connection error.")
+        if (readable and ready_read) or (writable and ready_write):
+            return
+
+
+def _connect_socket_interruptibly(
+    remote: socket.socket,
+    address,
+    server=None,
+    *,
+    deadline: float,
+) -> None:
+    """Perform a non-blocking TCP connect that reacts promptly to proxy shutdown."""
+    remote.setblocking(False)
+    result = remote.connect_ex(address)
+    pending = {
+        errno.EINPROGRESS,
+        errno.EWOULDBLOCK,
+        errno.EALREADY,
+        getattr(errno, "WSAEWOULDBLOCK", 10035),
+        getattr(errno, "WSAEINPROGRESS", 10036),
+        getattr(errno, "WSAEALREADY", 10037),
+        10035,
+        10036,
+        10037,
+    }
+    if result not in {0, getattr(errno, "EISCONN", 0), 10056}:
+        if result not in pending:
+            raise OSError(result, "The upstream TCP connection could not be started.")
+        _wait_socket_ready(remote, server, deadline, writable=True)
+        socket_error = remote.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+        if socket_error:
+            raise OSError(socket_error, "The upstream TCP connection failed.")
+
+
+def _send_all_interruptibly(
+    remote: socket.socket, payload: bytes, server, deadline: float
+) -> None:
+    view = memoryview(payload)
+    while view:
+        _wait_socket_ready(remote, server, deadline, writable=True)
+        try:
+            sent = remote.send(view)
+        except (BlockingIOError, InterruptedError):
+            continue
+        if sent <= 0:
+            raise OSError("The upstream socket closed during a write.")
+        view = view[sent:]
+
+
+def _recv_exact_interruptibly(
+    remote: socket.socket, length: int, server, deadline: float
+) -> bytes:
+    result = bytearray()
+    while len(result) < length:
+        _wait_socket_ready(remote, server, deadline, readable=True)
+        try:
+            chunk = remote.recv(length - len(result))
+        except (BlockingIOError, InterruptedError):
+            continue
+        if not chunk:
+            raise OSError("The upstream socket closed during the SOCKS5 handshake.")
+        result.extend(chunk)
+    return bytes(result)
+
+
+def _connect_with_shutdown(
+    remote: socket.socket, address, server=None, *, timeout: float = SOCKET_TIMEOUT_SECONDS
+) -> None:
+    """Connect a direct/local upstream socket without an uncancellable blocking call."""
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    _connect_socket_interruptibly(remote, address, server, deadline=deadline)
+    remote.settimeout(SOCKET_TIMEOUT_SECONDS)
+
+
+def _socks5_connect_with_shutdown(
+    remote: socket.socket,
+    socks_port: int,
+    host: str,
+    port: int,
+    server=None,
+    *,
+    timeout: float = TOR_SOCKS_CONNECT_TIMEOUT_SECONDS,
+) -> None:
+    """Complete SOCKS5 CONNECT with remote DNS and a shutdown-aware handshake."""
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    local_deadline = min(deadline, time.monotonic() + 5.0)
+    _connect_socket_interruptibly(
+        remote, ("127.0.0.1", int(socks_port)), server, deadline=local_deadline
     )
+    _send_all_interruptibly(remote, b"\x05\x01\x00", server, deadline)
+    greeting = _recv_exact_interruptibly(remote, 2, server, deadline)
+    if greeting != b"\x05\x00":
+        raise OSError("The local Tor SOCKS listener rejected no-auth negotiation.")
+
+    destination = str(host or "").strip().strip("[]")
+    try:
+        address = ipaddress.ip_address(destination)
+    except ValueError:
+        try:
+            encoded = destination.rstrip(".").encode("idna")
+        except UnicodeError as exc:
+            raise ValueError("The destination hostname is not valid IDNA.") from exc
+        if not encoded or len(encoded) > 255:
+            raise ValueError("The destination hostname is too long for SOCKS5.")
+        encoded_address = b"\x03" + bytes((len(encoded),)) + encoded
+    else:
+        encoded_address = (
+            b"\x01" + address.packed
+            if address.version == 4
+            else b"\x04" + address.packed
+        )
+    destination_port = int(port)
+    if not 1 <= destination_port <= 65535:
+        raise ValueError("The destination port is outside the valid range.")
+    request = b"\x05\x01\x00" + encoded_address + destination_port.to_bytes(2, "big")
+    _send_all_interruptibly(remote, request, server, deadline)
+
+    version, reply, reserved, address_type = _recv_exact_interruptibly(
+        remote, 4, server, deadline
+    )
+    if version != 5 or reserved != 0:
+        raise OSError("The local Tor SOCKS listener returned an invalid SOCKS5 response.")
+    if reply != 0:
+        raise OSError(f"Tor SOCKS5 CONNECT failed with reply 0x{reply:02x}.")
+    if address_type == 1:
+        _recv_exact_interruptibly(remote, 6, server, deadline)
+    elif address_type == 4:
+        _recv_exact_interruptibly(remote, 18, server, deadline)
+    elif address_type == 3:
+        length = _recv_exact_interruptibly(remote, 1, server, deadline)[0]
+        _recv_exact_interruptibly(remote, length + 2, server, deadline)
+    else:
+        raise OSError("The local Tor SOCKS listener returned an unknown address type.")
+
+    remote.settimeout(SOCKET_TIMEOUT_SECONDS)
+
+
+def _connect_via_tor_socks(
+    host: str,
+    port: int,
+    tor_socks_port: int,
+    *,
+    server=None,
+    timeout: float = TOR_SOCKS_CONNECT_TIMEOUT_SECONDS,
+) -> socket.socket:
+    """Create and track one cancellable local SOCKS5 session."""
+    remote = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        _register_upstream(server, remote)
+        _socks5_connect_with_shutdown(
+            remote, tor_socks_port, host, port, server, timeout=timeout
+        )
+        return remote
+    except Exception:
+        _unregister_upstream(server, remote)
+        try:
+            remote.close()
+        except OSError:
+            pass
+        raise
 
 
 def _log_upstream_failure(
@@ -679,7 +871,6 @@ def _connect_upstream(
             raise OSError("The local Onion Service resolver returned an invalid endpoint.") from exc
         family = socket.AF_INET6 if target_address.version == 6 else socket.AF_INET
         remote = socket.socket(family, socket.SOCK_STREAM)
-        remote.settimeout(SOCKET_TIMEOUT_SECONDS)
         try:
             _register_upstream(server, remote)
             address = (str(target_address), target_port)
@@ -694,16 +885,18 @@ def _connect_upstream(
             raise
 
     if route == "direct":
-        # Explicit bypass; track the socket before connect so shutdown can cancel it.
+        # DNS APIs are not cancellable on Windows. Run only the lookup in a
+        # tracked resolver worker; the returned addresses are never used after
+        # shutdown, and no socket is created until the handler resumes.
         last_error = None
         addresses = _run_interruptible_upstream_operation(
             lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM),
             server,
             thread_name="torproxy-http-dns-lookup",
+            operation_kind="resolver",
         )
         for family, socktype, proto, _canonname, sockaddr in addresses:
             remote = socket.socket(family, socktype, proto)
-            remote.settimeout(SOCKET_TIMEOUT_SECONDS)
             try:
                 _register_upstream(server, remote)
                 _connect_with_shutdown(remote, sockaddr, server)
@@ -716,23 +909,13 @@ def _connect_upstream(
             raise last_error
         raise OSError("No usable network address was returned for the destination.")
 
-    remote = socks.socksocket()
-    remote.set_proxy(socks.SOCKS5, "127.0.0.1", tor_socks_port, rdns=True)
-    remote.settimeout(TOR_SOCKS_CONNECT_TIMEOUT_SECONDS)
-    try:
-        # Register before SOCKS CONNECT: the Tor circuit/destination handshake
-        # may still be in progress when the user disconnects the proxy.
-        _register_upstream(server, remote)
-        _connect_with_shutdown(remote, (host, port), server)
-        return remote
-    except Exception:
-        _unregister_upstream(server, remote)
-        try:
-            remote.close()
-        except OSError:
-            pass
-        raise
-
+    return _connect_via_tor_socks(
+        host,
+        port,
+        tor_socks_port,
+        server=server,
+        timeout=TOR_SOCKS_CONNECT_TIMEOUT_SECONDS,
+    )
 
 class ProxyHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1033,6 +1216,7 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         self._active_clients: set[socket.socket] = set()
         self._active_upstreams: set[socket.socket] = set()
         self._active_operations: set[threading.Thread] = set()
+        self._active_resolvers: set[threading.Thread] = set()
         self.shutdown_event = threading.Event()
         self._rejected_clients = 0
         host = addr[0]
@@ -1051,21 +1235,28 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
             return {
                 "active_clients": len(self._active_clients),
                 "active_operations": len(self._active_operations),
+                "active_resolvers": len(self._active_resolvers),
+                "active_connects": max(0, len(self._active_operations) - len(self._active_resolvers)),
                 "max_clients": self._max_clients,
                 "rejected_clients": self._rejected_clients,
             }
 
-    def register_operation_worker(self, worker: threading.Thread) -> bool:
-        """Track blocking resolver/connect workers independently of their HTTP handler."""
+    def register_operation_worker(
+        self, worker: threading.Thread, *, operation_kind: str = "connect"
+    ) -> bool:
+        """Track resolver jobs separately from workers that own live sockets."""
         with self._client_lock:
             if self.shutdown_event.is_set():
                 return False
             self._active_operations.add(worker)
+            if operation_kind == "resolver":
+                self._active_resolvers.add(worker)
             return True
 
     def unregister_operation_worker(self, worker: threading.Thread) -> None:
         with self._client_lock:
             self._active_operations.discard(worker)
+            self._active_resolvers.discard(worker)
 
     def register_upstream(self, remote: socket.socket) -> bool:
         """Track outbound sockets before connect so shutdown can cancel the dial."""
