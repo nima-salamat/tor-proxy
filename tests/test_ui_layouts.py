@@ -6110,6 +6110,11 @@ def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
         # remains transparent so there is no rectangular backing surface.
         assert image.pixelColor(130, 43) == QColor(palette.surface)
         assert image.pixelColor(0, 0).alpha() == 0
+        assert all(
+            image.pixelColor(x, y) != QColor(palette.border)
+            for x in range(image.width())
+            for y in range(image.height())
+        )
     finally:
         popup.close()
         popup.deleteLater()
