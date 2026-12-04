@@ -6182,9 +6182,12 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" in popup
     assert "if not inside_popup and not on_toggle_target:" in popup
     assert "def mousePressEvent(self, event) -> None:" in combo
-    assert "event.button() == Qt.MouseButton.LeftButton" in combo
+    assert "def mouseReleaseEvent(self, event) -> None:" in combo
+    assert "event.position().toPoint()" in combo
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
+    assert "combo_rect.contains(cursor_pos)" in hint
+    assert "popup_rect.contains(cursor_pos)" in hint
     assert "self.visibility_changed.emit(True)" in popup
     assert "self.visibility_changed.emit(False)" in popup
     assert "popup.hide()" in hint
@@ -6193,35 +6196,47 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
 def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     qt_app, monkeypatch
 ):
-    from PySide6.QtCore import Qt
+    from types import MethodType, SimpleNamespace
+
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
     import ui_.window.proxy_window as proxy_window
 
-    from types import SimpleNamespace
-
     monkeypatch.setattr(
-        proxy_window, "CONFIG",
-        SimpleNamespace(get=lambda key, default=None: True if key == "system_proxy_auto" else default),
+        proxy_window,
+        "CONFIG",
+        SimpleNamespace(
+            get=lambda key, default=None: {
+                "system_proxy_auto": True,
+                "mode": "dark",
+            }.get(key, default)
+        ),
     )
 
+    # Use the real ProxyWindow popup method on a lightweight QWidget host so
+    # the test covers the production signal -> popup -> visibility lifecycle.
     host = QWidget()
     layout = QVBoxLayout(host)
     combo = proxy_window.SystemProxyModeComboBox(host)
     outside = QPushButton("Outside", host)
     layout.addWidget(combo)
     layout.addWidget(outside)
-    popup = proxy_window.SystemProxyAutoHintPopup(combo)
-    popup.resize(240, 80)
-    popup.visibility_changed.connect(combo.set_popup_open)
-
-    def toggle_popup():
-        if popup.isVisible():
-            popup.hide()
-        else:
-            popup.show()
-
-    combo.automatic_mode_requested.connect(toggle_popup)
+    host.system_proxy_mode = combo
+    host._system_proxy_auto_hint_popup = None
+    host._system_proxy_auto_hint_timer = QTimer(host)
+    host._system_proxy_auto_hint_timer.setSingleShot(True)
+    host._show_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._show_system_proxy_auto_hint, host
+    )
+    host._dismiss_system_proxy_auto_hint_if_unhovered = MethodType(
+        proxy_window.ProxyWindow._dismiss_system_proxy_auto_hint_if_unhovered,
+        host,
+    )
+    host._system_proxy_auto_hint_timer.timeout.connect(
+        host._dismiss_system_proxy_auto_hint_if_unhovered
+    )
+    combo.automatic_mode_requested.connect(host._show_system_proxy_auto_hint)
 
     try:
         host.show()
@@ -6229,11 +6244,12 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
 
         QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
-        assert popup.isVisible()
+        popup = host._system_proxy_auto_hint_popup
+        assert popup is not None and popup.isVisible()
         assert combo.popup_open is True
 
-        # Clicking the same ComboBox must close the tool popup instead of
-        # reopening it after Qt's native popup-dismiss sequence.
+        # A second click must close the real popup. This also catches a second
+        # showPopup() invocation from QComboBox's default mouse-release path.
         QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
         assert not popup.isVisible()
@@ -6242,12 +6258,26 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
         assert popup.isVisible()
+
+        # The auto-dismiss timer must not close the hint while the pointer is
+        # still over the ComboBox that opened it.
+        combo_center = combo.mapToGlobal(combo.rect().center())
+        monkeypatch.setattr(
+            proxy_window,
+            "QCursor",
+            SimpleNamespace(pos=lambda: combo_center),
+        )
+        host._dismiss_system_proxy_auto_hint_if_unhovered()
+        assert popup.isVisible()
+
         QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
         assert not popup.isVisible()
         assert combo.popup_open is False
     finally:
-        popup.hide()
+        host._system_proxy_auto_hint_timer.stop()
+        if host._system_proxy_auto_hint_popup is not None:
+            host._system_proxy_auto_hint_popup.hide()
         host.close()
         host.deleteLater()
         qt_app.processEvents()
