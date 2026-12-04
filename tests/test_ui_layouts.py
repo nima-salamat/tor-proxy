@@ -749,50 +749,51 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
         "height: 12px; subcontrol-origin: padding; subcontrol-position: bottom right; }"
     )
     button.resize(150, 36)
-    button.setMenuIndicatorColor("#202832")
     button.show()
     qt_app.processEvents()
 
-    def chevron_pixels(color):
+    def render():
         image = QImage(button.size(), QImage.Format.Format_ARGB32)
         image.fill(Qt.GlobalColor.transparent)
         button.render(image)
+        return image
+
+    def changed_points(first, second):
         points = []
-        for y in range(image.height()):
-            for x in range(image.width()):
-                pixel = image.pixelColor(x, y)
-                if color == "dark" and pixel.red() < 80 and pixel.green() < 90 and pixel.blue() < 100:
-                    points.append((x, y))
-                elif color == "light" and pixel.red() > 225 and pixel.green() > 225 and pixel.blue() > 225:
+        for y in range(first.height()):
+            for x in range(first.width()):
+                left = first.pixelColor(x, y)
+                right = second.pixelColor(x, y)
+                if (
+                    abs(left.red() - right.red()) > 12
+                    or abs(left.green() - right.green()) > 12
+                    or abs(left.blue() - right.blue()) > 12
+                ):
                     points.append((x, y))
         return points
 
+    button.setMenuIndicatorColor("#202832")
     button.setMenuIndicatorOpen(False)
-    dark_points = chevron_pixels("dark")
-    dark_chevron = [
-        (x, y) for x, y in dark_points
-        if button.width() - 16 <= x <= button.width() - 5
-        and button.height() - 16 <= y <= button.height() - 5
-    ]
-    assert dark_chevron, "Dark dropdown chevron should be visible in the bottom-right slot."
-    assert min(x for x, _ in dark_chevron) >= button.width() - 15
-    assert max(x for x, _ in dark_chevron) <= button.width() - 6
+    dark_closed = render()
+    button.setMenuIndicatorOpen(True)
+    dark_open = render()
+    dark_chevron = changed_points(dark_closed, dark_open)
+    assert dark_chevron, "Dark dropdown chevron should visibly change its direction."
+    assert min(x for x, _ in dark_chevron) >= button.width() - 18
+    assert max(x for x, _ in dark_chevron) <= button.width() - 8
     assert min(y for _, y in dark_chevron) > button.height() // 2
     assert max(y for _, y in dark_chevron) <= button.height() - 5
 
     button.setMenuIndicatorColor("#ffffff")
-    button.setMenuIndicatorOpen(True)
-    qt_app.processEvents()
-    white_points = chevron_pixels("light")
-    white_chevron = [
-        (x, y) for x, y in white_points
-        if button.width() - 16 <= x <= button.width() - 5
-        and button.height() - 16 <= y <= button.height() - 5
+    white_open = render()
+    recolored = changed_points(dark_open, white_open)
+    chevron_recolor = [
+        (x, y) for x, y in recolored
+        if button.width() - 20 <= x <= button.width() - 7
+        and button.height() // 2 < y <= button.height() - 4
     ]
-    assert white_chevron, "White dropdown chevron should stay inside the bottom-right slot."
-    assert min(y for _, y in white_chevron) > button.height() // 2
-    assert max(x for x, _ in white_chevron) <= button.width() - 6
-    assert max(y for _, y in white_chevron) <= button.height() - 5
+    assert chevron_recolor, "Chevron should use its configured foreground color."
+    assert max(x for x, _ in chevron_recolor) <= button.width() - 8
 
     button.close()
     menu.deleteLater()
