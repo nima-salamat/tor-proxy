@@ -6180,6 +6180,10 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
         source.index("def _show_system_proxy_auto_hint"):
         source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
     ]
+    dismiss = source[
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered"):
+        source.index("def _open_system_proxy_automatic_settings")
+    ]
 
     assert "self.system_proxy_mode.automatic_mode_requested.connect(" in source
     assert "self._toggle_system_proxy_auto_hint" in source
@@ -6196,8 +6200,8 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "event.position().toPoint()" in combo
     assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
-    assert "combo_rect.contains(cursor_pos)" in hint
-    assert "popup_rect.contains(cursor_pos)" in hint
+    assert "combo_rect.contains(cursor_pos)" in dismiss
+    assert "popup_rect.contains(cursor_pos)" in dismiss
     assert "self.visibility_changed.emit(True)" in popup
     assert "self.visibility_changed.emit(False)" in popup
     assert "self._hide_system_proxy_auto_hint()" in toggle
