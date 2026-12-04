@@ -6,6 +6,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPalette
@@ -109,18 +111,17 @@ def _refresh_system_animations_enabled_async(current_platform: str) -> None:
         _SYSTEM_ANIMATION_REFRESH_PENDING.add(current_platform)
 
     def refresh() -> None:
+        enabled = False
         try:
             enabled = _detect_system_animations_enabled(current_platform)
         except Exception:
             # Unknown motion settings retain the reduced-motion-safe behavior.
-            enabled = False
-        finally:
-            with _SYSTEM_ANIMATION_CACHE_LOCK:
-                if "enabled" in locals():
-                    _SYSTEM_ANIMATION_CACHE[current_platform] = (
-                        bool(enabled), time.monotonic()
-                    )
-                _SYSTEM_ANIMATION_REFRESH_PENDING.discard(current_platform)
+            pass
+        with _SYSTEM_ANIMATION_CACHE_LOCK:
+            _SYSTEM_ANIMATION_CACHE[current_platform] = (
+                bool(enabled), time.monotonic()
+            )
+            _SYSTEM_ANIMATION_REFRESH_PENDING.discard(current_platform)
 
     worker = threading.Thread(
         target=refresh,
