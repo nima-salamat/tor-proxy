@@ -46,7 +46,7 @@ Each primary Tor worker also has a dedicated authenticated ControlPort event mon
 
 Failover is per new TCP connection, not live migration. An already-established TCP/HTTPS stream remains tied to the Tor worker that accepted it and can fail if that worker exits; the application must reconnect. Tor workers also have separate Tor state, circuits and guards, so a failover can use a different circuit/exit. A shared bridge transport or bundle failure can still affect every worker.
 
-Configure **Settings → Tor Services → Primary connection redundancy → Main Tor instances** to choose 1–4 primary Tor workers (default: 2). The setting applies on the next connection. The same page shows each worker's reachability/verification state, rolling latency and circuit diagnostics. More workers consume additional memory, CPU, sockets and network capacity. Setting it to 1 disables redundancy.
+Configure **Settings → Tor Services → Primary connection redundancy → Main Tor instances** to choose 1–4 primary Tor workers (default: 1). The setting applies on the next connection. The same page shows each worker's reachability/verification state, rolling latency and circuit diagnostics. More workers consume additional memory, CPU, sockets and network capacity. Setting it to 1 disables redundancy.
 
 ## Independent Tor profiles
 
