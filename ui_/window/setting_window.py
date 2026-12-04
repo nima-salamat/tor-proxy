@@ -39,6 +39,8 @@ def _settings_navigation_mode(width: int, current: str | None = None) -> str:
     """Choose a navigation layout with a dead band around each breakpoint."""
     width = int(width)
     if current == "rail":
+        if width < 844:
+            return "grid"
         return "row" if width < 1164 else "rail"
     if current == "row":
         if width >= 1196:

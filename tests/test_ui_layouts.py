@@ -3784,6 +3784,7 @@ def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
     assert _settings_navigation_mode(1200, "row") == "rail"
     assert _settings_navigation_mode(1170, "rail") == "rail"
     assert _settings_navigation_mode(1150, "rail") == "row"
+    assert _settings_navigation_mode(800, "rail") == "grid"
 
 
 def test_statistics_breakpoints_have_hysteresis_dead_bands():
