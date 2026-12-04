@@ -5721,6 +5721,7 @@ def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(q
 def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, monkeypatch):
     from PySide6.QtCore import Qt, qInstallMessageHandler
     from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QStyleOptionButton
     import ui as ui_module
     from ui import TopStatusButton
 
