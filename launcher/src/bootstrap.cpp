@@ -59,6 +59,12 @@ struct State {
     bool darkTheme = true;
 };
 
+struct SplashPreferences {
+    bool darkTheme = true;
+    std::wstring visualTheme = L"violet";
+    std::wstring language = L"en";
+};
+
 struct SplashAssets {
     bool darkTheme = true;
     std::wstring visualTheme = L"violet";
@@ -323,47 +329,57 @@ std::wstring configuredSplashConfigPath() {
     return roamingDirectory + L"\\TorProxy\\config.json";
 }
 
-SplashAssets loadSplashAssets(
-    const std::wstring &root, int frameWidth, int frameHeight, float frameScale
-) {
-    SplashAssets assets;
-    // One bounded config read supplies all three visual preferences. This is
-    // deliberately executed by a worker after the Win32 splash message loop starts.
-    const std::wstring config = readFile(configuredSplashConfigPath(), 1024u * 1024u);
-    std::wstring preference;
-    bool themeResolved = false;
-    if (readJsonStringProperty(config, L"theme_preference", preference)) {
-        if (preference == L"dark") {
-            assets.darkTheme = true;
-            themeResolved = true;
-        } else if (preference == L"light") {
-            assets.darkTheme = false;
-            themeResolved = true;
-        } else if (preference == L"system") {
-            assets.darkTheme = windowsUsesDarkTheme();
-            themeResolved = true;
-        }
-    }
-    if (!themeResolved && readJsonStringProperty(config, L"mode", preference)) {
-        if (preference == L"dark") {
-            assets.darkTheme = true;
-            themeResolved = true;
-        } else if (preference == L"light") {
-            assets.darkTheme = false;
-            themeResolved = true;
-        }
-    }
-    if (!themeResolved) assets.darkTheme = windowsUsesDarkTheme();
+SplashPreferences loadSplashPreferences() {
+    SplashPreferences preferences;
+    preferences.darkTheme = windowsUsesDarkTheme();
 
+    // This bounded settings read is deliberately small: it establishes the
+    // correct first-frame palette before the window is shown. Logo decoding and
+    // GDI+ artwork composition remain on the background asset worker.
+    const std::wstring config = readFile(configuredSplashConfigPath(), 1024u * 1024u);
     std::wstring selected;
+    bool themeResolved = false;
+    if (readJsonStringProperty(config, L"theme_preference", selected)) {
+        if (selected == L"dark") {
+            preferences.darkTheme = true;
+            themeResolved = true;
+        } else if (selected == L"light") {
+            preferences.darkTheme = false;
+            themeResolved = true;
+        } else if (selected == L"system") {
+            preferences.darkTheme = windowsUsesDarkTheme();
+            themeResolved = true;
+        }
+    }
+    if (!themeResolved && readJsonStringProperty(config, L"mode", selected)) {
+        if (selected == L"dark") {
+            preferences.darkTheme = true;
+            themeResolved = true;
+        } else if (selected == L"light") {
+            preferences.darkTheme = false;
+            themeResolved = true;
+        }
+    }
+
     if (readJsonStringProperty(config, L"visual_theme", selected) &&
         (selected == L"violet" || selected == L"lagoon" ||
          selected == L"ember" || selected == L"glacier")) {
-        assets.visualTheme = selected;
+        preferences.visualTheme = selected;
     }
     if (readJsonStringProperty(config, L"language", selected) && selected == L"fa") {
-        assets.language = L"fa";
+        preferences.language = L"fa";
     }
+    return preferences;
+}
+
+SplashAssets loadSplashAssets(
+    const std::wstring &root, const SplashPreferences &preferences,
+    int frameWidth, int frameHeight, float frameScale
+) {
+    SplashAssets assets;
+    assets.darkTheme = preferences.darkTheme;
+    assets.visualTheme = preferences.visualTheme;
+    assets.language = preferences.language;
 
     State imageLoader;
     imageLoader.root = root;
@@ -399,7 +415,8 @@ SplashAssets loadSplashAssets(
 }
 
 SplashAssets loadSplashAssets(const std::wstring &root) {
-    return loadSplashAssets(root, 0, 0, 1.0f);
+    const SplashPreferences preferences = loadSplashPreferences();
+    return loadSplashAssets(root, preferences, 0, 0, 1.0f);
 }
 
 std::wstring logTail(const std::wstring &path) {
@@ -1035,7 +1052,7 @@ void paintFrame(State &s, HDC dc) {
     const auto drawStatus = graphics.DrawImage(
         s.staticFrame.get(),
         Gdiplus::Rect(0, 0, width, height),
-        0, 0, width, height,
+        0, 0, s.staticFrameWidth, s.staticFrameHeight,
         Gdiplus::UnitPixel
     );
     if (drawStatus != Gdiplus::Ok) {
@@ -1344,9 +1361,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     State state;
-    // The native system palette is enough for the first frame. Reading and
-    // parsing the user config is deferred until after CreateProcessW succeeds.
-    state.darkTheme = windowsUsesDarkTheme();
     const auto path = executablePath();
     if (path.empty()) {
         Gdiplus::GdiplusShutdown(gdiplusToken);
@@ -1358,6 +1372,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     state.root = slash == std::wstring::npos ? L"." : path.substr(0, slash);
     state.executable = state.root + L"\\TorProxy.exe";
 
+    // Read only the small visual preferences before the first frame, so the
+    // splash never flashes from a system-default palette to the user's theme.
+    const SplashPreferences initialPreferences = loadSplashPreferences();
+    state.darkTheme = initialPreferences.darkTheme;
+    state.visualTheme = initialPreferences.visualTheme;
+    state.language = initialPreferences.language;
     bool selfTest = false;
     std::wstring expectedTheme;
     std::wstring expectedVisualTheme;
@@ -1378,7 +1398,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         LocalFree(argv);
     }
     if (selfTest) {
-        SplashAssets assets = loadSplashAssets(state.root);
+        SplashAssets assets = loadSplashAssets(
+            state.root, initialPreferences, 0, 0, 1.0f
+        );
         state.darkTheme = assets.darkTheme;
         state.visualTheme = assets.visualTheme;
         state.language = assets.language;
@@ -1439,6 +1461,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     startApp(state);
     const HWND splashWindow = state.window;
     const std::wstring splashRoot = state.root;
+    const SplashPreferences splashPreferences = initialPreferences;
     const int splashWidth = state.width;
     const int splashHeight = state.height;
     const float splashScale = state.scale;
@@ -1446,7 +1469,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     std::thread assetsThread;
     try {
         assetsThread = std::thread([
-            splashWindow, splashRoot, splashWidth, splashHeight, splashScale, assetsFinished
+            splashWindow, splashRoot, splashPreferences,
+            splashWidth, splashHeight, splashScale, assetsFinished
         ]() {
             struct CompletionFlag {
                 std::shared_ptr<std::atomic<bool>> value;
@@ -1456,7 +1480,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             std::unique_ptr<SplashAssets> assets;
             try {
                 assets = std::make_unique<SplashAssets>(
-                    loadSplashAssets(splashRoot, splashWidth, splashHeight, splashScale)
+                    loadSplashAssets(
+                        splashRoot, splashPreferences,
+                        splashWidth, splashHeight, splashScale
+                    )
                 );
             } catch (...) {
                 // Theme/logo loading is decorative and must never prevent TorProxy
