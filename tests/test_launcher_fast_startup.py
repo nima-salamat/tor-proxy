@@ -82,6 +82,47 @@ def test_windows_launcher_releases_cached_gdi_frame_before_renderer_shutdown():
             position += len(marker)
 
 
+def test_windows_native_theme_frame_is_rendered_before_it_reaches_the_message_thread():
+    source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
+    loader = source[source.index("SplashAssets loadSplashAssets(") : source.index("std::wstring logTail(")]
+    message = source[source.index("case kSplashAssetsReady:") : source.index("case WM_CREATE:")]
+    assert "paintStaticFrame(imageLoader, frameGraphics)" in loader
+    assert "assets.staticFrame = std::move(frame)" in loader
+    assert "s->staticFrame = std::move(assets->staticFrame)" in message
+    assert "s->staticFrameDirty = !s->staticFrame" in message
+    monitor = source[source.index("void updateMonitorLayout(") : source.index("LRESULT CALLBACK windowProc")]
+    assert "s.staticFrameDirty = true" not in monitor
+
+
+def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    assert "self._core_startup_pool = QThreadPool(self)" in proxy
+    assert "self._core_startup_pool.setMaxThreadCount(1)" in proxy
+    assert "self._core_startup_pool.start(worker)" in proxy
+    assert "self._core_preparation_watchdog.setInterval(1000)" in proxy
+    assert "idle_seconds >= 20.0" in proxy
+    for stage in (
+        "Loading host rules",
+        "Checking listener ports",
+        "Inspecting the Tor installation",
+        "Checking the previous system-proxy state",
+        "Initializing the system-tunnel manager",
+    ):
+        assert f'changed.emit("{stage}")' in proxy
+
+
+def test_listener_port_settings_use_the_central_home_port_api():
+    settings = (ROOT / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    assert "def set_port(self, port: str, value: int) -> bool:" in proxy
+    assert "update_port(port, port_value)" in settings
+    assert "setattr(proxy, port, port_value)" not in settings
+    setter = proxy[proxy.index("def set_port(") : proxy.index("def _apply_pending_listener_ports(")]
+    assert "self.proxy.port = self.proxy_port" in setter
+    assert "self.tor.socks_port = self.tor_socks_port" in setter
+    assert "_refresh_home_endpoint_display(" in setter
+
+
 def test_linux_launcher_shutdown_never_waits_forever_for_child_reaping():
     source = (ROOT / "launcher" / "src" / "main.cpp").read_text(encoding="utf-8")
     stop = source[source.index("bool stopCurrentProcess()"):source.index("void stopAndQuit()")]
@@ -152,8 +193,11 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
     normal_start = win_main[win_main.index("// The lightweight splash has already painted"):]
     assert normal_start.index("startApp(state)") < normal_start.index("std::thread assetsThread")
-    assert "loadSplashAssets(splashRoot)" in normal_start
+    assert "loadSplashAssets(splashRoot, splashWidth, splashHeight, splashScale)" in normal_start
     assert "case kSplashAssetsReady:" in source
+    assert "paintStaticFrame(imageLoader, frameGraphics)" in source
+    assert "s->staticFrame = std::move(assets->staticFrame);" in source
+    assert "s.staticFrameDirty || !s.staticFrame;" in source
     assert "--expect-visual-theme=" in win_main
 
 

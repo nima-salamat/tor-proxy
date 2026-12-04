@@ -3819,6 +3819,88 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
     assert home.connect_btn.transitions == [True, False, True]
 
 
+def test_listener_port_changes_update_all_runtime_aliases_when_stopped():
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    refreshed = []
+    home = SimpleNamespace(
+        listener_ports={
+            "proxy_port": 18080,
+            "tor_port": 19050,
+            "control_port": 19051,
+            "dns_port": 19052,
+        },
+        running=False,
+        connected=False,
+        _connect_operation_busy=False,
+        _core_preparation_busy=False,
+        _stopping=False,
+        _pending_listener_ports={},
+        _home_lan_ipv4=None,
+        proxy=SimpleNamespace(port=18080, tor_socks_port=19050),
+        tor=SimpleNamespace(
+            socks_port=19050,
+            contorl_port=19051,
+            control_port=19051,
+            dns_port=19052,
+        ),
+        _refresh_home_endpoint_display=lambda **kwargs: refreshed.append(kwargs),
+    )
+
+    assert ProxyWindow.set_port(home, "tor_port", 19060) is True
+    assert home.listener_ports["tor_port"] == 19060
+    assert home.tor_socks_port == home.tor.socks_port == home.proxy.tor_socks_port == 19060
+    assert home.proxy.port == 18080
+    assert refreshed == [{"resolve_lan_ip": False, "lan_ip": None}]
+
+    assert ProxyWindow.set_port(home, "proxy_port", 18081) is True
+    assert home.proxy_port == home.proxy.port == 18081
+
+
+def test_listener_port_changes_are_deferred_until_active_services_stop():
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    refreshed = []
+    home = SimpleNamespace(
+        listener_ports={
+            "proxy_port": 18080,
+            "tor_port": 19050,
+            "control_port": 19051,
+            "dns_port": 19052,
+        },
+        running=True,
+        connected=True,
+        _connect_operation_busy=False,
+        _core_preparation_busy=False,
+        _stopping=False,
+        _pending_listener_ports={},
+        _home_lan_ipv4=None,
+        proxy=SimpleNamespace(port=18080, tor_socks_port=19050),
+        tor=SimpleNamespace(
+            socks_port=19050,
+            contorl_port=19051,
+            control_port=19051,
+            dns_port=19052,
+        ),
+        _refresh_home_endpoint_display=lambda **kwargs: refreshed.append(kwargs),
+    )
+
+    assert ProxyWindow.set_port(home, "tor_port", 19060) is False
+    assert home.listener_ports["tor_port"] == 19050
+    assert home.tor.socks_port == 19050
+    assert home._pending_listener_ports == {"tor_port": 19060}
+
+    home.running = False
+    home.connected = False
+    ProxyWindow._apply_pending_listener_ports(home)
+    assert home.listener_ports["tor_port"] == 19060
+    assert home.tor.socks_port == 19060
+    assert home._pending_listener_ports == {}
+    assert len(refreshed) == 1
+
+
 def test_open_custom_tor_settings_icon_tracks_light_and_dark_theme(qt_app, monkeypatch):
     pytest.importorskip("qtawesome")
     from types import SimpleNamespace
