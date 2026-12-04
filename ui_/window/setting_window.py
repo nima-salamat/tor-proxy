@@ -103,6 +103,12 @@ class SettingWindow(QWidget):
         navigation.setContentsMargins(5, 5, 5, 5)
         navigation.setSpacing(3)
         self._settings_nav_layout_mode = None
+        self._settings_navigation_reflow_timer = QTimer(self)
+        self._settings_navigation_reflow_timer.setSingleShot(True)
+        self._settings_navigation_reflow_timer.setInterval(160)
+        self._settings_navigation_reflow_timer.timeout.connect(
+            self._reflow_settings_navigation
+        )
         self.settings_nav_group = QButtonGroup(self)
         self.settings_nav_group.setExclusive(True)
         self.settings_nav_buttons = []
@@ -197,16 +203,15 @@ class SettingWindow(QWidget):
         """Use a horizontal category row at common sizes and a rail on wide windows."""
         width = max(0, int(self.width()))
         mode = "rail" if width >= 1180 else "row" if width >= 860 else "grid"
+        if mode == self._settings_nav_layout_mode:
+            return
+
+        self._settings_nav_layout_mode = mode
         self.layout().setDirection(
             QBoxLayout.Direction.LeftToRight
             if mode == "rail"
             else QBoxLayout.Direction.TopToBottom
         )
-        self._settings_navigation.setLayoutDirection(self.layoutDirection())
-        if mode == self._settings_nav_layout_mode:
-            return
-
-        self._settings_nav_layout_mode = mode
         grid = self._settings_navigation_layout
         for button in self.settings_nav_buttons:
             grid.removeWidget(button)
@@ -231,8 +236,20 @@ class SettingWindow(QWidget):
         self._settings_navigation.updateGeometry()
 
     def resizeEvent(self, event):
-        self._reflow_settings_navigation()
         super().resizeEvent(event)
+        # Rebuild the navigation grid only after the resize burst settles.
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None and self.isVisible():
+            timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # A hidden Settings page may have missed the window's resize debounce.
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None:
+            timer.start(0)
+        else:
+            self._reflow_settings_navigation()
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -386,11 +403,15 @@ class SettingWindow(QWidget):
             else QBoxLayout.Direction.LeftToRight
         )
         self.setLayoutDirection(direction)
+        self._settings_navigation.setLayoutDirection(direction)
         self.page_setting.setLayoutDirection(direction)
         if getattr(self, "privacy_tabs", None) is not None:
             self.privacy_tabs.setTabText(0, translate_text("Blocked Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
             self.privacy_tabs.setTabText(1, translate_text("Excluded Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
 
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None:
+            timer.stop()
         self._reflow_settings_navigation()
         # All Settings tabs are descendants of this widget. Their horizontal
         # rows mirror with the language, including tabs that were built lazily.

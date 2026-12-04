@@ -576,11 +576,18 @@ class StatisticsWindow(QWidget):
         self.history_refresh_timer = QTimer(self)
         self.history_refresh_timer.setInterval(15000)
         self.history_refresh_timer.timeout.connect(self._refresh_history_if_visible)
+        self._statistics_reflow_timer = QTimer(self)
+        self._statistics_reflow_timer.setSingleShot(True)
+        self._statistics_reflow_timer.setInterval(160)
+        self._statistics_reflow_timer.timeout.connect(self._reflow_responsive_layout)
         self._reflow_responsive_layout()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._reflow_responsive_layout()
+        # Hidden stack pages should not rebuild their grids during a window drag.
+        # The current geometry is applied once when the page becomes visible.
+        if self.isVisible():
+            self._statistics_reflow_timer.start()
 
     def _reflow_grid(self, layout: QGridLayout, widgets: list[QWidget], columns: int) -> None:
         for index in range(layout.count() - 1, -1, -1):
@@ -597,7 +604,9 @@ class StatisticsWindow(QWidget):
         """Reflow KPI cards and charts before their labels or plot areas become cramped."""
         if not hasattr(self, "chart_panels"):
             return
-        width = max(1, self.scroll_area.viewport().width())
+        # Use the stable scroll-area width; viewport width can toggle when its
+        # vertical scrollbar appears, feeding back into the responsive breakpoint.
+        width = max(1, self.scroll_area.width())
         metric_columns = 1 if width < 560 else 2 if width < 1180 else 3
         chart_columns = 1 if width < 980 else 2
         narrow = width < 650
@@ -645,6 +654,8 @@ class StatisticsWindow(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._statistics_reflow_timer.stop()
+        self._reflow_responsive_layout()
         self.timer.start()
         self.history_refresh_timer.start()
         if not self._history_loaded:
@@ -652,6 +663,7 @@ class StatisticsWindow(QWidget):
         self.sample_once()
 
     def hideEvent(self, event) -> None:
+        self._statistics_reflow_timer.stop()
         # Window continues collecting samples; only chart updates and database
         # reads are paused while the Statistics page is hidden.
         self.timer.stop()
