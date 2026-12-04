@@ -245,11 +245,17 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
         overlay.show()
         overlay.raise_()
         overlay.start()
+        overlay._set_progress(0.0)
         qt_app.processEvents()
 
-        # The overlay must leave a real transparent hole for Connect instead
-        # of covering it with a still frame from the pre-transition snapshot.
+        # The live button is painted from its circular artwork only. Its
+        # rectangular widget bounds must keep the previous window snapshot,
+        # never inherit the theme's green/palette background as a square tile.
         live_frame = parent.grab().toImage()
+        connect_corner = live_frame.pixelColor(45, 35)
+        assert connect_corner.red() > 235
+        assert connect_corner.green() < 20
+        assert connect_corner.blue() < 20
         connect_center = live_frame.pixelColor(120, 110)
         assert not (
             connect_center.red() > 245
