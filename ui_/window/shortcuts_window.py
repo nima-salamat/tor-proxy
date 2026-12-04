@@ -296,6 +296,8 @@ class ShortcutsWindow(QWidget):
                 and content_widget is not None
                 and actions_widget is not None
             ):
+                row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                row_layout.setOriginCorner(Qt.Corner.TopLeftCorner)
                 while row_layout.count():
                     row_layout.takeAt(0)
                 content_column = 1 if is_rtl else 0
@@ -323,6 +325,7 @@ class ShortcutsWindow(QWidget):
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             layout = QGridLayout(row)
             layout.setObjectName("shortcutsRowLayout")
+            layout.setOriginCorner(Qt.Corner.TopLeftCorner)
             layout.setContentsMargins(8, 9, 8, 9)
             layout.setHorizontalSpacing(12)
 
