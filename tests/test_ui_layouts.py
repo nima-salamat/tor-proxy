@@ -969,7 +969,8 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
     assert "content_layout.setObjectName(\"shortcutsRowContentLayout\")" in source
     assert "content_layout.addLayout(copy, 1)" in source
-    assert "if self._is_persian_language():" in source
+    assert "layout.addWidget(content_widget, 1)" in source
+    assert "layout.addWidget(actions_widget, 0)" in source
     assert "layout.addWidget(actions_widget, 0)" in source
     assert "layout.addWidget(content_widget, 1)" in source
     assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
@@ -990,7 +991,7 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert '"shortcutsRowLayout"' in source
     assert "keep_left_to_right" in source
     assert "layout.setDirection(QBoxLayout.Direction.LeftToRight" in source
-    assert "row.setLayoutDirection(self._page_layout_direction())" in source
+    assert "row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in source
     assert (
         "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
         in source
