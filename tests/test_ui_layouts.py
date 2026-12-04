@@ -5454,6 +5454,7 @@ def test_developer_tor_runtime_and_service_icons_follow_every_visual_theme(qt_ap
         }
         before_card = len(calls)
         card = page._service_card(service)
+        assert card is not None
         dark = desktop_palette("dark")
         card_calls = calls[before_card:]
 
