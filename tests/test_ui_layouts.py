@@ -2682,7 +2682,7 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
     assert "set_localized_text(button, source_text)" not in renderer
     assert 'if obj.objectName() == "globalState":' in i18n_source
     assert 'watched.objectName() == "globalState"' in i18n_source
-    assert "The status chip owns its translated caption" in i18n_source
+    assert "The main window owns the localized caption" in i18n_source
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
