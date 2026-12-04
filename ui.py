@@ -1011,9 +1011,6 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             painter.drawPath(path)
         finally:
             painter.end()
-:
-            painter.end()
-
 
 class HoverIconButton(QPushButton):
     """Push button whose icon follows its normal and hover foreground colors."""
