@@ -118,6 +118,11 @@ def test_connection_button_renders_four_distinct_motions_and_respects_reduced_mo
     from ui_.window.design import VISUAL_THEMES, desktop_palette
 
     monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    clock = [1000.0]
+    monkeypatch.setattr(pulse_button.time, "monotonic", lambda: clock[0])
+    # PulseButton paints from monotonic time directly, rather than from Qt's
+    # QPropertyAnimation frame clock. Freeze and advance that clock explicitly
+    # so this rendering test is deterministic on fast and slow CI workers.
     # Hold colors constant so different pixels prove the animation shapes differ.
     palette = desktop_palette(mode, "violet")
     monkeypatch.setattr(pulse_button, "desktop_palette", lambda *_: palette)
@@ -141,10 +146,15 @@ def test_connection_button_renders_four_distinct_motions_and_respects_reduced_mo
             button.outer_anim.pause()
             if button.halo_anim.state() == QAbstractAnimation.State.Running:
                 button.halo_anim.pause()
-                button.halo_anim.setCurrentTime(button.halo_anim.duration() // 3)
-            button.outer_anim.setCurrentTime(duration // 4)
+            period_ms = (
+                button._STATE_TIMING[button.state][0]
+                * button._MOTION_TEMPO[button.motion]
+            )
+            clock[0] += period_ms * 0.25 / 1000.0
+            button.update()
             first = button.grab().toImage()
-            button.outer_anim.setCurrentTime(duration // 2)
+            clock[0] += period_ms * 0.25 / 1000.0
+            button.update()
             assert first != button.grab().toImage()
             assert all(first != frame for frame in frames)
             frames.append(first)
