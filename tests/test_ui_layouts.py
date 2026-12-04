@@ -1353,25 +1353,26 @@ def test_theme_switch_track_is_a_full_capsule_without_startup_repolish():
     assert "app.styleSheet() != stylesheet" in ui_source
 
 
-def test_theme_reveal_uses_widget_snapshots_and_supports_live_widgets():
+def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     repository = Path(__file__).resolve().parents[1]
     theme_source = (repository / "ui.py").read_text(encoding="utf-8")
     transition_source = (
         repository / "ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
 
-    # The current three-choice Settings selector commits directly; the main
-    # window animates a circular reveal between snapshots of the real widget tree.
     assert "old_snapshot = self.grab()" in theme_source
     assert theme_source.count("self.grab()") == 1
     assert "new_snapshot = self.grab()" not in theme_source
-    assert "CircularThemeReveal(" in theme_source
+    assert "ThemeCrossfade(" in theme_source
     assert "duration_ms=300" in theme_source
     assert "self._old_snapshot = old_snapshot" in transition_source
-    assert "self._new_snapshot" not in transition_source
-    assert "old_frame_region.setFillRule(Qt.FillRule.OddEvenFill)" in transition_source
-    assert "widget.render(" in transition_source
-    assert "self._live_widgets = tuple(widget for widget in live_widgets if widget is not None)" in transition_source
+    assert "self._progress = 0.0" in transition_source
+    assert "painter.setOpacity(1.0 - self._progress)" in transition_source
+    assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
+    assert "QPainterPath" not in transition_source
+    assert "widget.render(" not in transition_source
+    assert "WA_TranslucentBackground" in transition_source
+    assert "WA_TransparentForMouseEvents" in transition_source
 
 
 def test_theme_switch_uses_centered_dpi_aware_icon_painting():
