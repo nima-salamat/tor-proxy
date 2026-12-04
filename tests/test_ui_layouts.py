@@ -6251,6 +6251,9 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     host._toggle_system_proxy_auto_hint = MethodType(
         proxy_window.ProxyWindow._toggle_system_proxy_auto_hint, host
     )
+    host._open_system_proxy_automatic_settings = MethodType(
+        proxy_window.ProxyWindow._open_system_proxy_automatic_settings, host
+    )
     host._dismiss_system_proxy_auto_hint_if_unhovered = MethodType(
         proxy_window.ProxyWindow._dismiss_system_proxy_auto_hint_if_unhovered,
         host,
