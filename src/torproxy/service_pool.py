@@ -740,17 +740,33 @@ class TorServicePool:
                     results[service_id] = f"{prefix}: {exc}"
         return {service_id: results[service_id] for service_id in selected}
 
-    def start_all(self, service_ids: Iterable[str] | None = None) -> dict[str, str | None]:
-        """Start selected profiles concurrently, invalidating queued starts after Stop."""
+    def start_all(
+        self,
+        service_ids: Iterable[str] | None = None,
+        *,
+        expected_generations: dict[str, int] | None = None,
+    ) -> dict[str, str | None]:
+        """Start selected profiles using tokens captured before their workers were queued."""
         with self._lock:
             selected = tuple(self._services) if service_ids is None else tuple(service_ids)
             unknown = [service_id for service_id in selected if service_id not in self._services]
             if unknown:
                 raise TorServicePoolError("Unknown Tor service(s): " + ", ".join(unknown))
-            generations = {
-                service_id: self._services[service_id].start_generation
-                for service_id in selected
-            }
+            if expected_generations is None:
+                generations = {
+                    service_id: self._services[service_id].start_generation
+                    for service_id in selected
+                }
+            else:
+                missing = [service_id for service_id in selected if service_id not in expected_generations]
+                if missing:
+                    raise TorServicePoolError(
+                        "A Start generation token is missing for: " + ", ".join(missing)
+                    )
+                generations = {
+                    service_id: expected_generations[service_id]
+                    for service_id in selected
+                }
         return self._run_many(selected, "start", expected_generations=generations)
 
     def stop_all(self, service_ids: Iterable[str] | None = None) -> dict[str, str | None]:
