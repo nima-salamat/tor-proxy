@@ -934,6 +934,9 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
         try:
             painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
         finally:
+            painter.end()
+
+
 class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     """QToolButton with a theme-aware dropdown chevron."""
 
