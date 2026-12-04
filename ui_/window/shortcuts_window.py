@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QFrame,
     QHBoxLayout,
-    QGridLayout,
     QLabel,
     QScrollArea,
     QPushButton,
@@ -292,21 +291,23 @@ class ShortcutsWindow(QWidget):
             content_widget = row.findChild(QWidget, "shortcutsRowContent")
             actions_widget = row.findChild(QWidget, "shortcutsRowActions")
             if (
-                isinstance(row_layout, QGridLayout)
+                isinstance(row_layout, QHBoxLayout)
                 and content_widget is not None
                 and actions_widget is not None
             ):
                 row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-                row_layout.setOriginCorner(Qt.Corner.TopLeftCorner)
+                row_layout.setDirection(QBoxLayout.Direction.LeftToRight)
                 while row_layout.count():
                     row_layout.takeAt(0)
-                content_column = 1 if is_rtl else 0
-                actions_column = 0 if is_rtl else 1
-                row_layout.setColumnStretch(0, 0)
-                row_layout.setColumnStretch(1, 0)
-                row_layout.addWidget(content_widget, 0, content_column)
-                row_layout.addWidget(actions_widget, 0, actions_column)
-                row_layout.setColumnStretch(content_column, 1)
+                # The row and layout always flow physically LTR. Add the
+                # Actions group first for Persian so it occupies the left;
+                # the content group then occupies the right-hand side.
+                if is_rtl:
+                    row_layout.addWidget(actions_widget, 0)
+                    row_layout.addWidget(content_widget, 1)
+                else:
+                    row_layout.addWidget(content_widget, 1)
+                    row_layout.addWidget(actions_widget, 0)
             if row_layout is not None:
                 row_layout.invalidate()
                 row_layout.activate()
@@ -323,11 +324,11 @@ class ShortcutsWindow(QWidget):
             # assigned explicitly so Persian never depends on Qt's implicit
             # QBoxLayout mirroring rules.
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-            layout = QGridLayout(row)
+            layout = QHBoxLayout(row)
             layout.setObjectName("shortcutsRowLayout")
-            layout.setOriginCorner(Qt.Corner.TopLeftCorner)
+            layout.setDirection(QBoxLayout.Direction.LeftToRight)
             layout.setContentsMargins(8, 9, 8, 9)
-            layout.setHorizontalSpacing(12)
+            layout.setSpacing(12)
 
             # The icon and copy form one group; its direction follows the UI
             # language so Persian puts the icon at the far right of the text.
@@ -415,11 +416,12 @@ class ShortcutsWindow(QWidget):
                 actions_layout.addWidget(
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
-            content_column = 1 if self._is_persian_language() else 0
-            actions_column = 0 if self._is_persian_language() else 1
-            layout.addWidget(content_widget, 0, content_column)
-            layout.addWidget(actions_widget, 0, actions_column)
-            layout.setColumnStretch(content_column, 1)
+            if self._is_persian_language():
+                layout.addWidget(actions_widget, 0)
+                layout.addWidget(content_widget, 1)
+            else:
+                layout.addWidget(content_widget, 1)
+                layout.addWidget(actions_widget, 0)
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
