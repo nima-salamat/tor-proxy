@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QPainter, QPixmap, QRegion
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
@@ -116,24 +116,31 @@ class ThemeCrossfade(QWidget):
         # and rasterizing a full-window odd-even clip path on every animation frame.
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Leave live animated controls completely outside the snapshot layer.
-        # Qt can then deliver their native paint events and animation updates
-        # normally; they are not covered by a static or manually-rendered copy.
-        visible_region = QRegion(self.rect())
+        painter.setOpacity(1.0 - self._progress)
+        painter.drawPixmap(self.rect(), self._old_snapshot)
+
+        # Draw live controls through their own custom painter, not QWidget.render.
+        # This preserves their current animation frame without asking Qt to paint
+        # a rectangular styled background around a circular custom widget.
+        painter.setOpacity(1.0)
         for widget in self._live_widgets:
             try:
                 if not widget.isVisible():
                     continue
+                paint_live = getattr(widget, "paint_theme_transition", None)
+                if not callable(paint_live):
+                    continue
                 top_left = self.mapFromGlobal(widget.mapToGlobal(QPoint(0, 0)))
-                widget_region = QRegion(QRect(top_left, widget.size()))
-                visible_region = visible_region.subtracted(widget_region)
+                painter.save()
+                painter.setClipRect(
+                    QRect(top_left, widget.size()),
+                    Qt.ClipOperation.IntersectClip,
+                )
+                paint_live(painter, top_left)
+                painter.restore()
             except RuntimeError:
                 # A page may be destroyed while the main window is closing.
                 continue
-
-        painter.setClipRegion(visible_region, Qt.ClipOperation.ReplaceClip)
-        painter.setOpacity(1.0 - self._progress)
-        painter.drawPixmap(self.rect(), self._old_snapshot)
         painter.end()
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
