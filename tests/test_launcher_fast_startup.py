@@ -273,3 +273,22 @@ def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
     assert 'getattr(self._parent, \"_closing\", False)' in core
     optional = proxy[proxy.index("def _on_optional_home_info_finished") : proxy.index("def _read_system_tunnel_home_snapshot")]
     assert 'getattr(self._parent, \"_closing\", False)' in optional
+
+
+def test_listener_endpoint_updates_never_scan_network_interfaces_on_the_gui_thread():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    constructor = proxy[proxy.index("class ProxyWindow(QWidget)") : proxy.index("def _logs_drawer_width")]
+    public_refresh = proxy[proxy.index("def refresh_home_endpoint_display") : proxy.index("def _copy_home_endpoint_part")]
+    assert "self._refresh_home_endpoint_display(resolve_lan_ip=False)" in constructor
+    assert "self._resolve_lan_ipv4()" not in constructor
+    assert "resolve_lan_ip=False" in public_refresh
+    assert "_start_optional_home_info_async()" in public_refresh
+
+
+def test_startup_tooltips_and_traffic_placeholder_use_persian_localization():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    i18n = (ROOT / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    assert 'set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")' in proxy
+    assert 'set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")' in proxy
+    assert 'QLabel("Loading monthly traffic…")' in proxy
+    assert '"Monthly traffic unavailable":' in i18n

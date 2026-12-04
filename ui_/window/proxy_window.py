@@ -721,7 +721,7 @@ class ProxyWindow(QWidget):
         self.btn_retry_startup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_retry_startup.setFixedHeight(28)
         self.btn_retry_startup.setVisible(False)
-        self.btn_retry_startup.setToolTip("Retry startup checks")
+        set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")
         self.btn_retry_startup.clicked.connect(self._start_core_preparation_async)
         status_frame_layout.addWidget(self.btn_retry_startup)
         self.set_btn_status_style("disconnected")
@@ -736,7 +736,7 @@ class ProxyWindow(QWidget):
         self.connect_btn = PulseButton("CONNECT")
         self.connect_btn.setObjectName("connectPulseButton")
         self.connect_btn.setEnabled(False)
-        self.connect_btn.setToolTip("TorProxy is preparing the connection services.")
+        set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
         self.connect_btn.clicked.connect(self._toggle)
 
         # The expanding host receives the row's available rectangle. The fixed
@@ -763,8 +763,9 @@ class ProxyWindow(QWidget):
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
         self._monthly_traffic_worker = None
-        self.lbl_data_usage = QLabel("Monthly traffic  ·  0.00 MiB")
+        self.lbl_data_usage = QLabel("Loading monthly traffic…")
         self.lbl_data_usage.setObjectName("trafficUsage")
+        set_localized_text(self.lbl_data_usage, "Loading monthly traffic…")
         self.btn_statistics = QPushButton("Statistics", metrics_panel)
         self.btn_statistics.setObjectName("statisticsLink")
         self.btn_statistics.setFlat(True)
@@ -1704,7 +1705,17 @@ class ProxyWindow(QWidget):
 
     def refresh_home_endpoint_display(self) -> None:
         """Public hook for Settings when a listener changes between local and LAN binding."""
-        self._refresh_home_endpoint_display()
+        # Updating a listener's bind mode must never enumerate network
+        # interfaces on the GUI thread. Use the cached address and refresh it
+        # asynchronously only when a LAN-bound endpoint actually needs one.
+        self._refresh_home_endpoint_display(
+            resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
+        )
+        if (
+            bool(CONFIG.get("tor_socks_bind_all_interfaces", False))
+            or bool(CONFIG.get("http_proxy_bind_all_interfaces", False))
+        ) and not self._home_lan_ipv4:
+            self._start_optional_home_info_async()
 
     def _copy_home_endpoint_part(self, key: str, part: str) -> None:
         value = str(self._home_endpoint_values.get(key, {}).get(part, "") or "")
@@ -3886,7 +3897,7 @@ class ProxyWindow(QWidget):
         self._startup_block_reason = ""
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
-        self.connect_btn.setToolTip("TorProxy is preparing the connection services.")
+        set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
         set_localized_text(self.btn_status, "PREPARING CORE SERVICES")
         self.set_btn_status_style("connecting")
         worker = Worker(self._prepare_core_startup)
@@ -4070,7 +4081,7 @@ class ProxyWindow(QWidget):
             self._refresh_system_tunnel_status_async()
         if self._connect_prerequisites_ready:
             self._startup_block_reason = ""
-            self.connect_btn.setToolTip("Connect to the verified Tor service.")
+            set_localized_tooltip(self.connect_btn, "Connect to the verified Tor service.")
             self._set_connect_enabled(True)
             self.btn_retry_startup.setVisible(False)
             self._set_home_status_text("NOT CONNECTED")
@@ -4078,7 +4089,7 @@ class ProxyWindow(QWidget):
         else:
             self._startup_block_reason = "\n".join(blockers)
             self.connect_btn.setEnabled(False)
-            self.connect_btn.setToolTip(self._startup_block_reason)
+            set_localized_tooltip(self.connect_btn, self._startup_block_reason)
             self.btn_retry_startup.setToolTip(
                 "Retry startup checks after correcting the listed issue(s).\n" + self._startup_block_reason
             )
@@ -4124,7 +4135,7 @@ class ProxyWindow(QWidget):
         self._connect_prerequisites_ready = False
         self._startup_block_reason = str(error or "Core startup preparation failed.")
         self.connect_btn.setEnabled(False)
-        self.connect_btn.setToolTip(self._startup_block_reason)
+        set_localized_tooltip(self.connect_btn, self._startup_block_reason)
         self.btn_retry_startup.setToolTip(
             "Retry startup checks after correcting the issue.\n" + self._startup_block_reason
         )
@@ -4212,7 +4223,7 @@ class ProxyWindow(QWidget):
         logger.debug("Optional Home information could not be loaded: %s", error)
         self._home_lan_ipv4 = None
         self._refresh_home_endpoint_display(resolve_lan_ip=False, lan_ip=None)
-        set_localized_text(self.lbl_data_usage, "Monthly traffic  ·  0.00 MiB")
+        set_localized_text(self.lbl_data_usage, "Monthly traffic unavailable")
 
     def _read_system_tunnel_home_snapshot(self) -> str:
         """Collect local Tunnel status off the GUI thread for the Home summary."""
