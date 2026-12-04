@@ -98,6 +98,36 @@ def test_startup_stylesheet_is_reused_by_window_theme_setup():
 
 
 
+def test_linux_launcher_splash_uses_the_saved_desktop_visual_theme():
+    main = (ROOT / "launcher" / "src" / "main.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "launcher" / "src" / "splash_window.cpp").read_text(encoding="utf-8")
+    header = (ROOT / "launcher" / "src" / "splash_window.h").read_text(encoding="utf-8")
+
+    assert "QString resolveSplashVisualTheme()" in main
+    for theme in ("violet", "lagoon", "ember", "glacier"):
+        assert f'QStringLiteral("{theme}")' in main
+        assert f'QStringLiteral("{theme}")' in source
+    assert "splash.setVisualTheme(resolveSplashVisualTheme())" in main
+    assert "void SplashWindow::setVisualTheme(const QString &theme)" in source
+    assert "QString SplashWindow::visualTheme() const" in source
+    assert "splashPalette(m_themeMode, m_visualTheme)" in source
+    assert "m_visualTheme = QStringLiteral(\"violet\")" in header
+    assert "--expect-visual-theme=" in main
+
+
+def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
+    source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
+    assert 'std::wstring visualTheme = L"violet";' in source
+    assert "std::wstring resolveConfiguredVisualTheme()" in source
+    assert 'readJsonStringProperty(config, L"visual_theme", selected)' in source
+    assert "themePalette(bool dark, const std::wstring &theme)" in source
+    for theme in ("violet", "lagoon", "ember", "glacier"):
+        assert f'L"{theme}"' in source
+    assert source.count("themePalette(s.darkTheme, s.visualTheme)") == 3
+    win_main = source[source.index("int WINAPI wWinMain"):source.rfind("#else\\n#include <cerrno") ]
+    assert win_main.index("startApp(state)") < win_main.index("resolveConfiguredVisualTheme()")
+    assert "--expect-visual-theme=" in win_main
+
 def test_tor_connection_only_dependencies_are_imported_on_demand():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "tor.py").read_text(encoding="utf-8")
