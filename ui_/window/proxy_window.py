@@ -105,7 +105,9 @@ class SystemProxyAutoHintPopup(QFrame):
     def __init__(self, parent=None):
         super().__init__(
             parent,
-            Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint,
+            Qt.WindowType.Popup
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint,
         )
         self.setObjectName("systemProxyAutomaticHintPopup")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
