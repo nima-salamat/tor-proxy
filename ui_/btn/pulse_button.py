@@ -124,6 +124,8 @@ class PulseButton(QPushButton):
         self._pulse_radius = 103.0
         self._halo_radius = 115.0
         self._phase_started_at = time.monotonic()
+        self._pulse_phase_started_at = self._phase_started_at
+        self._halo_phase_started_at = self._phase_started_at
         self._live_resize_active = False
         self._frame_timer = QTimer(self)
         self._frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -156,13 +158,36 @@ class PulseButton(QPushButton):
         return self._motion
 
     def set_appearance(self, mode):
+        """Update colors without restarting the live Connect animation phase."""
         theme = visual_theme_key()
-        self._motion = VISUAL_THEMES[theme].motion
+        next_motion = VISUAL_THEMES[theme].motion
+        now = time.monotonic()
+        if hasattr(self, "_motion") and next_motion != self._motion:
+            duration, halo_duration = self._STATE_TIMING[self._state]
+            old_tempo = self._MOTION_TEMPO[self._motion]
+            pulse_progress = (
+                ((now - self._pulse_phase_started_at) * 1000.0)
+                % max(1.0, duration * old_tempo)
+            ) / max(1.0, duration * old_tempo)
+            halo_progress = (
+                ((now - self._halo_phase_started_at) * 1000.0)
+                % max(1.0, halo_duration * old_tempo)
+            ) / max(1.0, halo_duration * old_tempo)
+            next_tempo = self._MOTION_TEMPO[next_motion]
+            self._pulse_phase_started_at = (
+                now - pulse_progress * duration * next_tempo / 1000.0
+            )
+            self._halo_phase_started_at = (
+                now - halo_progress * halo_duration * next_tempo / 1000.0
+            )
+        self._motion = next_motion
         self._palette = desktop_palette(mode, theme)
         self._animations_enabled = system_animations_enabled()
-        self._phase_started_at = time.monotonic()
+        # A theme repaint is not a Tor lifecycle transition. Keep the existing
+        # animation clocks and connecting-dot cadence instead of resetting them.
         if self._state == "connecting":
-            self._connecting_dots_timer.start()
+            if not self._connecting_dots_timer.isActive():
+                self._connecting_dots_timer.start()
         else:
             self._connecting_dots_timer.stop()
         self._apply_motion_timing()
@@ -236,11 +261,21 @@ class PulseButton(QPushButton):
             return
         duration, halo_duration = self._STATE_TIMING[self._state]
         tempo = self._MOTION_TEMPO[self._motion]
-        elapsed_ms = max(0.0, (time.monotonic() - self._phase_started_at) * 1000.0)
+        now = time.monotonic()
         pulse_period = max(1.0, duration * tempo)
         halo_period = max(1.0, halo_duration * tempo)
-        self._pulse_radius = 101.0 + 23.0 * ((elapsed_ms % pulse_period) / pulse_period)
-        self._halo_radius = 108.0 + 19.0 * ((elapsed_ms % halo_period) / halo_period)
+        pulse_elapsed = max(
+            0.0, (now - self._pulse_phase_started_at) * 1000.0
+        )
+        halo_elapsed = max(
+            0.0, (now - self._halo_phase_started_at) * 1000.0
+        )
+        self._pulse_radius = 101.0 + 23.0 * (
+            (pulse_elapsed % pulse_period) / pulse_period
+        )
+        self._halo_radius = 108.0 + 19.0 * (
+            (halo_elapsed % halo_period) / halo_period
+        )
 
     def _apply_motion_timing(self):
         # Bootstrap stays more energetic than idle, at each theme's own tempo.
@@ -257,6 +292,8 @@ class PulseButton(QPushButton):
         self._state = state
         self.connected = state in {"connected", "disconnect", "stopping"}
         self._phase_started_at = time.monotonic()
+        self._pulse_phase_started_at = self._phase_started_at
+        self._halo_phase_started_at = self._phase_started_at
         self._apply_motion_timing()
         set_localized_text(self, text)
         self.update()
