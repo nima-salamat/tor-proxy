@@ -2065,7 +2065,9 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces()
     assert "QWidget#systemProxyControls {{\n                background: transparent; border: none;" in source
     assert "QFrame#systemProxyControls" not in source
     assert "QFrame#systemTunnelHint" in source
-    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode[compact="true"] {{\n                min-height: 28px; padding: 0 24px 0 6px;' in source
+    assert 'QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}' in source
     assert 'QFrame#systemTunnelHint {{\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
     assert 'self.system_proxy_mode.setFixedHeight(proxy_combo_height)' in source
     assert 'self.system_tunnel_hint.setFixedHeight(shared_service_control_height)' in source
