@@ -704,7 +704,9 @@ class OnionHostingManager:
         """Start the dedicated Tor process; persistent auto-start services are restored after bootstrap."""
         with self._lock:
             if self._shutdown_requested:
-                raise OnionHostingError("Developer Tor is shutting down and cannot be started again.")
+                raise OnionHostingCancelled(
+                    "Developer Tor startup was cancelled because the application is shutting down."
+                )
         if not self._runtime_start_lock.acquire(blocking=False):
             raise OnionHostingError("Developer Tor is already starting, stopping, or restarting.")
         try:
@@ -715,7 +717,9 @@ class OnionHostingManager:
                         "Developer Tor startup was cancelled before the runtime could be created."
                     )
                 if self._shutdown_requested:
-                    raise OnionHostingError("Developer Tor is shutting down and cannot be started again.")
+                    raise OnionHostingCancelled(
+                        "Developer Tor startup was cancelled because the application is shutting down."
+                    )
                 previous = self._manager
                 if previous is not None:
                     previous_identity = self._manager_process_identity(previous)
@@ -812,7 +816,9 @@ class OnionHostingManager:
             # A Start worker may have been scheduled but not yet published its
             # Event. Remember this one pending cancellation so that it cannot
             # slip through after Stop wins the lifecycle lock.
-            if (shutdown or cancel_start) and cancel_event is None and self._runtime_start_lock.locked():
+            if cancel_start and cancel_event is None:
+                # The UI has queued Start but its worker may not own the
+                # lifecycle lock yet. Latch Stop even in that pre-start window.
                 self._runtime_start_cancel_pending = True
             if cancel_event is not None:
                 cancel_event.set()
@@ -957,6 +963,7 @@ class OnionHostingManager:
             with self._lock:
                 self._shutdown_requested = False
                 self._runtime_cancel_event = None
+                self._runtime_start_cancel_pending = False
                 self._last_status_message = "Developer Tor is stopped."
         finally:
             self._runtime_start_lock.release()
