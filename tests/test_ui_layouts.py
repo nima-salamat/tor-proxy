@@ -990,7 +990,7 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert '"shortcutsRowLayout"' in source
     assert "keep_left_to_right" in source
     assert "layout.setDirection(QBoxLayout.Direction.LeftToRight" in source
-    assert 'row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
+    assert "row.setLayoutDirection(self._page_layout_direction())" in source
     assert (
         "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
         in source
