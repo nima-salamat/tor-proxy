@@ -3707,6 +3707,68 @@ def test_developer_and_custom_tor_pages_use_compact_consistent_surfaces():
     assert "QPushButton#settingsActionButton, QPushButton#customTorPrimaryButton" in custom
 
 
+def test_custom_tor_stop_is_available_before_queued_start_reaches_bootstrap(qt_app, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+    from ui_.window.tor_services_page import TorServicesPage
+
+    page = TorServicesPage(management_only=True)
+    service = {
+        "id": "queued-start",
+        "display_name": "Queued start",
+        "socks_port": 27250,
+        "control_port": 27251,
+        "dns_port": None,
+    }
+    try:
+        # The manager still says stopped, but a queued Start must expose Stop.
+        monkeypatch.setattr(page, "_pool", lambda **_kwargs: object())
+        page._busy_services.add(service["id"])
+        card = page._create_service_card(service, "stopped", {}, "")
+        buttons = {button.text(): button for button in card.findChildren(QPushButton)}
+        assert buttons["Stop"].isEnabled() is True
+        assert buttons["Start"].isEnabled() is False
+        card.deleteLater()
+
+        # While graceful Stop is pending, Force Stop can escalate but actions
+        # that could race with cleanup remain disabled.
+        page._busy_services.clear()
+        page._pending_stops.add(service["id"])
+        card = page._create_service_card(service, "stopped", {}, "")
+        buttons = {button.text(): button for button in card.findChildren(QPushButton)}
+        assert buttons["Start"].isEnabled() is False
+        assert buttons["Stop"].isEnabled() is False
+        assert buttons["Force stop"].isEnabled() is True
+        assert buttons["Edit"].isEnabled() is False
+        assert buttons["Remove"].isEnabled() is False
+        card.deleteLater()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
+def test_custom_tor_cancelled_start_releases_busy_state_and_restores_actions(qt_app, monkeypatch):
+    from ui_.window.tor_services_page import TorServicesPage
+
+    page = TorServicesPage(management_only=True)
+    try:
+        monkeypatch.setattr(page, "_profiles", lambda: [])
+        page._workers["queued-start"] = object()
+        page._busy_services.add("queued-start")
+
+        page._on_operation_cancelled(
+            "queued-start",
+            "TorManagerError: startup was cancelled by Stop.",
+        )
+
+        assert "queued-start" not in page._workers
+        assert "queued-start" not in page._busy_services
+        assert page.btn_add.isEnabled()
+        assert page.btn_start_all.isEnabled()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
     repository = Path(__file__).resolve().parents[1]
     page = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
