@@ -1349,8 +1349,8 @@ def test_theme_switch_track_is_a_full_capsule_without_startup_repolish():
     assert "self._warm_icon_pixmaps" in switch_source
     assert "self._prewarm_theme_stylesheets()" not in ui_source
     assert "self._apply_local_theme_styles(alternate_mode)" not in ui_source
-    assert "app.setStyleSheet(_theme_stylesheet(alternate_mode))" not in ui_source
-    assert "app.styleSheet() != stylesheet" in ui_source
+    assert "app.setStyleSheet(" not in ui_source
+    assert "desktop_theme_overrides(mode)" in ui_source
 
 
 def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
