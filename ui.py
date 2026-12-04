@@ -277,15 +277,13 @@ class GlassIsland(QFrame):
 
 
 class TopMenuBar(QWidget):
-    """Keep page navigation fixed and compact the right island at stable thresholds."""
+    """Keep page buttons fixed and compact the island without layout feedback loops."""
 
     _NORMAL_GAP = 3
     _MIN_GAP = 0
-    _HYSTERESIS = 14
+    _HYSTERESIS = 18
     _FULL_MARGINS = (8, 5, 8, 5)
-    _COMPACT_MARGINS = (6, 5, 6, 5)
-    _FULL_CORNER_SPACING = 7
-    _COMPACT_CORNER_SPACING = 5
+    _CORNER_SPACING = 7
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -324,15 +322,13 @@ class TopMenuBar(QWidget):
         layout = corner.layout()
         if layout is not None:
             layout.setContentsMargins(*self._FULL_MARGINS)
-            layout.setSpacing(self._FULL_CORNER_SPACING)
+            layout.setSpacing(self._CORNER_SPACING)
 
-        # The island may shrink only through its explicitly compactable controls.
-        # Its children expose compact minimum sizes, while this widget keeps its
-        # natural full size whenever the available width permits it.
+        # The corner is deliberately fixed-size. The state machine below is
+        # the only mechanism allowed to change its width.
         corner.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
         )
-        corner.installEventFilter(self)
         self._row.addWidget(
             corner,
             0,
@@ -347,14 +343,14 @@ class TopMenuBar(QWidget):
                 yield widget
 
     def _navigation_content_width(self):
-        total = 0
-        for widget in self._navigation_widgets():
-            total += max(
+        return sum(
+            max(
                 widget.sizeHint().width(),
                 widget.minimumSizeHint().width(),
                 widget.minimumWidth(),
             )
-        return total
+            for widget in self._navigation_widgets()
+        )
 
     def _navigation_gap_count(self):
         return max(0, sum(1 for _ in self._navigation_widgets()) - 1)
@@ -364,32 +360,16 @@ class TopMenuBar(QWidget):
         if corner is None or corner.layout() is None:
             return 0
 
-        compact_layout = stage > 0
-        left, _, right, _ = (
-            self._COMPACT_MARGINS if compact_layout else self._FULL_MARGINS
-        )
-        spacing = (
-            self._COMPACT_CORNER_SPACING
-            if compact_layout else self._FULL_CORNER_SPACING
-        )
+        left, _, right, _ = self._FULL_MARGINS
         widths = []
-        layout = corner.layout()
-
-        for index in range(layout.count()):
-            widget = layout.itemAt(index).widget()
+        for index in range(corner.layout().count()):
+            widget = corner.layout().itemAt(index).widget()
             if widget is None:
                 continue
-
             if widget is self._status_button:
-                width = (
-                    34 if stage >= 1
-                    else max(widget.sizeHint().width(), widget.fullWidthHint())
-                )
+                width = 34 if stage >= 1 else widget.fullWidthHint()
             elif widget is self._exit_button:
-                width = (
-                    34 if stage >= 2
-                    else max(widget.sizeHint().width(), widget.fullWidthHint() + 6)
-                )
+                width = 34 if stage >= 2 else widget.fullWidthHint()
             else:
                 width = max(
                     widget.sizeHint().width(),
@@ -398,7 +378,10 @@ class TopMenuBar(QWidget):
                 )
             widths.append(width)
 
-        return left + right + sum(widths) + spacing * max(0, len(widths) - 1)
+        return (
+            left + right + sum(widths)
+            + self._CORNER_SPACING * max(0, len(widths) - 1)
+        )
 
     def _required_content_width(self, stage):
         return (
@@ -411,27 +394,18 @@ class TopMenuBar(QWidget):
         hint = super().minimumSizeHint()
         if self._corner is not None:
             margins = self._row.contentsMargins()
-            # At the hard minimum, the island is fully compact and page buttons
-            # retain their natural widths. No page button is sacrificed to fit.
-            hint.setWidth(
+            compact_required = (
                 margins.left()
                 + margins.right()
                 + self._required_content_width(2)
             )
+            # Keep this value independent of the current compact stage.
+            hint.setWidth(compact_required)
         return hint
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._apply_responsive_layout()
-
-    def eventFilter(self, watched, event):
-        if (
-            watched is self._corner
-            and event.type() == QEvent.Type.LayoutRequest
-            and not self._syncing_layout
-        ):
-            self._schedule_responsive_layout()
-        return super().eventFilter(watched, event)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -458,27 +432,28 @@ class TopMenuBar(QWidget):
             return
 
         self._compact_stage = stage
-        if self._status_button is not None:
-            self._status_button.setCompact(stage >= 1)
-        if self._exit_button is not None:
-            self._exit_button.setCompact(stage >= 2)
-
         corner = self._corner
-        if corner is not None:
-            layout = corner.layout()
+        if corner is None:
+            return
+
+        layout = corner.layout()
+        corner.setUpdatesEnabled(False)
+        if layout is not None:
+            layout.setEnabled(False)
+        try:
+            if self._status_button is not None:
+                self._status_button.setCompact(stage >= 1)
+            if self._exit_button is not None:
+                self._exit_button.setCompact(stage >= 2)
+        finally:
             if layout is not None:
-                margins = (
-                    self._COMPACT_MARGINS if stage > 0 else self._FULL_MARGINS
-                )
-                spacing = (
-                    self._COMPACT_CORNER_SPACING
-                    if stage > 0 else self._FULL_CORNER_SPACING
-                )
-                layout.setContentsMargins(*margins)
-                layout.setSpacing(spacing)
-            corner.setProperty("compact", stage > 0)
-            corner.updateGeometry()
-            corner.update()
+                layout.setEnabled(True)
+            corner.setUpdatesEnabled(True)
+
+        # Apply the two control changes as one layout transaction, rather than
+        # exposing an intermediate state with one button compacted and one not.
+        corner.updateGeometry()
+        corner.update()
 
     def _apply_responsive_layout(self):
         if self._corner is None or self._syncing_layout:
@@ -494,9 +469,8 @@ class TopMenuBar(QWidget):
             status_compact_required = self._required_content_width(1)
             stage = self._compact_stage
 
-            # One ordered state machine owns every responsive change:
-            # 0 = full captions, 1 = status icon, 2 = status + Exit icons.
-            # The 14 px return margin prevents boundary chatter while resizing.
+            # Ordered, hysteretic states avoid oscillation at a breakpoint:
+            # 0 = full labels, 1 = icon-only Status, 2 = icon-only Status + Exit.
             for _ in range(3):
                 if stage == 0 and available < full_required:
                     stage = 1
@@ -519,7 +493,6 @@ class TopMenuBar(QWidget):
 
             self._set_compact_stage(stage)
 
-            navigation_width = self._navigation_content_width()
             gap_count = self._navigation_gap_count()
             required = self._required_content_width(stage)
             if gap_count:
@@ -533,20 +506,20 @@ class TopMenuBar(QWidget):
             else:
                 gap = self._NORMAL_GAP
 
+            # This is intentionally the only per-resize geometry adjustment.
+            # Do not set minimumWidth(), maximumWidth(), or updateGeometry()
+            # on navigation or the main window from this hot path.
             if self.navigation_layout.spacing() != gap:
                 self.navigation_layout.setSpacing(gap)
-
-            # This minimum protects every page button's size hint. Only the
-            # spaces between buttons are adjustable.
-            navigation_minimum = navigation_width + gap * gap_count
-            if self.navigation.minimumWidth() != navigation_minimum:
-                self.navigation.setMinimumWidth(navigation_minimum)
-                self.navigation.updateGeometry()
         finally:
             self._syncing_layout = False
 
     def refresh_responsive_layout(self):
-        """Re-evaluate after localized text or shell styling changes."""
+        """Refresh translated intrinsic sizes outside the interactive resize loop."""
+        if self._status_button is not None:
+            self._status_button.refresh_full_width()
+        if self._exit_button is not None:
+            self._exit_button.refresh_full_width()
         self._schedule_responsive_layout()
 
 
@@ -585,15 +558,19 @@ class TopStatusButton(QPushButton):
         self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._status_language = "en"
         self._compact = False
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(self._HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName("Tor connection status")
 
     def set_status_language(self, language):
         if language != self._status_language:
             self._status_language = language
-            self.updateGeometry()
+            self.refresh_full_width()
+
+    def refresh_full_width(self):
+        if not self._compact:
+            self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
 
     def setCompact(self, compact):
         compact = bool(compact)
@@ -604,8 +581,7 @@ class TopStatusButton(QPushButton):
         if compact:
             self.setFixedSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
         else:
-            self.setMinimumSize(self._MIN_WIDTH, self._HEIGHT)
-            self.setMaximumSize(16777215, self._HEIGHT)
+            self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
         self.style().unpolish(self)
         self.style().polish(self)
         self.updateGeometry()
@@ -821,7 +797,8 @@ class HoverIconButton(QPushButton):
         self._hover_icon_color = "#ffffff"
         self._hovered = False
         self._sync_icon()
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(self.fullWidthHint(), 32)
 
     def _sync_icon(self):
         color = self._hover_icon_color if self._hovered else self._normal_icon_color
@@ -846,31 +823,26 @@ class HoverIconButton(QPushButton):
             self.setIconSize(QSize(16, 16))
         else:
             self.setIconSize(QSize(17, 17))
-            self.setMinimumSize(34, 32)
-            self.setMaximumSize(16777215, 32)
+            self.setFixedSize(self.fullWidthHint(), 32)
 
         self.style().unpolish(self)
         self.style().polish(self)
-        self.updateGeometry()
         self.update()
+
+    def refresh_full_width(self):
+        if not self._compact:
+            self.setFixedSize(self.fullWidthHint(), 32)
 
     def sizeHint(self):
         if self._compact:
             return QSize(34, 34)
-        hint = super().sizeHint()
-        hint.setWidth(max(hint.width(), self.fullWidthHint() + 6))
-        hint.setHeight(32)
-        return hint
+        return QSize(self.fullWidthHint(), 32)
 
     def minimumSizeHint(self):
-        if self._compact:
-            return QSize(34, 34)
-        # Keep the text button shrinkable until the top-bar state machine
-        # explicitly changes it to its 34 px icon-only form.
-        return QSize(34, 32)
+        return self.sizeHint()
 
     def fullWidthHint(self):
-        """Return a stable captioned width independent of the current icon size."""
+        """Return the translated caption width plus the icon and capsule padding."""
         caption = translate_text(
             self._full_text, str(CONFIG.get("language", "en"))
         )
@@ -1148,9 +1120,11 @@ class WindowFrameOverlay(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            # Geometry follows the parent automatically; do not reorder the
-            # entire child stack during the interactive resize loop.
-            self.setGeometry(watched.rect())
+            # The overlay is anchored at (0, 0), so only its size changes.
+            # Avoid a redundant setGeometry() move+resize path on every frame.
+            target_size = watched.size()
+            if self.size() != target_size:
+                self.resize(target_size)
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
@@ -1221,6 +1195,13 @@ class Window(QMainWindow):
         self.setWindowTitle("TorProxy")
         self.resize(1080, 720)
         self.setMinimumSize(780, 560)
+
+        self._window_frame_refresh_timer = QTimer(self)
+        self._window_frame_refresh_timer.setSingleShot(True)
+        self._window_frame_refresh_timer.setInterval(90)
+        self._window_frame_refresh_timer.timeout.connect(
+            self._apply_window_frame_border
+        )
 
         # Home is the only feature page required for the first frame. Lightweight
         # placeholders reserve stable indices while page imports and heavyweight
@@ -2533,6 +2514,12 @@ class Window(QMainWindow):
             )
         return self._window_frame_hard_edges(native_edges, logical_edges)
 
+    def _schedule_window_frame_border_refresh(self) -> None:
+        """Coalesce snap-edge/DWM checks until interactive move/resize settles."""
+        timer = getattr(self, "_window_frame_refresh_timer", None)
+        if timer is not None:
+            timer.start()
+
     def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
         """Apply one coherent rounded/fixed-edge policy to DWM and the custom outline."""
         overlay = getattr(self, "window_frame_overlay", None)
@@ -2690,13 +2677,15 @@ class Window(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        # WindowFrameOverlay tracks the central widget's geometry independently.
+        # Defer snap-edge/DWM policy checks until the resize drag settles.
         if hasattr(self, "window_frame_overlay"):
-            self._apply_window_frame_border()
+            self._schedule_window_frame_border_refresh()
 
     def moveEvent(self, event):
         super().moveEvent(event)
         if hasattr(self, "window_frame_overlay"):
-            self._apply_window_frame_border()
+            self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
             or self._native_move_loop_active
@@ -3990,6 +3979,9 @@ class Window(QMainWindow):
 
         set_application_language(language)
         self._refresh_global_state_button_text()
+        menu_bar = getattr(self, "menu_bar", None)
+        if menu_bar is not None:
+            menu_bar.refresh_responsive_layout()
         settings = getattr(self, "settingWidget", None)
         if settings is not None and hasattr(settings, "_sync_language_controls"):
             settings._sync_language_controls()
