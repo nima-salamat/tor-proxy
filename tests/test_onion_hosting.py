@@ -289,6 +289,33 @@ def test_stop_runtime_cancels_an_inflight_developer_tor_bootstrap(tmp_path):
     assert manager.runtime_snapshot()["state"] == "stopped"
 
 
+def test_stop_request_cancels_a_queued_start_before_it_owns_the_lifecycle_lock(tmp_path):
+    factory_calls = []
+
+    manager = OnionHostingManager(
+        lambda: object(),
+        manager_factory=lambda settings: factory_calls.append(settings),
+        directories=SimpleNamespace(
+            data=tmp_path / "data",
+            logs=tmp_path / "logs",
+        ),
+    )
+
+    # Model the UI having queued a Start worker that has not entered
+    # start_runtime() yet. Stop must latch cancellation even though there is
+    # not a TorManager or Event to signal yet.
+    manager.request_runtime_stop(cancel_start=True)
+
+    with pytest.raises(OnionHostingError, match="cancelled before the runtime could be created") as caught:
+        manager.start_runtime()
+
+    assert getattr(caught.value, "expected_cancellation", False) is True
+    assert factory_calls == []
+    assert manager.manager is None
+    assert manager._runtime_start_cancel_pending is False
+    manager.close()
+
+
 def test_stop_request_during_manager_factory_cancels_before_tor_launch(tmp_path):
     settings_entered = threading.Event()
     release_settings = threading.Event()
