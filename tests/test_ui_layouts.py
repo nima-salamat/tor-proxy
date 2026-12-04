@@ -77,8 +77,9 @@ def test_exit_button_hover_event_handlers_sync_the_icon():
     assert "self._set_hovered(True)" in source
     assert "def leaveEvent(self, event):" in source
     assert "self._set_hovered(False)" in source
-    assert 'color: #ffffff; background: #b83336; border-color: #b83336;' in source
-    assert 'self.exit_nav_button.setNormalIconColor(icon_color)' in source
+    assert 'color: #ffffff; background: {p.danger}; border-color: {p.danger};' in source
+    assert 'self.exit_nav_button.setNormalIconColor(p.danger)' in source
+    assert 'self.exit_nav_button.setHoverIconColor("#ffffff")' in source
 
 
 @pytest.fixture(scope="module")
@@ -4742,6 +4743,9 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     theme_switch = source[start:end]
 
     assert "snapshot_ms" in theme_switch
+    assert "motion_preference_ms" in theme_switch
+    assert "motion_allowed = system_animations_enabled() if transition_requested else False" in theme_switch
+    assert "pre_reveal_ms" in theme_switch
     assert "app_stylesheet_ms" in theme_switch
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
@@ -5082,7 +5086,7 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
     end = source.index("def _set_language(self, language):", start)
     method = source[start:end]
 
-    assert "and system_animations_enabled()" in method
+    assert "motion_allowed = system_animations_enabled() if transition_requested else False" in method
     assert "self._cancel_theme_reveal()" in method
 
 
@@ -5850,12 +5854,18 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "tinted(p.surface, 232)" in shell
     assert "tinted(p.header, 224)" in shell
     assert "background: {p.field}; color: {p.text};" in shell
+    assert "background: {notification_surface}; color: {accent};" in shell
+    assert "border: 1px solid {border}; border-radius: 17px;" in shell
+    assert "background: {p.selected}; border-color: {accent};" in shell
+    assert "background: {exit_surface};" in shell
+    assert "color: {p.danger}; background: {exit_surface};" in shell
     assert "background: {ready_surface}; color: {p.success};" in shell
     assert "background: {stopping_surface}; color: {p.warning};" in shell
     assert "background: {failed_surface}; color: {p.danger};" in shell
     assert "background: rgba(255, 255, 255, 0.07);" not in shell
     assert "background: #a62d49;" not in shell
-    assert "self.exit_nav_button.setHoverIconColor(p.surface)" in shell
+    assert 'self.exit_nav_button.setHoverIconColor("#ffffff")' in shell
+    assert "self.exit_nav_button.setNormalIconColor(p.danger)" in shell
 
 
 def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
@@ -5868,4 +5878,48 @@ def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
     for resized_width in (1440, 1180, 900, 600):
         width["value"] = resized_width
         assert ProxyWindow._logs_drawer_width(window) == 360
+
+
+def test_system_animation_preference_uses_cache_without_blocking(monkeypatch):
+    import time
+    import ui_.window.theme as theme
+
+    platform = "torproxy-test-platform"
+    cached_at = time.monotonic()
+    monkeypatch.setattr(theme.sys, "platform", platform)
+    monkeypatch.setitem(theme._SYSTEM_ANIMATION_CACHE, platform, (True, cached_at))
+    monkeypatch.setattr(
+        theme,
+        "_detect_system_animations_enabled",
+        lambda _platform: pytest.fail("A cached motion preference must not trigger a synchronous OS query."),
+    )
+    monkeypatch.setattr(
+        theme,
+        "_refresh_system_animations_enabled_async",
+        lambda _platform: None,
+    )
+
+    assert theme.system_animations_enabled() is True
+
+    # An expired cache still returns the last known value immediately; refresh
+    # is requested separately and never runs the desktop command in this call.
+    monkeypatch.setitem(
+        theme._SYSTEM_ANIMATION_CACHE,
+        platform,
+        (False, cached_at - theme._SYSTEM_ANIMATION_CACHE_TTL_SECONDS - 1),
+    )
+    refreshes = []
+    monkeypatch.setattr(
+        theme,
+        "_refresh_system_animations_enabled_async",
+        lambda selected: refreshes.append(selected),
+    )
+    assert theme.system_animations_enabled() is False
+    assert refreshes == [platform]
+
+
+def test_theme_motion_preference_is_prefetched_during_window_initialization():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    assert "prefetch_system_animations_enabled()" in source
 
