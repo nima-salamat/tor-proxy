@@ -230,6 +230,65 @@ def test_application_shutdown_cancels_an_inflight_developer_tor_start(tmp_path):
         manager.start_runtime()
 
 
+def test_stop_runtime_cancels_an_inflight_developer_tor_bootstrap(tmp_path):
+    entered_start = threading.Event()
+    cancellation_seen = threading.Event()
+    stop_seen = threading.Event()
+
+    class BlockingTorManager(FakeTorManager):
+        def __init__(self):
+            super().__init__("c" * 56)
+            self.state = TorState.STOPPED
+
+        def start(self, on_status=None):
+            self.state = TorState.STARTING
+            self.process = SimpleNamespace(pid=6262, poll=lambda: None)
+            entered_start.set()
+            cancel_event = getattr(self, "_start_cancel_event", None)
+            assert cancel_event is not None
+            if not cancel_event.wait(timeout=3):
+                raise AssertionError("Stop did not signal the Developer Tor bootstrap")
+            cancellation_seen.set()
+            raise OnionHostingError("Tor startup was cancelled.")
+
+        def stop(self):
+            super().stop()
+            stop_seen.set()
+
+    directories = SimpleNamespace(data=tmp_path / "data", logs=tmp_path / "logs")
+    fake = BlockingTorManager()
+    manager = OnionHostingManager(
+        lambda: object(),
+        manager_factory=lambda _settings: fake,
+        directories=directories,
+    )
+    start_errors = []
+
+    def start_runtime():
+        try:
+            manager.start_runtime()
+        except Exception as exc:
+            start_errors.append(exc)
+
+    starter = threading.Thread(target=start_runtime, daemon=True)
+    starter.start()
+    assert entered_start.wait(timeout=2)
+
+    # The public request API is non-blocking: it flips the cancellation Event
+    # immediately, before stop_runtime waits for the start lifecycle lock.
+    manager.request_runtime_stop()
+    assert cancellation_seen.wait(timeout=2)
+    manager.stop_runtime()
+    starter.join(timeout=2)
+
+    assert not starter.is_alive()
+    assert start_errors
+    assert stop_seen.is_set()
+    assert fake.process is None
+    assert manager.manager is None
+    assert manager.runtime_snapshot()["state"] == "stopped"
+
+
 def test_stop_runtime_is_restartable_but_shutdown_runtime_is_terminal_until_rollback(hosting):
     manager, _config, tor = hosting
     manager.stop_runtime()
