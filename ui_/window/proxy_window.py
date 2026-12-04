@@ -715,6 +715,7 @@ class ProxyWindow(QWidget):
         )
         status_frame_layout.addWidget(self.btn_status)
         self.btn_retry_startup = QPushButton("Retry", self.connection_status_frame)
+        set_localized_text(self.btn_retry_startup, "Retry")
         self.btn_retry_startup.setObjectName("startupRetryButton")
         self.btn_retry_startup.setFlat(True)
         self.btn_retry_startup.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3877,7 +3878,7 @@ class ProxyWindow(QWidget):
 
     def _start_core_preparation_async(self) -> None:
         """Run disk, socket, bundle-discovery and local-state checks off the GUI thread."""
-        if self._core_preparation_busy or getattr(self._parent, "_closing", False):
+        if self._core_preparation_busy or self._stopping or getattr(self._parent, "_closing", False):
             return
         self._core_preparation_busy = True
         self._core_preparation_complete = False
@@ -4090,9 +4091,7 @@ class ProxyWindow(QWidget):
             self._startup_block_reason = "\n".join(blockers)
             self.connect_btn.setEnabled(False)
             set_localized_tooltip(self.connect_btn, self._startup_block_reason)
-            self.btn_retry_startup.setToolTip(
-                "Retry startup checks after correcting the listed issue(s).\n" + self._startup_block_reason
-            )
+            set_localized_tooltip(self.btn_retry_startup, translate_text("Retry startup checks") + "\n" + self._startup_block_reason)
             self.btn_retry_startup.setVisible(True)
             self._set_home_status_text("STARTUP CHECK FAILED")
             self.set_btn_status_style("disconnected")
@@ -4136,9 +4135,7 @@ class ProxyWindow(QWidget):
         self._startup_block_reason = str(error or "Core startup preparation failed.")
         self.connect_btn.setEnabled(False)
         set_localized_tooltip(self.connect_btn, self._startup_block_reason)
-        self.btn_retry_startup.setToolTip(
-            "Retry startup checks after correcting the issue.\n" + self._startup_block_reason
-        )
+        set_localized_tooltip(self.btn_retry_startup, translate_text("Retry startup checks") + "\n" + self._startup_block_reason)
         self.btn_retry_startup.setVisible(True)
         self._set_home_status_text("STARTUP CHECK FAILED")
         self.set_btn_status_style("disconnected")
@@ -4163,7 +4160,7 @@ class ProxyWindow(QWidget):
 
     def _start_optional_home_info_async(self) -> None:
         """Load display-only LAN and monthly traffic data without delaying Connect."""
-        if self._home_info_worker is not None or getattr(self._parent, "_closing", False):
+        if self._home_info_worker is not None or self._stopping or getattr(self._parent, "_closing", False):
             return
         worker = Worker(self._read_optional_home_info_worker)
         worker.signals.finished.connect(self._on_optional_home_info_finished)
@@ -4240,6 +4237,8 @@ class ProxyWindow(QWidget):
         """Refresh the cached Home status without blocking Qt's event loop."""
         if (
             not self._deferred_startup_enabled
+            or self._stopping
+            or bool(getattr(self._parent, "_closing", False))
             or self.system_tunnel_manager is None
             or self._system_tunnel_status_worker is not None
             or not hasattr(self, "thread_pool")
@@ -4253,6 +4252,9 @@ class ProxyWindow(QWidget):
         self.thread_pool.start(worker)
 
     def _on_system_tunnel_status_refreshed(self, result: str) -> None:
+        self._system_tunnel_status_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
         try:
             snapshot = json.loads(str(result))
             if not isinstance(snapshot, dict) or not isinstance(snapshot.get("status"), dict):
@@ -4267,6 +4269,9 @@ class ProxyWindow(QWidget):
         self._update_tunnel_hint()
 
     def _on_system_tunnel_status_failed(self, error: str) -> None:
+        self._system_tunnel_status_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
         self._system_tunnel_home_snapshot = {
             "checked": True,
             "installed_version": self._system_tunnel_home_snapshot.get("installed_version"),

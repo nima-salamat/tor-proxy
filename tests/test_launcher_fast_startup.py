@@ -299,3 +299,12 @@ def test_startup_tooltips_and_traffic_placeholder_use_persian_localization():
     assert 'set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")' in proxy
     assert 'QLabel("Loading monthly traffic…")' in proxy
     assert '"Monthly traffic unavailable":' in i18n
+
+
+def test_system_tunnel_status_callbacks_ignore_results_after_shutdown():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    success = proxy[proxy.index("def _on_system_tunnel_status_refreshed") : proxy.index("def _on_system_tunnel_status_failed")]
+    failure = proxy[proxy.index("def _on_system_tunnel_status_failed") : proxy.index("def _update_tunnel_hint")]
+    assert 'getattr(self._parent, "_closing", False)' in success
+    assert 'getattr(self._parent, "_closing", False)' in failure
+    assert "or self._stopping" in success and "or self._stopping" in failure
