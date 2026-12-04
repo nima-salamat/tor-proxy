@@ -313,6 +313,13 @@ class TopMenuBar(QWidget):
         self._compact_stage = 0
         self._syncing_layout = False
         self._layout_update_pending = False
+        self._live_resize_active = False
+        self._responsive_resize_timer = QTimer(self)
+        self._responsive_resize_timer.setSingleShot(True)
+        self._responsive_resize_timer.setInterval(180)
+        self._responsive_resize_timer.timeout.connect(
+            self._run_scheduled_layout_update
+        )
 
     def set_corner(self, corner, *, exit_button=None, status_button=None):
         self._corner = corner
@@ -386,6 +393,7 @@ class TopMenuBar(QWidget):
     def _required_content_width(self, stage):
         return (
             self._navigation_content_width()
+            + self._NORMAL_GAP * self._navigation_gap_count()
             + self._row.spacing()
             + self._corner_width(stage)
         )
@@ -405,7 +413,11 @@ class TopMenuBar(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._apply_responsive_layout()
+        # Reflowing the navigation on every WM_SIZE tick changes child geometry
+        # while the user is still dragging the frame. Coalesce on other platforms;
+        # Windows additionally suppresses this timer for its native size loop.
+        if not self._live_resize_active:
+            self._responsive_resize_timer.start()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -417,14 +429,32 @@ class TopMenuBar(QWidget):
             self._schedule_responsive_layout()
 
     def _schedule_responsive_layout(self):
-        if self._corner is None or self._layout_update_pending:
+        if self._corner is None:
             return
         self._layout_update_pending = True
-        QTimer.singleShot(0, self._run_scheduled_layout_update)
+        if not self._live_resize_active:
+            self._responsive_resize_timer.start(0)
 
     def _run_scheduled_layout_update(self):
+        if self._live_resize_active:
+            self._layout_update_pending = True
+            return
         self._layout_update_pending = False
         self._apply_responsive_layout()
+
+    def set_live_resize_active(self, active: bool) -> None:
+        """Freeze top-bar geometry changes during native interactive resizing."""
+        active = bool(active)
+        if active == self._live_resize_active:
+            return
+        self._live_resize_active = active
+        if active:
+            self._responsive_resize_timer.stop()
+            self._layout_update_pending = True
+            return
+        if self._corner is not None:
+            self._layout_update_pending = True
+            self._responsive_resize_timer.start(0)
 
     def _set_compact_stage(self, stage):
         stage = max(0, min(2, int(stage)))
@@ -456,7 +486,11 @@ class TopMenuBar(QWidget):
         corner.update()
 
     def _apply_responsive_layout(self):
-        if self._corner is None or self._syncing_layout:
+        if (
+            self._corner is None
+            or self._syncing_layout
+            or self._live_resize_active
+        ):
             return
 
         self._syncing_layout = True
@@ -493,24 +527,10 @@ class TopMenuBar(QWidget):
 
             self._set_compact_stage(stage)
 
-            gap_count = self._navigation_gap_count()
-            required = self._required_content_width(stage)
-            if gap_count:
-                gap = min(
-                    self._NORMAL_GAP,
-                    max(
-                        self._MIN_GAP,
-                        (available - required) // gap_count,
-                    ),
-                )
-            else:
-                gap = self._NORMAL_GAP
-
-            # This is intentionally the only per-resize geometry adjustment.
-            # Do not set minimumWidth(), maximumWidth(), or updateGeometry()
-            # on navigation or the main window from this hot path.
-            if self.navigation_layout.spacing() != gap:
-                self.navigation_layout.setSpacing(gap)
+            # Navigation spacing is constant. Width pressure is handled only
+            # by the island's discrete compact stages; changing inter-button
+            # gaps on successive resize ticks made the whole navigation row
+            # drift horizontally even when no breakpoint had changed.
         finally:
             self._syncing_layout = False
 
@@ -2191,12 +2211,18 @@ class Window(QMainWindow):
 
             if native_message.message == _WM_ENTERSIZEMOVE:
                 self._native_move_loop_active = True
+                menu_bar = getattr(self, "menu_bar", None)
+                if menu_bar is not None:
+                    menu_bar.set_live_resize_active(True)
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(True)
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_EXITSIZEMOVE:
                 self._native_move_loop_active = False
+                menu_bar = getattr(self, "menu_bar", None)
+                if menu_bar is not None:
+                    menu_bar.set_live_resize_active(False)
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(False)

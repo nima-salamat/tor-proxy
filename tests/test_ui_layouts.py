@@ -384,6 +384,32 @@ def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layo
                 if isinstance(child.args[0], ast.Name) and child.args[0].id in parented_layouts:
                     pytest.fail(f"{path.name} redundantly attaches parent-owned layout '{child.args[0].id}'")
 
+def test_top_menu_resize_reflow_is_coalesced_and_navigation_gap_is_fixed():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    top_menu = source[source.index("class TopMenuBar"):source.index("class TopStatusButton")]
+    resize_event = top_menu[
+        top_menu.index("def resizeEvent"):
+        top_menu.index("def changeEvent")
+    ]
+    responsive = top_menu[
+        top_menu.index("def _apply_responsive_layout"):
+        top_menu.index("def refresh_responsive_layout")
+    ]
+    native = source[
+        source.index("if native_message.message == _WM_ENTERSIZEMOVE"):
+        source.index("if native_message.message == _WM_MOVING")
+    ]
+
+    assert "self._responsive_resize_timer.start()" in resize_event
+    assert "self._apply_responsive_layout()" not in resize_event
+    assert "self._NORMAL_GAP * self._navigation_gap_count()" in top_menu
+    assert "setSpacing(gap)" not in responsive
+    assert "self._live_resize_active" in responsive
+    assert "menu_bar.set_live_resize_active(True)" in native
+    assert "menu_bar.set_live_resize_active(False)" in native
+
+
 def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
