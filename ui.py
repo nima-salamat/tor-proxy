@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStyle,
     QStyleOptionButton,
-    QStyleOptionToolButton,
     QStylePainter,
     QToolButton,
     QButtonGroup,
@@ -997,11 +996,6 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         spacing = (
             self._ICON_TEXT_SPACING
             if has_icon and has_text
-            else 0
-        )
-        text_width = (
-            self.fontMetrics().horizontalAdvance(self.text())
-            if has_text
             else 0
         )
         max_text_width = max(
