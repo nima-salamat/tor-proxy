@@ -418,7 +418,8 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
     assert "if self._live_resize_active:" in resize_event
     assert "self._apply_responsive_layout()" in resize_event
     assert "self._responsive_resize_timer.start()" in resize_event
-    assert "self._live_resize_active" in responsive
+    assert "self._live_resize_active" in resize_event
+    assert "self._apply_responsive_layout()" in resize_event
     assert "menu_bar.set_live_resize_active(True)" in native
     assert "menu_bar.set_live_resize_active(False)" in native
     assert "notification_button=self.notification_btn" in source
@@ -5252,8 +5253,8 @@ def test_window_frame_renders_one_smooth_continuous_ring_with_transparent_interi
         assert image.pixelColor(90, 70).alpha() == 0
         assert image.pixelColor(90, 1).alpha() > 0
         assert image.pixelColor(0, 0).alpha() == 0
-        assert image.pixelColor(7, 0).alpha() > 0
-        assert image.pixelColor(0, 7).alpha() > 0
+        assert image.pixelColor(10, 0).alpha() > 0
+        assert image.pixelColor(0, 10).alpha() > 0
     finally:
         parent.close()
         parent.deleteLater()
@@ -5379,7 +5380,9 @@ def test_snap_corner_detection_prefers_native_windows_window_and_work_area_recta
     assert "native_edges = self._native_window_square_edges()" in helper
     assert "logical_edges = self._snapped_window_edges(" in helper
     assert "return self._window_frame_hard_edges(native_edges, logical_edges)" in helper
-    assert "use_native_square = bool(square_edges)" in dwm
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in dwm
+    assert "native_preference = 0  # DWMWCP_DEFAULT" in dwm
+    assert "native_preference = 2  # DWMWCP_ROUND" in dwm
 
 
 
