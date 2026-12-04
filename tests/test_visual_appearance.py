@@ -207,3 +207,72 @@ def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
         button.deleteLater()
         qt_app.processEvents()
 
+
+def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypatch):
+    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+    from ui_.btn import pulse_button
+    from ui_.window.theme_transition import ThemeCrossfade
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+
+    parent = QWidget()
+    parent.resize(240, 220)
+    parent.setStyleSheet("background: rgb(20, 30, 40);")
+    button = pulse_button.PulseButton(parent)
+    button.set_diameter(160)
+    button.move(40, 30)
+    parent.show()
+    qt_app.processEvents()
+    try:
+        button.set_connecting()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        button.outer_anim.setCurrentTime(100)
+        before = button.outer_anim.currentLoopTime()
+
+        old_snapshot = QPixmap(parent.size())
+        old_snapshot.fill(QColor("#ff0000"))
+        overlay = ThemeCrossfade(
+            parent,
+            old_snapshot,
+            duration_ms=300,
+            live_widgets=(button,),
+        )
+        overlay.setGeometry(parent.rect())
+        overlay.show()
+        overlay.raise_()
+        overlay.start()
+        qt_app.processEvents()
+
+        # The overlay must leave a real transparent hole for Connect instead
+        # of covering it with a still frame from the pre-transition snapshot.
+        live_frame = parent.grab().toImage()
+        connect_center = live_frame.pixelColor(120, 110)
+        assert not (
+            connect_center.red() > 245
+            and connect_center.green() < 10
+            and connect_center.blue() < 10
+        )
+
+        QTest.qWait(90)
+        qt_app.processEvents()
+        assert overlay.isVisible()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.outer_anim.currentLoopTime() > before
+
+        pulse_phase = button._pulse_phase_started_at
+        button.set_appearance("light")
+        assert button._pulse_phase_started_at == pulse_phase
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        QTest.qWait(70)
+        qt_app.processEvents()
+        assert button.outer_anim.currentLoopTime() > before + 50
+    finally:
+        if "overlay" in locals():
+            overlay.cancel()
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
