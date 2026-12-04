@@ -10,7 +10,7 @@ from ui_.window.i18n import (
 from ui_.window.theme import system_animations_enabled
 from PySide6.QtWidgets import QPushButton, QWidget, QSizePolicy
 from PySide6.QtCore import (
-    Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
+    Qt, QEvent, QPointF, QRect, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
