@@ -1112,7 +1112,6 @@ class ProxyWindow(QWidget):
             for card_layout in self._home_endpoint_card_layouts.values()
             if card_layout.parentWidget() is not None
         ]
-        for card_layout in self._home_endpoint_card_layouts.values():
         endpoint_card_height = max(
             endpoint_card_base_height,
             *(card.sizeHint().height() for card in endpoint_cards),
