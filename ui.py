@@ -3652,20 +3652,14 @@ class Window(QMainWindow):
             return f"rgba({red}, {green}, {blue}, {max(0, min(255, int(alpha)))})"
 
         ready_surface = qss_rgba(p.success, 28)
-        ready_border = qss_rgba(p.success, 112)
         starting_surface = qss_rgba(p.accent, 26)
-        starting_border = qss_rgba(p.accent, 112)
         stopping_surface = qss_rgba(p.warning, 28)
-        stopping_border = qss_rgba(p.warning, 112)
         failed_surface = qss_rgba(p.danger, 28)
-        failed_border = qss_rgba(p.danger, 112)
         notification_surface = qss_rgba(p.accent, 22)
-        notification_border = qss_rgba(p.accent, 104)
         # Exit is a destructive action: keep its hue red in every visual theme
         # rather than inheriting the violet theme's magenta-leaning danger token.
         exit_red = "#D92D20" if not dark else "#F04438"
         exit_surface = qss_rgba(exit_red, 24)
-        status_hover = qss_rgba(p.accent, 38)
 
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
@@ -3746,7 +3740,8 @@ class Window(QMainWindow):
             }}
             QPushButton#topNavExitButton:focus,
             QWidget#menuBarCorner QPushButton#topNavExitButton:focus {{
-                border: 1px solid {accent};
+                background: {qss_rgba(accent, 48)};
+                border: none;
             }}
             QWidget#menuBarCorner QLabel {{
                 background: transparent; color: {text}; border: none; padding: 0 4px;
