@@ -31,7 +31,7 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 4
+CURRENT_CONFIG_SCHEMA = 5
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -71,7 +71,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "confirm_exit": True,
     "global_shortcut": "Ctrl+Alt+P",
     "bridge_probe_workers": 8,
-    "primary_tor_instances": 2,
+    "primary_tor_instances": 1,
     "tor_backend_selection_mode": "balanced",
     "tor_service_workers": 4,
     "tor_services": [],
@@ -271,7 +271,7 @@ class Config:
             if type(workers) is not int or not 1 <= workers <= 8:
                 raise ConfigError(f"{worker_key} must be an integer between 1 and 8.")
 
-        primary_instances = data.get("primary_tor_instances", 2)
+        primary_instances = data.get("primary_tor_instances", 1)
         if type(primary_instances) is not int or not 1 <= primary_instances <= 4:
             raise ConfigError("primary_tor_instances must be an integer between 1 and 4.")
 
@@ -529,6 +529,12 @@ class Config:
                     merged["system_proxy_auto"] = True
                     if merged.get("window_border_width") == 2:
                         merged["window_border_width"] = 1
+                if type(schema_version) is not int or schema_version < 5:
+                    # Two was the previous built-in default for the primary Tor
+                    # pool. Move that old default to one, while retaining other
+                    # explicitly selected pool sizes.
+                    if merged.get("primary_tor_instances") == 2:
+                        merged["primary_tor_instances"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -576,6 +582,9 @@ class Config:
                         merged["system_proxy_auto"] = True
                         if merged.get("window_border_width") == 2:
                             merged["window_border_width"] = 1
+                    if type(legacy_schema) is not int or legacy_schema < 5:
+                        if merged.get("primary_tor_instances") == 2:
+                            merged["primary_tor_instances"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -599,6 +608,10 @@ class Config:
                 merged["system_proxy_auto"] = True
                 if merged.get("window_border_width") == 2:
                     merged["window_border_width"] = 1
+                migrated = True
+            if type(schema_version) is not int or schema_version < 5:
+                if merged.get("primary_tor_instances") == 2:
+                    merged["primary_tor_instances"] = 1
                 migrated = True
             if migrated or type(schema_version) is not int or schema_version < CURRENT_CONFIG_SCHEMA:
                 self._validate(merged)
