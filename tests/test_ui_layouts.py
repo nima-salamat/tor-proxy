@@ -1120,11 +1120,12 @@ def test_application_exit_final_worker_attempts_developer_and_custom_tor_cleanup
     )
 
     # A Developer Tor cleanup error must not skip stopping independent Custom
-    # Tor profiles; the combined error is returned so Exit remains blocked.
+    # Tor profiles; keep the monitor alive while the app remains open so the
+    # pool stays available for inspection and a later Exit retry.
     with pytest.raises(RuntimeError, match="Developer Tor shutdown failed"):
         ProxyWindow._stop_independent_tor_runtimes_worker(host)
 
-    assert events == ["developer", "custom-stop", "custom-close"]
+    assert events == ["developer", "custom-stop"]
 
 
 def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
