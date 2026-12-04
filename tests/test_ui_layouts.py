@@ -6192,11 +6192,11 @@ def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
         source.index("class UpdatesMenuButton"):
         source.index("class HoverIconButton")
     ]
-    assert "QStyleOptionToolButton()" in updates
-    assert "State_HasFocus" in updates
-    assert "State_KeyboardFocusChange" in updates
-    assert "drawControl(" in updates
-    assert "QStyle.ControlElement.CE_ToolButtonLabel" in updates
+    assert "self._paint_glass_surface()" in updates
+    assert "icon.paint(" in updates
+    assert "painter.drawText(" in updates
+    assert "self._menu_indicator_path()" in updates
+    assert "QStyleOptionToolButton" not in updates
     assert "QToolButton.paintEvent(self, event)" not in updates
 
 
