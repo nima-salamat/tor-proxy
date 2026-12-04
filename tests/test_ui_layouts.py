@@ -969,10 +969,12 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
     assert "content_layout.setObjectName(\"shortcutsRowContentLayout\")" in source
     assert "content_layout.addLayout(copy, 1)" in source
-    assert "layout.addWidget(content_widget, 1)" in source
-    assert "layout.addWidget(actions_widget, 0)" in source
-    assert "layout.addWidget(actions_widget, 0)" in source
-    assert "layout.addWidget(content_widget, 1)" in source
+    assert "layout.addWidget(content_widget, 0, content_column)" in source
+    assert "layout.addWidget(actions_widget, 0, actions_column)" in source
+    assert "content_column = 1 if self._is_persian_language() else 0" in source
+    assert "actions_column = 0 if self._is_persian_language() else 1" in source
+    assert "row_layout.addWidget(content_widget, 0, content_column)" in source
+    assert "row_layout.addWidget(actions_widget, 0, actions_column)" in source
     assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
     assert "def refresh_localized_geometry(self):" in source
     assert "self._lock_layout_directions(root_layout)" in source
@@ -990,7 +992,8 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
     assert 'layout.setObjectName("shortcutsRowLayout")' in source
     assert '"shortcutsRowLayout"' in source
     assert "keep_left_to_right" in source
-    assert "layout.setDirection(QBoxLayout.Direction.LeftToRight" in source
+    assert "layout = QGridLayout(row)" in source
+    assert "row_layout.setColumnStretch(content_column, 1)" in source
     assert "row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in source
     assert (
         "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
@@ -1004,7 +1007,7 @@ def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt
 
 def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
     from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtWidgets import QHBoxLayout, QLabel, QBoxLayout, QScrollArea, QWidget
+    from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QWidget
     from ui_.window.shortcuts_window import ShortcutsWindow
 
     original_direction = qt_app.layoutDirection()
@@ -1023,7 +1026,7 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
         for row, _key_caps in page._shortcut_rows:
             # Native RTL row flow places the content group on the right,
             # while the actions group and keycaps retain their LTR direction.
-            assert row.layout().direction() == QBoxLayout.Direction.RightToLeft
+            assert isinstance(row.layout(), QGridLayout)
             content = row.findChild(QWidget, "shortcutsRowContent")
             actions = row.findChild(QWidget, "shortcutsRowActions")
             assert content.layoutDirection() == Qt.LayoutDirection.RightToLeft
@@ -1037,6 +1040,10 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
             content_x = content.mapTo(row, QPoint(0, 0)).x()
             actions_x = actions.mapTo(row, QPoint(0, 0)).x()
             assert icon_x > title_x
+            content_position = row.layout().getItemPosition(row.layout().indexOf(content))
+            actions_position = row.layout().getItemPosition(row.layout().indexOf(actions))
+            assert content_position[1] == 1
+            assert actions_position[1] == 0
             assert content_x > actions_x
             assert key_layout.direction() == QBoxLayout.Direction.LeftToRight
 
