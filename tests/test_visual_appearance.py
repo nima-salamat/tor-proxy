@@ -169,3 +169,41 @@ def test_connection_button_renders_four_distinct_motions_and_respects_reduced_mo
     finally:
         button.close()
         button.deleteLater()
+
+
+def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
+    qt_app, monkeypatch,
+):
+    from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtTest import QTest
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    button = pulse_button.PulseButton()
+    button.show()
+    qt_app.processEvents()
+    try:
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        pulse_phase = button._pulse_phase_started_at
+        halo_phase = button._halo_phase_started_at
+        outer_time = button.outer_anim.currentTime()
+        halo_time = button.halo_anim.currentTime()
+
+        button.set_appearance("light")
+        assert button._pulse_phase_started_at == pulse_phase
+        assert button._halo_phase_started_at == halo_phase
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        QTest.qWait(50)
+        qt_app.processEvents()
+        assert button.outer_anim.currentTime() > outer_time
+        assert button.halo_anim.currentTime() > halo_time
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
