@@ -4322,6 +4322,9 @@ class Window(QMainWindow):
                 self._theme_reveal = overlay
                 overlay.show()
                 overlay.raise_()
+                # Force the cached old frame onto the screen before the queued
+                # style repolish can occupy the GUI thread.
+                overlay.repaint()
                 overlay.start()
                 crossfade_started_ms = (time.perf_counter() - theme_started) * 1000.0
                 QTimer.singleShot(
