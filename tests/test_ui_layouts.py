@@ -1808,7 +1808,9 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
 
     old_snapshot = QPixmap(parent.size())
     old_snapshot.fill(QColor("red"))
-    transition = ThemeCrossfade(parent, old_snapshot, duration_ms=400)
+    transition = ThemeCrossfade(
+        parent, old_snapshot, duration_ms=400, live_widgets=(live_widget,)
+    )
     transition.show()
     transition._set_progress(0.0)
     qt_app.processEvents()
@@ -1818,14 +1820,26 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
     assert transition._animation.duration() == 400
     old_frame = parent.grab().toImage()
     old_pixel = old_frame.pixelColor(10, 10)
+    live_pixel = old_frame.pixelColor(80, 40)
     assert old_pixel.red() > 240 and old_pixel.blue() < 20
+    # The animated child stays live above the cached full-window snapshot.
+    assert live_pixel.green() > 240 and live_pixel.red() < 20
 
     transition._set_progress(0.5)
     qt_app.processEvents()
     mixed_frame = parent.grab().toImage()
     mixed_pixel = mixed_frame.pixelColor(10, 10)
+    mixed_live_pixel = mixed_frame.pixelColor(80, 40)
     assert 80 < mixed_pixel.red() < 180
     assert 80 < mixed_pixel.blue() < 180
+    assert mixed_live_pixel.green() > 240
+    assert mixed_live_pixel.red() < 20
+
+    live_widget.setStyleSheet("background-color: rgb(255, 255, 0);")
+    qt_app.processEvents()
+    changing_live_frame = parent.grab().toImage()
+    changing_live_pixel = changing_live_frame.pixelColor(80, 40)
+    assert changing_live_pixel.red() > 240 and changing_live_pixel.green() > 240
 
     transition._set_progress(1.0)
     qt_app.processEvents()
@@ -1861,6 +1875,8 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
     assert "self._paint_max_ms" in transition_source
     assert "WA_TransparentForMouseEvents" in transition_source
     assert "WA_TranslucentBackground" in transition_source
+    assert "live_widgets=live_widgets" in ui_source
+    assert "widget.render(" in transition_source
     assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
@@ -5850,7 +5866,7 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "tinted(p.header, 224)" in shell
     assert "background: {p.field}; color: {p.muted};" in shell
     assert "background: {notification_surface}; color: {accent};" in shell
-    assert "border: 1px solid {notification_border}; border-radius: 17px;" in shell
+    assert "border: none; border-radius: 17px;" in shell
     assert "background: {p.selected}; border-color: {accent};" in shell
     assert "background: {ready_surface}; color: {p.success};" in shell
     assert "border: 1px solid {ready_border};" in shell
@@ -5861,6 +5877,8 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     assert "background: rgba(255, 255, 255, 0.07);" not in shell
     assert "background: #a62d49;" not in shell
     assert "self.exit_nav_button.setThemeColors(" in shell
+    assert 'exit_red = "#D92D20" if not dark else "#F04438"' in shell
+    assert "border: none;" in shell
 
 
 def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
