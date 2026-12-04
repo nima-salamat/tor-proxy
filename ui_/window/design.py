@@ -188,8 +188,21 @@ def _cached_stylesheet(mode: str, visual_theme: str) -> str:
         QAbstractSpinBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
             border: 1px solid {p.accent}; border-left: 1px solid {p.accent};
         }}
-        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
-            width: 17px; background: transparent; border: none;
+        QAbstractSpinBox::up-button {{
+            subcontrol-origin: padding; subcontrol-position: top right;
+            width: 17px; margin: 2px 2px 0 0;
+            background: transparent; border: none;
+            border-top-right-radius: 4px;
+        }}
+        QAbstractSpinBox::down-button {{
+            subcontrol-origin: padding; subcontrol-position: bottom right;
+            width: 17px; margin: 0 2px 2px 0;
+            background: transparent; border: none;
+            border-bottom-right-radius: 4px;
+        }}
+        QAbstractSpinBox::up-button:hover,
+        QAbstractSpinBox::down-button:hover {{
+            background: {p.hover};
         }}
         QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractItemView:focus {{ border-color: {p.accent}; }}
         QMenu {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; padding: 5px; }}

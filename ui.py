@@ -241,12 +241,16 @@ class GlassIsland(QFrame):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
-        self._dark = False
+        self._top_color = QColor("#ffffff")
+        self._bottom_color = QColor("#e8edf4")
+        self._outline_color = QColor("#78869a")
 
-    def set_dark(self, dark: bool) -> None:
-        dark = bool(dark)
-        if dark != self._dark:
-            self._dark = dark
+    def set_palette(self, top: str, bottom: str, outline: str) -> None:
+        colors = (QColor(top), QColor(bottom), QColor(outline))
+        if not all(color.isValid() for color in colors):
+            return
+        if colors != (self._top_color, self._bottom_color, self._outline_color):
+            self._top_color, self._bottom_color, self._outline_color = colors
             self.update()
 
     def paintEvent(self, event) -> None:
@@ -255,14 +259,12 @@ class GlassIsland(QFrame):
         if outer.width() <= 2 or outer.height() <= 2:
             return
 
-        if self._dark:
-            top = QColor(49, 59, 74, 246)
-            bottom = QColor(24, 31, 42, 242)
-            outline = QColor(176, 191, 210, 78)
-        else:
-            top = QColor(255, 255, 255, 246)
-            bottom = QColor(232, 237, 244, 240)
-            outline = QColor(91, 107, 126, 67)
+        top = QColor(self._top_color)
+        top.setAlpha(247)
+        bottom = QColor(self._bottom_color)
+        bottom.setAlpha(242)
+        outline = QColor(self._outline_color)
+        outline.setAlpha(170)
 
         gradient = QLinearGradient(outer.topLeft(), outer.bottomLeft())
         gradient.setColorAt(0.0, top)
@@ -1011,6 +1013,10 @@ class HoverIconButton(QPushButton):
 
     def setNormalIconColor(self, color):
         self._normal_icon_color = str(color)
+        self._sync_icon()
+
+    def setHoverIconColor(self, color):
+        self._hover_icon_color = str(color)
         self._sync_icon()
 
     def setCompact(self, compact):
@@ -3445,7 +3451,12 @@ class Window(QMainWindow):
         self.toggle_btn.clicked.connect(self._toggle_theme)
 
         corner = GlassIsland(menu_bar)
-        corner.set_dark(CONFIG.get("mode") == "dark")
+        initial_panel_palette = desktop_palette(CONFIG.get("mode", "light"))
+        corner.set_palette(
+            initial_panel_palette.surface,
+            initial_panel_palette.header,
+            initial_panel_palette.border,
+        )
         self.menu_corner_widget = corner
         corner_layout = QHBoxLayout(corner)
         corner_layout.setContentsMargins(8, 5, 8, 5)
@@ -3585,25 +3596,34 @@ class Window(QMainWindow):
         p = desktop_palette(mode)
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
+
+        def qss_rgba(color: str, alpha: int) -> str:
+            red, green, blue, _ = QColor(color).getRgb()
+            return f"rgba({red}, {green}, {blue}, {max(0, min(255, int(alpha)))})"
+
+        ready_surface = qss_rgba(p.success, 36)
+        starting_surface = qss_rgba(p.selected, 238)
+        stopping_surface = qss_rgba(p.warning, 38)
+        failed_surface = qss_rgba(p.danger, 38)
+
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
-            island.set_dark(dark)
-        glass_accent = QColor(p.accent)
-        glass_accent.setAlpha(220)
-        if dark:
-            glass_colors = (
-                QColor(67, 78, 96, 158), QColor(38, 48, 63, 122),
-                QColor(105, 127, 154, 87), QColor(124, 151, 181, 107),
-                QColor(105, 127, 154, 125), QColor(190, 204, 222, 77),
-                glass_accent,
-            )
-        else:
-            glass_colors = (
-                QColor(255, 255, 255, 222), QColor(238, 243, 249, 204),
-                QColor(220, 232, 245, 236), QColor(221, 234, 248, 245),
-                QColor(203, 221, 240, 240), QColor(105, 124, 147, 72),
-                glass_accent,
-            )
+            island.set_palette(p.surface, p.header, p.border)
+
+        def tinted(color: str, alpha: int) -> QColor:
+            value = QColor(color)
+            value.setAlpha(max(0, min(255, int(alpha))))
+            return value
+
+        glass_colors = (
+            tinted(p.surface, 232),
+            tinted(p.header, 224),
+            tinted(p.hover, 232),
+            tinted(p.selected, 242),
+            tinted(p.pressed, 242),
+            tinted(p.border, 176),
+            tinted(p.accent, 228),
+        )
         glass_buttons = list(getattr(self, "page_nav_buttons", ()))
         updates_button = getattr(self, "updates_nav_button", None)
         if updates_button is not None:
@@ -3655,13 +3675,16 @@ class Window(QMainWindow):
                 border-radius: 17px; padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{
-                color: #ffffff; background: #a62d49;
+                color: {p.surface}; background: {p.danger};
+            }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton:pressed {{
+                color: {p.surface}; background: {p.danger};
             }}
             QWidget#menuBarCorner QLabel {{
                 background: transparent; color: {text}; border: none; padding: 0 4px;
             }}
             QWidget#menuBarCorner QPushButton#globalState {{
-                background: rgba(255, 255, 255, 0.07); color: {p.muted};
+                background: {p.field}; color: {p.muted};
                 border: none; border-radius: 14px; padding: 0 11px; margin: 0;
                 font-size: 9pt; font-weight: 650;
             }}
@@ -3670,21 +3693,17 @@ class Window(QMainWindow):
                 border-radius: 17px; padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
-                background: {"rgba(46, 174, 105, 0.20)" if dark else "rgba(234, 247, 239, 0.95)"};
-                color: {"#5bd69a" if dark else "#16834f"};
+                background: {ready_surface}; color: {p.success};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
-                background: {"rgba(92, 151, 218, 0.16)" if dark else "rgba(231, 242, 255, 0.95)"};
-                color: {p.accent};
+                background: {starting_surface}; color: {p.accent};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
-                background: {"rgba(226, 164, 64, 0.20)" if dark else "rgba(255, 246, 232, 0.96)"};
-                color: {"#f0bd68" if dark else "#9a610b"};
+                background: {stopping_surface}; color: {p.warning};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
-                background: {"rgba(210, 69, 76, 0.21)" if dark else "rgba(255, 240, 240, 0.96)"};
-                color: {"#ff858a" if dark else "#b4232c"};
+                background: {failed_surface}; color: {p.danger};
             }}
             QWidget#menuBarCorner QPushButton {{
                 background: transparent; color: {text}; border: none; border-radius: 17px;
@@ -3692,13 +3711,13 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
-                background: rgba(255, 255, 255, 0.07);
+                background: {p.field}; color: {p.text};
                 border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
-                background: rgba(255, 255, 255, 0.07);
+                background: {p.field}; color: {p.text};
                 border: none; border-radius: 17px;
                 padding: 0;
             }}
@@ -3816,6 +3835,7 @@ class Window(QMainWindow):
         self.tunnel_update_action.setIcon(qta.icon("fa6s.network-wired", color=icon_color))
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
         self.exit_nav_button.setNormalIconColor(icon_color)
+        self.exit_nav_button.setHoverIconColor(p.surface)
         self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=icon_color))
         self.notification_btn.setIcon(qta.icon("fa6s.bell", color=icon_color))
         self.notification_btn.setCount(

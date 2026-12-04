@@ -600,9 +600,6 @@ class SettingWindow(QWidget):
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
                 border: 1px solid {accent}; border-left: 1px solid {accent};
             }}
-            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
-                width: 17px; background: transparent; border: none;
-            }}
             QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
                 color: {disabled}; background: {panel}; border-color: {border};
             }}
@@ -621,10 +618,20 @@ class SettingWindow(QWidget):
             QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
                 background: {p.selected}; color: {text};
             }}
-            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
-                width: 17px; background: {field}; border: none;
+            QAbstractSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
             }}
-            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+            QAbstractSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
+            QAbstractSpinBox::up-button:hover,
+            QAbstractSpinBox::down-button:hover {{
                 background: {hover};
             }}
             QPushButton#settingsActionButton {{

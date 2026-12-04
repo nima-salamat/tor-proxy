@@ -5801,4 +5801,54 @@ def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
     assert "State_KeyboardFocusChange" in navigation
     assert "painter.end()" in navigation
 
+def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
+    repository = Path(__file__).resolve().parents[1]
+    design = (repository / "ui_/window/design.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+
+    for source in (design, settings):
+        assert "subcontrol-origin: padding; subcontrol-position: top right;" in source
+        assert "subcontrol-origin: padding; subcontrol-position: bottom right;" in source
+        assert "margin: 2px 2px 0 0;" in source
+        assert "margin: 0 2px 2px 0;" in source
+        assert "border-top-right-radius: 4px;" in source
+        assert "border-bottom-right-radius: 4px;" in source
+
+    # No later rectangular field-colored rule is allowed to paint over the
+    # right edge of the spinbox after the inset rules have been declared.
+    settings_spin_rules = settings[
+        settings.index("QAbstractSpinBox::up-button {{"):
+        settings.index("QPushButton#settingsActionButton {{")
+    ]
+    assert "background: {field}; border: none;" not in settings_spin_rules
+    assert settings_spin_rules.count("QAbstractSpinBox::up-button {{") == 1
+    assert settings_spin_rules.count("QAbstractSpinBox::down-button {{") == 1
+
+
+def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    island = source[
+        source.index("class GlassIsland"):
+        source.index("class TopNotificationButton")
+    ]
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+
+    assert "def set_palette(self, top: str, bottom: str, outline: str)" in island
+    assert "self._top_color = QColor(top)" in island
+    assert "self._bottom_color = QColor(bottom)" in island
+    assert "self._outline_color = QColor(outline)" in island
+    assert "island.set_palette(p.surface, p.header, p.border)" in shell
+    assert "tinted(p.surface, 232)" in shell
+    assert "tinted(p.header, 224)" in shell
+    assert "background: {p.field}; color: {p.text};" in shell
+    assert "background: {ready_surface}; color: {p.success};" in shell
+    assert "background: {stopping_surface}; color: {p.warning};" in shell
+    assert "background: {failed_surface}; color: {p.danger};" in shell
+    assert "background: rgba(255, 255, 255, 0.07);" not in shell
+    assert "background: #a62d49;" not in shell
+    assert "self.exit_nav_button.setHoverIconColor(p.surface)" in shell
+
 
