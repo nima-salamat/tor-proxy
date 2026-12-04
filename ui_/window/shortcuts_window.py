@@ -217,7 +217,12 @@ class ShortcutsWindow(QWidget):
                 continue
             object_name = child_widget.objectName()
             keep_ltr = (
-                object_name in {"shortcutsRow", "shortcutsKeycap", "shortcutsPlus"}
+                object_name in {
+                    "shortcutsRow",
+                    "shortcutsRowActions",
+                    "shortcutsKeycap",
+                    "shortcutsPlus",
+                }
                 or isinstance(child_widget, QPushButton)
             )
             child_widget.setLayoutDirection(
@@ -290,8 +295,13 @@ class ShortcutsWindow(QWidget):
                     # Reorder the two groups when language changes at runtime.
                     # The outer row remains LTR; only the physical group order
                     # changes, while the keycaps group itself stays LTR.
-                    row_layout.removeWidget(content_widget)
-                    row_layout.removeWidget(actions_widget)
+                    # Rebuild the item order explicitly. takeAt() removes
+                    # the original layout items so switching languages at runtime
+                    # cannot leave the old left/right order behind.
+                    for child in (content_widget, actions_widget):
+                        item_index = row_layout.indexOf(child)
+                        if item_index >= 0:
+                            row_layout.takeAt(item_index)
                     if is_rtl:
                         row_layout.addWidget(actions_widget, 0)
                         row_layout.addWidget(content_widget, 1)
@@ -361,7 +371,9 @@ class ShortcutsWindow(QWidget):
             content_layout.addLayout(copy, 1)
             actions_widget = QWidget(row)
             actions_widget.setObjectName("shortcutsRowActions")
-            actions_widget.setLayoutDirection(self._page_layout_direction())
+            # Keep keycap/shortcut ordering physical LTR. The enclosing row
+            # determines whether this group sits on the left or right.
+            actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             actions_layout = QHBoxLayout(actions_widget)
             actions_layout.setObjectName("shortcutsRowActionsLayout")
             actions_layout.setDirection(QBoxLayout.Direction.LeftToRight)
