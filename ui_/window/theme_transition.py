@@ -11,6 +11,7 @@ from PySide6.QtCore import (
     QRect,
     Qt,
     QVariantAnimation,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import QPainter, QPixmap
@@ -41,6 +42,7 @@ class ThemeCrossfade(QWidget):
     ) -> None:
         super().__init__(parent)
         self._old_snapshot = old_snapshot
+        self._new_snapshot = None
         self._live_widgets = tuple(
             widget for widget in live_widgets if widget is not None
         )
@@ -67,16 +69,35 @@ class ThemeCrossfade(QWidget):
         self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self._animation.valueChanged.connect(self._set_progress)
         self._animation.finished.connect(self._finish)
+        self._live_refresh_timer = QTimer(self)
+        self._live_refresh_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._live_refresh_timer.setInterval(16)
+        self._live_refresh_timer.timeout.connect(self.update)
 
     @property
     def progress(self) -> float:
         return self._progress
 
+    def set_new_snapshot(self, snapshot: QPixmap) -> bool:
+        """Install the fully themed frame that the transition will blend to."""
+        if snapshot is None or snapshot.isNull():
+            return False
+        self._new_snapshot = snapshot
+        self.update()
+        return True
+
     def start(self) -> None:
+        # Keep the old frame fully opaque until every visible page has the new
+        # palette. The animation then blends two complete frames together.
+        if self._new_snapshot is None:
+            return
+        if self._live_widgets and not self._live_refresh_timer.isActive():
+            self._live_refresh_timer.start()
         self._animation.start()
 
     def cancel(self) -> None:
         self._animation.stop()
+        self._live_refresh_timer.stop()
         self.hide()
         self.deleteLater()
 
@@ -86,6 +107,7 @@ class ThemeCrossfade(QWidget):
 
     def _finish(self) -> None:
         self._progress = 1.0
+        self._live_refresh_timer.stop()
         self.update()
         self.hide()
         if self._paint_frames:
@@ -116,8 +138,16 @@ class ThemeCrossfade(QWidget):
         # and rasterizing a full-window odd-even clip path on every animation frame.
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        painter.setOpacity(1.0 - self._progress)
-        painter.drawPixmap(self.rect(), self._old_snapshot)
+        if self._new_snapshot is not None:
+            painter.setOpacity(1.0)
+            painter.drawPixmap(self.rect(), self._new_snapshot)
+            painter.setOpacity(1.0 - self._progress)
+            painter.drawPixmap(self.rect(), self._old_snapshot)
+        else:
+            # During style preparation, freeze the old frame completely while
+            # allowing the separately repainted Connect control to remain live.
+            painter.setOpacity(1.0)
+            painter.drawPixmap(self.rect(), self._old_snapshot)
 
         # Draw live controls through their own custom painter, not QWidget.render.
         # This preserves their current animation frame without asking Qt to paint
