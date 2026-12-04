@@ -1862,13 +1862,6 @@ class ProxyWindow(QWidget):
         field, hover, text = p.field, p.hover, p.text
         self.home_content.setStyleSheet(f"""
             QWidget#homeContent {{ background: transparent; }}
-            QPushButton#connectPulseButton {{
-                background: transparent; border: none; padding: 0; margin: 0;
-            }}
-            QPushButton#connectPulseButton:hover,
-            QPushButton#connectPulseButton:pressed {{
-                background: transparent; border: none;
-            }}
             QLabel#connectionStatusIcon {{
                 background: transparent; border: none; padding: 0;
             }}
