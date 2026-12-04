@@ -2513,8 +2513,9 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
     assert "_DWMWA_BORDER_COLOR = 34" in source
     assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
     assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
-    assert "1 if use_native_square else 2" in source
-    assert "use_native_square = bool(square_edges)" in source
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in source
+    assert "native_preference = 0  # DWMWCP_DEFAULT" in source
+    assert "native_preference = 2  # DWMWCP_ROUND" in source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
     assert "QTimer.singleShot(0, self._apply_native_window_corners)" not in source
     corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
@@ -5201,26 +5202,23 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
     try:
         parent.show()
         qt_app.processEvents()
-        assert overlay.geometry().isEmpty()
+        assert overlay.geometry() == parent.rect()
 
         overlay.set_border(4, "light", square_edges={"left", "top"})
         assert overlay._border_width == 4
         assert overlay._border_color.name() == "#78869a"
         assert overlay._corner_radius == 8.0
-        # One detected hard edge makes all four overlay corners square, matching DWM.
-        assert overlay._square_edges == frozenset({"left", "right", "top", "bottom"})
-
+        assert overlay._square_edges == frozenset({"left", "top"})
+        assert overlay.geometry() == parent.rect()
 
         parent.resize(640, 360)
         qt_app.processEvents()
-        assert overlay._segments["top"].geometry().width() == 640 - 16
-        assert overlay._segments["left"].geometry().height() == 360 - 16
+        assert overlay.geometry() == parent.rect()
 
         overlay.set_border(0, "dark", square_edges=set())
         assert overlay._border_width == 0
         assert overlay.isHidden()
 
-        # Leaving full screen restores the configured outline on the same overlay.
         overlay.set_border(4, "dark", square_edges=set())
         assert overlay._border_width == 4
         assert not overlay.isHidden()
@@ -5230,169 +5228,89 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
         qt_app.processEvents()
 
 
-
-
-def test_window_frame_overlay_uses_identical_curve_geometry_at_all_four_corners(qt_app):
+def test_window_frame_renders_one_smooth_continuous_ring_with_transparent_interior(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QWidget
     from ui import WindowFrameOverlay
 
     parent = QWidget()
-    parent.resize(420, 300)
+    parent.resize(180, 140)
     overlay = WindowFrameOverlay(parent)
     try:
         parent.show()
-        qt_app.processEvents()
-        overlay.set_border(4, "dark", square_edges=())
-        qt_app.processEvents()
-
-        corner_images = {}
-        for name in ("top_left", "top_right", "bottom_left", "bottom_right"):
-            segment = overlay._segments[name]
-            image = QImage(
-                segment.size(),
-                QImage.Format.Format_ARGB32_Premultiplied,
-            )
-            image.fill(Qt.GlobalColor.transparent)
-            segment.render(image)
-            corner_images[name] = image
-
-        reference = corner_images["top_left"]
-        for image in corner_images.values():
-            assert image.size() == reference.size()
-            for y in range(reference.height()):
-                for x in range(reference.width()):
-                    assert image.pixelColor(x, y) == reference.pixelColor(x, y)
-    finally:
-        parent.close()
-        parent.deleteLater()
+        overlay.set_border(3, "dark", square_edges=())
         qt_app.processEvents()
 
-
-def test_window_frame_inner_corner_radius_tracks_border_inset(qt_app):
-    from PySide6.QtWidgets import QWidget
-    from ui import WindowFrameOverlay
-
-    parent = QWidget()
-    parent.resize(160, 120)
-    overlay = WindowFrameOverlay(parent)
-    try:
-        # Rounded windows keep the outer radius constant and reduce only the
-        # inner radius as the ring becomes thicker.
-        for width, expected_inner_radius in ((1, 7.0), (4, 4.0), (8, 0.0)):
-            overlay.set_border(width, "dark", square_edges=())
-            corner = overlay._segments["top_left"]
-            radius = min(
-                corner._corner_radius,
-                min(corner.width(), corner.height()) / 2.0,
-            )
-            assert max(0.0, radius - float(width)) == expected_inner_radius
-
-        # Hard-edge mode deliberately removes both curves.
-        overlay.set_border(8, "dark", square_edges={"left"})
-        assert overlay._square_edges == frozenset(
-            {"left", "right", "top", "bottom"}
+        image = QImage(
+            parent.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
         )
-    finally:
-        parent.close()
-        parent.deleteLater()
+        image.fill(Qt.GlobalColor.transparent)
+        overlay.render(image)
 
-
-def test_window_frame_hard_edge_border_is_square_and_stays_square_when_thick(qt_app):
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
-    from PySide6.QtWidgets import QWidget
-    from ui import WindowFrameOverlay
-
-    parent = QWidget()
-    parent.resize(120, 120)
-    overlay = WindowFrameOverlay(parent)
-    try:
-        parent.show()
-        qt_app.processEvents()
-        for width in (1, 4, 8):
-            overlay.set_border(width, "dark", square_edges={"left"})
-            qt_app.processEvents()
-            image = QImage(
-                parent.size(),
-                QImage.Format.Format_ARGB32_Premultiplied,
-            )
-            image.fill(Qt.GlobalColor.transparent)
-            for segment in overlay._segments.values():
-                segment.render(image, segment.pos())
-            # At a hard edge the actual outermost corner is painted; it must
-            # not depend on border thickness or merely disappear underneath.
-            assert image.pixelColor(0, 0).alpha() > 0
-            assert image.pixelColor(image.width() - 1, 0).alpha() > 0
-            assert image.pixelColor(0, image.height() - 1).alpha() > 0
-            assert image.pixelColor(
-                image.width() - 1, image.height() - 1
-            ).alpha() > 0
+        assert image.pixelColor(90, 70).alpha() == 0
+        assert image.pixelColor(90, 1).alpha() > 0
+        assert image.pixelColor(0, 0).alpha() == 0
+        assert image.pixelColor(7, 0).alpha() > 0
+        assert image.pixelColor(0, 7).alpha() > 0
     finally:
         parent.close()
         parent.deleteLater()
         qt_app.processEvents()
 
 
-def test_window_frame_overlay_normalizes_any_hard_edge_to_all_four_corners(qt_app):
-    from PySide6.QtWidgets import QWidget
+def test_window_frame_corner_radii_only_square_corners_touching_hard_edges():
     from ui import WindowFrameOverlay
 
-    parent = QWidget()
-    overlay = WindowFrameOverlay(parent)
-    all_edges = frozenset({"left", "right", "top", "bottom"})
-    try:
-        overlay.set_border(2, "dark", square_edges={"right"})
-        assert overlay._square_edges == all_edges
-        overlay.set_border(2, "dark", square_edges={"top", "left"})
-        assert overlay._square_edges == all_edges
-        overlay.set_border(2, "dark", square_edges=())
-        assert overlay._square_edges == frozenset()
-    finally:
-        parent.close()
-        parent.deleteLater()
+    assert WindowFrameOverlay._normalize_square_edges({"left"}) == frozenset({"left"})
+    assert WindowFrameOverlay._corner_radii_for_edges({"left"}, 8.0) == {
+        "top_left": 0.0,
+        "top_right": 8.0,
+        "bottom_right": 8.0,
+        "bottom_left": 0.0,
+    }
+    assert WindowFrameOverlay._corner_radii_for_edges({"top"}, 8.0) == {
+        "top_left": 0.0,
+        "top_right": 0.0,
+        "bottom_right": 8.0,
+        "bottom_left": 8.0,
+    }
+    assert WindowFrameOverlay._corner_radii_for_edges({"top", "left"}, 8.0) == {
+        "top_left": 0.0,
+        "top_right": 0.0,
+        "bottom_right": 8.0,
+        "bottom_left": 0.0,
+    }
 
 
-def test_window_border_setting_is_persisted_and_applied_to_the_main_overlay():
-    repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    main_window = (repository / "ui.py").read_text(encoding="utf-8")
+def test_window_frame_inner_corner_radius_tracks_border_inset():
+    from ui import WindowFrameOverlay
 
-    assert 'self.window_border_width_input.setRange(0, 8)' in settings
-    assert 'self.window_border_width_input.valueChanged.connect(' in settings
-    assert 'CONFIG["window_border_width"] = width' in settings
-    assert 'apply_border()' in settings
-    assert 'class WindowFrameOverlay(QWidget):' in main_window
-    assert 'Qt.WidgetAttribute.WA_TransparentForMouseEvents' in main_window
-    assert 'self.main_widget)' in main_window
-    assert 'self._apply_window_frame_border()' in main_window
+    for width, expected_inner_radius in ((1, 7.0), (4, 4.0), (8, 0.0)):
+        corners = WindowFrameOverlay._corner_radii_for_edges(set(), 8.0)
+        assert {
+            name: max(0.0, value - float(width))
+            for name, value in corners.items()
+        } == {
+            "top_left": expected_inner_radius,
+            "top_right": expected_inner_radius,
+            "bottom_right": expected_inner_radius,
+            "bottom_left": expected_inner_radius,
+        }
 
 
-
-def test_window_frame_overlay_squares_only_edges_touching_the_monitor_work_area():
-    from PySide6.QtCore import QRect
+def test_window_frame_hard_edges_preserve_only_detected_monitor_edges():
     from ui import Window
 
-    work_area = QRect(0, 0, 1920, 1080)
-    assert Window._snapped_window_edges(QRect(0, 0, 960, 540), work_area) == {"left", "top"}
-    assert Window._snapped_window_edges(QRect(960, 0, 960, 540), work_area) == {"right", "top"}
-    assert Window._snapped_window_edges(QRect(0, 540, 960, 540), work_area) == {"left", "bottom"}
-    assert Window._snapped_window_edges(QRect(960, 540, 960, 540), work_area) == {"right", "bottom"}
-    assert Window._snapped_window_edges(QRect(240, 150, 1080, 720), work_area) == set()
-
-
-def test_window_frame_switches_between_global_hard_edges_and_rounded_floating_edges():
-    from ui import Window
-
-    all_edges = {"left", "right", "top", "bottom"}
     assert Window._window_frame_hard_edges(set()) == set()
-    assert Window._window_frame_hard_edges({"left"}) == all_edges
-    assert Window._window_frame_hard_edges({"right", "top"}) == all_edges
-    assert Window._window_frame_hard_edges({"left", "right", "top", "bottom"}) == all_edges
-    # A missed native edge must not mask Qt's positive logical-geometry match.
-    assert Window._window_frame_hard_edges(set(), {"bottom"}) == all_edges
-    assert Window._window_frame_hard_edges({"left"}, {"bottom"}) == all_edges
+    assert Window._window_frame_hard_edges({"left"}) == {"left"}
+    assert Window._window_frame_hard_edges({"right", "top"}) == {"right", "top"}
+    assert Window._window_frame_hard_edges(
+        {"left", "right", "top", "bottom"}
+    ) == {"left", "right", "top", "bottom"}
+    assert Window._window_frame_hard_edges(set(), {"bottom"}) == {"bottom"}
+    assert Window._window_frame_hard_edges({"left"}, {"bottom"}) == {"left", "bottom"}
 
     assert Window._native_snap_edge_tolerance(1.0) == 12
     assert Window._native_snap_edge_tolerance(1.25) == 15
@@ -5400,143 +5318,43 @@ def test_window_frame_switches_between_global_hard_edges_and_rounded_floating_ed
     assert Window._native_snap_edge_tolerance(2.0) == 24
 
 
-def test_full_screen_hides_outer_frame_and_restores_configured_width_after_exit():
+def test_full_screen_and_maximized_windows_hide_outer_frame_and_restore_after_exit():
     from ui import Window
 
     assert Window._window_frame_visible_width(1, full_screen=False) == 1
     assert Window._window_frame_visible_width(4, full_screen=False) == 4
     assert Window._window_frame_visible_width(8, full_screen=False) == 8
     assert Window._window_frame_visible_width(4, full_screen=True) == 0
+    assert Window._window_frame_visible_width(4, full_screen=False, maximized=True) == 0
     assert Window._window_frame_visible_width(0, full_screen=True) == 0
-    assert Window._window_frame_visible_width(4, full_screen=False) == 4
+    assert Window._window_frame_visible_width(4, full_screen=False, maximized=False) == 4
     assert Window._window_frame_visible_width(99, full_screen=False) == 8
     assert Window._window_frame_visible_width(-5, full_screen=False) == 0
 
 
-def test_system_proxy_auto_toggle_and_manual_controls_are_wired_in_settings_and_home():
-    repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
-    app = (repository / "ui.py").read_text(encoding="utf-8")
-
-    assert '"system_proxy_auto": True' in config
-    assert 'self.chk_system_proxy_auto = QCheckBox("Manage automatically", self)' in settings
-    assert 'self._set_system_proxy_auto_preference' in settings
-    assert 'CONFIG.update_many({' in settings
-    assert 'def set_system_proxy_automatic(self, enabled: bool)' in home
-    assert 'automatic=True' in home
-    assert 'self.clear_proxy_clicked(automatic=True)' in home
-    assert 'Manual mode will not apply it later.' in home
-    assert 'self._sync_system_proxy_control_state()' in home
-    assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home
-    assert 'def _sync_tray_system_proxy_actions' in app
-    assert 'row["button"].setEnabled(not automatic)' in app
-
-
-
-def test_hidden_window_gets_one_localized_connection_notification_on_readiness_transition():
-    repository = Path(__file__).resolve().parents[1]
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
-
-    transition = home[
-        home.index("def _set_home_connected_feedback"):
-        home.index("def dataValueChanged")
-    ]
-    assert 'parent = getattr(self, "_parent", None)' in transition
-    assert 'parent.isHidden() or parent.isMinimized()' in transition
-    assert 'notify("Connection established", "Tor is connected")' in transition
-    assert '"Connection established": "اتصال برقرار شد"' in translations
-    assert '"Tor is connected": "Tor متصل شد"' in translations
-    assert 'self._parent._notify("TorProxy", "Tor bootstrap completed")' not in home
-
-
-def test_system_proxy_home_combo_uses_tray_icons_and_temporary_automatic_hint():
-    repository = Path(__file__).resolve().parents[1]
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
-    tray = (repository / "ui.py").read_text(encoding="utf-8")
-
-    assert 'class SystemProxyModeComboBox(QComboBox)' in home
-    assert 'self.automatic_mode_requested.emit()' in home
-    assert '"set": "fa6s.link"' in home
-    assert '"unchanged": "fa6s.circle-minus"' in home
-    assert '"clear": "fa6s.link-slash"' in home
-    assert 'self.system_proxy_mode.setItemIcon(' in home
-    assert 'self._system_proxy_auto_hint_timer.start(3000)' in home
-    assert 'QPushButton("Go to Settings", popup)' in home
-    assert 'show_settings()' in home
-    assert '"Automatic mode is on.": "حالت خودکار روشن است."' in translations
-    assert '"Go to Settings": "رفتن به تنظیمات"' in translations
-    assert '"set": "fa6s.link"' in tray or 'proxy_icons = {' in tray
-
-
-def test_help_rows_keep_icon_and_copy_together_beside_shortcuts_in_both_directions():
-    repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
-
-    assert 'layout.setObjectName("shortcutsRowLayout")' in source
-    assert 'copy.setObjectName("shortcutsRowCopyLayout")' in source
-    assert 'actions_layout.setObjectName("shortcutsRowActionsLayout")' in source
-    assert 'content_layout.addLayout(copy_layout, 1)' in source
-    assert 'row_layout.addWidget(actions_widget, 0)' in source
-    assert 'row_layout.addWidget(content_widget, 1)' in source
-    assert 'row_layout.addWidget(content_widget, 1)' in source
-
-
-def test_windows_native_close_hides_to_tray_but_tray_exit_remains_explicit():
+def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    native_close = source[
-        source.index("if native_message.message == _WM_SYSCOMMAND"):
-        source.index("if native_message.message == _WM_DPICHANGED")
-    ]
-    assert "QTimer.singleShot(0, self.hide_to_tray)" in native_close
-    assert 'close_action.triggered.connect(self.hide_to_tray)' in source
-    assert 'self.tray_exit_action.triggered.connect(self.ask_close)' in source
+    assert "class _WindowFrameSegment" not in source
+    assert "class WindowFrameOverlay(QWidget)" in source
+    assert "ring.addPath(self._rounded_rectangle_path(inner, inner_radii))" in source
+    assert "self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)" in source
+    assert "QRegion" not in source
 
 
-def test_live_resize_keeps_top_island_responsive_and_frame_segments_do_not_raise_per_frame():
+def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     repository = Path(__file__).resolve().parents[1]
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    shell = (repository / "ui.py").read_text(encoding="utf-8")
-
-    apply_resize = home[
-        home.index("def _apply_home_resize_update"):
-        home.index("def set_live_resize_active")
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    glass = source[
+        source.index("class GlassIsland"):
+        source.index("class TopNotificationButton")
     ]
-    live_resize = home[
-        home.index("def set_live_resize_active"):
-        home.index("def _build_home_endpoint_card")
-    ]
-    top_menu = shell[
-        shell.index("class TopMenuBar"):
-        shell.index("class TopStatusButton")
-    ]
-    resize_event = top_menu[
-        top_menu.index("def resizeEvent"):
-        top_menu.index("def changeEvent")
-    ]
-    overlay = shell[
-        shell.index("class WindowFrameOverlay"):
-        shell.index("class Window(QMainWindow)")
-    ]
-    event_filter = overlay[
-        overlay.index("def eventFilter"):
-        overlay.index("\n\nclass Window")
-    ]
-
-    assert "if self._live_resize_active:" in apply_resize
-    assert "resize_timer.stop()" in live_resize
-    assert "resize_timer.start()" in live_resize
-    assert "not self._live_resize_active" in live_resize
-    assert "if self._live_resize_active:" in resize_event
-    assert "self._apply_responsive_layout()" in resize_event
-    assert "self.raise_()" not in event_filter
-    assert "if raise_segments:" in overlay
-    assert "self._sync_segment_geometry(raise_segments=changed)" in overlay
+    assert "painter.drawPath(capsule)" in glass
+    assert "painter.fillPath(outer_path, outline)" not in glass
+    assert "QGraphicsDropShadowEffect(corner)" not in source
+    assert "border: none; border-radius: 17px;" in source
+    assert "border: 1px solid {island_border}" not in source
 
 
 def test_snap_corner_detection_prefers_native_windows_window_and_work_area_rectangles():

@@ -251,13 +251,9 @@ class GlassIsland(QFrame):
 
     def paintEvent(self, event) -> None:
         del event
-        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        outer = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
         if outer.width() <= 2 or outer.height() <= 2:
             return
-
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
         if self._dark:
             top = QColor(49, 59, 74, 246)
@@ -268,24 +264,18 @@ class GlassIsland(QFrame):
             bottom = QColor(232, 237, 244, 240)
             outline = QColor(91, 107, 126, 67)
 
-        # Paint the border as a filled outer capsule, then paint the interior.
-        # This avoids a centred pen stroke and avoids a separate top highlight:
-        # every side and both curved ends therefore share exactly one border color.
-        outer_path = QPainterPath()
-        outer_radius = outer.height() / 2.0
-        outer_path.addRoundedRect(outer, outer_radius, outer_radius)
-        painter.fillPath(outer_path, outline)
+        gradient = QLinearGradient(outer.topLeft(), outer.bottomLeft())
+        gradient.setColorAt(0.0, top)
+        gradient.setColorAt(1.0, bottom)
+        capsule = QPainterPath()
+        radius = outer.height() / 2.0
+        capsule.addRoundedRect(outer, radius, radius)
 
-        inner = outer.adjusted(1.0, 1.0, -1.0, -1.0)
-        if inner.width() > 0 and inner.height() > 0:
-            gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
-            gradient.setColorAt(0.0, top)
-            gradient.setColorAt(1.0, bottom)
-            inner_path = QPainterPath()
-            inner_radius = inner.height() / 2.0
-            inner_path.addRoundedRect(inner, inner_radius, inner_radius)
-            painter.fillPath(inner_path, gradient)
-
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(outline, 1.0))
+        painter.setBrush(gradient)
+        painter.drawPath(capsule)
         painter.end()
 
 
@@ -1131,94 +1121,8 @@ class TrayPopupFrame(QFrame):
         painter.drawPath(path)
 
 
-class _WindowFrameSegment(QWidget):
-    """Paint one narrow edge or one antialiased corner of the window frame."""
-
-    def __init__(self, parent, kind: str):
-        super().__init__(parent)
-        self._kind = kind
-        self._border_width = 0
-        self._border_color = QColor("#66768b")
-        self._corner_radius = 8.0
-        self._square_edges = False
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        self.setAutoFillBackground(False)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setStyleSheet("background: transparent; border: none;")
-        self.hide()
-
-    def set_frame_style(
-        self, width: int, color: QColor, radius: float, square_edges: bool
-    ) -> None:
-        changed = (
-            self._border_width != width
-            or self._border_color != color
-            or self._corner_radius != radius
-            or self._square_edges != square_edges
-        )
-        self._border_width = width
-        self._border_color = QColor(color)
-        self._corner_radius = float(radius)
-        self._square_edges = bool(square_edges)
-        if changed:
-            self.update()
-
-    def paintEvent(self, event):
-        del event
-        if self._border_width <= 0 or self.width() <= 0 or self.height() <= 0:
-            return
-
-        painter = QPainter(self)
-        if not painter.isActive():
-            return
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self._border_color)
-
-        if self._kind == "edge":
-            painter.drawRect(QRectF(self.rect()))
-            painter.end()
-            return
-
-        # A floating Windows window gets its outside clipping contour from DWM.
-        # Other platforms paint the same rounded outer curve directly. A hard
-        # edge uses one square-corner policy for all four pieces.
-        outer = QRectF(self.rect())
-        thickness = float(self._border_width)
-        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
-        path = QPainterPath()
-        path.setFillRule(Qt.FillRule.OddEvenFill)
-
-        radius = min(
-            self._corner_radius,
-            max(0.0, min(outer.width(), outer.height()) / 2.0),
-        )
-        if IS_WINDOWS or self._square_edges:
-            path.addRect(outer)
-        else:
-            path.addRoundedRect(outer, radius, radius)
-
-        if inner.width() > 0.0 and inner.height() > 0.0:
-            if self._square_edges:
-                path.addRect(inner)
-            else:
-                inner_radius = max(0.0, radius - thickness)
-                path.addRoundedRect(inner, inner_radius, inner_radius)
-
-        painter.drawPath(path)
-        painter.end()
-
-
 class WindowFrameOverlay(QWidget):
-    """Zero-area controller for independently painted window-frame segments.
-
-    The old implementation placed a translucent child over the entire page
-    stack. These segments keep the drawable surfaces limited to the four thin
-    edges and four small corners, without rectangular masks or corner aliasing.
-    """
+    """Transparent, non-interactive surface that paints one continuous window outline."""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -1226,132 +1130,148 @@ class WindowFrameOverlay(QWidget):
         self._border_color = QColor("#66768b")
         self._corner_radius = 8.0
         self._square_edges = frozenset()
+        self._last_frame_style = None
         self.setObjectName("windowFrameOverlay")
         self.setStyleSheet("background: transparent; border: none;")
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setGeometry(0, 0, 0, 0)
-
-        self._segments = {
-            "top": _WindowFrameSegment(parent, "edge"),
-            "bottom": _WindowFrameSegment(parent, "edge"),
-            "left": _WindowFrameSegment(parent, "edge"),
-            "right": _WindowFrameSegment(parent, "edge"),
-            "top_left": _WindowFrameSegment(parent, "corner"),
-            "top_right": _WindowFrameSegment(parent, "corner"),
-            "bottom_left": _WindowFrameSegment(parent, "corner"),
-            "bottom_right": _WindowFrameSegment(parent, "corner"),
-        }
+        self.setGeometry(parent.rect())
         parent.installEventFilter(self)
         self.hide()
 
     @staticmethod
     def _normalize_square_edges(square_edges):
-        """Use one global corner mode: DWM cannot mix rounded and square corners."""
-        valid_edges = {
-            edge for edge in square_edges
-            if edge in {"left", "right", "top", "bottom"}
-        }
-        return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
+        """Preserve the exact monitor edges; do not turn one hard edge into four."""
+        valid_edges = {"left", "right", "top", "bottom"}
+        return frozenset(edge for edge in (square_edges or ()) if edge in valid_edges)
 
-    def _sync_segment_geometry(self, *, raise_segments: bool = False) -> None:
+    @staticmethod
+    def _corner_radii_for_edges(square_edges, radius):
+        """Only square the two corners that actually touch a hard monitor edge."""
+        edges = WindowFrameOverlay._normalize_square_edges(square_edges)
+        radius = max(0.0, float(radius))
+        return {
+            "top_left": 0.0 if {"left", "top"} & edges else radius,
+            "top_right": 0.0 if {"right", "top"} & edges else radius,
+            "bottom_right": 0.0 if {"right", "bottom"} & edges else radius,
+            "bottom_left": 0.0 if {"left", "bottom"} & edges else radius,
+        }
+
+    @staticmethod
+    def _rounded_rectangle_path(rect: QRectF, radii: dict[str, float]) -> QPainterPath:
+        """Create a closed path with an independently controlled radius at each corner."""
+        left, top = rect.left(), rect.top()
+        right, bottom = rect.right(), rect.bottom()
+        half_limit = min(rect.width(), rect.height()) / 2.0
+        tl = max(0.0, min(float(radii.get("top_left", 0.0)), half_limit))
+        tr = max(0.0, min(float(radii.get("top_right", 0.0)), half_limit))
+        br = max(0.0, min(float(radii.get("bottom_right", 0.0)), half_limit))
+        bl = max(0.0, min(float(radii.get("bottom_left", 0.0)), half_limit))
+        kappa = 0.5522847498307936
+        path = QPainterPath()
+
+        path.moveTo(left + tl, top)
+        path.lineTo(right - tr, top)
+        if tr:
+            path.cubicTo(right - tr + tr * kappa, top,
+                         right, top + tr - tr * kappa,
+                         right, top + tr)
+        path.lineTo(right, bottom - br)
+        if br:
+            path.cubicTo(right, bottom - br + br * kappa,
+                         right - br + br * kappa, bottom,
+                         right - br, bottom)
+        path.lineTo(left + bl, bottom)
+        if bl:
+            path.cubicTo(left + bl - bl * kappa, bottom,
+                         left, bottom - bl + bl * kappa,
+                         left, bottom - bl)
+        path.lineTo(left, top + tl)
+        if tl:
+            path.cubicTo(left, top + tl - tl * kappa,
+                         left + tl - tl * kappa, top,
+                         left + tl, top)
+        path.closeSubpath()
+        return path
+
+    def _sync_parent_geometry(self):
         parent = self.parentWidget()
         if parent is None:
             return
-
-        width = max(0, int(self._border_width))
-        if width <= 0:
-            for segment in self._segments.values():
-                if not segment.isHidden():
-                    segment.hide()
-            return
-        parent_width = max(0, int(parent.width()))
-        parent_height = max(0, int(parent.height()))
-        radius = min(
-            self._corner_radius,
-            parent_width / 2.0,
-            parent_height / 2.0,
-        )
-        corner_size = max(0, int(round(radius * 2.0)))
-        thickness = min(width, parent_width, parent_height)
-
-        rectangles = {
-            "top": QRect(corner_size // 2, 0, max(0, parent_width - corner_size), thickness),
-            "bottom": QRect(
-                corner_size // 2,
-                max(0, parent_height - thickness),
-                max(0, parent_width - corner_size),
-                thickness,
-            ),
-            "left": QRect(0, corner_size // 2, thickness, max(0, parent_height - corner_size)),
-            "right": QRect(
-                max(0, parent_width - thickness),
-                corner_size // 2,
-                thickness,
-                max(0, parent_height - corner_size),
-            ),
-            "top_left": QRect(0, 0, corner_size, corner_size),
-            "top_right": QRect(max(0, parent_width - corner_size), 0, corner_size, corner_size),
-            "bottom_left": QRect(0, max(0, parent_height - corner_size), corner_size, corner_size),
-            "bottom_right": QRect(
-                max(0, parent_width - corner_size),
-                max(0, parent_height - corner_size),
-                corner_size,
-                corner_size,
-            ),
-        }
-        square = bool(self._square_edges)
-        for key, segment in self._segments.items():
-            segment.set_frame_style(
-                width, self._border_color, radius, square
-            )
-            target = rectangles[key]
-            if segment.geometry() != target:
-                segment.setGeometry(target)
-            visible = target.width() > 0 and target.height() > 0
-            if visible and segment.isHidden():
-                segment.show()
-            elif not visible and not segment.isHidden():
-                segment.hide()
-
-        if raise_segments:
-            for key in ("top", "bottom", "left", "right"):
-                self._segments[key].raise_()
-            for key in ("top_left", "top_right", "bottom_left", "bottom_right"):
-                self._segments[key].raise_()
+        target = parent.rect()
+        if self.geometry() != target:
+            self.setGeometry(target)
+        self.update()
 
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
-        """Update the frame color and geometry without covering the page surface."""
+        """Update frame appearance without masking or covering the page surface."""
         width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
         edges = self._normalize_square_edges(square_edges)
-        changed = (
-            width != getattr(self, "_last_border_width", None)
-            or color != self._border_color
-            or edges != self._square_edges
-        )
+        style = (width, color.rgba(), edges, self._corner_radius)
+        changed = style != self._last_frame_style
         self._border_width = width
         self._border_color = color
         self._square_edges = edges
-        self._last_border_width = width
-        if width:
+        self._last_frame_style = style
+        self._sync_parent_geometry()
+
+        if width > 0:
             if self.isHidden():
                 self.show()
+                self.raise_()
         elif not self.isHidden():
             self.hide()
-        self._sync_segment_geometry(raise_segments=changed)
+        if changed:
+            self.update()
         return changed
+
+    def paintEvent(self, event):
+        del event
+        width = float(self._border_width)
+        if width <= 0.0 or self.width() <= 0 or self.height() <= 0:
+            return
+
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        inner = outer.adjusted(width, width, -width, -width)
+        if outer.width() <= 0.0 or outer.height() <= 0.0:
+            return
+
+        radius = min(
+            self._corner_radius,
+            outer.width() / 2.0,
+            outer.height() / 2.0,
+        )
+        outer_radii = self._corner_radii_for_edges(self._square_edges, radius)
+        inner_radii = {
+            corner: max(0.0, corner_radius - width)
+            for corner, corner_radius in outer_radii.items()
+        }
+
+        ring = self._rounded_rectangle_path(outer, outer_radii)
+        if inner.width() > 0.0 and inner.height() > 0.0:
+            ring.setFillRule(Qt.FillRule.OddEvenFill)
+            ring.addPath(self._rounded_rectangle_path(inner, inner_radii))
+
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.fillPath(ring, self._border_color)
+        painter.end()
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() in (
             QEvent.Type.Resize,
             QEvent.Type.Show,
         ):
-            self._sync_segment_geometry()
+            self._sync_parent_geometry()
         return super().eventFilter(watched, event)
 
 
@@ -2705,7 +2625,7 @@ class Window(QMainWindow):
     def _window_frame_hard_edges(native_edges, logical_edges=()):
         """Combine native and Qt geometry before choosing one global corner mode."""
         detected_edges = set(native_edges or ()) | set(logical_edges or ())
-        return {"left", "right", "top", "bottom"} if detected_edges else set()
+        return detected_edges & {"left", "right", "top", "bottom"}
 
     @staticmethod
     def _native_snap_edge_tolerance(dpi_scale: float) -> int:
@@ -2717,9 +2637,11 @@ class Window(QMainWindow):
         return max(12, round(12 * scale))
 
     @staticmethod
-    def _window_frame_visible_width(configured_width: int, *, full_screen: bool) -> int:
-        """Hide the decorative frame in full screen without changing its saved setting."""
-        if full_screen:
+    def _window_frame_visible_width(
+        configured_width: int, *, full_screen: bool, maximized: bool = False
+    ) -> int:
+        """Hide the decorative frame in maximized/full-screen states without changing its saved setting."""
+        if full_screen or maximized:
             return 0
         try:
             return max(0, min(8, int(configured_width)))
@@ -2760,8 +2682,12 @@ class Window(QMainWindow):
             configured_width = int(CONFIG.get("window_border_width", 1))
         except (TypeError, ValueError):
             configured_width = 1
+        maximized = self.isMaximized()
+        full_screen = self.isFullScreen()
         width = self._window_frame_visible_width(
-            configured_width, full_screen=self.isFullScreen()
+            configured_width,
+            full_screen=full_screen,
+            maximized=maximized,
         )
         square_edges = self._window_frame_square_edges()
         changed = overlay.set_border(
@@ -2769,7 +2695,12 @@ class Window(QMainWindow):
             CONFIG.get("mode", "dark"),
             square_edges=square_edges,
         )
-        native_corner_mode = bool(square_edges)
+        # DWM exposes one corner policy per HWND. Let Windows choose how
+        # partial Snap placements meet monitor edges; do not force all four
+        # corners square because a single edge touches the work area.
+        native_corner_mode = (
+            1 if (maximized or full_screen) else (0 if square_edges else 2)
+        )
         previous_native_mode = getattr(self, "_native_window_corner_mode", None)
         if IS_WINDOWS and (
             force_native or changed or native_corner_mode != previous_native_mode
@@ -2853,12 +2784,20 @@ class Window(QMainWindow):
 
             # DWMWA_WINDOW_CORNER_PREFERENCE = 33
             # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
-            # DWM applies one corner preference to the whole HWND. Snap therefore
-            # uses a fully square frame; floating windows use the regular radius.
+            # DWMWA_WINDOW_CORNER_PREFERENCE is whole-HWND, not per-corner.
+            # Use DEFAULT for partial Snap placements so Windows can decide which
+            # monitor-touching corners should be hard; ordinary floating windows
+            # explicitly request round corners. Maximized/full-screen windows are
+            # intentionally square and have no custom frame.
             if square_edges is None:
                 square_edges = self._window_frame_square_edges()
-            use_native_square = bool(square_edges)
-            preference = ctypes.c_int(1 if use_native_square else 2)
+            if self.isMaximized() or self.isFullScreen():
+                native_preference = 1  # DWMWCP_DONOTROUND
+            elif square_edges:
+                native_preference = 0  # DWMWCP_DEFAULT
+            else:
+                native_preference = 2  # DWMWCP_ROUND
+            preference = ctypes.c_int(native_preference)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
                 _DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -3370,15 +3309,6 @@ class Window(QMainWindow):
         corner_layout.addWidget(self.toggle_btn)
         corner_layout.addWidget(self.exit_nav_button)
 
-        # A soft drop shadow gives the translucent surface depth without
-        # blurring the controls or adding a platform-specific dependency.
-        corner_shadow = QGraphicsDropShadowEffect(corner)
-        corner_shadow.setBlurRadius(22)
-        corner_shadow.setOffset(0, 3)
-        corner_shadow.setColor(QColor(0, 0, 0, 42 if CONFIG.get("mode") == "dark" else 24))
-        corner.setGraphicsEffect(corner_shadow)
-        self.menu_corner_shadow = corner_shadow
-
         menu_bar.set_corner(
             corner,
             exit_button=self.exit_nav_button,
@@ -3509,14 +3439,9 @@ class Window(QMainWindow):
         p = desktop_palette(mode)
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
-        island_border = "rgba(175, 188, 205, 0.24)" if dark else "rgba(91, 107, 126, 0.20)"
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
             island.set_dark(dark)
-        shadow = getattr(self, "menu_corner_shadow", None)
-        if shadow is not None:
-            shadow.setColor(QColor(0, 0, 0, 48 if dark else 28))
-
         glass_accent = QColor(p.accent)
         glass_accent.setAlpha(220)
         if dark:
@@ -3577,18 +3502,21 @@ class Window(QMainWindow):
                 border-radius: 16px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton {{
-                border: 1px solid {border}; border-radius: 16px; padding: 0 11px;
+                border: none; border-radius: 16px; padding: 0 11px;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 border-radius: 17px; padding: 0;
             }}
-            QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #a62d49; border-color: #a62d49; }}
-            QWidget#menuBarCorner QLabel {{ background: transparent; color: {text}; border: none; padding: 0 4px; }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton:hover {{
+                color: #ffffff; background: #a62d49;
+            }}
+            QWidget#menuBarCorner QLabel {{
+                background: transparent; color: {text}; border: none; padding: 0 4px;
+            }}
             QWidget#menuBarCorner QPushButton#globalState {{
                 background: rgba(255, 255, 255, 0.07); color: {p.muted};
-                border: 1px solid {island_border};
-                border-radius: 14px; padding: 0 11px; margin: 0;
+                border: none; border-radius: 14px; padding: 0 11px; margin: 0;
                 font-size: 9pt; font-weight: 650;
             }}
             QWidget#menuBarCorner QPushButton#globalState[compact="true"] {{
@@ -3598,41 +3526,39 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
                 background: {"rgba(46, 174, 105, 0.20)" if dark else "rgba(234, 247, 239, 0.95)"};
                 color: {"#72e0ab" if dark else "#16834f"};
-                border-color: {"rgba(69, 201, 139, 0.44)" if dark else "#c5e8d1"};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
                 background: {"rgba(92, 151, 218, 0.16)" if dark else "rgba(231, 242, 255, 0.95)"};
-                color: {p.accent}; border-color: {island_border};
+                color: {p.accent};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
                 background: {"rgba(226, 164, 64, 0.20)" if dark else "rgba(255, 246, 232, 0.96)"};
                 color: {"#f0bd68" if dark else "#9a610b"};
-                border-color: {"rgba(226, 164, 64, 0.42)" if dark else "#f1d7ad"};
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
                 background: {"rgba(210, 69, 76, 0.21)" if dark else "rgba(255, 240, 240, 0.96)"};
                 color: {"#ff858a" if dark else "#b4232c"};
-                border-color: {"rgba(232, 103, 109, 0.44)" if dark else "#f0c4c6"};
             }}
-            QWidget#menuBarCorner QPushButton#globalState:hover {{ border-color: {accent}; }}
-            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: 1px solid transparent; border-radius: 17px; }}
+            QWidget#menuBarCorner QPushButton {{
+                background: transparent; color: {text}; border: none; border-radius: 17px;
+            }}
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
                 background: rgba(255, 255, 255, 0.07);
-                border: 1px solid {island_border}; border-radius: 17px;
+                border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 background: rgba(255, 255, 255, 0.07);
-                border: 1px solid {island_border}; border-radius: 17px;
+                border: none; border-radius: 17px;
                 padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#notificationButton:hover,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
-                background: {hover}; border-color: {accent};
+                background: {hover};
             }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
