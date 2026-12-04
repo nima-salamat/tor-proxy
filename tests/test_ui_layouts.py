@@ -6087,7 +6087,7 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
     assert "popup.setStyleSheet(" not in popup
     assert "_system_proxy_settings_link_stylesheet(palette)" in popup
     assert "settings_link.setAutoFillBackground(False)" in popup
-    assert "popup = SystemProxyAutoHintPopup(self)" in popup
+    assert "popup = SystemProxyAutoHintPopup(self.system_proxy_mode)" in popup
     assert "popup.set_palette(palette)" in popup
 
 
@@ -6196,10 +6196,11 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
     import ui_.window.proxy_window as proxy_window
 
+    from types import SimpleNamespace
+
     monkeypatch.setattr(
-        proxy_window.CONFIG,
-        "get",
-        lambda key, default=None: True if key == "system_proxy_auto" else default,
+        proxy_window, "CONFIG",
+        SimpleNamespace(get=lambda key, default=None: True if key == "system_proxy_auto" else default),
     )
 
     host = QWidget()
