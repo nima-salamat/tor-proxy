@@ -6242,6 +6242,7 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     layout.addWidget(combo)
     layout.addWidget(outside)
     host.system_proxy_mode = combo
+    host._parent = None
     host._system_proxy_auto_hint_popup = None
     host._system_proxy_auto_hint_timer = QTimer(host)
     host._system_proxy_auto_hint_timer.setSingleShot(True)
