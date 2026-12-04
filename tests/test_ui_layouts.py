@@ -6178,6 +6178,73 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "self.set_popup_open(True)" in combo
     assert "self.set_popup_open(False)" in combo
     assert "popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)" in hint
+    assert "Qt.WindowType.Tool" in popup
+    assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" in popup
+    assert "if not inside_popup and not on_toggle_target:" in popup
+    assert "def mousePressEvent(self, event) -> None:" in combo
+    assert "self.automatic_mode_requested.emit()" in combo
     assert "self.visibility_changed.emit(True)" in popup
     assert "self.visibility_changed.emit(False)" in popup
     assert "popup.hide()" in hint
+
+
+def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
+    qt_app, monkeypatch
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+    import ui_.window.proxy_window as proxy_window
+
+    monkeypatch.setattr(
+        proxy_window.CONFIG,
+        "get",
+        lambda key, default=None: True if key == "system_proxy_auto" else default,
+    )
+
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    combo = proxy_window.SystemProxyModeComboBox(host)
+    outside = QPushButton("Outside", host)
+    layout.addWidget(combo)
+    layout.addWidget(outside)
+    popup = proxy_window.SystemProxyAutoHintPopup(combo)
+    popup.resize(240, 80)
+    popup.visibility_changed.connect(combo.set_popup_open)
+
+    def toggle_popup():
+        if popup.isVisible():
+            popup.hide()
+        else:
+            popup.show()
+
+    combo.automatic_mode_requested.connect(toggle_popup)
+
+    try:
+        host.show()
+        qt_app.processEvents()
+
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+        assert combo.popup_open is True
+
+        # Clicking the same ComboBox must close the tool popup instead of
+        # reopening it after Qt's native popup-dismiss sequence.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        assert combo.popup_open is False
+
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        assert combo.popup_open is False
+    finally:
+        popup.hide()
+        host.close()
+        host.deleteLater()
+        qt_app.processEvents()
