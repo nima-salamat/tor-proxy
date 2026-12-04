@@ -60,6 +60,8 @@ DEFAULT_DATA: dict[str, Any] = {
     "data_usage": 0,
     "MaxCircuitDirtiness": 600,
     "NewCircuitPeriod": 60,
+    # Retained only to load older config.json files. Automatic NEWNYM rotation
+    # is intentionally not exposed or scheduled by the current application.
     "newnym_interval": 0,
     "system_proxy_auto": True,
     "system_proxy_mode": "unchanged",

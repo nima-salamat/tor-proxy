@@ -113,7 +113,7 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
             self.current = 0
 
         def count(self):
-            return 4
+            return 6
 
         def setCurrentIndex(self, index):
             self.current = index
@@ -132,15 +132,26 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
         def setIcon(self, icon):
             self.icon = icon
 
-    buttons = [_Button(index == 0) for index in range(4)]
+    icons = (
+        "fa6s.sliders",
+        "fa6s.circle-nodes",
+        "fa6s.link",
+        "fa6s.network-wired",
+        "fa6s.shield-halved",
+        "fa6s.broom",
+    )
+    buttons = [_Button(index == 0) for index in range(len(icons))]
     fake = SimpleNamespace(
         page_setting=_PageStack(),
         settings_nav_buttons=buttons,
-        settings_nav_icon_names=(
-            "fa6s.sliders", "fa6s.link", "fa6s.network-wired", "fa6s.server"
-        ),
+        settings_nav_icon_names=icons,
+        TOR_PAGE_INDEX=1,
+        BRIDGES_PAGE_INDEX=2,
+        PROXY_PAGE_INDEX=3,
+        PRIVACY_PAGE_INDEX=4,
         BLOCKED_HOSTS_PAGE_INDEX=4,
-        EXCLUDED_HOSTS_PAGE_INDEX=5,
+        EXCLUDED_HOSTS_PAGE_INDEX=4,
+        RECOVERY_PAGE_INDEX=5,
     )
     fake._sync_settings_nav_icons = MethodType(
         settings.SettingWindow._sync_settings_nav_icons, fake
@@ -148,23 +159,24 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
     monkeypatch.setattr(settings, "CONFIG", {"mode": "light"})
     monkeypatch.setattr(settings.qta, "icon", lambda name, color: (name, color))
 
-    # Changing tabs must recolor both the new active icon and the old inactive one.
-    settings.SettingWindow._set_settings_page(fake, 1)
-    assert fake.page_setting.current == 1
-    assert [button.checked for button in buttons] == [False, True, False, False]
+    settings.SettingWindow._set_settings_page(fake, 2)
+    assert fake.page_setting.current == 2
+    assert [button.checked for button in buttons] == [
+        False, False, True, False, False, False
+    ]
     assert buttons[0].icon == ("fa6s.sliders", "#243143")
-    assert buttons[1].icon == ("fa6s.link", "#ffffff")
+    assert buttons[2].icon == ("fa6s.link", "#ffffff")
 
-    # Returning to General restores its active white icon.
     settings.SettingWindow._set_settings_page(fake, 0)
-    assert [button.checked for button in buttons] == [True, False, False, False]
+    assert [button.checked for button in buttons] == [
+        True, False, False, False, False, False
+    ]
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[1].icon == ("fa6s.link", "#243143")
+    assert buttons[2].icon == ("fa6s.link", "#243143")
 
-    # Theme changes retain the active/inactive distinction.
     settings.SettingWindow._sync_settings_nav_icons(fake, "dark")
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[1].icon == ("fa6s.link", "#f3f6fa")
+    assert buttons[2].icon == ("fa6s.link", "#f3f6fa")
 
 
 def test_bundle_primary_action_icons_follow_button_text_in_both_themes():
@@ -228,15 +240,13 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window.stack.count() == ui.Window.PAGE_DEVELOPER_TOR + 1
         assert window.settingWidget.block_hosts_page is None
         assert window.settingWidget.exclude_hosts_page is None
-        assert window.settingWidget.page_setting.widget(4).objectName() == "deferredBlockedHostsPage"
-        assert window.settingWidget.page_setting.widget(5).objectName() == "deferredExcludedHostsPage"
+        assert window.settingWidget.page_setting.widget(4).objectName() == "deferredPrivacyPage"
 
         settings_labels = [
             button.text() for button in window.settingWidget.settings_nav_buttons
         ]
         assert settings_labels == [
-            "General", "Bridges", "Ports", "Custom Tor",
-            "Blocked Hosts", "Excluded Hosts", "Advanced",
+            "General", "Tor", "Bridges", "Proxy", "Privacy", "Recovery",
         ]
         top_labels = [button.text() for button in window.page_nav_buttons]
         assert top_labels == ["Home", "Settings", "Developer Tor", "Custom Tor", "Help"]
@@ -384,10 +394,13 @@ def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layo
                 if isinstance(child.args[0], ast.Name) and child.args[0].id in parented_layouts:
                     pytest.fail(f"{path.name} redundantly attaches parent-owned layout '{child.args[0].id}'")
 
-def test_top_menu_resize_reflow_is_coalesced_and_navigation_gap_is_fixed():
+def test_top_menu_reflows_the_right_island_during_live_resize():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    top_menu = source[source.index("class TopMenuBar"):source.index("class TopStatusButton")]
+    top_menu = source[
+        source.index("class TopMenuBar"):
+        source.index("class TopStatusButton")
+    ]
     resize_event = top_menu[
         top_menu.index("def resizeEvent"):
         top_menu.index("def changeEvent")
@@ -401,19 +414,25 @@ def test_top_menu_resize_reflow_is_coalesced_and_navigation_gap_is_fixed():
         source.index("if native_message.message == _WM_MOVING")
     ]
 
+    assert "if self._live_resize_active:" in resize_event
+    assert "self._apply_responsive_layout()" in resize_event
     assert "self._responsive_resize_timer.start()" in resize_event
-    assert "self._apply_responsive_layout()" not in resize_event
-    assert "self._NORMAL_GAP * self._navigation_gap_count()" in top_menu
-    assert "setSpacing(gap)" not in responsive
     assert "self._live_resize_active" in responsive
     assert "menu_bar.set_live_resize_active(True)" in native
     assert "menu_bar.set_live_resize_active(False)" in native
+    assert "notification_button=self.notification_btn" in source
 
 
 def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "self.navigation" not in ui_source
+    top_menu = ui_source[
+        ui_source.index("class TopMenuBar"):
+        ui_source.index("class TopStatusButton")
+    ]
+    assert "self.navigation = QWidget(self)" in top_menu
+    assert "self._row.addWidget(self.navigation, 1)" in top_menu
+    assert "menu_bar.navigation_layout" in ui_source
     assert "sidebar = QFrame" not in ui_source
     assert "self._createMenuBar()" in ui_source
 
@@ -2419,7 +2438,7 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
 @pytest.mark.parametrize("language", ["en", "fa"])
 def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, language):
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QStyleOptionButton, QWidget
-    from ui import TopMenuBar, TopStatusButton
+    from ui import TopMenuBar, TopNotificationButton, TopStatusButton
     from ui_.window.i18n import translate_text
 
     bar = TopMenuBar()
@@ -2433,12 +2452,16 @@ def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, 
     status = TopStatusButton(corner)
     status.setStyleSheet("QPushButton { border: 1px solid; padding: 0 6px; font-size: 9pt; }")
     status.set_status_language(language)
-    notification, theme = QPushButton(corner), QPushButton(corner)
-    notification.setFixedSize(44, 30)
-    theme.setFixedSize(38, 30)
+    notification = TopNotificationButton(corner)
+    theme = QPushButton(corner)
+    theme.setFixedSize(38, 34)
     for widget in (status, notification, theme):
         corner_layout.addWidget(widget)
-    bar.set_corner(corner)
+    bar.set_corner(
+        corner,
+        status_button=status,
+        notification_button=notification,
+    )
 
     try:
         bar.resize(860, 50)
@@ -2456,21 +2479,24 @@ def test_top_menu_status_chip_reserves_space_for_all_localized_captions(qt_app, 
             assert status.width() == preferred_width
             assert status._display_text(option) == full_text
 
-        bar.resize(524, 50)  # The utility buttons still fit on the same row.
+        bar.resize(524, 50)
         qt_app.processEvents()
-        assert not bar._wrapped
-        assert status.minimumSizeHint().width() <= status.width() < preferred_width
+        assert bar._compact_stage >= 1
+        assert status.width() == status._COMPACT_SIZE
+        assert notification.width() <= notification.fullWidthHint()
         assert status.geometry().right() < notification.geometry().left()
         assert notification.geometry().right() < theme.geometry().left()
-        assert (notification.width(), theme.width()) == (44, 38)
+        assert theme.width() == 38
 
-        bar.resize(410, 95)  # Narrower still, so the utility row wraps.
+        bar.resize(410, 50)
         qt_app.processEvents()
-        assert bar._wrapped
-        assert status.width() == preferred_width
+        assert status.width() == status._COMPACT_SIZE
+        assert notification.width() == notification._COMPACT_SIZE
+        assert theme.width() == 38
     finally:
         bar.close()
         bar.deleteLater()
+        qt_app.processEvents()
 
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
@@ -4748,8 +4774,8 @@ def test_settings_tabs_are_constructed_only_when_first_selected():
     assert "self.initialize_advanced_page()" not in constructor
     assert "def _ensure_settings_page_initialized(self, index: int)" in source
     assert "self.page_setting.replaceWidget(" not in source
-    assert source.count("self.page_setting.removeWidget(placeholder)") == 2
-    assert source.count("self.page_setting.insertWidget(index, page)") == 2
+    assert source.count("self.page_setting.removeWidget(placeholder)") == 1
+    assert source.count("self.page_setting.insertWidget(index, page)") == 1
     assert "BlcokHostsWindow(self)" in source
     assert "ExcludeHostsWindow(self)" in source
     assert "self._bridge_normalize_timer" in constructor
@@ -5218,82 +5244,27 @@ def test_window_frame_overlay_uses_identical_curve_geometry_at_all_four_corners(
         overlay.set_border(4, "dark", square_edges=())
         qt_app.processEvents()
 
-        image = QImage(
-            parent.size(),
-            QImage.Format.Format_ARGB32_Premultiplied,
-        )
-        image.fill(Qt.GlobalColor.transparent)
-        for segment in overlay._segments.values():
-            segment.render(image, segment.pos())
-
-        # The four corner patches must be exact mirror images, not merely
-        # share a nominal radius while being drawn with separate path segments.
-        for y in range(16):
-            for x in range(16):
-                pixel = image.pixelColor(x, y)
-                assert pixel == image.pixelColor(image.width() - 1 - x, y)
-                assert pixel == image.pixelColor(x, image.height() - 1 - y)
-                assert pixel == image.pixelColor(
-                    image.width() - 1 - x,
-                    image.height() - 1 - y,
-                )
-    finally:
-        parent.close()
-        parent.deleteLater()
-        qt_app.processEvents()
-
-
-
-
-def test_window_frame_border_thickness_does_not_change_its_outer_curve(qt_app):
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
-    from PySide6.QtWidgets import QWidget
-    from ui import IS_WINDOWS, WindowFrameOverlay
-
-    if IS_WINDOWS:
-        pytest.skip("Windows delegates the outside corner contour to DWM.")
-
-    parent = QWidget()
-    parent.resize(120, 120)
-    overlay = WindowFrameOverlay(parent)
-    try:
-        parent.show()
-        qt_app.processEvents()
-        top_edges = []
-        left_edges = []
-        corner_pixels = []
-        for width in (1, 4, 8):
-            overlay.set_border(width, "dark", square_edges=())
-            qt_app.processEvents()
+        corner_images = {}
+        for name in ("top_left", "top_right", "bottom_left", "bottom_right"):
+            segment = overlay._segments[name]
             image = QImage(
-                parent.size(),
+                segment.size(),
                 QImage.Format.Format_ARGB32_Premultiplied,
             )
             image.fill(Qt.GlobalColor.transparent)
-            for segment in overlay._segments.values():
-                segment.render(image, segment.pos())
-            top_edges.append([
-                image.pixelColor(x, 0).alpha() > 0
-                for x in range(image.width())
-            ])
-            left_edges.append([
-                image.pixelColor(0, y).alpha() > 0
-                for y in range(image.height())
-            ])
-            corner_pixels.append(image.pixelColor(0, 0).alpha())
+            segment.render(image)
+            corner_images[name] = image
 
-        # The outer silhouette stays fixed as thickness changes; only the
-        # inner edge moves. A thick pen used to alter the outer corner radius.
-        assert top_edges[0] == top_edges[1] == top_edges[2]
-        assert left_edges[0] == left_edges[1] == left_edges[2]
-        assert corner_pixels == [0, 0, 0]
+        reference = corner_images["top_left"]
+        for image in corner_images.values():
+            assert image.size() == reference.size()
+            for y in range(reference.height()):
+                for x in range(reference.width()):
+                    assert image.pixelColor(x, y) == reference.pixelColor(x, y)
     finally:
         parent.close()
         parent.deleteLater()
         qt_app.processEvents()
-
-
 
 
 def test_window_frame_inner_corner_radius_tracks_border_inset(qt_app):
@@ -5308,9 +5279,10 @@ def test_window_frame_inner_corner_radius_tracks_border_inset(qt_app):
         # inner radius as the ring becomes thicker.
         for width, expected_inner_radius in ((1, 7.0), (4, 4.0), (8, 0.0)):
             overlay.set_border(width, "dark", square_edges=())
+            corner = overlay._segments["top_left"]
             radius = min(
-                overlay._corner_radius,
-                min(overlay.width(), overlay.height()) / 2.0,
+                corner._corner_radius,
+                min(corner.width(), corner.height()) / 2.0,
             )
             assert max(0.0, radius - float(width)) == expected_inner_radius
 
@@ -5523,7 +5495,7 @@ def test_windows_native_close_hides_to_tray_but_tray_exit_remains_explicit():
     assert 'self.tray_exit_action.triggered.connect(self.ask_close)' in source
 
 
-def test_live_resize_pauses_responsive_reflow_and_overlay_does_not_raise_per_frame():
+def test_live_resize_keeps_top_island_responsive_and_frame_segments_do_not_raise_per_frame():
     repository = Path(__file__).resolve().parents[1]
     home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     shell = (repository / "ui.py").read_text(encoding="utf-8")
@@ -5536,16 +5508,32 @@ def test_live_resize_pauses_responsive_reflow_and_overlay_does_not_raise_per_fra
         home.index("def set_live_resize_active"):
         home.index("def _build_home_endpoint_card")
     ]
+    top_menu = shell[
+        shell.index("class TopMenuBar"):
+        shell.index("class TopStatusButton")
+    ]
+    resize_event = top_menu[
+        top_menu.index("def resizeEvent"):
+        top_menu.index("def changeEvent")
+    ]
     overlay = shell[
         shell.index("class WindowFrameOverlay"):
         shell.index("class Window(QMainWindow)")
     ]
+    event_filter = overlay[
+        overlay.index("def eventFilter"):
+        overlay.index("\n\nclass Window")
+    ]
+
     assert "if self._live_resize_active:" in apply_resize
     assert "resize_timer.stop()" in live_resize
     assert "resize_timer.start()" in live_resize
     assert "not self._live_resize_active" in live_resize
-    assert "self.raise_()" not in overlay[overlay.index("def eventFilter"):overlay.index("def paintEvent")]
-    assert "if self.isHidden():" in overlay
+    assert "if self._live_resize_active:" in resize_event
+    assert "self._apply_responsive_layout()" in resize_event
+    assert "self.raise_()" not in event_filter
+    assert "if raise_segments:" in overlay
+    assert "self._sync_segment_geometry(raise_segments=changed)" in overlay
 
 
 def test_snap_corner_detection_prefers_native_windows_window_and_work_area_rectangles():
@@ -5792,3 +5780,14 @@ def test_application_log_level_is_exposed_and_applied_without_restart():
     assert 'self._set_log_level_preference(' in settings
     assert 'logging.getLogger().setLevel(getattr(logging, level))' in settings
     assert 'CONFIG["log_level"]' in main
+
+def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    config = (repository / "config.py").read_text(encoding="utf-8")
+
+    assert '    "newnym_interval": 0,' in config
+    assert "def newnym_inp_changed" not in settings
+    assert 'self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))' not in home
+

@@ -2262,24 +2262,6 @@ class SettingWindow(QWidget):
         finally:
             self.btn_qrcode.setEnabled(True)
         
-    def newnym_inp_changed(self):
-        text = self.newnym_inp.text().strip()
-        if text and text.isdigit() and 0 < int(text) < 2_147_483_647:
-            try:
-                interval = int(text)
-                # set to parent timer if exists
-                try:
-                    self._parent.proxyWidget.timer.setInterval(interval)
-                except Exception:
-                    pass
-                set_localized_text(self.newnym_lbl_stat, f"({interval//1000} sec)  " + CORRECT )
-                CONFIG["newnym_interval"] = interval
-            except OverflowError:
-                logger.error("newnym interval overflow: %s", text)
-                set_localized_text(self.newnym_lbl_stat, WRONG)
-        else:
-            set_localized_text(self.newnym_lbl_stat, WRONG)
-
     def MaxCircuitDirtiness_changed(self):
         text = self.inp_MaxCircuitDirtiness.text().strip()
         if not (text.isdigit() and 10 <= int(text) <= 86400):

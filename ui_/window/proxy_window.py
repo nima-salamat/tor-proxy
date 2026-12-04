@@ -707,9 +707,6 @@ class ProxyWindow(QWidget):
         self._sync_system_proxy_control_state()
         self._update_proxy_buttons()
         self._update_proxy_mode_status()
-        self.timer = QTimer(self)
-        self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))
-
         self.timer_data_usage = QTimer(self)
         self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
