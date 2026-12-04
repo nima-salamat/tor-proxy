@@ -230,6 +230,168 @@ def test_application_shutdown_cancels_an_inflight_developer_tor_start(tmp_path):
         manager.start_runtime()
 
 
+def test_stop_runtime_cancels_an_inflight_developer_tor_bootstrap(tmp_path):
+    entered_start = threading.Event()
+    cancellation_seen = threading.Event()
+    stop_seen = threading.Event()
+
+    class BlockingTorManager(FakeTorManager):
+        def __init__(self):
+            super().__init__("c" * 56)
+            self.state = TorState.STOPPED
+
+        def start(self, on_status=None):
+            self.state = TorState.STARTING
+            self.process = SimpleNamespace(pid=6262, poll=lambda: None)
+            entered_start.set()
+            cancel_event = getattr(self, "_start_cancel_event", None)
+            assert cancel_event is not None
+            if not cancel_event.wait(timeout=3):
+                raise AssertionError("Stop did not signal the Developer Tor bootstrap")
+            cancellation_seen.set()
+            raise OnionHostingError("Tor startup was cancelled.")
+
+        def stop(self):
+            super().stop()
+            stop_seen.set()
+
+    directories = SimpleNamespace(data=tmp_path / "data", logs=tmp_path / "logs")
+    fake = BlockingTorManager()
+    manager = OnionHostingManager(
+        lambda: object(),
+        manager_factory=lambda _settings: fake,
+        directories=directories,
+    )
+    start_errors = []
+
+    def start_runtime():
+        try:
+            manager.start_runtime()
+        except Exception as exc:
+            start_errors.append(exc)
+
+    starter = threading.Thread(target=start_runtime, daemon=True)
+    starter.start()
+    assert entered_start.wait(timeout=2)
+
+    # The public request API is non-blocking: it flips the cancellation Event
+    # immediately, before stop_runtime waits for the start lifecycle lock.
+    manager.request_runtime_stop()
+    assert cancellation_seen.wait(timeout=2)
+    manager.stop_runtime()
+    starter.join(timeout=2)
+
+    assert not starter.is_alive()
+    assert start_errors
+    assert stop_seen.is_set()
+    assert fake.process is None
+    assert manager.manager is None
+    assert manager.runtime_snapshot()["state"] == "stopped"
+
+
+def test_stop_request_cancels_a_queued_start_before_it_owns_the_lifecycle_lock(tmp_path):
+    factory_calls = []
+
+    manager = OnionHostingManager(
+        lambda: object(),
+        manager_factory=lambda settings: factory_calls.append(settings),
+        directories=SimpleNamespace(
+            data=tmp_path / "data",
+            logs=tmp_path / "logs",
+        ),
+    )
+
+    # Model the UI having queued a Start worker that has not entered
+    # start_runtime() yet. Stop must latch cancellation even though there is
+    # not a TorManager or Event to signal yet.
+    manager.request_runtime_stop(cancel_start=True)
+
+    with pytest.raises(OnionHostingError, match="cancelled before the runtime could be created") as caught:
+        manager.start_runtime()
+
+    assert getattr(caught.value, "expected_cancellation", False) is True
+    assert factory_calls == []
+    assert manager.manager is None
+    assert manager._runtime_start_cancel_pending is False
+    manager.close()
+
+
+def test_stop_request_during_manager_factory_cancels_before_tor_launch(tmp_path):
+    settings_entered = threading.Event()
+    release_settings = threading.Event()
+    stop_seen = threading.Event()
+
+    class NeverStartedTorManager(FakeTorManager):
+        def __init__(self):
+            super().__init__("d" * 56)
+            self.state = TorState.STOPPED
+            self.start_called = False
+
+        def start(self, on_status=None):
+            self.start_called = True
+            raise AssertionError("Tor must not launch after Stop was requested.")
+
+        def stop(self):
+            super().stop()
+            stop_seen.set()
+
+    fake = NeverStartedTorManager()
+
+    def settings_factory():
+        settings_entered.set()
+        assert release_settings.wait(timeout=3)
+        return object()
+
+    manager = OnionHostingManager(
+        settings_factory,
+        manager_factory=lambda _settings: fake,
+        directories=SimpleNamespace(
+            data=tmp_path / "data",
+            logs=tmp_path / "logs",
+        ),
+    )
+    start_errors = []
+    stop_errors = []
+
+    def start_runtime():
+        try:
+            manager.start_runtime()
+        except Exception as exc:
+            start_errors.append(exc)
+
+    def stop_runtime():
+        try:
+            manager.stop_runtime()
+        except Exception as exc:
+            stop_errors.append(exc)
+
+    starter = threading.Thread(target=start_runtime, daemon=True)
+    starter.start()
+    assert settings_entered.wait(timeout=2)
+
+    # The manager exists as a factory operation but no Tor child has launched.
+    # A UI Stop during this narrow window must latch the pending cancellation.
+    manager.request_runtime_stop(cancel_start=True)
+    assert manager._runtime_cancel_event.is_set()
+    stopper = threading.Thread(target=stop_runtime, daemon=True)
+    stopper.start()
+    release_settings.set()
+
+    starter.join(timeout=3)
+    stopper.join(timeout=3)
+
+    assert not starter.is_alive()
+    assert not stopper.is_alive()
+    assert not stop_errors
+    assert start_errors
+    assert getattr(start_errors[0], "expected_cancellation", False) is True
+    assert fake.start_called is False
+    assert stop_seen.is_set()
+    assert fake.process is None
+    assert manager.manager is None
+    assert manager.runtime_snapshot()["state"] == "stopped"
+
+
 def test_stop_runtime_is_restartable_but_shutdown_runtime_is_terminal_until_rollback(hosting):
     manager, _config, tor = hosting
     manager.stop_runtime()

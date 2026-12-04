@@ -201,6 +201,7 @@ class TorRunner(QObject):
         self.app_window = None
         self._stopping = threading.Event()
         self._lifecycle_lock = threading.RLock()
+        self._terminal_lock = threading.Lock()
         self._last_report: tuple[str, int | None, str] | None = None
         self._last_bridge_usage_report: tuple[object, ...] | None = None
         self._last_bridge_fingerprint_refresh = 0.0
@@ -977,7 +978,20 @@ class TorRunner(QObject):
                 if not self._stopping.is_set():
                     self._start_backend_event_monitor(index, manager)
             except Exception as exc:
+                # A cancelled startup is part of an orderly pool shutdown. Do
+                # not let its expected exception become a backend failure.
+                # Do not acquire _lifecycle_lock here: stop() holds it while
+                # joining this worker, so doing so would deadlock shutdown.
+                if self._stopping.is_set():
+                    logger.debug(
+                        "Primary Tor instance %s startup ended during pool shutdown.",
+                        index + 1,
+                        exc_info=True,
+                    )
+                    return
                 with self._backend_lock:
+                    if self._stopping.is_set():
+                        return
                     self._backend_statuses[index] = "FAILED"
                     self._backend_errors[index] = str(exc)
                 if not self._stopping.is_set():
@@ -1004,7 +1018,8 @@ class TorRunner(QObject):
         # Consume the one-launch preflight result. A later direct start must
         # validate again; the normal Home flow refreshes it in its Worker.
         self._bundle_preflight_verified = False
-        self._stopping.clear()
+        with self._terminal_lock:
+            self._stopping.clear()
         self._last_report = None
         self._last_bridge_usage_report = None
         self._last_bridge_fingerprint_refresh = 0.0
@@ -1710,6 +1725,27 @@ class TorRunner(QObject):
             )
         return distribution
 
+    def _report_supervisor_failure(
+        self,
+        message: str,
+        *,
+        log_message: str | None = None,
+    ) -> bool:
+        """Publish a terminal pool failure only if it wins the Stop race."""
+        # stop() sets _stopping while holding this same terminal lock. This
+        # makes cancellation and failure publication mutually ordered: once
+        # Stop wins, an in-flight supervisor iteration cannot emit service_failed.
+        # Keep this lock separate from _lifecycle_lock because stop() holds the
+        # latter while joining the supervisor and backend startup threads.
+        with self._terminal_lock:
+            if self._stopping.is_set():
+                return False
+            self.state = "FAILED"
+            self.last_error = message
+        self.log_message.emit(log_message or message)
+        self.service_failed.emit(message)
+        return True
+
     def _run(self):
         try:
             from torproxy.network_quality import NetworkQualityWindow
@@ -1720,9 +1756,9 @@ class TorRunner(QObject):
                 return
 
             try:
-                worker_count = max(1, min(4, int(CONFIG.get("primary_tor_instances", 2) or 2)))
+                worker_count = max(1, min(4, int(CONFIG.get("primary_tor_instances", 1) or 1)))
             except (AttributeError, TypeError, ValueError):
-                worker_count = 2
+                worker_count = 1
             managers = [manager]
             for worker_index in range(1, worker_count):
                 managers.append(self._make_manager(worker_index))
@@ -2012,10 +2048,7 @@ class TorRunner(QObject):
                                     "was not marked as connected. "
                                     + " | ".join(details)
                                 )
-                                self.state = "FAILED"
-                                self.last_error = message
-                                self.log_message.emit(message)
-                                self.service_failed.emit(message)
+                                self._report_supervisor_failure(message)
                                 return
                     elif startup_pending:
                         self.state = "BOOTSTRAPPING"
@@ -2032,19 +2065,15 @@ class TorRunner(QObject):
                             "All primary Tor instances failed before a verified network connection "
                             "could be established. " + " | ".join(details)
                         )
-                        self.state = "FAILED"
-                        self.last_error = message
-                        self.log_message.emit(message)
-                        self.service_failed.emit(message)
+                        self._report_supervisor_failure(message)
                         return
         except Exception as exc:
-            if not self._stopping.is_set():
-                message = str(exc)
-                self.state = "FAILED"
-                self.last_error = message
+            message = str(exc)
+            if self._report_supervisor_failure(
+                message,
+                log_message=f"Primary Tor pool failed: {message}",
+            ):
                 logger.exception("Failed to start or supervise the primary Tor pool.")
-                self.log_message.emit(f"Primary Tor pool failed: {message}")
-                self.service_failed.emit(message)
         finally:
             if self._stopping.is_set():
                 self.proc = None
@@ -2164,7 +2193,8 @@ class TorRunner(QObject):
         # Stop new supervisor work before publishing final state. In
         # particular, do not query ControlPort immediately before closing
         # the Stem controller sockets during manager.stop().
-        self._stopping.set()
+        with self._terminal_lock:
+            self._stopping.set()
         self._publish_bridge_usage()
 
         gateway_error = None

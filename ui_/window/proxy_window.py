@@ -15,33 +15,40 @@ from PySide6.QtWidgets import (
 )
 
 
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen
 
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
     QEvent,
+    Property,
     QPropertyAnimation,
     QThreadPool,
     QTimer,
     QSize,
+    QPoint,
     QRect,
     QRectF,
     Qt,
+    Signal,
 )
+from datetime import datetime
 from pathlib import Path
 
 from torproxy.ports import PortAllocationError, resolve_listener_ports
+from torproxy.traffic_history import TrafficHistoryStore
 from set_proxy import has_proxy_snapshot, manage_proxy
 from tor import TorRunner, Runner
 from proxy import get_traffic_direction_snapshot, load_blocked, load_exclude
 
+from ui_.window.design import desktop_palette
 from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
 from ui_.worker.utils import Data
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
+from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
 from torproxy.paths import user_directories
 from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
 import ipaddress
@@ -53,6 +60,321 @@ import time
 import qtawesome as qta
 
 logger = logging.getLogger(__name__)
+
+
+def _hysteretic_below(
+    value: int, threshold: int, previous: bool | None, margin: int = 18
+) -> bool:
+    """Apply a dead band around a responsive breakpoint to prevent resize chatter."""
+    if previous is None:
+        return int(value) < int(threshold)
+    boundary = int(threshold) + int(margin) if previous else int(threshold) - int(margin)
+    return int(value) < boundary
+
+
+def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
+    """Return traffic recorded from local calendar-month start through now."""
+    current = now if now is not None else datetime.now()
+    month_start = current.replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    buckets = history_store.load_buckets(
+        int(month_start.timestamp()),
+        int(current.timestamp()) + 1,
+        bucket_count=1,
+    )
+    total = 0
+    for bucket in buckets:
+        try:
+            total += max(0, int(bucket.get("total_bytes", 0) or 0))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+    return total
+
+
+def _system_proxy_auto_hint_stylesheet(palette) -> str:
+    """Style the popup message without applying any stylesheet to its window."""
+    return (
+        f"color: {palette.text}; background: transparent; border: none; "
+        "font-size: 11px; font-weight: 650;"
+    )
+
+
+class SystemProxyAutoHintPopup(QFrame):
+    """Frameless in-window overlay that paints a single rounded surface."""
+
+    visibility_changed = Signal(bool)
+    dismiss_requested = Signal()
+
+    def __init__(self, parent=None, toggle_target=None):
+        # This is deliberately a normal child widget in the main window, not
+        # Qt.Popup or Qt.Tool. A native transient window can be deactivated by
+        # the window manager during a click on its owner, then reopened by that
+        # same click as it reaches the ComboBox.
+        super().__init__(parent)
+        self._toggle_target = toggle_target
+        self.setObjectName("systemProxyAutomaticHintPopup")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setLineWidth(0)
+        self.setMidLineWidth(0)
+        self._surface_color = QColor("#ffffff")
+        self._border_color = QColor("#dcd7e3")
+        self._event_filter_installed = False
+
+    def set_palette(self, palette) -> None:
+        self._surface_color = QColor(palette.surface)
+        self._border_color = QColor(palette.border)
+        self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        app = QApplication.instance()
+        if app is not None and not self._event_filter_installed:
+            app.installEventFilter(self)
+            self._event_filter_installed = True
+        self.visibility_changed.emit(True)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.visibility_changed.emit(False)
+
+    def eventFilter(self, watched, event) -> bool:
+        if not self.isVisible():
+            return False
+        event_type = event.type()
+        if event_type == QEvent.Type.MouseButtonPress:
+            # Decide from the actual global click position, not QObject
+            # ancestry. Qt may deliver a press to a parent/viewport widget
+            # even when the pointer is visually over a child overlay.
+            global_pos_getter = getattr(event, "globalPosition", None)
+            global_pos = (
+                global_pos_getter().toPoint()
+                if callable(global_pos_getter)
+                else QCursor.pos()
+            )
+            popup_rect = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
+            if popup_rect.contains(global_pos):
+                # Any click on the visible popup surface or its child controls
+                # belongs to the popup; only controls with their own handlers
+                # (such as Settings) may close it.
+                return False
+
+            toggle_target = self._toggle_target
+            if toggle_target is not None:
+                toggle_rect = QRect(
+                    toggle_target.mapToGlobal(QPoint(0, 0)),
+                    toggle_target.size(),
+                )
+                if toggle_rect.contains(global_pos):
+                    # Consume the System Proxy button press before the
+                    # ComboBox can process it and accidentally reopen the hint.
+                    self.dismiss_requested.emit()
+                    return True
+
+            # Preserve the existing outside-click dismissal behavior.
+            self.dismiss_requested.emit()
+        elif event_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            self.dismiss_requested.emit()
+            return True
+        return False
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if rect.width() > 0 and rect.height() > 0:
+            # Draw one continuous, uniform rounded outline on the overlay;
+            # there is no separate native window or window-manager shadow.
+            painter.setPen(QPen(self._border_color, 1.0))
+            painter.setBrush(self._surface_color)
+            painter.drawRoundedRect(rect, 9.0, 9.0)
+        painter.end()
+
+
+class SystemProxyDropdownIndicator(QWidget):
+    """A theme-aware chevron that rotates with the System Proxy popup state."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("systemProxyDropdownIndicator")
+        self.setFixedSize(14, 14)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setStyleSheet("background: transparent; border: none;")
+        self._angle = 0.0
+        self._target_angle = 0.0
+        self._color = QColor("#667386")
+        self._animation = QPropertyAnimation(self, b"angle", self)
+        self._animation.setDuration(180)
+        self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+    def _get_angle(self) -> float:
+        return self._angle
+
+    def _set_angle(self, angle: float) -> None:
+        self._angle = float(angle)
+        self.update()
+
+    angle = Property(float, _get_angle, _set_angle)
+
+    @property
+    def target_angle(self) -> float:
+        return self._target_angle
+
+    def set_color(self, color: str) -> None:
+        self._color = QColor(color)
+        self.update()
+
+    def set_expanded(self, expanded: bool) -> None:
+        target = 180.0 if expanded else 0.0
+        self._target_angle = target
+        if self._animation.state() == QAbstractAnimation.State.Running:
+            self._animation.stop()
+        if abs(self._angle - target) < 0.01:
+            self._set_angle(target)
+            return
+        self._animation.setStartValue(self._angle)
+        self._animation.setEndValue(target)
+        self._animation.start()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(self.width() / 2.0, self.height() / 2.0)
+        painter.rotate(self._angle)
+        painter.setPen(QPen(
+            self._color,
+            1.7,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        ))
+        painter.drawLine(-3, -1, 0, 2)
+        painter.drawLine(0, 2, 3, -1)
+        painter.end()
+
+
+def _system_proxy_settings_link_stylesheet(palette) -> str:
+    """Keep the Settings shortcut as plain link text, not a nested button surface."""
+    return (
+        "QPushButton#systemProxySettingsLink, "
+        "QPushButton#systemProxySettingsLink:hover, "
+        "QPushButton#systemProxySettingsLink:pressed, "
+        "QPushButton#systemProxySettingsLink:focus, "
+        "QPushButton#systemProxySettingsLink:checked, "
+        "QPushButton#systemProxySettingsLink:disabled {"
+        "background: transparent; background-color: transparent; "
+        "border: 0px; border-radius: 0px; outline: none; "
+        "padding: 0px; margin: 0px; min-height: 0px; min-width: 0px; "
+        "font-size: 10px; font-weight: 750; text-align: left; "
+        "text-decoration: underline;}"
+        "QPushButton#systemProxySettingsLink {"
+        f"color: {palette.accent}; "
+        "}"
+        "QPushButton#systemProxySettingsLink:hover {"
+        f"color: {palette.text}; "
+        "}"
+        "QPushButton#systemProxySettingsLink:pressed {"
+        f"color: {palette.accent}; "
+        "}"
+        "QPushButton#systemProxySettingsLink:disabled {"
+        f"color: {palette.muted}; "
+        "}"
+    )
+
+
+class SystemProxyModeComboBox(QComboBox):
+    """System Proxy selector with an animated open/closed chevron indicator."""
+
+    automatic_mode_requested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._popup_open = False
+        self._indicator = SystemProxyDropdownIndicator(self)
+        self._sync_indicator_geometry()
+        self._indicator.raise_()
+
+    @property
+    def popup_open(self) -> bool:
+        return self._popup_open
+
+    def set_popup_open(self, opened: bool) -> None:
+        opened = bool(opened)
+        if opened == self._popup_open:
+            return
+        self._popup_open = opened
+        self._indicator.set_expanded(opened)
+
+    def set_indicator_color(self, color: str) -> None:
+        self._indicator.set_color(color)
+
+    def _sync_indicator_geometry(self) -> None:
+        if not hasattr(self, "_indicator"):
+            return
+        indicator = self._indicator
+        x = 7 if self.layoutDirection() == Qt.LayoutDirection.RightToLeft else self.width() - indicator.width() - 8
+        y = max(0, (self.height() - indicator.height()) // 2)
+        indicator.move(x, y)
+        indicator.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_indicator_geometry()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.LayoutDirectionChange:
+            self._sync_indicator_geometry()
+
+    def mousePressEvent(self, event) -> None:
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # In Auto mode the control is a toggle, not a native item list.
+            # Open it on press. When already open, the popup's application
+            # event filter consumes this press and closes it before it reaches
+            # this handler, so the same gesture can never reopen the popup on
+            # release.
+            if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                self.automatic_mode_requested.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # Auto toggling is handled exactly once on MouseButtonPress.
+            # Accept the matching release without invoking QComboBox's native
+            # popup logic, regardless of where the pointer was released.
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def showPopup(self):
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            # Keyboard-triggered popup requests use the same explicit toggle
+            # as a mouse click. Visibility signals own the chevron state.
+            self.automatic_mode_requested.emit()
+            return
+        self.set_popup_open(True)
+        super().showPopup()
+
+    def hidePopup(self):
+        try:
+            super().hidePopup()
+        finally:
+            self.set_popup_open(False)
 
 
 class ConnectionStatusPill(QWidget):
@@ -86,12 +408,24 @@ class ConnectionStatusPill(QWidget):
 
     def set_status_text(self, label: QLabel, text: str, max_width: int) -> None:
         """Size the capsule to its text, eliding only when Home is genuinely narrow."""
-        full_text = str(text or "")
-        margins = self.layout().contentsMargins() if self.layout() is not None else None
+        source_text = str(text or "")
+        full_text = translate_text(source_text, str(CONFIG.get("language", "en")))
+        layout = self.layout()
+        margins = layout.contentsMargins() if layout is not None else None
         horizontal_padding = (
             margins.left() + margins.right() if margins is not None else 40
         )
-        available_label_width = max(1, int(max_width) - horizontal_padding - 2)
+        status_icon = self.findChild(QLabel, "connectionStatusIcon")
+        icon_width = (
+            int(status_icon.width())
+            if status_icon is not None and not status_icon.isHidden()
+            else 0
+        )
+        icon_spacing = max(0, int(layout.spacing())) if icon_width and layout is not None else 0
+        status_content_extra = icon_width + icon_spacing
+        available_label_width = max(
+            1, int(max_width) - horizontal_padding - status_content_extra - 2
+        )
         metrics = QFontMetrics(label.font())
         display_text = metrics.elidedText(
             full_text, Qt.TextElideMode.ElideRight, available_label_width
@@ -103,7 +437,9 @@ class ConnectionStatusPill(QWidget):
             metrics.horizontalAdvance(display_text) + tracking + 2,
         )
         target_label_width = max(1, label_width)
-        target_frame_width = max(1, label_width + horizontal_padding + 2)
+        target_frame_width = max(
+            1, label_width + horizontal_padding + status_content_extra + 2
+        )
         geometry_changed = (
             label.width() != target_label_width
             or self.width() != target_frame_width
@@ -111,11 +447,19 @@ class ConnectionStatusPill(QWidget):
 
         if label.text() != display_text:
             label.setText(display_text)
+        # Keep the unlocalized source available to LanguageManager so switching
+        # back to English restores the original status before re-eliding it.
+        setattr(label, "_torproxy_i18n_managed_text", True)
+        setattr(label, "_torproxy_i18n_source_text", source_text)
+        setattr(label, "_torproxy_i18n_rendered_text", display_text)
         if label.width() != target_label_width:
             label.setFixedWidth(target_label_width)
         tooltip = full_text if display_text != full_text else ""
         if label.toolTip() != tooltip:
             label.setToolTip(tooltip)
+        tooltip_source = source_text if tooltip else ""
+        setattr(label, "_torproxy_i18n_source_toolTip", tooltip_source)
+        setattr(label, "_torproxy_i18n_rendered_toolTip", tooltip)
         if self.width() != target_frame_width:
             self.setFixedWidth(target_frame_width)
         if geometry_changed:
@@ -132,20 +476,20 @@ class ConnectionStatusPill(QWidget):
         # the transparent corner areas.
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
+        p = desktop_palette("dark" if self._dark else "light")
+        background, border = QColor(p.surface), QColor(p.border)
         if self._state == "connected":
-            background = QColor(46, 174, 105, 26)
-            border = QColor(46, 174, 105, 97)
+            background, border = QColor(p.success), QColor(p.success)
+            background.setAlpha(28)
+            border.setAlpha(160)
         elif self._state == "connecting":
-            background = QColor(71, 163, 242, 26)
-            border = QColor(71, 163, 242, 97)
-        else:
-            background = QColor("#202630" if self._dark else "#ffffff")
-            border = QColor("#3b4552" if self._dark else "#d7dee7")
+            background, border = QColor(p.selected), QColor(p.accent)
+            border.setAlpha(135)
 
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if rect.width() > 0 and rect.height() > 0:
             radius = min(rect.width(), rect.height()) / 2.0
-            painter.setPen(QPen(border, 1.0))
+            painter.setPen(QPen(border, 1.15))
             painter.setBrush(background)
             painter.drawRoundedRect(rect, radius, radius)
         painter.end()
@@ -161,7 +505,25 @@ class SystemTunnelActionButton(QPushButton):
         self._hover_color = "#253041"
         self._disabled_color = "#667386"
         self._icon_color = "#ffffff"
+        self.setIconSize(QSize(14, 14))
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._reserve_state_width()
         self._sync_icon()
+
+    def _reserve_state_width(self) -> None:
+        """Reserve one width for every action caption in English and Persian."""
+        labels = (
+            "Start", "Stop", "Reconcile", "Checking…",
+            "Preparing…", "Stopping…", "Waiting for Tor", "Open",
+        )
+        metrics = QFontMetrics(self.font())
+        text_width = max(
+            metrics.horizontalAdvance(translate_text(label, language) or label)
+            for label in labels
+            for language in ("en", "fa")
+        )
+        # Text + icon + icon gap + horizontal padding + borders.
+        self.setFixedWidth(max(112, text_width + self.iconSize().width() + 42))
 
     def set_icon_name(self, name: str) -> None:
         self._icon_name = str(name)
@@ -197,8 +559,11 @@ class SystemTunnelActionButton(QPushButton):
         super().leaveEvent(event)
 
     def changeEvent(self, event):
-        if event.type() == QEvent.Type.EnabledChange and hasattr(self, "_icon_name"):
-            self._sync_icon()
+        if hasattr(self, "_icon_name"):
+            if event.type() == QEvent.Type.FontChange:
+                self._reserve_state_width()
+            if event.type() == QEvent.Type.EnabledChange:
+                self._sync_icon()
         super().changeEvent(event)
 
 
@@ -271,6 +636,8 @@ class ProxyWindow(QWidget):
         self._logs_animation = None
         self._logs_animation_property = None
         self._system_proxy_action_busy = False
+        self._system_proxy_set_automatic = False
+        self._proxy_clear_waiting_for_shutdown = False
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
         self.logs_widget.setMinimumWidth(0)
@@ -292,16 +659,28 @@ class ProxyWindow(QWidget):
         self.home_layout.setSpacing(10)
 
         self._home_responsive_mode = None
+        self._home_responsive_flags: dict[str, bool] = {}
+        self._home_height_band: int | None = None
         self.connection_status_frame = ConnectionStatusPill(self.home_content)
-        self.connection_status_frame.setMinimumHeight(32)
-        self.connection_status_frame.setMaximumHeight(42)
+        self.connection_status_frame.setMinimumHeight(48)
+        self.connection_status_frame.setMaximumHeight(63)
         self.connection_status_frame.setMaximumWidth(900)
         self.connection_status_frame.setSizePolicy(
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
         )
         status_frame_layout = QHBoxLayout(self.connection_status_frame)
-        status_frame_layout.setContentsMargins(20, 3, 20, 3)
-        status_frame_layout.setSpacing(0)
+        status_frame_layout.setContentsMargins(20, 6, 20, 6)
+        status_frame_layout.setSpacing(7)
+        status_frame_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.btn_status_icon = QLabel(self.connection_status_frame)
+        self.btn_status_icon.setObjectName("connectionStatusIcon")
+        self.btn_status_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.btn_status_icon.setFixedSize(QSize(16, 16))
+        self.btn_status_icon.setVisible(False)
+        status_frame_layout.addWidget(
+            self.btn_status_icon, 0, Qt.AlignmentFlag.AlignVCenter
+        )
 
         self.btn_status = QLabel("", self.connection_status_frame)
         self.btn_status.setObjectName("connectionStatusText")
@@ -349,9 +728,8 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
-        self.lbl_data_usage = QLabel(
-            f"Proxy traffic  ·  {CONFIG['data_usage'] / 1024**2:.2f} MiB"
-        )
+        self._traffic_history_store = TrafficHistoryStore(initialize=False)
+        self.lbl_data_usage = QLabel("Monthly traffic  ·  0.00 MiB")
         self.lbl_data_usage.setObjectName("trafficUsage")
         self.btn_statistics = QPushButton("Statistics", metrics_panel)
         self.btn_statistics.setObjectName("statisticsLink")
@@ -422,8 +800,12 @@ class ProxyWindow(QWidget):
         proxy_title.setObjectName("systemProxyTitle")
         self._home_proxy_title = proxy_title
         proxy_row.addWidget(proxy_title)
-        self.system_proxy_mode = QComboBox(proxy_controls)
+        self.system_proxy_mode = SystemProxyModeComboBox(proxy_controls)
         self.system_proxy_mode.setObjectName("systemProxyMode")
+        self.system_proxy_mode.setIconSize(QSize(15, 15))
+        self.system_proxy_mode.automatic_mode_requested.connect(
+            self._toggle_system_proxy_auto_hint
+        )
         self.system_proxy_mode.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -434,6 +816,13 @@ class ProxyWindow(QWidget):
         mode_index = self.system_proxy_mode.findData(current_mode)
         self.system_proxy_mode.setCurrentIndex(mode_index if mode_index >= 0 else 1)
         self.system_proxy_mode.currentIndexChanged.connect(self._on_system_proxy_mode_changed)
+        self._system_proxy_auto_hint_popup = None
+        self._system_proxy_auto_hint_timer = QTimer(self)
+        self._system_proxy_auto_hint_timer.setSingleShot(True)
+        self._system_proxy_auto_hint_timer.timeout.connect(
+            self._dismiss_system_proxy_auto_hint_if_unhovered
+        )
+        self._sync_system_proxy_control_state()
         proxy_row.addWidget(self.system_proxy_mode, 1)
         proxy_controls_layout.addLayout(proxy_row)
 
@@ -589,35 +978,27 @@ class ProxyWindow(QWidget):
         self.logs_widget.apply_theme(CONFIG["mode"])
         self._apply_home_theme()
         self._refresh_home_endpoint_display()
+        self._sync_system_proxy_control_state()
         self._update_proxy_buttons()
         self._update_proxy_mode_status()
-        if CONFIG["system_proxy_mode"] == "clear":
-            # Defer the operating-system change until the complete UI has been built.
-            QTimer.singleShot(0, self._clear_system_proxy_mode)
-        self.timer = QTimer(self)
-        self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))
-
         self.timer_data_usage = QTimer(self)
-        self.timer_data_usage.setInterval(1000)
+        self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
+        self.change_data_usage()
         # Coalesce the many native resize events produced while dragging a
         # window. Responsive layout work is expensive and should run once the
         # geometry settles, not on every intermediate resize frame.
+        self._live_resize_active = False
         self._home_resize_timer = QTimer(self)
         self._home_resize_timer.setSingleShot(True)
-        self._home_resize_timer.setInterval(75)
+        self._home_resize_timer.setInterval(240)
         self._home_resize_timer.timeout.connect(self._apply_home_resize_update)
         self._update_home_responsive_layout()
         QTimer.singleShot(0, self._update_home_responsive_layout)
 
     def _logs_drawer_width(self) -> int:
-        """Size the drawer proportionally while preserving a useful Home area."""
-        window_width = max(0, int(self.width()))
-        proportional_width = max(220, int(window_width * 0.28))
-        # The drawer overlays Home on narrow windows, so its width must not be
-        # reduced to preserve arbitrary Home content beside it. Use the same
-        # preferred width in docked and floating modes.
-        return min(360, proportional_width)
+        """Keep the Event Log drawer at a stable width regardless of Home resizing."""
+        return 360
 
     def _logs_home_available_width(self) -> int:
         """Return Home's actual width in the current drawer mode.
@@ -773,7 +1154,7 @@ class ProxyWindow(QWidget):
 
         return True
 
-    def _update_home_responsive_layout(self) -> None:
+    def _update_home_responsive_layout(self, *, refresh_status: bool = True) -> None:
         """Fit all Home controls into the visible page without a scroll bar."""
         required = (
             "_home_service_controls_layout",
@@ -790,28 +1171,50 @@ class ProxyWindow(QWidget):
 
         width = max(0, self.home_content.width() or self.width())
         height = max(0, self.height())
-        very_compact = height < 490
-        compact = height < 570 or width < 820
-        stacked_service_controls = width < 680
-        stacked_endpoints = width < 680
-        stacked_metrics = width < 520
-        stacked_actions = width < 620
-        stacked_proxy_mode = width < 440
-        stacked_endpoint_values = width < 300
-        height_band = (
-            0 if height < 490 else
-            1 if height < 530 else
-            2 if height < 570 else
-            3 if height < 630 else
-            4 if height < 700 else 5
-        )
+        flags = self._home_responsive_flags
+
+        def below(key: str, value: int, threshold: int) -> bool:
+            state = _hysteretic_below(value, threshold, flags.get(key))
+            flags[key] = state
+            return state
+
+        very_compact = below("very_compact_height", height, 490)
+        compact_height = below("compact_height", height, 570)
+        compact_width = below("compact_width", width, 820)
+        compact = compact_height or compact_width
+        stacked_service_controls = below("stacked_service_controls", width, 680)
+        stacked_endpoints = below("stacked_endpoints", width, 680)
+        stacked_metrics = below("stacked_metrics", width, 520)
+        stacked_actions = below("stacked_actions", width, 620)
+        stacked_proxy_mode = below("stacked_proxy_mode", width, 440)
+        stacked_endpoint_values = below("stacked_endpoint_values", width, 300)
+
+        # Height has six spacing bands. Hold the current band until the window
+        # crosses the edge by the hysteresis margin in either direction.
+        height_thresholds = (490, 530, 570, 630, 700)
+        height_band = self._home_height_band
+        if height_band is None:
+            height_band = sum(height >= threshold for threshold in height_thresholds)
+        else:
+            while (
+                height_band < len(height_thresholds)
+                and height >= height_thresholds[height_band] + 18
+            ):
+                height_band += 1
+            while (
+                height_band > 0
+                and height < height_thresholds[height_band - 1] - 18
+            ):
+                height_band -= 1
+        self._home_height_band = height_band
         mode = (
             height_band, very_compact, compact, stacked_service_controls,
             stacked_endpoints, stacked_metrics, stacked_actions,
             stacked_proxy_mode, stacked_endpoint_values,
         )
         if mode == self._home_responsive_mode:
-            self._refresh_home_status_geometry()
+            if refresh_status:
+                self._refresh_home_status_geometry()
             return
         self._home_responsive_mode = mode
 
@@ -948,8 +1351,6 @@ class ProxyWindow(QWidget):
         self.system_tunnel_hint.setMaximumHeight(16777215)
         self.system_proxy_mode.setMinimumHeight(32)
         self.system_proxy_mode.setMaximumHeight(16777215)
-        self._home_proxy_controls_layout.activate()
-        self._home_tunnel_hint_layout.activate()
         shared_service_control_height = max(
             self._home_proxy_controls.sizeHint().height(),
             self.system_tunnel_hint.sizeHint().height(),
@@ -977,8 +1378,6 @@ class ProxyWindow(QWidget):
             for card_layout in self._home_endpoint_card_layouts.values()
             if card_layout.parentWidget() is not None
         ]
-        for card_layout in self._home_endpoint_card_layouts.values():
-            card_layout.activate()
         endpoint_card_height = max(
             endpoint_card_base_height,
             *(card.sizeHint().height() for card in endpoint_cards),
@@ -987,11 +1386,14 @@ class ProxyWindow(QWidget):
             card.setFixedHeight(endpoint_card_height)
         self.exit_ip_card.setFixedHeight(endpoint_card_height)
 
-        self.home_content.updateGeometry()
-        self.home_layout.activate()
+        # Layout invalidation is enough here. Forcing a synchronous parent
+        # negotiation during interactive resize re-entered Home while child
+        # sizes were still changing, producing visible whole-page jumps.
 
     def _apply_home_resize_update(self) -> None:
-        """Retarget the drawer and reflow Home without animating every resize tick."""
+        """Retarget the drawer and reflow once the native interactive resize has ended."""
+        if self._live_resize_active:
+            return
         animation = self._logs_animation
         animation_running = (
             animation is not None
@@ -1039,17 +1441,37 @@ class ProxyWindow(QWidget):
                 self._logs_last_docked_width = target_width
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Suspend Connect's decorative animations while Windows is in its size/move loop."""
+        """Defer expensive Home reflow during native resize; child animations keep running."""
+        active = bool(active)
+        if active == self._live_resize_active:
+            return
+
+        self._live_resize_active = active
         button = getattr(self, "connect_btn", None)
         if button is not None:
             button.set_live_resize_active(active)
+        resize_timer = getattr(self, "_home_resize_timer", None)
+        if resize_timer is None:
+            if not active:
+                self._apply_home_resize_update()
+            return
+
+        if active:
+            # ResizeEvent must not rebuild layouts during the native drag loop.
+            resize_timer.stop()
+        else:
+            # Exactly one consolidated reflow after Windows releases the edge.
+            resize_timer.start()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Debounce reflow and drawer retargeting until the live resize settles.
-        # This avoids layout thrashing when the parent receives many size events.
+        # Child layouts and PulseButtonHost still receive every geometry change,
+        # so Connect remains centered and scales live. Defer the expensive Home
+        # breakpoint rebuild and log-drawer retargeting until the user releases
+        # the resize edge; doing that work on every pixel used to cause whole-page
+        # layout churn and visible shaking.
         resize_timer = getattr(self, "_home_resize_timer", None)
-        if resize_timer is not None:
+        if resize_timer is not None and not self._live_resize_active:
             resize_timer.start()
 
     def _build_home_endpoint_card(self, title: str, key: str) -> QFrame:
@@ -1221,7 +1643,7 @@ class ProxyWindow(QWidget):
             available_host = bool(host)
             displayed_host = host or "LAN IP unavailable"
             controls = self._home_endpoint_controls[key]
-            controls["title"].setText(
+            set_localized_text(controls["title"], 
                 label + (" · OFF" if key == "http" and not bool(CONFIG.get("http_proxy_enabled", True)) else "")
             )
             controls["host"].setText(displayed_host)
@@ -1229,7 +1651,7 @@ class ProxyWindow(QWidget):
             controls["port"].setText(str(port))
             controls["port"].setEnabled(1 <= port <= 65535)
             controls["copy"].setEnabled(available_host and 1 <= port <= 65535)
-            controls["host"].setToolTip(
+            set_localized_tooltip(controls["host"], 
                 "Copy IP address" if available_host else "No physical LAN IPv4 address was detected."
             )
             self._home_endpoint_values[key] = {
@@ -1265,9 +1687,9 @@ class ProxyWindow(QWidget):
             return
         dark = CONFIG["mode"] == "dark"
         success = "#45c98b" if dark else "#16834f"
-        button.setText("Copied")
+        set_localized_text(button, "Copied")
         button.setIcon(qta.icon("fa6s.check", color=success))
-        button.setToolTip(f"{copied_item.capitalize()} copied to the clipboard")
+        set_localized_tooltip(button, f"{copied_item.capitalize()} copied to the clipboard")
         timer = controls.get("copy_timer")
         if timer is not None:
             timer.start(1100)
@@ -1278,7 +1700,7 @@ class ProxyWindow(QWidget):
         if button is None:
             return
         muted = "#aab4c1" if CONFIG["mode"] == "dark" else "#667386"
-        button.setText("Copy")
+        set_localized_text(button, "Copy")
         button.setIcon(qta.icon("fa6s.copy", color=muted))
         button.setToolTip("Copy the complete host:port endpoint")
 
@@ -1443,8 +1865,15 @@ class ProxyWindow(QWidget):
         dialog.exec()
 
     def change_data_usage(self):
-        self.lbl_data_usage.setText(
-            f"Proxy traffic  ·  {max(0, int(CONFIG['data_usage'] or 0)) / 1024**2:.2f} MiB"
+        """Refresh Home with traffic for the current calendar month only."""
+        try:
+            monthly_bytes = _monthly_traffic_bytes(self._traffic_history_store)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            logger.debug("Could not read monthly proxy traffic history.", exc_info=True)
+            monthly_bytes = 0
+        set_localized_text(
+            self.lbl_data_usage,
+            f"Monthly traffic  ·  {monthly_bytes / 1024**2:.2f} MiB",
         )
 
     def traffic_direction_snapshot(self) -> dict[str, int]:
@@ -1599,11 +2028,11 @@ class ProxyWindow(QWidget):
         if self._exit_ip_check_busy:
             return
         if not self.running or not self.connected:
-            self.tor_ip_label.setText("Unavailable · Tor is not ready")
+            set_localized_text(self.tor_ip_label, "Unavailable · Tor is not ready")
             logger.info("Exit-IP check ignored because Tor is not in the verified connected state.")
             return
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
-            self.tor_ip_label.setText("Unavailable · HTTP proxy is disabled")
+            set_localized_text(self.tor_ip_label, "Unavailable · HTTP proxy is disabled")
             return
 
         try:
@@ -1612,8 +2041,7 @@ class ProxyWindow(QWidget):
                 raise ValueError("The local HTTP proxy port is invalid.")
             proxy_url = f"http://127.0.0.1:{proxy_port}"
             self._exit_ip_check_busy = True
-            self.btn_whatismyip.setEnabled(False)
-            self.tor_ip_label.setText("Checking via Tor proxy…")
+            set_localized_text(self.tor_ip_label, "Checking via Tor proxy…")
             worker = Worker(self._perform_exit_ip_check, proxy_url)
             worker.signals.finished.connect(self._on_exit_ip_checked)
             worker.signals.error.connect(self._on_exit_ip_failed)
@@ -1634,24 +2062,20 @@ class ProxyWindow(QWidget):
     def _finish_exit_ip_check(self):
         self._exit_ip_check_busy = False
         self._exit_ip_worker = None
-        try:
-            self.btn_whatismyip.setEnabled(True)
-        except RuntimeError:
-            logger.debug("Exit-IP button was destroyed before its worker completed.")
 
     def _on_exit_ip_checked(self, result):
         try:
             address = str(result or "").strip()
             if address and address.casefold() != "none":
-                self.tor_ip_label.setText(address)
+                set_localized_text(self.tor_ip_label, address)
                 logger.info("Exit-IP verification completed through the local proxy.")
             else:
-                self.tor_ip_label.setText("Unverified")
+                set_localized_text(self.tor_ip_label, "Unverified")
                 logger.warning("Exit-IP endpoint returned an empty response.")
         except Exception:
             logger.exception("Could not display the verified exit-IP result.")
             try:
-                self.tor_ip_label.setText("Could not display result · See Event Log")
+                set_localized_text(self.tor_ip_label, "Could not display result · See Event Log")
             except RuntimeError:
                 pass
         finally:
@@ -1661,7 +2085,7 @@ class ProxyWindow(QWidget):
         message = str(error or "Unknown exit-IP verification failure.")
         logger.warning("Proxied exit-IP check failed: %s", message)
         try:
-            self.tor_ip_label.setText("Check failed · no direct fallback used")
+            set_localized_text(self.tor_ip_label, "Check failed · no direct fallback used")
             self.logs_widget.update_log(f"Exit-IP verification failed: {message}", level="error")
         except (RuntimeError, AttributeError):
             logger.exception("Could not display the exit-IP verification failure.")
@@ -1702,32 +2126,28 @@ class ProxyWindow(QWidget):
             self._start_logs_animation(b"maximumWidth", target_width)
 
     def _apply_home_theme(self):
-        dark = CONFIG["mode"] == "dark"
-        border = "#3b4552" if dark else "#d7dee7"
-        muted = "#aab4c1" if dark else "#667386"
-        accent = "#47a3f2" if dark else "#1876bf"
-        surface = "#202630" if dark else "#ffffff"
+        mode = CONFIG["mode"]
+        p = desktop_palette(mode)
+        dark = mode == "dark"
+        self.connect_btn.set_appearance(mode)
+        border, muted, accent, connected, surface = p.border, p.muted, p.accent, p.success, p.surface
         self.connection_status_frame.set_theme_mode(CONFIG["mode"])
-        field = "transparent"
-        hover = "#2b3643" if dark else "#eaf0f5"
-        text = "#e8edf3" if dark else "#253041"
+        self._update_home_connection_status_icon()
+        self.system_proxy_mode.set_indicator_color(p.muted)
+        field, hover, text = p.field, p.hover, p.text
         self.home_content.setStyleSheet(f"""
             QWidget#homeContent {{ background: transparent; }}
-            QPushButton#connectPulseButton {{
-                background: transparent; border: none; padding: 0; margin: 0;
-            }}
-            QPushButton#connectPulseButton:hover,
-            QPushButton#connectPulseButton:pressed,
-            QPushButton#connectPulseButton:focus {{
-                background: transparent; border: none;
+            QLabel#connectionStatusIcon {{
+                background: transparent; border: none; padding: 0;
             }}
             QLabel#connectionStatusText {{
                 color: {muted}; background: transparent; border: none;
-                padding: 0; font-size: 10px; font-weight: 750;
+                padding: 0; font-size: 12px; font-weight: 750;
                 letter-spacing: 0.7px;
             }}
             QLabel#connectionStatusText[connectionState="connected"] {{
-                color: #45c98b;
+                color: {connected}; font-size: 13px; font-weight: 850;
+                letter-spacing: 0.85px;
             }}
             QLabel#connectionStatusText[connectionState="connecting"] {{
                 color: {accent};
@@ -1736,7 +2156,7 @@ class ProxyWindow(QWidget):
                 color: {muted};
             }}
             QLabel#connectionStatusText[compact="true"] {{
-                font-size: 9px;
+                font-size: 11px;
             }}
             QLabel#homeMetricCaption {{
                 color: {muted}; background: transparent; border: none;
@@ -1758,7 +2178,7 @@ class ProxyWindow(QWidget):
                 background: transparent; border: none;
             }}
             QFrame#homeMetricsPanel {{
-                background: transparent; border: none; border-radius: 0;
+                background: {surface}; border: 1px solid {border}; border-radius: 8px;
             }}
             QFrame#homeEndpointCard, QFrame#homeExitIpCard {{
                 background: {surface}; border: 1px solid {border};
@@ -1789,7 +2209,7 @@ class ProxyWindow(QWidget):
                 font-size: 9px; text-align: center;
             }}
             QPushButton#homeEndpointCopy:hover {{
-                background: rgba(71, 163, 242, 0.12); border-color: {accent};
+                background: {p.selected}; border-color: {accent};
             }}
             QPushButton#homeEndpointCopy:disabled {{
                 color: {muted}; background: transparent; border-color: {border};
@@ -1814,16 +2234,21 @@ class ProxyWindow(QWidget):
                 color: {border}; background: {border};
             }}
             QComboBox#systemProxyMode {{
-                min-height: 32px; padding: 0 8px; border: 1px solid {border};
+                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};
                 border-radius: 9px; background: transparent; color: {text};
             }}
             QComboBox#systemProxyMode[compact="true"] {{
-                min-height: 28px; padding: 0 6px; font-size: 9px;
+                min-height: 28px; padding: 0 24px 0 6px; font-size: 9px;
             }}
+            QComboBox#systemProxyMode::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 23px; background: transparent; border: none;
+            }}
+            QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}
             QComboBox#systemProxyMode:hover {{ border-color: {accent}; }}
             QComboBox#systemProxyMode QAbstractItemView {{
                 background: {surface}; color: {text};
-                selection-background-color: {accent}; selection-color: #ffffff;
+                selection-background-color: {p.selected}; selection-color: {text};
                 outline: none; border: 1px solid {border};
             }}
             QComboBox#systemProxyMode QAbstractItemView::item {{
@@ -1831,7 +2256,7 @@ class ProxyWindow(QWidget):
                 padding: 8px 10px; min-height: 22px;
             }}
             QComboBox#systemProxyMode QAbstractItemView::item:selected {{
-                background: {accent}; color: #ffffff;
+                background: {p.selected}; color: {text};
             }}
             QPushButton#secondaryAction {{
                 min-height: 38px; max-height: 46px; padding: 0 11px;
@@ -1847,15 +2272,16 @@ class ProxyWindow(QWidget):
                 background: {hover}; border-color: {accent};
             }}
             QPushButton#secondaryAction:pressed {{
-                background: rgba(71, 163, 242, 0.20); border-color: {accent};
+                background: {p.pressed}; border-color: {accent};
             }}
             QPushButton#secondaryAction:checked {{
-                background: rgba(71, 163, 242, 0.14);
+                background: {p.selected};
                 border-color: {accent}; color: {accent};
             }}
             QPushButton#secondaryAction:disabled {{
                 background: {field}; color: {muted}; border-color: {border};
             }}
+            QComboBox#systemProxyMode:focus {{ border-color: {accent}; }}
             QFrame#systemTunnelHint {{
                 background: {surface}; border: 1px solid {border}; border-radius: 9px;
             }}
@@ -1864,7 +2290,7 @@ class ProxyWindow(QWidget):
             }}
             QPushButton#systemTunnelAction {{
                 min-height: 27px; padding: 0 11px; border-radius: 7px;
-                background: {accent}; color: #ffffff; border: 1px solid {accent};
+                background: {p.primary}; color: #ffffff; border: 1px solid {p.primary};
                 font-size: 10px; font-weight: 750;
             }}
             QPushButton#systemTunnelAction:hover {{
@@ -1882,6 +2308,32 @@ class ProxyWindow(QWidget):
                 background: {hover}; border-color: {accent};
             }}
         """)
+        # PulseButton owns its circular paint surface; never let the parent
+        # stylesheet enable a rectangular styled background behind the circle.
+        self.connect_btn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.connect_btn.setAutoFillBackground(False)
+        proxy_mode_icons = {
+            "set": "fa6s.link",
+            "unchanged": "fa6s.circle-minus",
+            "clear": "fa6s.link-slash",
+        }
+        proxy_mode_colors = {
+            "set": "#43b982" if dark else "#168653",
+            "unchanged": "#94a2b5" if dark else "#758397",
+            "clear": "#ff667a" if dark else "#bd3d54",
+        }
+        for mode, icon_name in proxy_mode_icons.items():
+            item_index = self.system_proxy_mode.findData(mode)
+            if item_index >= 0:
+                self.system_proxy_mode.setItemIcon(
+                    item_index,
+                    qta.icon(icon_name, color=proxy_mode_colors[mode]),
+                )
+
+        hint_popup = getattr(self, "_system_proxy_auto_hint_popup", None)
+        if hint_popup is not None and hint_popup.isVisible():
+            self._show_system_proxy_auto_hint()
+
         self.logs_widget.apply_theme(CONFIG["mode"])
         icon_color = "#eff1f4" if dark else "#202832"
         self.btn_change_identity.setIcon(qta.icon("fa6s.arrows-rotate", color=icon_color))
@@ -1896,99 +2348,313 @@ class ProxyWindow(QWidget):
             controls["copy"].setIcon(qta.icon("fa6s.copy", color=muted))
         self._refresh_home_status_geometry()
 
+    def _sync_system_proxy_control_state(self) -> None:
+        """Keep manual controls disabled while automatic proxy management owns them."""
+        automatic = bool(CONFIG.get("system_proxy_auto", True))
+        busy = bool(getattr(self, "_system_proxy_action_busy", False))
+        combo = getattr(self, "system_proxy_mode", None)
+        if combo is not None:
+            # Keep the control clickable in automatic mode so its popup can
+            # explain the active policy and offer a Settings shortcut.
+            combo.setEnabled(not busy)
+            set_localized_tooltip(
+                combo,
+                "Automatic mode sets the proxy on Tor connection and restores it on disconnect."
+                if automatic else
+                "Manual mode: choose Set or Clear to change the system proxy now."
+            )
+
+        sync_tray = getattr(self._parent, "_sync_tray_system_proxy_actions", None)
+        if callable(sync_tray):
+            sync_tray()
+
+    def _toggle_system_proxy_auto_hint(self) -> None:
+        """Toggle the Auto explanation only in response to an explicit user action."""
+        if not bool(CONFIG.get("system_proxy_auto", True)):
+            return
+        popup = self._system_proxy_auto_hint_popup
+        if popup is not None and popup.isVisible():
+            self._hide_system_proxy_auto_hint()
+            return
+        self._show_system_proxy_auto_hint()
+
+    def _hide_system_proxy_auto_hint(self) -> None:
+        """Hide the Auto explanation and synchronize the indicator/timer."""
+        self._system_proxy_auto_hint_timer.stop()
+        popup = self._system_proxy_auto_hint_popup
+        if popup is not None and popup.isVisible():
+            popup.hide()
+        else:
+            self.system_proxy_mode.set_popup_open(False)
+
+    def _show_system_proxy_auto_hint(self) -> None:
+        """Display or refresh the temporary menu-style Auto explanation."""
+        if not bool(CONFIG.get("system_proxy_auto", True)):
+            self._hide_system_proxy_auto_hint()
+            return
+        popup = self._system_proxy_auto_hint_popup
+        if popup is None:
+            combo = self.system_proxy_mode
+            popup = SystemProxyAutoHintPopup(combo.window(), combo)
+            popup.visibility_changed.connect(combo.set_popup_open)
+            popup.dismiss_requested.connect(self._hide_system_proxy_auto_hint)
+            popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
+            popup_layout = QVBoxLayout(popup)
+            popup_layout.setContentsMargins(13, 10, 13, 10)
+            popup_layout.setSpacing(5)
+
+            message = QLabel("Automatic mode is on.", popup)
+            message.setObjectName("systemProxyAutomaticHintText")
+            message.setWordWrap(True)
+            popup_layout.addWidget(message)
+
+            settings_link = QPushButton("Go to Settings", popup)
+            settings_link.setObjectName("systemProxySettingsLink")
+            settings_link.setFlat(True)
+            settings_link.setCursor(Qt.CursorShape.PointingHandCursor)
+            settings_link.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            settings_link.setAutoFillBackground(False)
+            settings_link.clicked.connect(self._open_system_proxy_automatic_settings)
+            popup_layout.addWidget(
+                settings_link, 0, Qt.AlignmentFlag.AlignLeft
+            )
+
+            self._system_proxy_auto_hint_popup = popup
+            self._system_proxy_auto_hint_message = message
+            self._system_proxy_auto_hint_link = settings_link
+
+        palette = desktop_palette(CONFIG.get("mode", "dark"))
+        popup.set_palette(palette)
+        self._system_proxy_auto_hint_message.setStyleSheet(
+            _system_proxy_auto_hint_stylesheet(palette)
+        )
+        self._system_proxy_auto_hint_link.setStyleSheet(
+            _system_proxy_settings_link_stylesheet(palette)
+        )
+        set_localized_text(
+            self._system_proxy_auto_hint_message,
+            "Automatic mode is on."
+        )
+        set_localized_text(
+            self._system_proxy_auto_hint_link,
+            "Go to Settings"
+        )
+        popup.adjustSize()
+
+        combo = self.system_proxy_mode
+        anchor = combo.mapToGlobal(QPoint(0, combo.height() + 5))
+        screen = combo.screen()
+        available = (
+            screen.availableGeometry()
+            if screen is not None
+            else QApplication.primaryScreen().availableGeometry()
+            if QApplication.primaryScreen() is not None
+            else QRect(anchor.x(), anchor.y(), popup.width(), popup.height())
+        )
+        x = min(
+            max(anchor.x(), available.left()),
+            max(available.left(), available.right() - popup.width() + 1),
+        )
+        y = anchor.y()
+        if y + popup.height() > available.bottom() + 1:
+            y = combo.mapToGlobal(QPoint(0, -popup.height() - 5)).y()
+        y = min(
+            max(y, available.top()),
+            max(available.top(), available.bottom() - popup.height() + 1),
+        )
+        # The hint is a child overlay in the top-level window, so convert
+        # the available-screen position back into that parent's coordinates.
+        popup_parent = popup.parentWidget()
+        popup.move(popup_parent.mapFromGlobal(QPoint(x, y)))
+        popup.show()
+        popup.raise_()
+        self._system_proxy_auto_hint_timer.start(3000)
+
+    def _dismiss_system_proxy_auto_hint_if_unhovered(self) -> None:
+        """Keep the hint open while the pointer is over it or its ComboBox."""
+        popup = self._system_proxy_auto_hint_popup
+        if popup is None or not popup.isVisible():
+            return
+        cursor_pos = QCursor.pos()
+        combo = self.system_proxy_mode
+        combo_rect = QRect(combo.mapToGlobal(QPoint(0, 0)), combo.size())
+        popup_rect = QRect(popup.mapToGlobal(QPoint(0, 0)), popup.size())
+        if popup_rect.contains(cursor_pos) or combo_rect.contains(cursor_pos):
+            self._system_proxy_auto_hint_timer.start(250)
+            return
+        self._hide_system_proxy_auto_hint()
+
+    def _open_system_proxy_automatic_settings(self) -> None:
+        self._hide_system_proxy_auto_hint()
+        if self._parent is None:
+            return
+
+        # Settings is lazily constructed. The main window keeps this request
+        # until the page exists, then opens the Proxy section and focuses the
+        # automatic-management switch after that section has been initialized.
+        open_subpage = getattr(self._parent, "_show_settings_subpage", None)
+        if callable(open_subpage):
+            open_subpage(3, "chk_system_proxy_auto")
+            return
+
+        show_settings = getattr(self._parent, "_show_setting", None)
+        if callable(show_settings):
+            show_settings()
+        settings_page = getattr(self._parent, "settingWidget", None)
+        select_proxy = getattr(settings_page, "_set_settings_page", None)
+        if callable(select_proxy):
+            select_proxy(3)
+        preference = getattr(settings_page, "chk_system_proxy_auto", None)
+        if preference is not None:
+            preference.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def set_system_proxy_automatic(self, enabled: bool) -> None:
+        """Apply a newly selected automatic/manual preference without surprise cleanup."""
+        enabled = bool(enabled)
+        if not enabled:
+            self._hide_system_proxy_auto_hint()
+        unchanged_index = self.system_proxy_mode.findData("unchanged")
+        if unchanged_index >= 0 and self.system_proxy_mode.currentIndex() != unchanged_index:
+            self.system_proxy_mode.blockSignals(True)
+            self.system_proxy_mode.setCurrentIndex(unchanged_index)
+            self.system_proxy_mode.blockSignals(False)
+
+        if enabled and self.proxy_set and (
+            not self.running or not self.connected or self._stopping
+        ):
+            # Re-entering automatic mode while Tor is offline must not leave
+            # Windows pointing at a stopped local listener.
+            if not self._system_proxy_action_busy:
+                self.clear_proxy_clicked(automatic=True)
+            self._sync_system_proxy_control_state()
+            return
+
+        if enabled and self.proxy_set:
+            # A proxy already configured by TorProxy becomes managed by the
+            # automatic lifecycle; do not overwrite the saved original settings.
+            self._system_proxy_set_automatic = True
+        elif not enabled and not self._system_proxy_action_busy:
+            # Manual mode takes ownership of the current OS state. Disabling
+            # automation deliberately does not clear an already-active proxy.
+            self._system_proxy_set_automatic = False
+
+        self._sync_system_proxy_control_state()
+        if enabled and self.running and self.connected and not self._stopping:
+            self.set_proxy_clicked(automatic=True)
+        else:
+            self._update_proxy_mode_status()
+
     def _on_system_proxy_mode_changed(self, index):
+        """Apply an immediate manual Set/Clear action when automatic mode is off."""
         mode = self.system_proxy_mode.itemData(index)
         if mode not in {"set", "unchanged", "clear"}:
             return
-        if mode == "set" and not bool(CONFIG["http_proxy_enabled"]):
-            previous = self.system_proxy_mode.findData(CONFIG["system_proxy_mode"])
-            self.system_proxy_mode.blockSignals(True)
-            if previous >= 0:
-                self.system_proxy_mode.setCurrentIndex(previous)
-            self.system_proxy_mode.blockSignals(False)
-            self.proxy_status_label.setText(
-                "Enable the local HTTP proxy in Settings → Ports before applying the system proxy."
-            )
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            saved_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
+            saved_index = self.system_proxy_mode.findData(saved_mode)
+            if saved_index >= 0 and self.system_proxy_mode.currentIndex() != saved_index:
+                self.system_proxy_mode.blockSignals(True)
+                self.system_proxy_mode.setCurrentIndex(saved_index)
+                self.system_proxy_mode.blockSignals(False)
+            self._sync_system_proxy_control_state()
+            self._show_system_proxy_auto_hint()
             return
+
+        previous_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
+        if mode == "set":
+            if not bool(CONFIG["http_proxy_enabled"]):
+                previous = self.system_proxy_mode.findData(previous_mode)
+                self.system_proxy_mode.blockSignals(True)
+                if previous >= 0:
+                    self.system_proxy_mode.setCurrentIndex(previous)
+                self.system_proxy_mode.blockSignals(False)
+                set_localized_text(
+                    self.proxy_status_label,
+                    "Enable the local HTTP proxy in Settings → Ports before applying the system proxy."
+                )
+                return
+            if not self.running or not self.connected or self._stopping:
+                previous = self.system_proxy_mode.findData(previous_mode)
+                self.system_proxy_mode.blockSignals(True)
+                if previous >= 0:
+                    self.system_proxy_mode.setCurrentIndex(previous)
+                self.system_proxy_mode.blockSignals(False)
+                set_localized_text(
+                    self.proxy_status_label,
+                    "Connect to Tor first, then choose Set system proxy. Manual mode will not apply it later."
+                )
+                return
+
         try:
             CONFIG["system_proxy_mode"] = mode
         except (ValueError, OSError, KeyError) as exc:
             logger.exception("Could not save system proxy mode.")
             QMessageBox.warning(self, "System proxy setting", str(exc))
             return
-        self.logs_widget.update_log("System proxy mode changed to: {}".format(mode))
+
         if mode == "set":
-            if self.running and self.connected:
-                self.set_proxy_clicked()
-            else:
-                self.proxy_status_label.setText("Will apply the system proxy automatically after Tor connects.")
+            self.logs_widget.update_log("Manually setting the system proxy.")
+            self.set_proxy_clicked(automatic=False)
         elif mode == "clear":
-            self._clear_system_proxy_mode()
+            self.logs_widget.update_log("Manually restoring the previous system proxy settings.")
+            if self.proxy_set:
+                self.clear_proxy_clicked(automatic=False)
+            else:
+                set_localized_text(
+                    self.proxy_status_label,
+                    "TorProxy has no active system proxy to restore; existing external settings were left untouched."
+                )
+                self._update_proxy_mode_status()
         else:
-            self.proxy_status_label.setText("TorProxy will not change the system proxy automatically.")
+            self.logs_widget.update_log(
+                "Manual system proxy mode selected; the operating-system setting was left unchanged."
+            )
+            self._update_proxy_mode_status()
 
     def _update_proxy_mode_status(self):
-        mode = CONFIG["system_proxy_mode"]
-        if mode == "set":
-            if not bool(CONFIG["http_proxy_enabled"]):
-                status = "System proxy unavailable · enable the local HTTP proxy in Settings → Ports."
+        mode = CONFIG.get("system_proxy_mode", "unchanged")
+        automatic = bool(CONFIG.get("system_proxy_auto", True))
+        if automatic:
+            if self._system_proxy_action_busy:
+                status = (
+                    "Applying the automatic system proxy…"
+                    if self._system_proxy_set_automatic else
+                    "Restoring the previous system proxy settings…"
+                )
+            elif self.proxy_set and self.running and self.connected:
+                status = "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
+            elif not bool(CONFIG.get("http_proxy_enabled", True)):
+                status = (
+                    "Automatic system proxy unavailable · enable the local HTTP proxy in Settings → Ports."
+                )
             else:
                 status = (
-                    "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
-                    if self.proxy_set else
-                    "Will apply the system proxy automatically after Tor connects."
+                    "System proxy will be set when Tor connects and restored when Tor disconnects."
                 )
+        elif mode == "set":
+            status = (
+                "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
+                if self.proxy_set else
+                "Manual mode · connect to Tor, then choose Set system proxy."
+            )
         elif mode == "clear":
             if self._system_proxy_action_busy:
-                status = "Clearing the system proxy…"
+                status = "Restoring the previous system proxy settings…"
             elif self._system_proxy_clear_failed:
-                status = "Could not clear the system proxy; it may still be enabled."
-            elif self._system_proxy_is_cleared:
-                status = "System proxy is cleared; direct mode is active."
+                status = "Could not restore the previous system proxy settings."
+            elif not self.proxy_set:
+                status = "No TorProxy-managed system proxy is active."
             else:
-                status = "Clear mode selected; system proxy cleanup is pending."
-
+                status = (
+                    "Manual mode · choose Clear system proxy to restore the previous settings."
+                )
         else:
             status = (
-                "System proxy is currently set by TorProxy; no automatic changes will be made."
+                "System proxy remains active; choose Clear to restore it manually."
                 if self.proxy_set else
-                "System proxy will not be changed by TorProxy."
+                "Manual mode · choose Set or Clear to manage the system proxy yourself."
             )
-        self.proxy_status_label.setText(status)
-
-    def _clear_system_proxy_mode(self):
-        if getattr(self, "_system_proxy_action_busy", False):
-            return
-        self._system_proxy_action_busy = True
-        self._system_proxy_clear_failed = False
-        self.proxy_status_label.setText("Clearing the system proxy…")
-        self.system_proxy_mode.setEnabled(False)
-        worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "disable"))
-        worker.signals.finished.connect(self._on_system_proxy_cleared)
-        worker.signals.error.connect(self._on_system_proxy_clear_failed)
-        self.thread_pool.start(worker)
-
-    def _on_system_proxy_cleared(self, result):
-        self._system_proxy_action_busy = False
-        self.system_proxy_mode.setEnabled(True)
-        if str(result).strip().lower() != "true":
-            self._on_system_proxy_clear_failed("The operating system did not clear the system proxy.")
-            return
-        self.proxy_set = False
-        self._system_proxy_is_cleared = True
-        self._system_proxy_clear_failed = False
-        self.proxy_status_label.setText("System proxy cleared; direct mode is active.")
-        self.logs_widget.update_log("System proxy cleared by the selected policy.")
-        self._update_proxy_buttons()
-
-    def _on_system_proxy_clear_failed(self, error):
-        self._system_proxy_action_busy = False
-        self._system_proxy_clear_failed = True
-        self.system_proxy_mode.setEnabled(True)
-        self.logs_widget.update_log("Could not clear system proxy: {}".format(error))
-        QMessageBox.warning(self, "System proxy", "Could not clear the system proxy. Check the event log.")
-        logger.warning("Explicit system proxy clear failed: %s", error)
-        self._update_proxy_mode_status()
+        set_localized_text(self.proxy_status_label, status)
 
     def change_identity_(self):
         if self._identity_busy or not self.connected:
@@ -2092,12 +2758,18 @@ class ProxyWindow(QWidget):
             raise
 
     def _set_home_connected_feedback(self, connected: bool) -> bool:
-        """Update the Home button only when aggregate Tor readiness crosses zero."""
+        """Update Home only on readiness transitions and notify when it is hidden."""
         connected = bool(connected)
         if bool(self.connected) == connected:
             return False
         self.connected = connected
         self.connect_btn.set_connected(connected)
+        parent = getattr(self, "_parent", None)
+        if connected and parent is not None:
+            is_hidden = bool(parent.isHidden() or parent.isMinimized())
+            notify = getattr(parent, "_notify", None)
+            if is_hidden and callable(notify):
+                notify("Connection established", "Tor is connected")
         return True
 
     def dataValueChanged(self, v):
@@ -2117,8 +2789,6 @@ class ProxyWindow(QWidget):
                 self.lbl_percent.setText(str(v))
                 return
 
-            if self._parent is not None and self._parent.isHidden():
-                self._parent._notify("TorProxy", "Tor bootstrap completed")
             self._set_home_connected_feedback(True)
             self._set_home_status_text("CONNECTED TO TOR")
             self.set_btn_status_style("connected")
@@ -2233,8 +2903,31 @@ class ProxyWindow(QWidget):
         self._refresh_http_proxy_settings()
         self._update_tunnel_hint()
 
-        if self._parent is not None and getattr(self._parent, "_shutdown_in_progress", False):
-            self._parent._on_proxy_shutdown_complete(True, "")
+        shutdown_requested = bool(
+            self._parent is not None
+            and getattr(self._parent, "_shutdown_in_progress", False)
+        )
+        if shutdown_requested and (
+            self.proxy_set or self._system_proxy_action_busy
+        ):
+            # Exit always restores a proxy snapshot, regardless of Auto/Manual
+            # mode. This also covers Exit arriving after the main disconnect
+            # worker already passed its earlier restore-proxy checkpoint.
+            self._proxy_clear_waiting_for_shutdown = True
+            if self.proxy_set and not self._system_proxy_action_busy:
+                self.clear_proxy_clicked(automatic=True)
+            # If Set/Clear is already in flight, its completion callback owns
+            # cleanup and starts the final independent Tor shutdown stage.
+            return
+
+        if bool(CONFIG.get("system_proxy_auto", True)) and (
+            self.proxy_set or self._system_proxy_action_busy
+        ):
+            if self.proxy_set and not self._system_proxy_action_busy:
+                self.clear_proxy_clicked(automatic=True)
+
+        if shutdown_requested:
+            self._start_application_exit_tor_cleanup()
 
     def _on_services_stop_cancelled(self, reason: str) -> None:
         """Restore the connected UI when the user declines the elevated cleanup prompt."""
@@ -2383,14 +3076,20 @@ class ProxyWindow(QWidget):
         home_width = max(0, self.home_content.width() or self.width())
         max_frame_width = 900 if home_width <= 0 else min(900, max(96, home_width - 36))
         full_text = getattr(self, "_home_status_full_text", self.btn_status.text())
-        font_key = self.btn_status.font().toString()
+        font_key = "{}|{}".format(
+            self.btn_status.font().toString(), CONFIG.get("language", "en")
+        )
         text_or_font_changed = (
             full_text != getattr(self, "_home_status_rendered_text", None)
             or font_key != getattr(self, "_home_status_rendered_font", None)
         )
-        currently_elided = bool(full_text) and self.btn_status.toolTip() == full_text
+        currently_elided = bool(full_text) and bool(self.btn_status.toolTip())
         must_shrink = max_frame_width < self.connection_status_frame.width()
-        if not (text_or_font_changed or currently_elided or must_shrink):
+        can_expand = (
+            currently_elided
+            and max_frame_width > self.connection_status_frame.width() + 16
+        )
+        if not (text_or_font_changed or must_shrink or can_expand):
             return
 
         if self.connection_status_frame.maximumWidth() != max_frame_width:
@@ -2401,12 +3100,37 @@ class ProxyWindow(QWidget):
         self._home_status_rendered_text = full_text
         self._home_status_rendered_font = font_key
 
+    def refresh_localized_geometry(self) -> None:
+        """Reapply Home status elision after the language manager re-translates labels."""
+        self._refresh_home_status_geometry()
+
     def _set_home_status_text(self, text: str) -> None:
         self._home_status_full_text = str(text or "")
         self._refresh_home_status_geometry()
 
+    def _update_home_connection_status_icon(self) -> None:
+        """Show a compact, theme-aware check only for verified Tor connectivity."""
+        icon_label = getattr(self, "btn_status_icon", None)
+        if icon_label is None:
+            return
+
+        connected = (
+            getattr(self.connection_status_frame, "_state", "disconnected")
+            == "connected"
+        )
+        icon_label.setVisible(connected)
+        if connected:
+            dark = CONFIG.get("mode", "dark") == "dark"
+            color = "#5bd69a" if dark else "#16834f"
+            icon_label.setPixmap(
+                qta.icon("fa6s.circle-check", color=color).pixmap(QSize(16, 16))
+            )
+        else:
+            icon_label.clear()
+
     def set_btn_status_style(self, stmt):
         self.connection_status_frame.set_connection_state(stmt)
+        self._update_home_connection_status_icon()
         self.btn_status.setProperty("connectionState", stmt)
         self.btn_status.style().unpolish(self.btn_status)
         self.btn_status.style().polish(self.btn_status)
@@ -2415,14 +3139,9 @@ class ProxyWindow(QWidget):
         # The status label above is the only connection guidance on Home.
 
     def _apply_system_proxy_mode(self):
-        mode = CONFIG["system_proxy_mode"]
-        if mode == "set":
-            self.set_proxy_clicked()
-        elif mode == "clear":
-            if not self._system_proxy_is_cleared or self.proxy_set:
-                self._clear_system_proxy_mode()
-            else:
-                self._update_proxy_mode_status()
+        """Apply proxy settings only when the explicit automatic mode is enabled."""
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            self.set_proxy_clicked(automatic=True)
         else:
             self._update_proxy_mode_status()
 
@@ -2736,54 +3455,9 @@ class ProxyWindow(QWidget):
                 logger.exception("Error stopping Tor.")
                 stop_errors.append(f"Tor shutdown failed: {exc}")
 
-        # Developer Tor is independent while the window is hidden or Main Tor disconnects.
-        # Only an explicit application exit owns and stops this separate hosting runtime.
-        if getattr(self._parent, "_closing", False):
-            onion_manager = getattr(self, "onion_hosting_manager", None)
-            if onion_manager is not None:
-                try:
-                    onion_manager.shutdown_runtime()
-                    messages.append("Developer Tor and its Onion Services stopped.")
-                except Exception as exc:
-                    logger.exception("Error stopping Developer Tor during application exit.")
-                    stop_errors.append(f"Developer Tor shutdown failed: {exc}")
-
-        # Additional Tor profiles are independent while the UI remains open.
-        # An explicit application exit, however, owns and must stop every child.
-        if getattr(self._parent, "_closing", False) and self.tor_service_pool is not None:
-            service_ids = self.tor_service_pool.service_ids
-            services_stopped = True
-            if service_ids:
-                try:
-                    service_results = self.tor_service_pool.stop_all()
-                    service_failures = {
-                        service_id: error for service_id, error in service_results.items() if error
-                    }
-                    if service_failures:
-                        services_stopped = False
-                        stop_errors.append(
-                            "Isolated Tor service shutdown failed: "
-                            + "; ".join(f"{key}: {value}" for key, value in service_failures.items())
-                        )
-                    else:
-                        messages.append(f"Stopped {len(service_ids)} isolated Tor service(s).")
-                except Exception as exc:
-                    services_stopped = False
-                    logger.exception("Error stopping isolated Tor services during application exit.")
-                    stop_errors.append(f"Isolated Tor service shutdown failed: {exc}")
-
-            # The monitor is also owned when there are no saved profiles: a
-            # user may have stopped/unregistered the last service before Exit.
-            # Close it whenever all service stops succeeded, including the
-            # empty-pool case. Keep it alive on failure so a retry can inspect
-            # and recover services whose process ownership is still unresolved.
-            if services_stopped:
-                try:
-                    self.tor_service_pool.close()
-                except Exception as monitor_error:
-                    stop_errors.append(
-                        f"Isolated Tor health monitor shutdown failed: {monitor_error}"
-                    )
+        # Independent Developer Tor and Custom Tor profiles are shut down in
+        # a dedicated final Exit worker after this main disconnect worker has
+        # completed. That sequencing also covers Exit arriving mid-disconnect.
 
         if stop_errors:
             raise RuntimeError(
@@ -2792,15 +3466,145 @@ class ProxyWindow(QWidget):
             )
 
         return json.dumps({"messages": messages})
-    def set_proxy_clicked(self):
-        # Used by the Set-system-proxy policy after Tor bootstrap has succeeded.
-        if not self.running or not self.connected:
-            self.proxy_status_label.setText(
-                "Will apply the system proxy automatically after Tor connects."
+    def _start_application_exit_tor_cleanup(self) -> None:
+        """Stop the independent Developer and Custom Tor runtimes after disconnect."""
+        if (
+            self._parent is None
+            or not getattr(self._parent, "_shutdown_in_progress", False)
+            or getattr(self, "_application_exit_tor_cleanup_worker", None) is not None
+        ):
+            return
+        worker = Worker(self._stop_independent_tor_runtimes_worker)
+        worker.signals.finished.connect(self._on_application_exit_tor_cleanup_finished)
+        worker.signals.error.connect(self._on_application_exit_tor_cleanup_failed)
+        worker.signals.cancelled.connect(self._on_application_exit_tor_cleanup_cancelled)
+        self._application_exit_tor_cleanup_worker = worker
+        self.thread_pool.start(worker)
+
+    def _stop_independent_tor_runtimes_worker(self) -> str:
+        """Stop Developer Tor and every registered Custom Tor profile off the GUI thread."""
+        messages: list[str] = []
+        errors: list[str] = []
+
+        onion_manager = getattr(self, "onion_hosting_manager", None)
+        if onion_manager is not None:
+            try:
+                onion_manager.shutdown_runtime()
+                messages.append("Developer Tor and its Onion Services stopped.")
+            except Exception as exc:
+                logger.exception("Error stopping Developer Tor during application exit.")
+                errors.append(f"Developer Tor shutdown failed: {exc}")
+
+        pool = getattr(self, "tor_service_pool", None)
+        if pool is not None:
+            services_stopped = True
+            try:
+                service_ids = tuple(pool.service_ids)
+            except Exception as exc:
+                service_ids = ()
+                services_stopped = False
+                errors.append(f"Could not inspect isolated Tor services: {exc}")
+
+            if services_stopped and service_ids:
+                try:
+                    service_results = pool.stop_all()
+                    service_failures = {
+                        service_id: error
+                        for service_id, error in service_results.items()
+                        if error
+                    }
+                    if service_failures:
+                        services_stopped = False
+                        errors.append(
+                            "Isolated Tor service shutdown failed: "
+                            + "; ".join(
+                                f"{key}: {value}" for key, value in service_failures.items()
+                            )
+                        )
+                    else:
+                        messages.append(
+                            f"Stopped {len(service_ids)} isolated Tor service(s)."
+                        )
+                except Exception as exc:
+                    services_stopped = False
+                    logger.exception(
+                        "Error stopping isolated Tor services during application exit."
+                    )
+                    errors.append(f"Isolated Tor service shutdown failed: {exc}")
+
+            # Close the health monitor even when the pool has no profiles. On
+            # failure keep it alive so a later Exit attempt can retry cleanup.
+            if services_stopped and not errors:
+                # A different runtime may still have failed to stop. Keep the
+                # Custom Tor monitor alive while TorProxy remains open so its
+                # services can be inspected/restarted and Exit can be retried.
+                try:
+                    pool.close()
+                except Exception as exc:
+                    logger.exception(
+                        "Error closing isolated Tor health monitor during application exit."
+                    )
+                    errors.append(
+                        f"Isolated Tor health monitor shutdown failed: {exc}"
+                    )
+
+        if errors:
+            raise RuntimeError(
+                "Application Tor cleanup was incomplete. "
+                + " | ".join(errors)
             )
+        return json.dumps({"messages": messages})
+
+    def _on_application_exit_tor_cleanup_finished(self, result: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        try:
+            payload = json.loads(result)
+            messages = payload.get("messages", []) if isinstance(payload, dict) else []
+        except (TypeError, ValueError):
+            messages = [str(result)]
+        for message in messages:
+            self.logs_widget.update_log(str(message))
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(True, "")
+
+    def _on_application_exit_tor_cleanup_failed(self, error: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        detail = str(error or "Could not stop the independent Tor runtimes.")
+        self.logs_widget.update_log(detail, level="error")
+        logger.error("Application Tor cleanup failed: %s", detail)
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(False, detail)
+
+    def _on_application_exit_tor_cleanup_cancelled(self, detail: str) -> None:
+        self._application_exit_tor_cleanup_worker = None
+        reason = str(detail or "Application Tor cleanup was cancelled.")
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(False, reason)
+
+    def set_proxy_clicked(self, *, automatic: bool = False):
+        """Set the operating-system proxy now, either for auto mode or a manual action."""
+        automatic = bool(automatic)
+        if not automatic and bool(CONFIG.get("system_proxy_auto", True)):
+            self._sync_system_proxy_control_state()
+            return
+        if not self.running or not self.connected or self._stopping:
+            message = (
+                "The system proxy will be set after Tor reaches its verified connected state."
+                if automatic else
+                "Connect to Tor first, then choose Set system proxy. Manual mode will not apply it later."
+            )
+            set_localized_text(self.proxy_status_label, message)
+            return
+        if automatic and self.proxy_set:
+            self._system_proxy_set_automatic = True
+            self._update_proxy_mode_status()
             return
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
-            self.proxy_status_label.setText(
+            set_localized_text(
+                self.proxy_status_label,
                 "System proxy was not applied because the local HTTP proxy listener is disabled or unavailable."
             )
             self.logs_widget.update_log(
@@ -2810,65 +3614,120 @@ class ProxyWindow(QWidget):
             return
         if getattr(self, "_system_proxy_action_busy", False):
             return
+        self._system_proxy_set_automatic = automatic
         self._system_proxy_action_busy = True
-        self.system_proxy_mode.setEnabled(False)
+        self._sync_system_proxy_control_state()
         worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "set"))
         worker.signals.finished.connect(self._on_set_proxy_finished)
         worker.signals.error.connect(self._on_set_proxy_error)
         self.thread_pool.start(worker)
 
     def _on_set_proxy_finished(self, result):
+        automatic = bool(self._system_proxy_set_automatic)
         self._system_proxy_action_busy = False
-        self.system_proxy_mode.setEnabled(True)
+        self._system_proxy_set_automatic = False
+        self._sync_system_proxy_control_state()
         if str(result).strip().lower() != "true":
             self._on_set_proxy_error("The operating system did not apply the proxy settings.")
             return
+
         self.proxy_set = True
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
-        if not self.running or not self.connected or CONFIG["system_proxy_mode"] != "set":
-            # The setting changed while the OS call was in flight. Restore the
-            # pre-existing system state rather than leave a dead local endpoint.
+
+        still_connected = bool(self.running and self.connected and not self._stopping)
+        automatic_still_enabled = bool(CONFIG.get("system_proxy_auto", True))
+        manual_mode_still_owns_proxy = (
+            not automatic_still_enabled
+            and CONFIG.get("system_proxy_mode") != "clear"
+        )
+        should_keep = still_connected and (
+            automatic_still_enabled or manual_mode_still_owns_proxy
+        )
+        if not should_keep:
             self.logs_widget.update_log(
-                "Tor disconnected while the system proxy was being applied; restoring prior settings."
+                "Tor disconnected or proxy mode changed while the system proxy was being applied; restoring the previous settings."
             )
-            self.clear_proxy_clicked()
+            self.clear_proxy_clicked(automatic=True)
             return
-        self.proxy_status_label.setText(f"System proxy active at 127.0.0.1:{self.proxy.port}")
-        self.logs_widget.update_log(f"System proxy enabled at 127.0.0.1:{self.proxy.port}")
+
+        self._system_proxy_set_automatic = automatic_still_enabled
+        set_localized_text(
+            self.proxy_status_label,
+            "System proxy active at 127.0.0.1:{}".format(self.proxy.port)
+        )
+        self.logs_widget.update_log(
+            "System proxy enabled automatically." if automatic_still_enabled
+            else "System proxy enabled manually at 127.0.0.1:{}.".format(self.proxy.port)
+        )
         self._update_proxy_buttons()
 
     def _on_set_proxy_error(self, err):
         self._system_proxy_action_busy = False
-        self.system_proxy_mode.setEnabled(True)
+        self._system_proxy_set_automatic = False
+        self._sync_system_proxy_control_state()
         logger.exception("Error setting proxy: %s", err)
-        self.logs_widget.update_log(f"Error setting proxy: {err}")
-        QMessageBox.warning(self, "Proxy Error", f"Failed to set proxy: {err}")
+        self.logs_widget.update_log("Error setting proxy: {}".format(err))
+        QMessageBox.warning(self, "Proxy Error", "Failed to set proxy: {}".format(err))
+        if self._proxy_clear_waiting_for_shutdown:
+            self._complete_proxy_shutdown_after_clear(False, str(err))
         self._update_proxy_buttons()
 
-    def clear_proxy_clicked(self):
+    def clear_proxy_clicked(self, *, automatic: bool = False):
+        """Restore the pre-Tor operating-system proxy snapshot if TorProxy owns one."""
         if not self.proxy_set:
+            self._update_proxy_mode_status()
             return
+        if getattr(self, "_system_proxy_action_busy", False):
+            return
+        self._system_proxy_action_busy = True
+        self._system_proxy_set_automatic = False
+        self._sync_system_proxy_control_state()
+        if automatic:
+            set_localized_text(self.proxy_status_label, "Restoring the previous system proxy settings…")
         worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "clear"))
         worker.signals.finished.connect(self._on_clear_proxy_finished)
         worker.signals.error.connect(self._on_clear_proxy_error)
         self.thread_pool.start(worker)
 
+    def _complete_proxy_shutdown_after_clear(self, success: bool, detail: str = "") -> None:
+        if not self._proxy_clear_waiting_for_shutdown:
+            return
+        self._proxy_clear_waiting_for_shutdown = False
+        if success:
+            self._start_application_exit_tor_cleanup()
+            return
+        callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)
+        if callable(callback):
+            callback(False, str(detail or ""))
+
     def _on_clear_proxy_finished(self, result):
+        self._system_proxy_action_busy = False
         if str(result).strip().lower() != "true":
-            self._on_clear_proxy_error("Original proxy settings could not be safely restored; existing external changes were left untouched.")
+            self._sync_system_proxy_control_state()
+            self._on_clear_proxy_error(
+                "Original proxy settings could not be safely restored; existing external changes were left untouched."
+            )
             return
         self.proxy_set = False
         self._system_proxy_is_cleared = False
-        self.proxy_status_label.setText("System proxy: original settings restored")
+        self._system_proxy_clear_failed = False
+        self._sync_system_proxy_control_state()
+        set_localized_text(self.proxy_status_label, "System proxy: original settings restored")
         self.logs_widget.update_log("The original system proxy settings were restored.")
         self._update_proxy_buttons()
+        self._complete_proxy_shutdown_after_clear(True, "")
 
     def _on_clear_proxy_error(self, err):
+        self._system_proxy_action_busy = False
+        self._system_proxy_clear_failed = True
+        self._sync_system_proxy_control_state()
         logger.exception("Error clearing proxy: %s", err)
-        self.logs_widget.update_log(f"Error clearing proxy: {err}")
-        QMessageBox.warning(self, "Proxy Error", f"Failed to clear proxy: {err}")
+        self.logs_widget.update_log("Error clearing proxy: {}".format(err))
+        QMessageBox.warning(self, "Proxy Error", "Failed to clear proxy: {}".format(err))
         self._update_proxy_buttons()
+        self._complete_proxy_shutdown_after_clear(False, str(err))
+
 
     def _refresh_http_proxy_settings(self):
         settings_page = getattr(self._parent, "settingWidget", None)
@@ -2890,7 +3749,7 @@ class ProxyWindow(QWidget):
                 and not self._stopping
             )
             browser_button.setEnabled(ready)
-            browser_button.setToolTip(
+            set_localized_tooltip(browser_button, 
                 "Open an installed browser through the local TorProxy HTTP proxy."
                 if ready else
                 (
@@ -3075,13 +3934,18 @@ class ProxyWindow(QWidget):
                     message = "System tunnel is not installed or unavailable · Open Updates → Tunnel"
                     show_manage = True
 
-        label.setText(message)
+        set_localized_text(label, message)
         if action_button is not None:
-            action_button.setText(action_text)
-            action_button.set_icon_name(action_icon)
-            action_button.setToolTip(action_tooltip)
-            action_button.setEnabled(action_enabled)
-            action_button.setVisible(show_action)
+            if action_button.text() != action_text:
+                set_localized_text(action_button, action_text)
+            if action_button._icon_name != action_icon:
+                action_button.set_icon_name(action_icon)
+            if action_button.toolTip() != action_tooltip:
+                set_localized_tooltip(action_button, action_tooltip)
+            if action_button.isEnabled() != action_enabled:
+                action_button.setEnabled(action_enabled)
+            if action_button.isHidden() == show_action:
+                action_button.setVisible(show_action)
         if manage_button is not None:
             manage_button.setVisible(show_manage)
 

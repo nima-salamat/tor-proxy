@@ -33,3 +33,5 @@ bundles/*.tar.xz
 bundles/*.zip
 bundles/*.asc
 bundles/tor-expert-bundle-*/
+
+.vscode

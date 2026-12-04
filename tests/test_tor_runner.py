@@ -1022,6 +1022,41 @@ def test_tor_runner_serializes_start_and_stop_lifecycle(monkeypatch, tmp_path):
 
 
 
+
+def test_supervisor_failure_is_suppressed_after_stop_wins_lifecycle_race(monkeypatch, tmp_path):
+    runner, _config = _runner(monkeypatch, tmp_path, "")
+    failures = []
+    runner.service_failed.connect(failures.append)
+
+    # This is the state visible after stop() has won the terminal lock and
+    # published its cancellation event, but before an in-flight supervisor
+    # iteration gets to publish its terminal result.
+    with runner._terminal_lock:
+        runner._stopping.set()
+
+    assert runner._report_supervisor_failure(
+        "All primary Tor instances failed before a verified network connection could be established."
+    ) is False
+    assert failures == []
+    assert runner.state == "STOPPED"
+    assert runner.last_error is None
+
+
+def test_primary_tor_start_cancellation_is_not_recorded_as_worker_failure(monkeypatch, tmp_path):
+    runner, _config = _runner(monkeypatch, tmp_path, "")
+    runner._backend_start_locks = [threading.Lock()]
+
+    class CancelledManager:
+        def start(self, on_status=None):
+            runner._stopping.set()
+            raise TorManagerError("Tor startup was cancelled.")
+
+    runner._start_backend(0, CancelledManager())
+
+    assert runner._backend_statuses == {}
+    assert runner._backend_errors == {}
+
+
 def test_http_listener_restart_waits_for_previous_server_workers(monkeypatch):
     runner = tor.Runner(0, 19490, app_window=None)
 

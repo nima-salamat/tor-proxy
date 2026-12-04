@@ -346,6 +346,51 @@ def test_isolated_service_health_monitor_can_be_closed_without_stopping_service_
 
 
 
+def test_stop_invalidates_a_queued_start_generation_and_allows_a_fresh_retry(tmp_path):
+    class CountingManager(FakeManager):
+        def __init__(self, settings):
+            super().__init__(settings)
+            self.start_calls = 0
+            self.stop_calls = 0
+
+        def start(self):
+            self.start_calls += 1
+            self.state = "ready"
+
+        def stop(self):
+            self.stop_calls += 1
+            self.state = "stopped"
+
+    pool = _pool(tmp_path, manager_factory=CountingManager)
+    manager = pool.register("queued", _settings(tmp_path, 27150, 27151))
+    queued_generation = pool.start_request_generation("queued")
+
+    # Stop can finish before the Start QRunnable has been scheduled.
+    pool.stop_service("queued")
+    assert pool.status("queued")["state"] == "stopped"
+
+    with pytest.raises(TorServicePoolError, match="cancelled by a newer Stop request") as caught:
+        pool.start_service("queued", expected_generation=queued_generation)
+
+    assert getattr(caught.value, "expected_cancellation", False) is True
+    assert manager.start_calls == 0
+    assert manager.state == "stopped"
+
+    # Start all must honor a token captured by the UI before its worker queues.
+    all_results = pool.start_all(expected_generations={"queued": queued_generation})
+    assert all_results["queued"].startswith("Cancelled:")
+    assert manager.start_calls == 0
+
+    # A new user request gets the new generation and can start normally.
+    fresh_generation = pool.start_request_generation("queued")
+    pool.start_service("queued", expected_generation=fresh_generation)
+    assert manager.start_calls == 1
+    assert pool.status("queued")["state"] == "ready"
+    pool.stop_service("queued")
+    pool.unregister("queued")
+    assert pool.service_ids == ()
+
+
 def test_stop_service_cancels_a_start_that_is_still_bootstrapping(tmp_path):
     entered_start = threading.Event()
     cancellation_observed = threading.Event()

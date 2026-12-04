@@ -31,7 +31,7 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 3
+CURRENT_CONFIG_SCHEMA = 5
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -42,6 +42,9 @@ DEFAULT_DATA: dict[str, Any] = {
     "webtunnel_use_default_tls": True,
     "mode": "dark",
     "theme_preference": "system",
+    "visual_theme": "violet",
+    "window_border_width": 1,
+    "language": "en",
     "tor_port": None,
     "tor_port_checked": False,
     "proxy_port": None,
@@ -57,8 +60,10 @@ DEFAULT_DATA: dict[str, Any] = {
     "data_usage": 0,
     "MaxCircuitDirtiness": 600,
     "NewCircuitPeriod": 60,
+    # Retained only to load older config.json files. Automatic NEWNYM rotation
+    # is intentionally not exposed or scheduled by the current application.
     "newnym_interval": 0,
-    "system_proxy_auto": False,
+    "system_proxy_auto": True,
     "system_proxy_mode": "unchanged",
     "log_level": "INFO",
     "verify_tor_signatures": False,
@@ -66,7 +71,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "confirm_exit": True,
     "global_shortcut": "Ctrl+Alt+P",
     "bridge_probe_workers": 8,
-    "primary_tor_instances": 2,
+    "primary_tor_instances": 1,
     "tor_backend_selection_mode": "balanced",
     "tor_service_workers": 4,
     "tor_services": [],
@@ -135,6 +140,13 @@ class Config:
             raise ConfigError("mode must be 'dark' or 'light'.")
         if data.get("theme_preference", "system") not in {"system", "dark", "light"}:
             raise ConfigError("theme_preference must be 'system', 'dark', or 'light'.")
+        if data.get("visual_theme", "violet") not in ("violet", "lagoon", "ember", "glacier"):
+            raise ConfigError("Unknown visual theme.")
+        if data.get("language", "en") not in {"en", "fa"}:
+            raise ConfigError("language must be 'en' or 'fa'.")
+        window_border_width = data.get("window_border_width", 1)
+        if type(window_border_width) is not int or not 0 <= window_border_width <= 8:
+            raise ConfigError("window_border_width must be an integer between 0 and 8.")
         if data.get("system_proxy_mode", "unchanged") not in {"set", "unchanged", "clear"}:
             raise ConfigError("system_proxy_mode must be 'set', 'unchanged', or 'clear'.")
 
@@ -259,7 +271,7 @@ class Config:
             if type(workers) is not int or not 1 <= workers <= 8:
                 raise ConfigError(f"{worker_key} must be an integer between 1 and 8.")
 
-        primary_instances = data.get("primary_tor_instances", 2)
+        primary_instances = data.get("primary_tor_instances", 1)
         if type(primary_instances) is not int or not 1 <= primary_instances <= 4:
             raise ConfigError("primary_tor_instances must be an integer between 1 and 4.")
 
@@ -511,6 +523,18 @@ class Config:
                     merged["theme_preference"] = payload.get("mode", "dark")
                 if type(schema_version) is not int or schema_version < 2:
                     merged["verify_tor_signatures"] = False
+                if type(schema_version) is not int or schema_version < 4:
+                    # system_proxy_auto existed in schema 3 but had no UI or
+                    # runtime behavior. Its old False value was not a user choice.
+                    merged["system_proxy_auto"] = True
+                    if merged.get("window_border_width") == 2:
+                        merged["window_border_width"] = 1
+                if type(schema_version) is not int or schema_version < 5:
+                    # Two was the previous built-in default for the primary Tor
+                    # pool. Move that old default to one, while retaining other
+                    # explicitly selected pool sizes.
+                    if merged.get("primary_tor_instances") == 2:
+                        merged["primary_tor_instances"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -554,6 +578,13 @@ class Config:
                         merged["theme_preference"] = raw.get("mode", "dark")
                     if type(legacy_schema) is not int or legacy_schema < 2:
                         merged["verify_tor_signatures"] = False
+                    if type(legacy_schema) is not int or legacy_schema < 4:
+                        merged["system_proxy_auto"] = True
+                        if merged.get("window_border_width") == 2:
+                            merged["window_border_width"] = 1
+                    if type(legacy_schema) is not int or legacy_schema < 5:
+                        if merged.get("primary_tor_instances") == 2:
+                            merged["primary_tor_instances"] = 1
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -572,6 +603,15 @@ class Config:
                 merged["theme_preference"] = raw.get("mode", "dark")
             if type(schema_version) is not int or schema_version < 2:
                 merged["verify_tor_signatures"] = False
+                migrated = True
+            if type(schema_version) is not int or schema_version < 4:
+                merged["system_proxy_auto"] = True
+                if merged.get("window_border_width") == 2:
+                    merged["window_border_width"] = 1
+                migrated = True
+            if type(schema_version) is not int or schema_version < 5:
+                if merged.get("primary_tor_instances") == 2:
+                    merged["primary_tor_instances"] = 1
                 migrated = True
             if migrated or type(schema_version) is not int or schema_version < CURRENT_CONFIG_SCHEMA:
                 self._validate(merged)

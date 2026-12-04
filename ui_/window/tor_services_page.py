@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import CONFIG
 from torproxy.bridges import parse_bridge_text
 from torproxy.service_pool import TorServicePoolError
@@ -40,10 +41,12 @@ from ui_.window.dialogs import QMessageBox, _FramelessDialog
 from ui_.window.tor_log_dialog import TorLogDialog
 from torproxy.paths import user_directories
 from ui_.window.numeric_controls import NoWheelSpinBox
+from ui_.window.i18n import set_localized_text
 from updater import get_verified_bundle_inventory
 
 logger = logging.getLogger(__name__)
 _SERVICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_COPY_FEEDBACK_DURATION_MS = 1500
 
 
 class TorServicesSettingsPage(QWidget):
@@ -56,12 +59,12 @@ class TorServicesSettingsPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
-        title = QLabel("Custom Tor configuration")
+        title = QLabel("Tor runtime configuration")
         title.setObjectName("settingsSectionTitle")
         layout.addWidget(title)
         description = QLabel(
-            "Configure how the primary Tor connection and custom Tor services use system resources. "
-            "Service profiles, listener ports, bridges and start/stop controls are managed on the separate Custom Tor page."
+            "Adjust the Main Tor worker pool, bridge-check capacity and resource limits for independent Tor profiles. "
+            "Manage individual profiles, listener ports and start/stop actions on the separate Custom Tor page."
         )
         description.setObjectName("settingsDescription")
         description.setWordWrap(True)
@@ -72,7 +75,10 @@ class TorServicesSettingsPage(QWidget):
         self._status.setObjectName("settingsDescription")
         self._status.setWordWrap(True)
 
-        self._add_setting(layout, "Main Tor instances", "Number of isolated Tor workers behind the primary SOCKS endpoint.", "primary_tor_instances", 1, 4, " instances", 2)
+        pool_title = QLabel("Main Tor worker pool")
+        pool_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(pool_title)
+        self._add_setting(layout, "Main Tor instances", "Number of isolated Tor workers behind the primary SOCKS endpoint.", "primary_tor_instances", 1, 4, " instances", 1)
         self._add_choice_setting(
             layout,
             "Backend selection strategy",
@@ -81,7 +87,13 @@ class TorServicesSettingsPage(QWidget):
             (("Balanced", "balanced"), ("Low latency", "latency")),
             "balanced",
         )
+        bridge_title = QLabel("Bridge processing")
+        bridge_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(bridge_title)
         self._add_setting(layout, "Concurrent bridge probes", "Maximum number of parallel bridge preflight checks (CPU/memory use increases with this value).", "bridge_probe_workers", 1, 8, " workers", 8)
+        services_title = QLabel("Independent Tor profiles")
+        services_title.setObjectName("settingsSectionTitle")
+        layout.addWidget(services_title)
         self._add_setting(layout, "Concurrent service operations", "Maximum number of independent custom Tor services started or stopped together.", "tor_service_workers", 1, 8, " workers", 4)
 
         health_title = QLabel("Primary connection health")
@@ -109,7 +121,12 @@ class TorServicesSettingsPage(QWidget):
         management_layout.addLayout(copy, 1)
         self.open_manager_button = QPushButton("Open Custom Tor", management)
         self.open_manager_button.setObjectName("settingsActionButton")
-        self.open_manager_button.setIcon(qta.icon("fa6s.arrow-up-right-from-square"))
+        self.open_manager_button.setIcon(
+            qta.icon(
+                "fa6s.arrow-up-right-from-square",
+                color=desktop_palette(CONFIG.get("mode", "dark")).text,
+            )
+        )
         self.open_manager_button.clicked.connect(self._open_manager)
         management_layout.addWidget(self.open_manager_button)
         layout.addWidget(management)
@@ -125,6 +142,14 @@ class TorServicesSettingsPage(QWidget):
         snapshot = getattr(primary_tor, "pool_health_snapshot", None)
         if isinstance(snapshot, dict):
             self._update_primary_health(snapshot)
+
+    def apply_theme(self, mode: str) -> None:
+        """Keep the Open Custom Tor glyph aligned with the active Settings palette."""
+        if hasattr(self, "open_manager_button"):
+            p = desktop_palette(mode)
+            self.open_manager_button.setIcon(
+                qta.icon("fa6s.arrow-up-right-from-square", color=p.text)
+            )
 
     def _add_setting(self, layout, title, description, key, minimum, maximum, suffix, fallback):
         row = QFrame(self)
@@ -191,7 +216,7 @@ class TorServicesSettingsPage(QWidget):
             if callable(setter):
                 setter(value)
             CONFIG[key] = value
-            self._status.setText(
+            set_localized_text(self._status, 
                 "Saved backend selection strategy. It applies immediately to new connections."
             )
         except Exception as exc:
@@ -206,7 +231,7 @@ class TorServicesSettingsPage(QWidget):
             if old_index >= 0:
                 control.setCurrentIndex(old_index)
             control.blockSignals(blocked)
-            self._status.setText(f"Could not save {key.replace('_', ' ')}: {exc}")
+            set_localized_text(self._status, f"Could not save {key.replace('_', ' ')}: {exc}")
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
     def _save_setting(self, key: str, value: int, control: NoWheelSpinBox) -> None:
@@ -223,7 +248,7 @@ class TorServicesSettingsPage(QWidget):
                 if callable(set_stop_limit):
                     set_stop_limit(int(value))
             CONFIG[key] = int(value)
-            self._status.setText(f"Saved {key.replace('_', ' ')}: {value}.")
+            set_localized_text(self._status, f"Saved {key.replace('_', ' ')}: {value}.")
         except Exception as exc:
             # The runtime pool and the on-disk preference are one logical setting.
             # If config persistence fails after the pool changes, restore both.
@@ -240,7 +265,7 @@ class TorServicesSettingsPage(QWidget):
             blocked = control.blockSignals(True)
             control.setValue(previous)
             control.blockSignals(blocked)
-            self._status.setText(f"Could not save {key.replace('_', ' ')}: {exc}")
+            set_localized_text(self._status, f"Could not save {key.replace('_', ' ')}: {exc}")
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
     def _update_primary_health(self, health) -> None:
@@ -249,7 +274,7 @@ class TorServicesSettingsPage(QWidget):
         ready = max(0, int(health.get("ready_instances", 0) or 0))
         total = max(0, int(health.get("total_instances", 0) or 0))
         if total <= 0:
-            self.primary_health.setText("Primary Tor pool is not running.")
+            set_localized_text(self.primary_health, "Primary Tor pool is not running.")
             return
         details = []
         for item in health.get("instances", []):
@@ -311,7 +336,7 @@ class TorServicesSettingsPage(QWidget):
                 except (TypeError, ValueError):
                     pass
             details.append(f"Instance {index}: {state}")
-        self.primary_health.setText(
+        set_localized_text(self.primary_health, 
             f"{ready}/{total} usable primary Tor instance(s)\n" + "  |  ".join(details)
         )
 
@@ -486,7 +511,7 @@ class TorServiceEditorDialog(_FramelessDialog):
         form.addRow("Data directory", path_row)
 
         self.btn_advanced_network = QToolButton(self)
-        self.btn_advanced_network.setText("Advanced network options")
+        set_localized_text(self.btn_advanced_network, "Advanced network options")
         self.btn_advanced_network.setCheckable(True)
         self.btn_advanced_network.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_advanced_network.setIcon(qta.icon("fa6s.sliders"))
@@ -597,6 +622,18 @@ class TorServiceEditorDialog(_FramelessDialog):
                 border: 1px solid {self._colors['border']}; border-radius: 7px; padding: 7px 9px;
             }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {self._accent}; }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
             QCheckBox {{ color: {self._colors['text']}; spacing: 7px; }}
             QScrollArea#dialogScroll {{
                 background: transparent;
@@ -628,6 +665,7 @@ class TorServiceEditorDialog(_FramelessDialog):
                 background: transparent;
             }}
         """)
+        self.apply_input_theme()
 
         self.chk_use_primary_bridges.toggled.connect(self._sync_bridge_controls)
         self.chk_bridges_enabled.toggled.connect(self._sync_bridge_controls)
@@ -637,7 +675,7 @@ class TorServiceEditorDialog(_FramelessDialog):
 
     def _toggle_network_options(self, expanded: bool) -> None:
         self.network_options_container.setVisible(bool(expanded))
-        self.btn_advanced_network.setText(
+        set_localized_text(self.btn_advanced_network, 
             "Hide advanced network options" if expanded else "Advanced network options"
         )
         # Do not resize the dialog to its full content height. The scroll area's
@@ -802,7 +840,7 @@ class TorServiceEditorDialog(_FramelessDialog):
         try:
             self.profile = self._validated_profile()
         except (TypeError, ValueError, OSError) as exc:
-            self.lbl_error.setText(str(exc))
+            set_localized_text(self.lbl_error, str(exc))
             return
         super().accept()
 
@@ -923,7 +961,7 @@ class TorServicesPage(QWidget):
         self.spin_primary_instances = NoWheelSpinBox(self)
         self.spin_primary_instances.setRange(1, 4)
         self.spin_primary_instances.setSuffix(" instances")
-        self.spin_primary_instances.setValue(int(CONFIG["primary_tor_instances"] or 2))
+        self.spin_primary_instances.setValue(int(CONFIG["primary_tor_instances"] or 1))
         self.spin_primary_instances.setToolTip("Number of Tor workers backing the primary connection. Allowed range: 1–4.")
         self.spin_primary_instances.valueChanged.connect(self._save_primary_tor_instances)
         primary_pool_layout.addWidget(self.spin_primary_instances)
@@ -1005,23 +1043,23 @@ class TorServicesPage(QWidget):
         actions.setSpacing(6)
         self.btn_add = QPushButton("Create service", self)
         self.btn_add.setObjectName("customTorPrimaryButton")
-        self.btn_add.setIcon(qta.icon("fa6s.plus"))
+        self._set_theme_icon(self.btn_add, "fa6s.plus", "primary")
         self.btn_add.setToolTip("Create a new isolated Custom Tor profile.")
         self.btn_add.clicked.connect(self.add_service)
         actions.addWidget(self.btn_add)
         self.btn_start_all = QPushButton("Start all", self)
         self.btn_start_all.setObjectName("settingsActionButton")
-        self.btn_start_all.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(self.btn_start_all, "fa6s.play")
         self.btn_start_all.clicked.connect(self.start_all)
         actions.addWidget(self.btn_start_all)
         self.btn_stop_all = QPushButton("Stop all", self)
         self.btn_stop_all.setObjectName("settingsActionButton")
-        self.btn_stop_all.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(self.btn_stop_all, "fa6s.stop")
         self.btn_stop_all.clicked.connect(self.stop_all)
         actions.addWidget(self.btn_stop_all)
         self.btn_refresh = QPushButton("Refresh", self)
         self.btn_refresh.setObjectName("settingsActionButton")
-        self.btn_refresh.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.btn_refresh, "fa6s.rotate")
         self.btn_refresh.clicked.connect(self.refresh_services)
         actions.addWidget(self.btn_refresh)
         actions.addStretch(1)
@@ -1064,29 +1102,84 @@ class TorServicesPage(QWidget):
     def set_stop_worker_limit(self, value: int) -> None:
         self._stop_thread_pool.setMaxThreadCount(max(1, min(8, int(value))))
 
+    def _set_theme_icon(self, button: QPushButton, icon_name: str, role: str = "text") -> None:
+        """Register a button glyph so it can be recolored on every theme change."""
+        button.setProperty("themeIconName", icon_name)
+        button.setProperty("themeIconRole", role)
+        self._refresh_theme_icon(button)
+
+    def _refresh_theme_icon(self, button: QPushButton, palette=None) -> None:
+        """Keep registered button icons synchronized with the current palette."""
+        palette = palette or getattr(self, "_theme_palette", None)
+        if palette is None:
+            palette = desktop_palette(CONFIG.get("mode", "dark"))
+        role = str(button.property("themeIconRole") or "")
+        icon_name = button.property("themeIconName")
+        # Preserve compatibility with previously registered copy buttons.
+        if not icon_name and role == "copy":
+            icon_name = "fa6s.copy"
+            button.setProperty("themeIconName", icon_name)
+        if not icon_name:
+            return
+
+        if role == "primary":
+            color = "#ffffff"
+        elif role == "copy":
+            if bool(button.property("copyFeedbackActive")):
+                icon_name, color = "fa6s.check", palette.success
+            else:
+                icon_name, color = "fa6s.copy", palette.accent
+        elif role == "accent":
+            color = palette.accent
+        else:
+            color = palette.text
+        button.setIcon(qta.icon(str(icon_name), color=color))
+
+    def _copy_service_endpoint(self, endpoint: str, button: QPushButton) -> None:
+        """Copy an endpoint and briefly acknowledge success with a check glyph."""
+        try:
+            QApplication.clipboard().setText(str(endpoint))
+        except Exception:
+            logger.exception("Could not copy the Custom Tor SOCKS endpoint to the clipboard.")
+            return
+
+        button.setProperty("copyFeedbackActive", True)
+        button.setToolTip("SOCKS endpoint copied to clipboard.")
+        timer = button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        if timer is None:
+            timer = QTimer(button)
+            timer.setObjectName("customTorCopyFeedbackTimer")
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda target=button: self._restore_copy_feedback(target))
+        timer.start(_COPY_FEEDBACK_DURATION_MS)
+        self._refresh_theme_icon(button)
+
+    def _restore_copy_feedback(self, button: QPushButton) -> None:
+        """Restore the normal copy glyph after its acknowledgement interval."""
+        button.setProperty("copyFeedbackActive", False)
+        button.setToolTip(
+            str(button.property("copyFeedbackDefaultToolTip") or
+                "Copy the loopback SOCKS endpoint for this isolated Tor profile.")
+        )
+        self._refresh_theme_icon(button)
+
     def apply_theme(self, mode: str) -> None:
-        dark = str(mode).lower() == "dark"
-        border = "#344254" if dark else "#dbe4ef"
-        accent = "#4b9fe7" if dark else "#2878c8"
-        panel = "#202a38" if dark else "#ffffff"
-        field = "#182230" if dark else "#f5f8fc"
-        text = "#edf3fa" if dark else "#243247"
-        muted = "#9eacbd" if dark else "#66778d"
-        hover = "rgba(75, 159, 231, 0.15)" if dark else "rgba(40, 120, 200, 0.09)"
+        p = desktop_palette(mode)
+        self._theme_palette = p
+        border, accent, panel, field = p.border, p.accent, p.surface, p.field
+        text, muted, hover = p.text, p.muted, p.hover
         self._theme_icon_color = text
         self.setStyleSheet(f"""
             QWidget#customTorContent {{ background: transparent; }}
-            QFrame#customTorHero {{
-                background: {panel}; border: 1px solid {border}; border-radius: 12px;
-            }}
+            QFrame#customTorHero {{ background: transparent; border: none; }}
             QLabel#customTorHeroIcon {{
-                background: {accent}; border: 1px solid {accent}; border-radius: 10px;
+                background: {p.primary}; border: 1px solid {p.primary}; border-radius: 8px;
             }}
             QLabel#customTorPageTitle {{
-                color: {text}; background: transparent; font-size: 17px; font-weight: 800;
+                color: {text}; background: transparent; font-size: 14pt; font-weight: 700;
             }}
             QLabel#customTorHeroSubtitle {{
-                color: {muted}; background: transparent; font-size: 9px;
+                color: {muted}; background: transparent; font-size: 9pt;
             }}
             QLabel#customTorProfileCount {{
                 color: {accent}; background: {field}; border: 1px solid {border};
@@ -1098,16 +1191,27 @@ class TorServicesPage(QWidget):
             QFrame#settingsRowCard, QFrame#torServiceCard {{
                 background: {panel}; border: 1px solid {border}; border-radius: 12px;
             }}
+            QFrame#customTorEmptyState {{
+                background: {field}; border: 1px dashed {border}; border-radius: 12px;
+                min-height: 176px;
+            }}
+            QLabel#customTorEmptyTitle {{ color: {text}; font-size: 14px; font-weight: 800; }}
+            QLabel#customTorEmptyBody {{ color: {muted}; font-size: 10px; }}
+            QPushButton#customTorEmptyAction {{
+                min-height: 34px; padding: 0 14px; border-radius: 8px;
+                background: {p.primary}; border: 1px solid {p.primary}; color: #ffffff; font-weight: 750;
+            }}
+            QPushButton#customTorEmptyAction:hover {{ background: {p.primary_hover}; }}
             QFrame#torServiceCard:hover {{ border-color: {accent}; }}
             QLabel#torServiceStatus {{
                 color: {muted}; background: {field}; border: 1px solid {border};
                 border-radius: 7px; padding: 3px 8px; font-size: 8px; font-weight: 800;
             }}
             QLabel#torServiceStatus[serviceState="ready"] {{
-                color: #31b981; background: rgba(49,185,129,0.08); border-color: rgba(49,185,129,0.4);
+                color: {p.success}; border-color: {p.success};
             }}
             QLabel#torServiceStatus[serviceState="failed"] {{
-                color: #e36b75; background: rgba(227,107,117,0.08); border-color: rgba(227,107,117,0.4);
+                color: {p.danger}; border-color: {p.danger};
             }}
             QPushButton#settingsActionButton, QPushButton#customTorPrimaryButton {{
                 min-height: 31px; padding: 0 10px; border: 1px solid {border};
@@ -1117,24 +1221,15 @@ class TorServicesPage(QWidget):
                 background: {hover}; border-color: {accent};
             }}
             QPushButton#customTorPrimaryButton {{
-                background: {accent}; color: #ffffff; border-color: {accent}; font-weight: 800;
+                background: {p.primary}; color: #ffffff; border-color: {p.primary}; font-weight: 700;
             }}
-            QPushButton#customTorPrimaryButton:hover {{ background: #176b9f; }}
+            QPushButton#customTorPrimaryButton:hover {{ background: {p.primary_hover}; }}
             QPushButton#settingsActionButton:disabled, QPushButton#customTorPrimaryButton:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}
         """)
-        for button, name in (
-            (getattr(self, "btn_add", None), "fa6s.plus"),
-            (getattr(self, "btn_start_all", None), "fa6s.play"),
-            (getattr(self, "btn_stop_all", None), "fa6s.stop"),
-            (getattr(self, "btn_refresh", None), "fa6s.rotate"),
-        ):
-            if button is not None:
-                button.setIcon(qta.icon(name, color=text))
         for button in self.findChildren(QPushButton):
-            if button.property("themeIconRole") == "copy":
-                button.setIcon(qta.icon("fa6s.copy", color=text))
+            self._refresh_theme_icon(button, p)
 
     @staticmethod
     def _section_title(title: str) -> QLabel:
@@ -1164,7 +1259,7 @@ class TorServicesPage(QWidget):
         except (TypeError, ValueError):
             return
         if total <= 0:
-            self.lbl_primary_pool_health.setText("Primary Tor pool is not running.")
+            set_localized_text(self.lbl_primary_pool_health, "Primary Tor pool is not running.")
             return
 
         labels = []
@@ -1255,12 +1350,12 @@ class TorServicesPage(QWidget):
                         f"\nBridge pool: {records} unique records in {groups} groups; "
                         "assignments are isolated between instances."
                     )
-        self.lbl_primary_pool_health.setText(
+        set_localized_text(self.lbl_primary_pool_health, 
             f"Primary connection · {ready}/{total} usable instances\n{detail}{distribution_note}"
         )
 
     def _save_primary_tor_instances(self, value: int) -> None:
-        previous = int(CONFIG["primary_tor_instances"] or 2)
+        previous = int(CONFIG["primary_tor_instances"] or 1)
         try:
             CONFIG["primary_tor_instances"] = int(value)
         except (ValueError, OSError, KeyError) as exc:
@@ -1395,7 +1490,7 @@ class TorServicesPage(QWidget):
 
         if self._proxy is not None:
             getattr(self._proxy, "tor_service_profile_errors", {}).pop(service_id, None)
-        self.lbl_runtime_status.setText(f"Saved profile '{profile.get('display_name') or service_id}'.")
+        set_localized_text(self.lbl_runtime_status, f"Saved profile '{profile.get('display_name') or service_id}'.")
         self.refresh_services()
         return True
 
@@ -1411,6 +1506,17 @@ class TorServicesPage(QWidget):
 
     def remove_service(self, profile: dict) -> None:
         service_id = profile["id"]
+        if (
+            self._busy_all
+            or service_id in self._busy_services
+            or service_id in self._pending_stops
+            or service_id in self._pending_force_stops
+        ):
+            set_localized_text(
+                self.lbl_runtime_status,
+                f"Wait for the current operation on '{service_id}' to finish before removing it.",
+            )
+            return
         answer = QMessageBox.question(
             self,
             "Remove Tor service",
@@ -1442,20 +1548,23 @@ class TorServicesPage(QWidget):
             logger.exception("Could not remove saved proxy credentials for deleted profile '%s'.", service_id)
         if self._proxy is not None:
             getattr(self._proxy, "tor_service_profile_errors", {}).pop(service_id, None)
-        self.lbl_runtime_status.setText(f"Removed profile '{service_id}'. Its DataDirectory and logs were preserved.")
+        set_localized_text(self.lbl_runtime_status, f"Removed profile '{service_id}'. Its DataDirectory and logs were preserved.")
         self.refresh_services()
 
-    def _run_operation(self, operation_key: str, function, *args) -> None:
+    def _run_operation(self, operation_key: str, function, *args, **kwargs) -> None:
         if operation_key in self._workers or self._busy_all or (
             operation_key == "__all__" and self._workers
         ):
             return
-        worker = Worker(function, *args)
+        worker = Worker(function, *args, **kwargs)
         worker.signals.finished.connect(
             lambda result, key=operation_key: self._on_operation_finished(key, result)
         )
         worker.signals.error.connect(
             lambda error, key=operation_key: self._on_operation_failed(key, error)
+        )
+        worker.signals.cancelled.connect(
+            lambda reason, key=operation_key: self._on_operation_cancelled(key, reason)
         )
         self._workers[operation_key] = worker
         if operation_key == "__all__":
@@ -1473,7 +1582,20 @@ class TorServicesPage(QWidget):
         else:
             self._busy_services.discard(operation_key)
         if result:
-            self.lbl_runtime_status.setText(result[:500])
+            set_localized_text(self.lbl_runtime_status, result[:500])
+        self.refresh_services()
+
+    def _on_operation_cancelled(self, operation_key: str, reason: str) -> None:
+        """Release the UI's busy state when Stop cancels a Tor startup."""
+        self._workers.pop(operation_key, None)
+        if operation_key == "__all__":
+            self._busy_all = False
+            message = "The Custom Tor start operation was cancelled."
+        else:
+            self._busy_services.discard(operation_key)
+            message = f"Start cancelled for '{operation_key}'."
+        logger.info("Custom Tor operation '%s' cancelled: %s", operation_key, reason)
+        set_localized_text(self.lbl_runtime_status, message)
         self.refresh_services()
 
     def _on_operation_failed(self, operation_key: str, error: str) -> None:
@@ -1482,7 +1604,7 @@ class TorServicesPage(QWidget):
             self._busy_all = False
         else:
             self._busy_services.discard(operation_key)
-        self.lbl_runtime_status.setText(error)
+        set_localized_text(self.lbl_runtime_status, error)
         self.refresh_services()
         QMessageBox.warning(self, "Tor service operation failed", error)
 
@@ -1502,20 +1624,29 @@ class TorServicesPage(QWidget):
         pool = self._pool()
         if pool is None:
             self._request_pool_restore()
-            self.lbl_runtime_status.setText(
+            set_localized_text(self.lbl_runtime_status, 
                 "Restoring saved isolated Tor profiles. Try Start again when the list is ready."
             )
             return
         try:
+            if service_id in self._pending_stops or service_id in self._pending_force_stops:
+                return
             profile = next((item for item in self._profiles() if item.get("id") == service_id), None)
             if profile is None:
                 raise TorServicePoolError(f"Unknown saved Tor service '{service_id}'.")
             self._register_profile(profile, pool)
-            if service_id in self._pending_stops:
-                return
-            self._run_operation(service_id, pool.start_service, service_id)
+            # Capture before queuing the worker. A Stop increments this
+            # generation immediately, so a delayed worker cannot relaunch Tor
+            # after that Stop has already completed.
+            generation = pool.start_request_generation(service_id)
+            self._run_operation(
+                service_id,
+                pool.start_service,
+                service_id,
+                expected_generation=generation,
+            )
         except Exception as exc:
-            self.lbl_runtime_status.setText(str(exc))
+            set_localized_text(self.lbl_runtime_status, str(exc))
             QMessageBox.warning(self, "Tor service", str(exc))
             self.refresh_services()
 
@@ -1545,13 +1676,13 @@ class TorServicesPage(QWidget):
             )
             workers[service_id] = worker
             (self._pending_force_stops if force else self._pending_stops).add(service_id)
-            self.lbl_runtime_status.setText(
+            set_localized_text(self.lbl_runtime_status, 
                 f"{'Force-stopping' if force else 'Stopping'} '{service_id}'…"
             )
             self.refresh_services()
             self._stop_thread_pool.start(worker)
         except Exception as exc:
-            self.lbl_runtime_status.setText(str(exc))
+            set_localized_text(self.lbl_runtime_status, str(exc))
             QMessageBox.warning(self, "Tor service stop", str(exc))
             self.refresh_services()
 
@@ -1559,7 +1690,7 @@ class TorServicesPage(QWidget):
         workers = self._force_stop_workers if force else self._stop_workers
         workers.pop(service_id, None)
         (self._pending_force_stops if force else self._pending_stops).discard(service_id)
-        self.lbl_runtime_status.setText(
+        set_localized_text(self.lbl_runtime_status, 
             f"{'Force-stopped' if force else 'Stopped'} '{service_id}'."
         )
         self.refresh_services()
@@ -1568,7 +1699,7 @@ class TorServicesPage(QWidget):
         workers = self._force_stop_workers if force else self._stop_workers
         workers.pop(service_id, None)
         (self._pending_force_stops if force else self._pending_stops).discard(service_id)
-        self.lbl_runtime_status.setText(error)
+        set_localized_text(self.lbl_runtime_status, error)
         self.refresh_services()
         QMessageBox.warning(self, "Tor service force-stop failed" if force else "Tor service stop failed", error)
 
@@ -1588,28 +1719,54 @@ class TorServicesPage(QWidget):
 
     def start_all(self) -> None:
         if not self._profiles():
-            self.lbl_runtime_status.setText("Create an isolated Tor profile before using Start all.")
+            set_localized_text(self.lbl_runtime_status, "Create an isolated Tor profile before using Start all.")
             return
         pool = self._pool()
         if pool is None:
             self._request_pool_restore()
-            self.lbl_runtime_status.setText("Restoring saved profiles before starting them…")
+            set_localized_text(self.lbl_runtime_status, "Restoring saved profiles before starting them…")
             return
         if pool is None:
             # The only pool creation path is the background restore worker.
             self._request_pool_restore()
-            self.lbl_runtime_status.setText("Restoring saved profiles before starting them…")
+            set_localized_text(self.lbl_runtime_status, "Restoring saved profiles before starting them…")
+            return
+
+        # Capture request tokens on the GUI thread before the Start-all worker
+        # is queued. A Stop clicked immediately afterwards invalidates them,
+        # even if this worker does not begin running until after Stop returns.
+        try:
+            start_generations = {
+                service_id: pool.start_request_generation(service_id)
+                for service_id in pool.service_ids
+            }
+        except Exception as exc:
+            set_localized_text(self.lbl_runtime_status, str(exc))
+            QMessageBox.warning(self, "Tor service", str(exc))
             return
 
         def start_registered():
-            results = pool.start_all()
-            failures = {key: value for key, value in results.items() if value}
+            results = pool.start_all(expected_generations=start_generations)
+            failures = {
+                key: value for key, value in results.items()
+                if value and not value.startswith("Cancelled:")
+            }
             if failures:
                 raise RuntimeError(
                     "Some services could not start: "
                     + "; ".join(f"{key}: {value}" for key, value in failures.items())
                 )
-            return f"Started {len(results)} isolated Tor service(s)."
+            started = sum(value is None for value in results.values())
+            cancelled = sum(
+                bool(value and value.startswith("Cancelled:"))
+                for value in results.values()
+            )
+            if cancelled:
+                return (
+                    f"Started {started} isolated Tor service(s); "
+                    f"{cancelled} start request(s) cancelled by Stop."
+                )
+            return f"Started {started} isolated Tor service(s)."
 
         self._run_operation("__all__", start_registered)
 
@@ -1641,7 +1798,7 @@ class TorServicesPage(QWidget):
         self._pool_restore_worker = None
         self._pool_restore_in_progress = False
         self._update_global_actions()
-        self.lbl_runtime_status.setText(f"Could not restore saved Tor profiles: {error}")
+        set_localized_text(self.lbl_runtime_status, f"Could not restore saved Tor profiles: {error}")
         logger.warning("Could not restore saved Custom Tor profiles: %s", error)
 
     def refresh_services(self) -> None:
@@ -1672,7 +1829,7 @@ class TorServicesPage(QWidget):
         self._service_force_stop_buttons.clear()
         self._service_logs_buttons.clear()
         restore_errors = getattr(self._proxy, "tor_service_profile_errors", {}) if self._proxy else {}
-        self.lbl_runtime_status.setText(
+        set_localized_text(self.lbl_runtime_status, 
             pool_error or (
                 "The primary Tor bundle is ready. Additional profiles use independent Tor processes."
                 if pool is not None
@@ -1680,14 +1837,36 @@ class TorServicesPage(QWidget):
             )
         )
         if hasattr(self, "profile_count_label"):
-            self.profile_count_label.setText(
+            set_localized_text(self.profile_count_label, 
                 f"{len(profiles)} profile" + ("" if len(profiles) == 1 else "s")
             )
 
         if not profiles:
-            empty = QLabel("No isolated Tor profiles yet. Add one to create a separate Tor instance.")
-            empty.setObjectName("bridgeEmptyState")
-            empty.setWordWrap(True)
+            empty = QFrame(self.service_cards)
+            empty.setObjectName("customTorEmptyState")
+            empty_layout = QVBoxLayout(empty)
+            empty_layout.setContentsMargins(22, 20, 22, 20)
+            empty_layout.setSpacing(8)
+            empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_title = QLabel("No Custom Tor profiles yet", empty)
+            empty_title.setObjectName("customTorEmptyTitle")
+            empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_body = QLabel(
+                "Create an isolated Tor profile for a separate application or identity. "
+                "Each profile gets its own SOCKS, ControlPort, optional DNSPort, data directory and log.",
+                empty,
+            )
+            empty_body.setObjectName("customTorEmptyBody")
+            empty_body.setWordWrap(True)
+            empty_body.setMaximumWidth(620)
+            empty_body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            create_first = QPushButton("Create first profile", empty)
+            create_first.setObjectName("customTorEmptyAction")
+            self._set_theme_icon(create_first, "fa6s.plus", "primary")
+            create_first.clicked.connect(self.add_service)
+            empty_layout.addWidget(empty_title)
+            empty_layout.addWidget(empty_body)
+            empty_layout.addWidget(create_first, 0, Qt.AlignmentFlag.AlignHCenter)
             self._service_cards_layout.addWidget(empty)
         for profile in profiles:
             service_id = str(profile.get("id", ""))
@@ -1749,53 +1928,59 @@ class TorServicesPage(QWidget):
         for service_id, status in statuses.items():
             health_label = self._service_health_labels.get(service_id)
             if health_label is not None:
-                health_label.setText(self._service_health_text(status))
+                set_localized_text(health_label, self._service_health_text(status))
             state_label = self._service_state_labels.get(service_id)
             if state_label is None:
                 continue
             manager_state = str(status.get("state") or "unknown").lower()
             health_state = str(status.get("network_health") or "unchecked").lower()
-            is_busy = self._busy_all or service_id in self._busy_services
+            pending_stop = service_id in self._pending_stops
+            pending_force = service_id in self._pending_force_stops
+            start_in_flight = self._busy_all or service_id in self._busy_services
+            is_busy = start_in_flight or pending_stop or pending_force
             start_button = self._service_start_buttons.get(service_id)
             stop_button = self._service_stop_buttons.get(service_id)
             if start_button is not None:
-                start_button.setEnabled(bool(pool) and manager_state == "stopped" and not is_busy)
-            can_stop = manager_state not in {
+                start_button.setEnabled(
+                    bool(pool) and manager_state == "stopped" and not is_busy
+                    and not pending_stop and not pending_force
+                )
+            can_stop = start_in_flight or manager_state not in {
                 "stopped", "bundle unavailable", "not registered", "process-identity-unverified",
             }
-            pending_stop = service_id in self._pending_stops
-            pending_force = service_id in self._pending_force_stops
             if stop_button is not None:
                 stop_button.setEnabled(bool(pool) and can_stop and not pending_stop and not pending_force)
             force_button = self._service_force_stop_buttons.get(service_id)
             if force_button is not None:
-                force_button.setEnabled(bool(pool) and can_stop and not pending_force)
+                force_button.setEnabled(
+                    bool(pool) and (can_stop or pending_stop) and not pending_force
+                )
             if manager_state == "ready" and health_state == "healthy":
-                state_label.setText("TOR VERIFIED")
+                set_localized_text(state_label, "TOR VERIFIED")
                 service_state = "ready"
             elif manager_state == "ready" and health_state == "reachable_unverified":
-                state_label.setText("SOCKS REACHABLE · UNVERIFIED")
+                set_localized_text(state_label, "SOCKS REACHABLE · UNVERIFIED")
                 service_state = "ready"
             elif manager_state == "ready" and health_state == "unhealthy":
-                state_label.setText("NO TOR EGRESS")
+                set_localized_text(state_label, "NO TOR EGRESS")
                 service_state = "failed"
             elif manager_state == "ready" and health_state == "degraded":
-                state_label.setText("DEGRADED")
+                set_localized_text(state_label, "DEGRADED")
                 service_state = "ready"
             elif manager_state == "ready":
-                state_label.setText("CHECKING NETWORK")
+                set_localized_text(state_label, "CHECKING NETWORK")
                 service_state = "ready"
             elif manager_state == "failed":
-                state_label.setText("PROCESS EXITED · STOP TO RECONCILE")
+                set_localized_text(state_label, "PROCESS EXITED · STOP TO RECONCILE")
                 service_state = "failed"
             elif manager_state == "orphaned":
-                state_label.setText("PREVIOUS SESSION PROCESS · STOP TO RECONCILE")
+                set_localized_text(state_label, "PREVIOUS SESSION PROCESS · STOP TO RECONCILE")
                 service_state = "failed"
             elif manager_state == "process-identity-unverified":
-                state_label.setText("PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
+                set_localized_text(state_label, "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
                 service_state = "failed"
             else:
-                state_label.setText(manager_state.replace("_", " ").upper())
+                set_localized_text(state_label, manager_state.replace("_", " ").upper())
                 service_state = manager_state
             state_label.setProperty("serviceState", service_state)
             state_label.style().unpolish(state_label)
@@ -1816,9 +2001,9 @@ class TorServicesPage(QWidget):
         state_label.setObjectName("torServiceStatus")
         health_state = str(status.get("network_health") or "unchecked").lower()
         if state == "process-identity-unverified":
-            state_label.setText("PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
+            set_localized_text(state_label, "PROCESS IDENTITY UNVERIFIED · MANUAL INSPECTION")
         if state == "ready":
-            state_label.setText({
+            set_localized_text(state_label, {
                 "healthy": "TOR VERIFIED",
                 "reachable_unverified": "SOCKS REACHABLE · UNVERIFIED",
                 "degraded": "DEGRADED",
@@ -1876,18 +2061,22 @@ class TorServicesPage(QWidget):
         service_id = str(profile.get("id", ""))
         copy_button = QPushButton("Copy SOCKS endpoint", card)
         copy_button.setObjectName("settingsActionButton")
-        copy_button.setProperty("themeIconRole", "copy")
-        copy_button.setIcon(qta.icon("fa6s.copy", color=self._theme_icon_color))
+        self._set_theme_icon(copy_button, "fa6s.copy", "copy")
+        copy_button.setProperty("copyFeedbackDefaultToolTip", "Copy the loopback SOCKS endpoint for this isolated Tor profile.")
         copy_button.setToolTip("Copy the loopback SOCKS endpoint for this isolated Tor profile.")
         copy_button.clicked.connect(
-            lambda _checked=False, endpoint=socks_endpoint: QApplication.clipboard().setText(endpoint)
+            lambda _checked=False, endpoint=socks_endpoint, button=copy_button:
+                self._copy_service_endpoint(endpoint, button)
         )
         actions.addWidget(copy_button)
-        is_busy = self._busy_all or service_id in self._busy_services
+        start_in_flight = self._busy_all or service_id in self._busy_services
+        pending_stop = service_id in self._pending_stops
+        pending_force = service_id in self._pending_force_stops
+        is_busy = start_in_flight or pending_stop or pending_force
         # A failed service must be explicitly stopped/reconciled before restart.
         # This avoids retrying against a child that may still own its ports or data lock.
         can_start = state in {"stopped", "not registered", "needs attention"}
-        can_stop = state not in {
+        can_stop = start_in_flight or state not in {
             "stopped", "bundle unavailable", "not registered", "needs attention",
             "process-identity-unverified",
         }
@@ -1896,7 +2085,7 @@ class TorServicesPage(QWidget):
 
         start_button = QPushButton("Start", card)
         start_button.setObjectName("settingsActionButton")
-        start_button.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(start_button, "fa6s.play")
         start_button.setEnabled(bool(pool) and can_start and not self._busy_all and service_id not in self._pending_stops and service_id not in self._pending_force_stops)
         self._service_start_buttons[service_id] = start_button
         start_button.clicked.connect(lambda _checked=False, key=service_id: self._service_operation(key, "start"))
@@ -1904,7 +2093,7 @@ class TorServicesPage(QWidget):
 
         stop_button = QPushButton("Stop", card)
         stop_button.setObjectName("settingsActionButton")
-        stop_button.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(stop_button, "fa6s.stop")
         stop_button.setEnabled(bool(pool) and can_stop and service_id not in self._pending_stops and service_id not in self._pending_force_stops)
         stop_button.setToolTip("Stop this service, including cancelling an ongoing startup.")
         self._service_stop_buttons[service_id] = stop_button
@@ -1913,16 +2102,16 @@ class TorServicesPage(QWidget):
 
         force_button = QPushButton("Force stop", card)
         force_button.setObjectName("settingsActionButton")
-        force_button.setIcon(qta.icon("fa6s.bolt"))
+        self._set_theme_icon(force_button, "fa6s.bolt")
         force_button.setToolTip("Immediately terminate the managed Tor process. Use if normal Stop does not complete.")
-        force_button.setEnabled(bool(pool) and can_stop and service_id not in self._pending_force_stops)
+        force_button.setEnabled(bool(pool) and (can_stop or pending_stop) and not pending_force)
         self._service_force_stop_buttons[service_id] = force_button
         force_button.clicked.connect(lambda _checked=False, key=service_id: self._service_operation(key, "force_stop"))
         actions.addWidget(force_button)
 
         logs_button = QPushButton("Logs", card)
         logs_button.setObjectName("settingsActionButton")
-        logs_button.setIcon(qta.icon("fa6s.file-lines"))
+        self._set_theme_icon(logs_button, "fa6s.file-lines")
         logs_button.setToolTip("View this service's live Tor log, including startup output.")
         self._service_logs_buttons[service_id] = logs_button
         logs_button.clicked.connect(lambda _checked=False, key=service_id: self.open_service_logs(key))
@@ -1930,14 +2119,14 @@ class TorServicesPage(QWidget):
 
         edit_button = QPushButton("Edit", card)
         edit_button.setObjectName("settingsActionButton")
-        edit_button.setIcon(qta.icon("fa6s.pen"))
+        self._set_theme_icon(edit_button, "fa6s.pen")
         edit_button.setEnabled(not is_busy and state in {"stopped", "bundle unavailable", "not registered", "needs attention"})
         edit_button.clicked.connect(lambda _checked=False, item=dict(profile): self.edit_service(item))
         actions.addWidget(edit_button)
 
         remove_button = QPushButton("Remove", card)
         remove_button.setObjectName("settingsActionButton")
-        remove_button.setIcon(qta.icon("fa6s.trash"))
+        self._set_theme_icon(remove_button, "fa6s.trash")
         remove_button.setEnabled(not is_busy and state in {"stopped", "bundle unavailable", "not registered", "needs attention"})
         remove_button.clicked.connect(lambda _checked=False, item=dict(profile): self.remove_service(item))
         actions.addWidget(remove_button)

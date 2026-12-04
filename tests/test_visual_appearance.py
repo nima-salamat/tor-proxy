@@ -1,0 +1,307 @@
+"""Offline regressions for the desktop appearance; no services are started."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+def test_visual_theme_preference_round_trips_independently_of_light_dark_mode(tmp_path):
+    from config import Config, ConfigError, DEFAULT_DATA
+    from ui_.window.design import VISUAL_THEMES
+
+    config = Config()
+    config.path = tmp_path / "appearance.json"
+    config.load()
+    assert config["visual_theme"] == "violet"
+    for key in VISUAL_THEMES:
+        config.update_many({"mode": "light", "theme_preference": "system", "visual_theme": key})
+        reloaded = config.load()
+        assert (reloaded["theme_preference"], reloaded["mode"], reloaded["visual_theme"]) == (
+            "system", "light", key,
+        )
+    with pytest.raises(ConfigError, match="visual theme"):
+        Config._validate({**DEFAULT_DATA, "visual_theme": "unknown"})
+
+
+def test_application_stylesheet_cache_is_keyed_by_visual_theme(monkeypatch):
+    import ui
+
+    current_theme = ["violet"]
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: current_theme[0])
+    monkeypatch.setattr(ui, "desktop_stylesheet", lambda mode: f"{mode}:{current_theme[0]}")
+    ui._THEME_STYLESHEET_CACHE.clear()
+
+    violet = ui._theme_stylesheet("dark")
+    current_theme[0] = "ember"
+    ember = ui._theme_stylesheet("dark")
+
+    assert violet == "dark:violet"
+    assert ember == "dark:ember"
+    assert violet != ember
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_app, mode):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QButtonGroup, QPushButton, QStyle, QVBoxLayout, QWidget
+    from ui_.window.button_focus import has_keyboard_focus, install_button_focus_policy
+    from ui_.window.design import desktop_stylesheet
+
+    install_button_focus_policy(qt_app)
+    panel = QWidget()
+    panel.setStyleSheet(desktop_stylesheet(mode, "lagoon"))
+    layout = QVBoxLayout(panel)
+    action = QPushButton("Action")
+    action.setIcon(panel.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
+    layout.addWidget(action)
+    group = QButtonGroup(panel)
+    home, settings = QPushButton("Home"), QPushButton("Settings")
+    for button in (home, settings):
+        button.setCheckable(True)
+        group.addButton(button)
+        layout.addWidget(button)
+    home.setChecked(True)
+    clicks = []
+    action.clicked.connect(lambda: clicks.append(True))
+    panel.show()
+    panel.activateWindow()
+    qt_app.processEvents()
+    try:
+        settings.setFocus(Qt.FocusReason.TabFocusReason)
+        QTest.mouseMove(panel, panel.rect().bottomRight())
+        qt_app.processEvents()
+        idle_action = action.grab().toImage()
+
+        QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+        QTest.mouseMove(panel, panel.rect().bottomRight())
+        qt_app.processEvents()
+        assert clicks == [True]
+        assert not has_keyboard_focus(action)
+        assert action.grab().toImage() == idle_action
+        assert home.isChecked() and not settings.isChecked()
+
+        QTest.mouseClick(settings, Qt.MouseButton.LeftButton)
+        assert not home.isChecked() and settings.isChecked()
+        assert not has_keyboard_focus(settings)
+
+        action.setFocus(Qt.FocusReason.TabFocusReason)
+        assert has_keyboard_focus(action)
+        assert action._keyboard_focus_ring.isVisible()
+        assert action.grab().toImage() != idle_action
+        QTest.keyClick(action, Qt.Key.Key_Space)
+        assert clicks == [True, True]
+        assert not home.isChecked() and settings.isChecked()
+        QTest.mouseClick(action, Qt.MouseButton.LeftButton)
+        assert not action._keyboard_focus_ring.isVisible()
+    finally:
+        panel.close()
+        panel.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_connection_button_renders_four_distinct_motions_and_respects_reduced_motion(
+    qt_app, monkeypatch, mode,
+):
+    from PySide6.QtCore import QAbstractAnimation
+    from ui_.btn import pulse_button
+    from ui_.window.design import VISUAL_THEMES, desktop_palette
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    clock = [1000.0]
+    monkeypatch.setattr(pulse_button.time, "monotonic", lambda: clock[0])
+    # PulseButton paints from monotonic time directly, rather than from Qt's
+    # QPropertyAnimation frame clock. Freeze and advance that clock explicitly
+    # so this rendering test is deterministic on fast and slow CI workers.
+    # Hold colors constant so different pixels prove the animation shapes differ.
+    palette = desktop_palette(mode, "violet")
+    monkeypatch.setattr(pulse_button, "desktop_palette", lambda *_: palette)
+    button = pulse_button.PulseButton()
+    button.show()
+    frames = []
+    durations = set()
+    try:
+        for key, theme in VISUAL_THEMES.items():
+            monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: key)
+            button.set_appearance(mode)
+            button.set_connected(False)
+            idle_duration = button.outer_anim.duration()
+            button.set_connecting()  # Presentation only; no clicked signal or service.
+            assert button.motion == theme.motion
+            assert button.state == "connecting"
+            assert button.outer_anim.state() == QAbstractAnimation.State.Running
+            duration = button.outer_anim.duration()
+            assert duration < idle_duration
+            durations.add(duration)
+            button.outer_anim.pause()
+            if button.halo_anim.state() == QAbstractAnimation.State.Running:
+                button.halo_anim.pause()
+            period_ms = (
+                button._STATE_TIMING[button.state][0]
+                * button._MOTION_TEMPO[button.motion]
+            )
+            clock[0] += period_ms * 0.25 / 1000.0
+            button.update()
+            first = button.grab().toImage()
+            clock[0] += period_ms * 0.25 / 1000.0
+            button.update()
+            assert first != button.grab().toImage()
+            assert all(first != frame for frame in frames)
+            frames.append(first)
+        assert len(durations) == len(VISUAL_THEMES)
+
+        button.set_connected(True)
+        assert button.state == "connected"
+        success_duration = button.outer_anim.duration()
+        button._finish_connected_feedback()
+        assert button.state == "disconnect"
+        assert button.outer_anim.duration() > success_duration
+
+        monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: False)
+        button.set_appearance(mode)
+        assert button.outer_anim.state() == QAbstractAnimation.State.Stopped
+        assert button.halo_anim.state() == QAbstractAnimation.State.Stopped
+        still = button.grab().toImage()
+        button.outer_anim.setCurrentTime(100)
+        assert button.grab().toImage() == still
+        button.hide()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Stopped
+    finally:
+        button.close()
+        button.deleteLater()
+
+
+def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
+    qt_app, monkeypatch,
+):
+    from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtTest import QTest
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    button = pulse_button.PulseButton()
+    button.show()
+    qt_app.processEvents()
+    try:
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        pulse_phase = button._pulse_phase_started_at
+        halo_phase = button._halo_phase_started_at
+        outer_time = button.outer_anim.currentTime()
+        halo_time = button.halo_anim.currentTime()
+
+        button.set_appearance("light")
+        assert button._pulse_phase_started_at == pulse_phase
+        assert button._halo_phase_started_at == halo_phase
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        QTest.qWait(50)
+        qt_app.processEvents()
+        assert button.outer_anim.currentTime() > outer_time
+        assert button.halo_anim.currentTime() > halo_time
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypatch):
+    from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+    from ui_.btn import pulse_button
+    from ui_.window.theme_transition import ThemeCrossfade
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "lagoon")
+
+    parent = QWidget()
+    parent.resize(240, 220)
+    parent.setStyleSheet("background: rgb(20, 30, 40);")
+    button = pulse_button.PulseButton(parent)
+    button.set_diameter(160)
+    button.move(40, 30)
+    parent.show()
+    qt_app.processEvents()
+    try:
+        button.set_appearance("light")
+        button.set_connecting()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+
+        # On the green Lagoon theme, the circle is green but its rectangular
+        # widget corners must remain the parent's neutral background.
+        button_image = button.grab().toImage()
+        normal_corner = button_image.pixelColor(5, 5)
+        normal_center = button_image.pixelColor(80, 80)
+        assert normal_center.green() > normal_center.red() * 1.4
+        assert normal_corner.green() < 90
+        button.outer_anim.setCurrentTime(100)
+        before = button.outer_anim.currentLoopTime()
+
+        old_snapshot = QPixmap(parent.size())
+        old_snapshot.fill(QColor("#ff0000"))
+        new_snapshot = parent.grab()
+        overlay = ThemeCrossfade(
+            parent,
+            old_snapshot,
+            duration_ms=300,
+            live_widgets=(button,),
+        )
+        assert overlay.set_new_snapshot(new_snapshot)
+        overlay.setGeometry(parent.rect())
+        overlay.show()
+        overlay.raise_()
+        overlay.start()
+        overlay._set_progress(0.0)
+        qt_app.processEvents()
+
+        # The live button is painted from its circular artwork only. Its
+        # rectangular widget bounds must keep the previous window snapshot,
+        # never inherit the theme's green/palette background as a square tile.
+        live_frame = parent.grab().toImage()
+        connect_corner = live_frame.pixelColor(45, 35)
+        assert connect_corner.red() > 235
+        assert connect_corner.green() < 20
+        assert connect_corner.blue() < 20
+        connect_center = live_frame.pixelColor(120, 110)
+        assert not (
+            connect_center.red() > 245
+            and connect_center.green() < 10
+            and connect_center.blue() < 10
+        )
+
+        QTest.qWait(90)
+        qt_app.processEvents()
+        assert overlay.isVisible()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.outer_anim.currentLoopTime() > before
+
+        pulse_phase = button._pulse_phase_started_at
+        button.set_appearance("light")
+        assert button._pulse_phase_started_at == pulse_phase
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        QTest.qWait(70)
+        qt_app.processEvents()
+        assert button.outer_anim.currentLoopTime() > before + 50
+    finally:
+        if "overlay" in locals():
+            overlay.cancel()
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+

@@ -686,10 +686,10 @@ def test_custom_browser_store_persists_and_reloads_entries(tmp_path):
         assert (tmp_path / "custom_browsers.json").stat().st_mode & 0o077 == 0
 
 
-def test_dns_allocator_selects_an_available_udp_ephemeral_port_before_tcp(monkeypatch):
+def test_dns_allocator_reserves_one_tcp_selected_port_for_both_protocols(monkeypatch):
     config = _port_config()
     calls = []
-    tcp_ports = iter((51001, 51002, 51003))
+    tcp_ports = iter((51001, 51002, 51003, 51004))
     dns_udp_port = 51004
 
     class FakeSocket:
@@ -724,8 +724,8 @@ def test_dns_allocator_selects_an_available_udp_ephemeral_port_before_tcp(monkey
 
     assert allocated["dns_port"] == dns_udp_port
     assert calls[-2:] == [
-        (ports_module.socket.SOCK_DGRAM, 0, dns_udp_port),
-        (ports_module.socket.SOCK_STREAM, dns_udp_port, dns_udp_port),
+        (ports_module.socket.SOCK_STREAM, 0, dns_udp_port),
+        (ports_module.socket.SOCK_DGRAM, dns_udp_port, dns_udp_port),
     ]
 
 

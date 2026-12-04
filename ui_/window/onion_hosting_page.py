@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
 from config import CONFIG
 from torproxy.bridges import normalize_sni_hostname, parse_bridge_text
 from torproxy.onion_hosting import OnionHostingError, validate_loopback_target
@@ -36,6 +37,7 @@ from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
 from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.window.qr_display import QrCodeButton
 from ui_.window.tor_log_dialog import TorLogDialog
+from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +60,7 @@ class OnionServiceActivityDialog(_FramelessDialog):
             parent,
             f"Request logs · {service.get('display_name', 'Onion Service')}",
             "fa6s.list-ul",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=940,
         )
         self._manager = manager
@@ -126,10 +128,10 @@ class OnionServiceActivityDialog(_FramelessDialog):
             stats = self._manager.traffic_snapshot(self._service_id)
             events = self._manager.traffic_events(self._service_id, limit=250)
         except Exception as exc:
-            self.summary.setText(f"Could not load service activity: {exc}")
+            set_localized_text(self.summary, f"Could not load service activity: {exc}")
             return
 
-        self.summary.setText(
+        set_localized_text(self.summary, 
             f"IN  {_format_bytes(stats['incoming_bytes'])}     "
             f"OUT  {_format_bytes(stats['outgoing_bytes'])}     "
             f"HTTP sessions  {stats['http_requests']:,}     "
@@ -206,7 +208,7 @@ class OnionServiceDialog(_FramelessDialog):
             parent,
             "Edit Onion Service" if editing else "Create Onion Service",
             "fa6s.network-wired",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=540,
         )
         self.service = dict(service or {})
@@ -324,13 +326,9 @@ class OnionServiceDialog(_FramelessDialog):
             callback=self._accept_form,
         )
         self.setStyleSheet(self.styleSheet() + """
-            QLineEdit, QComboBox, QSpinBox {
-                min-height: 32px; padding: 2px 8px;
-                border: 1px solid #657386; border-radius: 7px;
-                background: palette(base); color: palette(text);
-            }
             QCheckBox { spacing: 8px; }
         """)
+        self.apply_input_theme()
         self.resize(560, 545)
         self._remember_preferred_size()
 
@@ -423,7 +421,7 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
     """Network and transport settings for the independent Developer Tor runtime."""
 
     def __init__(self, parent, settings: dict):
-        super().__init__(parent, "Developer Tor Settings", "fa6s.sliders", "#287db5", width=640)
+        super().__init__(parent, "Developer Tor Settings", "fa6s.sliders", desktop_palette(CONFIG.get("mode", "dark")).accent, width=640)
         values = dict(settings or {})
         scroll = QScrollArea(self.body_host)
         scroll.setObjectName("dialogScroll")
@@ -599,9 +597,22 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
                 border-radius: 7px; background: {self._colors["panel"]};
                 color: {self._colors["text"]};
             }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
             QTextEdit {{ min-height: 100px; padding: 7px; }}
             QCheckBox {{ color: {self._colors["text"]}; spacing: 8px; }}
         """)
+        self.apply_input_theme()
         self.resize(660, 690)
         self._remember_preferred_size()
 
@@ -609,17 +620,17 @@ class DeveloperTorSettingsDialog(_FramelessDialog):
         mode = self.bridge_mode.currentData()
         self.bridge_editor.setEnabled(mode == "custom")
         if mode == "main":
-            self.bridge_hint.setText(
+            set_localized_text(self.bridge_hint, 
                 "The saved Main Tor bridge list is read when Developer Tor starts. "
                 "Main Tor must have bridge mode enabled; Main Tor's process and DataDirectory are not reused."
             )
         elif mode == "custom":
-            self.bridge_hint.setText(
+            set_localized_text(self.bridge_hint, 
                 "These records are stored separately and are used only by Developer Tor. "
                 "Supported transports: obfs4, Snowflake, WebTunnel and meek_lite."
             )
         else:
-            self.bridge_hint.setText("Direct mode does not configure Bridge records.")
+            set_localized_text(self.bridge_hint, "Direct mode does not configure Bridge records.")
 
     def _sync_proxy_fields(self, *_args):
         enabled = self.proxy_type.currentData() != "none"
@@ -711,7 +722,9 @@ class OnionHostingPage(QWidget):
         self._dashboard_refresh_pending = False
         self._dashboard_worker = None
         self._thread_pool = QThreadPool(self)
-        self._thread_pool.setMaxThreadCount(2)
+        # One slot each for Tor startup, dashboard refresh, and an immediate
+        # Stop operation. Stop must never sit queued behind a bootstrap.
+        self._thread_pool.setMaxThreadCount(3)
         self.runtime_progress.connect(self._on_runtime_progress)
 
         root = QVBoxLayout(self)
@@ -749,7 +762,7 @@ class OnionHostingPage(QWidget):
 
         self.settings_button = QPushButton("Settings", hero)
         self.settings_button.setObjectName("onionActionButton")
-        self.settings_button.setIcon(qta.icon("fa6s.sliders"))
+        self._set_theme_icon(self.settings_button, "fa6s.sliders")
         self.settings_button.setMinimumHeight(32)
         self.settings_button.clicked.connect(self.open_settings)
         hero_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -792,22 +805,22 @@ class OnionHostingPage(QWidget):
         actions.setSpacing(6)
         self.start_runtime_button = QPushButton("Start runtime", runtime)
         self.start_runtime_button.setObjectName("onionActionPrimary")
-        self.start_runtime_button.setIcon(qta.icon("fa6s.play"))
+        self._set_theme_icon(self.start_runtime_button, "fa6s.play", "primary")
         self.start_runtime_button.clicked.connect(self.start_runtime)
         actions.addWidget(self.start_runtime_button)
         self.stop_runtime_button = QPushButton("Stop runtime", runtime)
         self.stop_runtime_button.setObjectName("onionActionButton")
-        self.stop_runtime_button.setIcon(qta.icon("fa6s.stop"))
+        self._set_theme_icon(self.stop_runtime_button, "fa6s.stop")
         self.stop_runtime_button.clicked.connect(self.stop_runtime)
         actions.addWidget(self.stop_runtime_button)
         self.restart_runtime_button = QPushButton("Restart", runtime)
         self.restart_runtime_button.setObjectName("onionActionButton")
-        self.restart_runtime_button.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.restart_runtime_button, "fa6s.rotate")
         self.restart_runtime_button.clicked.connect(self.restart_runtime)
         actions.addWidget(self.restart_runtime_button)
         self.runtime_logs_button = QPushButton("Tor runtime logs", runtime)
         self.runtime_logs_button.setObjectName("onionActionButton")
-        self.runtime_logs_button.setIcon(qta.icon("fa6s.file-lines"))
+        self._set_theme_icon(self.runtime_logs_button, "fa6s.file-lines", "accent")
         self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
         actions.addWidget(self.runtime_logs_button)
         actions.addStretch(1)
@@ -878,12 +891,12 @@ class OnionHostingPage(QWidget):
 
         self.add_service_button = QPushButton("Create Onion Service", self)
         self.add_service_button.setObjectName("onionActionPrimary")
-        self.add_service_button.setIcon(qta.icon("fa6s.plus"))
+        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
         self.add_service_button.clicked.connect(self.create_service)
         service_header.addWidget(self.add_service_button)
         self.refresh_button = QPushButton("Refresh", self)
         self.refresh_button.setObjectName("onionActionButton")
-        self.refresh_button.setIcon(qta.icon("fa6s.rotate"))
+        self._set_theme_icon(self.refresh_button, "fa6s.rotate")
         self.refresh_button.clicked.connect(self.refresh_dashboard)
         service_header.addWidget(self.refresh_button)
         root.addLayout(service_header)
@@ -900,21 +913,24 @@ class OnionHostingPage(QWidget):
         root.addWidget(self.services_scroll, 1)
 
         self.empty_label = QLabel(
-            "No Onion Services yet. Create one to publish a local web application.",
+            "No Onion Services yet.\nCreate an isolated v3 Onion Service to publish a local application. "
+            "Map a loopback application address and choose public or private access.",
             self.services_host,
         )
-        self.empty_label.setObjectName("onionMuted")
+        self.empty_label.setObjectName("onionEmptyState")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setWordWrap(True)
+        self.empty_label.setMinimumHeight(148)
         self.services_layout.addWidget(self.empty_label)
         self.services_layout.addStretch(1)
 
-        self.status_label = QLabel(
-            "Developer Tor is separate from Main Tor and Custom Tor. Closing the window to the tray keeps it running; Exit TorProxy stops it.",
-            self,
-        )
+        # Operation feedback is hidden until an action produces a message.
+        # The permanent explanatory footer is intentionally removed.
+        self.status_label = QLabel("", self)
         self.status_label.setObjectName("onionMuted")
         self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
+        self.status_label.hide()
 
         self._apply_theme(CONFIG["mode"])
         self._timer = QTimer(self)
@@ -932,6 +948,12 @@ class OnionHostingPage(QWidget):
         self._timer.start()
         self.refresh_dashboard()
 
+    def _set_status_message(self, message: str) -> None:
+        """Show operation feedback only when there is something to report."""
+        value = str(message or "")
+        set_localized_text(self.status_label, value)
+        self.status_label.setVisible(bool(value))
+
     def hideEvent(self, event) -> None:
         self._timer.stop()
         super().hideEvent(event)
@@ -942,22 +964,41 @@ class OnionHostingPage(QWidget):
     def _manager(self):
         return self._proxy._ensure_onion_hosting_manager()
 
+    def _set_theme_icon(self, button: QPushButton, icon_name: str, role: str = "text") -> None:
+        """Register a button icon so it follows Developer Tor's active palette."""
+        button.setProperty("onionThemeIconName", icon_name)
+        button.setProperty("onionThemeIconRole", role)
+        self._refresh_theme_icon(button)
+
+    def _refresh_theme_icon(self, button: QPushButton, palette=None) -> None:
+        """Tint one registered icon using the current Developer Tor palette."""
+        icon_name = button.property("onionThemeIconName")
+        if not icon_name:
+            return
+        palette = palette or getattr(self, "_theme_palette", None)
+        if palette is None:
+            palette = desktop_palette(CONFIG.get("mode", "dark"))
+        role = str(button.property("onionThemeIconRole") or "text")
+        if role == "primary":
+            color = "#ffffff"
+        elif role == "accent":
+            color = palette.accent
+        else:
+            color = palette.text
+        button.setIcon(qta.icon(str(icon_name), color=color))
+
     def _apply_theme(self, mode):
-        dark = str(mode).lower() == "dark"
-        border = "#344254" if dark else "#dbe4ef"
-        panel = "#202a38" if dark else "#ffffff"
-        text = "#edf3fa" if dark else "#243247"
-        muted = "#9eacbd" if dark else "#66778d"
-        field = "#182230" if dark else "#f5f8fc"
-        accent = "#4b9fe7" if dark else "#2878c8"
-        hover = "rgba(75, 159, 231, 0.15)" if dark else "rgba(40, 120, 200, 0.09)"
+        p = desktop_palette(mode)
+        self._theme_palette = p
+        dark = mode == "dark"
+        border, panel, text, muted = p.border, p.surface, p.text, p.muted
+        field, accent, hover = p.field, p.accent, p.hover
         self._theme_accent = accent
-        self.settings_button.setIcon(qta.icon("fa6s.sliders", color=text))
         self.setStyleSheet(f"""
             QWidget {{ color: {text}; background: transparent; }}
-            QFrame#onionPageHero, QFrame#onionRuntimeCard, QFrame#onionServiceCard,
-            QFrame#onionTrafficSummary {{
-                background: {panel}; border: 1px solid {border}; border-radius: 12px;
+            QFrame#onionPageHero {{ background: transparent; border: none; }}
+            QFrame#onionRuntimeCard, QFrame#onionServiceCard, QFrame#onionTrafficSummary {{
+                background: {panel}; border: 1px solid {border}; border-radius: 8px;
             }}
             QFrame#onionTrafficMetric {{
                 background: {field}; border: 1px solid {border}; border-radius: 8px;
@@ -979,12 +1020,16 @@ class OnionHostingPage(QWidget):
                 border-color: {accent};
             }}
             QLabel#onionHeroIcon {{
-                background: {accent}; border: 1px solid {accent}; border-radius: 10px;
+                background: {p.primary}; border: 1px solid {p.primary}; border-radius: 8px;
             }}
-            QLabel#onionPageTitle {{ color: {text}; font-size: 17px; font-weight: 800; }}
-            QLabel#onionHeroDescription {{ color: {muted}; font-size: 9px; }}
+            QLabel#onionPageTitle {{ color: {text}; font-size: 14pt; font-weight: 700; }}
+            QLabel#onionHeroDescription {{ color: {muted}; font-size: 9pt; }}
             QLabel#onionSectionTitle {{ color: {text}; font-size: 13px; font-weight: 800; }}
             QLabel#onionMuted {{ color: {muted}; font-size: 9px; }}
+            QLabel#onionEmptyState {{
+                color: {muted}; background: {field}; border: 1px dashed {border};
+                border-radius: 12px; padding: 22px; font-size: 11px;
+            }}
             QFrame#onionRuntimeCard {{ border-left: 3px solid {accent}; }}
             QFrame#onionServiceCard:hover {{ border-color: {accent}; }}
             QLabel#onionRuntimeState, QLabel#onionCountPill {{
@@ -992,10 +1037,10 @@ class OnionHostingPage(QWidget):
                 border-radius: 7px; padding: 3px 8px; font-size: 8px; font-weight: 800;
             }}
             QLabel#onionRuntimeState[runtimeState="ready"] {{
-                color: #31b981; border-color: rgba(49,185,129,0.45); background: rgba(49,185,129,0.08);
+                color: {p.success}; border-color: {p.success};
             }}
             QLabel#onionRuntimeState[runtimeState="failed"] {{
-                color: #e36b75; border-color: rgba(227,107,117,0.45); background: rgba(227,107,117,0.08);
+                color: {p.danger}; border-color: {p.danger};
             }}
             QLabel#onionRuntimeMessage {{ color: {text}; font-size: 10px; font-weight: 650; }}
             QLabel#onionRuntimeMetrics {{
@@ -1010,10 +1055,10 @@ class OnionHostingPage(QWidget):
                 border-color: {accent}; background: {hover};
             }}
             QPushButton#onionActionPrimary {{
-                min-height: 32px; padding: 0 12px; border: 1px solid {accent};
-                border-radius: 8px; background: {accent}; color: #ffffff; font-weight: 800;
+                min-height: 32px; padding: 0 12px; border: 1px solid {p.primary};
+                border-radius: 7px; background: {p.primary}; color: #ffffff; font-weight: 700;
             }}
-            QPushButton#onionActionPrimary:hover {{ background: #176b9f; }}
+            QPushButton#onionActionPrimary:hover {{ background: {p.primary_hover}; }}
             QPushButton#onionActionButton:disabled, QPushButton#onionActionPrimary:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}
@@ -1062,7 +1107,36 @@ class OnionHostingPage(QWidget):
             QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTextEdit:focus {{
                 border-color: {accent};
             }}
+            QSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {border};
+                background: {field}; border-top-right-radius: 7px; border-bottom-right-radius: 7px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {panel}; color: {text}; border: 1px solid {border};
+                outline: none; selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 25px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {accent}; color: #ffffff;
+            }}
         """)
+        for button in self.findChildren(QPushButton):
+            self._refresh_theme_icon(button, p)
         self._update_page_title_minimum_width()
 
     def eventFilter(self, watched, event):
@@ -1113,7 +1187,7 @@ class OnionHostingPage(QWidget):
     @Slot(str, str)
     def _on_worker_error(self, key: str, error: str):
         self._release_worker(key)
-        self.status_label.setText(error)
+        self._set_status_message(error)
         logger.warning("Developer Tor operation '%s' failed: %s", key, error)
         self.refresh_dashboard()
         self._update_action_states()
@@ -1122,62 +1196,112 @@ class OnionHostingPage(QWidget):
     @Slot(str, str)
     def _on_worker_cancelled(self, key: str, detail: str):
         self._release_worker(key)
-        self.status_label.setText(detail or "Developer Tor operation cancelled.")
+        self._set_status_message(detail or "Developer Tor operation cancelled.")
         self.refresh_dashboard()
         self._update_action_states()
 
     @Slot(object)
     def _on_runtime_progress(self, update):
         state, progress, message = update
-        text = str(message or state.title())
+        state_value = str(state).lower().split(".")[-1]
+        text = str(message or state_value.title())
         if progress is not None:
             text = f"{int(progress)}% · {text}"
-        self.runtime_message.setText(text)
-        self.runtime_state.setText(str(state).replace("_", " ").upper())
-        self.runtime_state.setProperty("runtimeState", str(state).lower())
+        set_localized_text(self.runtime_message, text)
+        set_localized_text(self.runtime_state, state_value.replace("_", " ").upper())
+        self.runtime_state.setProperty("runtimeState", state_value)
         self.runtime_state.style().unpolish(self.runtime_state)
         self.runtime_state.style().polish(self.runtime_state)
+        current_snapshot = dict(self._last_snapshot or {})
+        current_snapshot["state"] = state_value
+        self._last_snapshot = current_snapshot
+        # Keep Stop available as soon as the first STARTING/BOOTSTRAPPING
+        # update arrives, even before the next dashboard snapshot completes.
+        self._update_action_states()
 
     def _runtime_callback(self, state, progress, message):
         self.runtime_progress.emit((state, progress, message))
 
     def start_runtime(self):
-        self.status_label.setText("Starting the independent Developer Tor process…")
+        if "runtime_stop" in self._workers:
+            return
+        self._set_status_message("Starting the independent Developer Tor process…")
         self._run(
             "runtime",
             self._manager().start_runtime,
             self._runtime_callback,
-            finished=lambda _result: self.status_label.setText("Developer Tor is ready."),
+            finished=lambda _result: self._set_status_message("Developer Tor is ready."),
         )
 
     def stop_runtime(self):
-        snapshot = self._manager().runtime_snapshot()
-        if snapshot["state"] == "stopped":
+        if "runtime_stop" in self._workers:
             return
-        self.status_label.setText("Stopping Onion Services and Developer Tor…")
+        manager = self._manager()
+        startup_in_flight = "runtime" in self._workers
+        known_state = str((self._last_snapshot or {}).get("state") or "").lower()
+        if not startup_in_flight and known_state == "stopped":
+            return
+
+        # Set the manager's cancellation Event on the GUI thread before
+        # scheduling the joining/cleanup worker. This interrupts bootstrap at
+        # once, even if the worker pool is temporarily busy with a dashboard.
+        request_stop = getattr(manager, "request_runtime_stop", None)
+        if callable(request_stop):
+            request_stop(cancel_start=startup_in_flight)
+        self._set_status_message("Stopping Onion Services and Developer Tor…")
         self._run(
-            "runtime",
-            self._manager().stop_runtime,
-            finished=lambda _result: self.status_label.setText("Developer Tor has stopped."),
+            "runtime_stop",
+            manager.stop_runtime,
+            finished=lambda _result: self._on_runtime_stop_finished(manager),
         )
+
+    def _on_runtime_stop_finished(self, manager) -> None:
+        """Restore the reusable lifecycle after a previously failed app Exit."""
+        if bool(getattr(manager, "_shutdown_requested", False)):
+            resume = getattr(manager, "resume_after_cancelled_shutdown", None)
+            if callable(resume):
+                try:
+                    resume()
+                except Exception as exc:
+                    logger.warning(
+                        "Developer Tor stopped, but its lifecycle could not be resumed: %s",
+                        exc,
+                    )
+                    self._set_status_message(
+                        "Developer Tor stopped, but its runtime storage is not ready to restart: "
+                        + str(exc)
+                    )
+                    return
+        self._set_status_message("Developer Tor has stopped.")
 
     def restart_runtime(self):
         manager = self._manager()
-        self.status_label.setText("Restarting Developer Tor…")
+        self._set_status_message("Restarting Developer Tor…")
         def restart():
             manager.stop_runtime()
             manager.start_runtime(self._runtime_callback)
         self._run(
             "runtime", restart,
-            finished=lambda _result: self.status_label.setText("Developer Tor restarted."),
+            finished=lambda _result: self._set_status_message("Developer Tor restarted."),
         )
 
     def _update_action_states(self):
-        busy = "runtime" in self._workers
+        starting = "runtime" in self._workers
+        stopping = "runtime_stop" in self._workers
+        busy = starting or stopping
+        state = str((self._last_snapshot or {}).get("state") or "stopped").lower()
+        runtime_active = starting or state != "stopped"
+
         self.settings_button.setEnabled(not busy)
-        self.start_runtime_button.setEnabled(not busy)
-        self.stop_runtime_button.setEnabled(not busy)
-        self.restart_runtime_button.setEnabled(not busy)
+        self.start_runtime_button.setEnabled(
+            not busy and state in {"stopped", "failed"}
+        )
+        # Unlike Start/Restart, Stop remains enabled during STARTING and
+        # BOOTSTRAPPING. It is disabled only after a Stop worker is accepted.
+        self.stop_runtime_button.setEnabled(runtime_active and not stopping)
+        self.restart_runtime_button.setEnabled(
+            not busy and state != "stopped"
+        )
         self.add_service_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
 
@@ -1195,9 +1319,9 @@ class OnionHostingPage(QWidget):
             manager.save_settings(dialog.values())
             state = manager.runtime_snapshot()["state"]
             if state == "stopped":
-                self.status_label.setText("Developer Tor settings saved. They will apply on the next start.")
+                self._set_status_message("Developer Tor settings saved. They will apply on the next start.")
             else:
-                self.status_label.setText("Developer Tor settings saved. Restart the runtime to apply them.")
+                self._set_status_message("Developer Tor settings saved. Restart the runtime to apply them.")
                 QMessageBox.information(
                     self,
                     "Settings saved",
@@ -1214,7 +1338,7 @@ class OnionHostingPage(QWidget):
         values = dialog.values()
         try:
             service_id = self._manager().create_service(**values)
-            self.status_label.setText("Onion Service profile saved.")
+            self._set_status_message("Onion Service profile saved.")
             self.refresh_dashboard()
             if values.get("auto_start") and self._manager().runtime_snapshot()["state"] == "ready":
                 self._run(f"service:{service_id}", self._manager().start_service, service_id)
@@ -1230,7 +1354,7 @@ class OnionHostingPage(QWidget):
             return
         try:
             self._manager().update_service(service["id"], **dialog.values())
-            self.status_label.setText("Onion Service settings saved.")
+            self._set_status_message("Onion Service settings saved.")
             self.refresh_dashboard()
         except Exception as exc:
             QMessageBox.warning(self, "Could not update Onion Service", str(exc))
@@ -1243,7 +1367,7 @@ class OnionHostingPage(QWidget):
                 "Start Developer Tor and wait for bootstrap to reach 100% before starting an Onion Service.",
             )
             return
-        self.status_label.setText("Checking the local web server and creating the Onion Service…")
+        self._set_status_message("Checking the local web server and creating the Onion Service…")
         self._run(f"service:{service_id}", manager.start_service, service_id)
 
     def stop_service(self, service_id: str):
@@ -1287,15 +1411,15 @@ class OnionHostingPage(QWidget):
                     " Export/share a fresh client authorization line."
                     if service.get("access_mode") == "private" else ""
                 )
-                self.status_label.setText(
+                self._set_status_message(
                     f"New Onion address created: {address}. Share the new address with visitors.{extra}"
                 )
             else:
-                self.status_label.setText(
+                self._set_status_message(
                     "The old identity was removed. Start the service to create its new Onion address."
                 )
 
-        self.status_label.setText("Rotating the Onion Service identity…")
+        self._set_status_message("Rotating the Onion Service identity…")
         self._run(f"service:{service_id}", rotate_and_restart, finished=completed)
 
     def open_service_activity(self, service: dict):
@@ -1317,13 +1441,13 @@ class OnionHostingPage(QWidget):
         if not address:
             return
         QApplication.clipboard().setText("http://" + address)
-        self.status_label.setText("Onion URL copied.")
+        self._set_status_message("Onion URL copied.")
 
     def copy_client_auth(self, service_id: str):
         try:
             value = self._manager().client_auth_private_file(service_id)
             QApplication.clipboard().setText(value)
-            self.status_label.setText(
+            self._set_status_message(
                 "Private client authorization key copied. Treat it like a password and share it only with the intended visitor."
             )
         except Exception as exc:
@@ -1432,14 +1556,14 @@ class OnionHostingPage(QWidget):
         if runtime != self._last_snapshot:
             self._last_snapshot = dict(runtime)
             state = str(runtime["state"]).lower()
-            self.runtime_state.setText(state.replace("_", " ").upper())
+            set_localized_text(self.runtime_state, state.replace("_", " ").upper())
             self.runtime_state.setProperty("runtimeState", state)
             self.runtime_state.style().unpolish(self.runtime_state)
             self.runtime_state.style().polish(self.runtime_state)
-            self.runtime_message.setText(str(runtime["message"]))
-            self.runtime_network.setText(str(runtime.get("network_summary") or "Network diagnostics unavailable."))
+            set_localized_text(self.runtime_message, str(runtime["message"]))
+            set_localized_text(self.runtime_network, str(runtime.get("network_summary") or "Network diagnostics unavailable."))
             if state == "ready" and runtime.get("progress") is not None:
-                self.runtime_message.setText(f"{runtime['progress']}% · {runtime['message']}")
+                set_localized_text(self.runtime_message, f"{runtime['progress']}% · {runtime['message']}")
             version = runtime.get("version") or "version unavailable"
             memory = int(runtime.get("memory_bytes") or 0)
             memory_text = f"{memory / (1024 * 1024):.1f} MiB" if memory else "—"
@@ -1450,22 +1574,18 @@ class OnionHostingPage(QWidget):
                 process_text = f"PID {pid} · {identity}"
             else:
                 process_text = "PID —"
-            self.runtime_metrics.setText(
+            set_localized_text(self.runtime_metrics, 
                 f"{version}  ·  {memory_text}  ·  "
                 f"{uptime // 3600:02d}:{(uptime // 60) % 60:02d}:{uptime % 60:02d}  ·  {process_text}"
             )
 
         self._last_services = [dict(item) for item in services]
-        self.services_count_label.setText(
+        set_localized_text(self.services_count_label, 
             f"{len(services)} service" + ("" if len(services) == 1 else "s")
         )
         self._refresh_cached_service_cards()
-        state = str(runtime["state"]).lower()
-        self.start_runtime_button.setEnabled(state in {"stopped", "failed"} and "runtime" not in self._workers)
-        self.stop_runtime_button.setEnabled(state != "stopped" and "runtime" not in self._workers)
-        self.restart_runtime_button.setEnabled(state != "stopped" and "runtime" not in self._workers)
+        self._update_action_states()
         self.runtime_logs_button.setEnabled(True)
-        self.add_service_button.setEnabled(True)
 
         if self._dashboard_refresh_pending:
             self._dashboard_refresh_pending = False
@@ -1474,7 +1594,7 @@ class OnionHostingPage(QWidget):
     def _on_dashboard_snapshot_failed(self, error: str) -> None:
         self._dashboard_refresh_in_progress = False
         self._dashboard_worker = None
-        self.runtime_message.setText(f"Dashboard refresh failed: {error}")
+        set_localized_text(self.runtime_message, f"Dashboard refresh failed: {error}")
         logger.warning("Developer Tor dashboard refresh failed: %s", error)
         if self._dashboard_refresh_pending and self.isVisible():
             self._dashboard_refresh_pending = False
@@ -1502,9 +1622,12 @@ class OnionHostingPage(QWidget):
         self._service_card_widgets.clear()
         self._service_traffic_widgets.clear()
 
-        self.empty_label.setText(
-            "No Onion Services yet. Create one to publish a local web application."
-            if total_count == 0 else "No services match the current search or state filter."
+        set_localized_text(
+            self.empty_label,
+            "No Onion Services yet.\nCreate an isolated v3 Onion Service to publish a local application. "
+            "Map a loopback application address and choose public or private access."
+            if total_count == 0
+            else "No services match the current search or state filter.\nClear the search or select All states to see your services."
         )
         self.empty_label.setVisible(not services)
         for service in services:
@@ -1545,7 +1668,7 @@ class OnionHostingPage(QWidget):
 
         copy_url = QPushButton(card)
         copy_url.setObjectName("onionCopyUrlButton")
-        copy_url.setIcon(qta.icon("fa6s.copy", color=getattr(self, "_theme_accent", "#2878c8")))
+        self._set_theme_icon(copy_url, "fa6s.copy", "accent")
         copy_url.setFixedSize(36, 36)
         copy_url.setToolTip("Copy Onion address")
         copy_url.setAccessibleName("Copy Onion address")
@@ -1571,6 +1694,7 @@ class OnionHostingPage(QWidget):
             display_value=address if service.get("address") else None,
         )
         qr_button.setObjectName("onionQrButton")
+        self._set_theme_icon(qr_button, "fa6s.qrcode", "accent")
         qr_button.setFixedSize(36, 36)
         qr_button.setToolTip("Show Onion address as a QR code")
         qr_button.setEnabled(bool(service.get("address")))
@@ -1635,11 +1759,11 @@ class OnionHostingPage(QWidget):
         actions = QHBoxLayout()
         if service.get("running"):
             start = QPushButton("Stop", card)
-            start.setIcon(qta.icon("fa6s.stop"))
+            self._set_theme_icon(start, "fa6s.stop")
             start.clicked.connect(lambda _checked=False, key=service["id"]: self.stop_service(key))
         else:
             start = QPushButton("Start", card)
-            start.setIcon(qta.icon("fa6s.play"))
+            self._set_theme_icon(start, "fa6s.play")
             start.setEnabled(self._last_snapshot is not None and self._last_snapshot.get("state") == "ready")
             start.clicked.connect(lambda _checked=False, key=service["id"]: self.start_service(key))
         start.setObjectName("onionActionButton")
@@ -1648,14 +1772,14 @@ class OnionHostingPage(QWidget):
         if service.get("access_mode") == "private":
             auth = QPushButton("Copy client key", card)
             auth.setObjectName("onionActionButton")
-            auth.setIcon(qta.icon("fa6s.key"))
+            self._set_theme_icon(auth, "fa6s.key")
             auth.setEnabled(bool(service.get("address")))
             auth.clicked.connect(lambda _checked=False, key=service["id"]: self.copy_client_auth(key))
             actions.addWidget(auth)
 
         open_button = QPushButton("Open address", card)
         open_button.setObjectName("onionActionButton")
-        open_button.setIcon(qta.icon("fa6s.arrow-up-right-from-square"))
+        self._set_theme_icon(open_button, "fa6s.arrow-up-right-from-square")
         open_button.setEnabled(bool(service.get("address")))
         open_button.setToolTip("The default browser must be configured to route .onion addresses through Tor.")
         open_button.clicked.connect(lambda _checked=False, value=service.get("address", ""): self.open_address(value))
@@ -1663,7 +1787,7 @@ class OnionHostingPage(QWidget):
 
         activity = QPushButton("Request logs", card)
         activity.setObjectName("onionActionButton")
-        activity.setIcon(qta.icon("fa6s.chart-line"))
+        self._set_theme_icon(activity, "fa6s.chart-line")
         activity.setToolTip("Open request and traffic history for this Onion Service")
         activity.clicked.connect(
             lambda _checked=False, data=dict(service): self.open_service_activity(data)
@@ -1672,7 +1796,7 @@ class OnionHostingPage(QWidget):
 
         new_address = QPushButton("New address", card)
         new_address.setObjectName("onionActionButton")
-        new_address.setIcon(qta.icon("fa6s.arrows-rotate"))
+        self._set_theme_icon(new_address, "fa6s.arrows-rotate")
         new_address.setToolTip(
             "Rotate the identity. A running service is stopped and republished with a short interruption."
         )
@@ -1686,14 +1810,14 @@ class OnionHostingPage(QWidget):
 
         edit = QPushButton("Edit", card)
         edit.setObjectName("onionActionButton")
-        edit.setIcon(qta.icon("fa6s.pen"))
+        self._set_theme_icon(edit, "fa6s.pen")
         edit.setEnabled(not service.get("running"))
         edit.clicked.connect(lambda _checked=False, data=dict(service): self.edit_service(data))
         actions.addWidget(edit)
 
         delete = QPushButton("Delete", card)
         delete.setObjectName("onionActionButton")
-        delete.setIcon(qta.icon("fa6s.trash-can"))
+        self._set_theme_icon(delete, "fa6s.trash-can")
         delete.clicked.connect(lambda _checked=False, data=dict(service): self.delete_service(data))
         actions.addWidget(delete)
         actions.addStretch(1)

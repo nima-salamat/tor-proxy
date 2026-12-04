@@ -10,15 +10,21 @@ from enum import IntFlag
 import qtawesome as qta
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractSpinBox,
+    QComboBox,
     QDialog,
     QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QTextEdit,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -26,6 +32,8 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from torproxy.hotkeys import parse_hotkey
+from ui_.window.design import desktop_palette
+from ui_.window.i18n import set_localized_text
 
 
 class StandardButton(IntFlag):
@@ -90,8 +98,8 @@ class DialogTitleBar(QWidget):
         self.setObjectName("dialogTitleBar")
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 12, 12, 10)
-        layout.setSpacing(10)
+        layout.setContentsMargins(14, 7, 8, 7)
+        layout.setSpacing(8)
 
         self.icon = QLabel(self)
         self.icon.setObjectName("dialogTitleIcon")
@@ -113,6 +121,7 @@ class DialogTitleBar(QWidget):
         self.close_button.setFixedSize(30, 28)
         self.close_button.setIcon(qta.icon("fa6s.xmark", color=accent))
         self.close_button.setToolTip("Close")
+        self.close_button.setAccessibleName("Close dialog")
         self.close_button.clicked.connect(dialog.reject)
         layout.addWidget(self.close_button)
 
@@ -157,16 +166,14 @@ class _FramelessDialog(QDialog):
         width: int = 480,
     ):
         super().__init__(parent)
-        dark = CONFIG["mode"] == "dark"
-        self._dark = dark
+        self._dark = CONFIG["mode"] == "dark"
         self._accent = accent
+        p = desktop_palette(CONFIG["mode"])
         self._colors = {
-            "surface": "#202630" if dark else "#ffffff",
-            "panel": "#252c36" if dark else "#f6f8fb",
-            "border": "#3b4552" if dark else "#d7dee7",
-            "text": "#e8edf3" if dark else "#253041",
-            "muted": "#9ba7b5" if dark else "#657386",
-            "hover": "rgba(71, 163, 242, 0.13)" if dark else "rgba(24, 118, 191, 0.09)",
+            "surface": p.surface, "panel": p.field, "header": p.header,
+            "border": p.border, "text": p.text, "muted": p.muted,
+            "hover": p.hover, "focus": p.accent, "primary": p.primary,
+            "primary_hover": p.primary_hover, "pressed": p.pressed,
         }
         self.setWindowTitle(title)
         self.setWindowModality(Qt.WindowModality.WindowModal if parent is not None else Qt.WindowModality.ApplicationModal)
@@ -203,14 +210,14 @@ class _FramelessDialog(QDialog):
         self.body_host = QWidget(self.surface)
         self.body_host.setObjectName("dialogBody")
         self.body_layout = QVBoxLayout(self.body_host)
-        self.body_layout.setContentsMargins(22, 18, 22, 16)
-        self.body_layout.setSpacing(12)
+        self.body_layout.setContentsMargins(16, 14, 16, 14)
+        self.body_layout.setSpacing(10)
         surface_layout.addWidget(self.body_host, 1)
 
         self.footer = QWidget(self.surface)
         self.footer.setObjectName("dialogFooter")
         self.footer_layout = QHBoxLayout(self.footer)
-        self.footer_layout.setContentsMargins(20, 10, 20, 16)
+        self.footer_layout.setContentsMargins(14, 8, 14, 10)
         self.footer_layout.setSpacing(9)
         surface_layout.addWidget(self.footer)
 
@@ -219,13 +226,13 @@ class _FramelessDialog(QDialog):
             QFrame#dialogSurface {{
                 background: {self._colors["surface"]};
                 border: 1px solid {self._colors["border"]};
-                border-radius: 14px;
+                border-radius: 10px;
             }}
             QWidget#dialogTitleBar {{
-                background: {self._colors["surface"]};
+                background: {self._colors["header"]};
                 border-bottom: 1px solid {self._colors["border"]};
-                border-top-left-radius: 14px;
-                border-top-right-radius: 14px;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
             }}
             QLabel#dialogTitleIcon {{ background: transparent; border: none; }}
             QLabel#dialogTitle {{
@@ -237,16 +244,53 @@ class _FramelessDialog(QDialog):
             QPushButton#dialogCloseButton {{
                 background: transparent;
                 color: {self._colors["text"]};
-                border: none;
+                border: 1px solid transparent;
                 border-radius: 7px;
             }}
             QPushButton#dialogCloseButton:hover {{ background: {self._colors["hover"]}; }}
             QWidget#dialogBody {{ background: {self._colors["surface"]}; }}
+            QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+                min-height: 30px; background: {self._colors["panel"]};
+                color: {self._colors["text"]}; border: 1px solid {self._colors["border"]};
+                border-radius: 7px; padding: 4px 8px;
+                selection-background-color: {self._colors["primary"]}; selection-color: #ffffff;
+            }}
+            QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
+            QComboBox:focus, QAbstractSpinBox:focus {{
+                border-color: {self._colors["focus"]};
+            }}
+            QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
+            QComboBox:disabled, QAbstractSpinBox:disabled {{
+                color: {self._colors["muted"]}; background: {self._colors["surface"]};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {self._colors["border"]};
+                background: {self._colors["panel"]}; border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {self._colors["panel"]}; color: {self._colors["text"]};
+                border: 1px solid {self._colors["border"]}; outline: none;
+                selection-background-color: {self._colors["primary"]}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 26px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {self._colors["primary"]}; color: #ffffff;
+            }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+                width: 17px; background: {self._colors["panel"]}; border: none;
+            }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+                background: {self._colors["hover"]};
+            }}
             QWidget#dialogFooter {{
                 background: {self._colors["surface"]};
                 border-top: 1px solid {self._colors["border"]};
-                border-bottom-left-radius: 14px;
-                border-bottom-right-radius: 14px;
+                border-bottom-left-radius: 10px;
+                border-bottom-right-radius: 10px;
             }}
             QLabel#dialogMessage {{ color: {self._colors["text"]}; background: transparent; font-size: 9pt; }}
             QLabel#dialogHint {{ color: {self._colors["muted"]}; background: transparent; font-size: 8.25pt; }}
@@ -271,17 +315,20 @@ class _FramelessDialog(QDialog):
                 font-weight: 750;
             }}
             QPushButton#dialogPrimaryButton {{
-                background: {self._accent}; color: #ffffff;
-                border: 1px solid {self._accent}; border-radius: 8px;
-                min-height: 34px; padding: 0 18px; font-weight: 750;
+                background: {self._colors["primary"]}; color: #ffffff;
+                border: 1px solid {self._colors["primary"]}; border-radius: 7px;
+                min-height: 30px; padding: 0 14px; font-weight: 700;
             }}
-            QPushButton#dialogPrimaryButton:hover {{ background: #236b9b; }}
+            QPushButton#dialogPrimaryButton:hover {{ background: {self._colors["primary_hover"]}; }}
             QPushButton#dialogSecondaryButton {{
                 background: {self._colors["panel"]}; color: {self._colors["text"]};
                 border: 1px solid {self._colors["border"]}; border-radius: 8px;
-                min-height: 34px; padding: 0 16px; font-weight: 650;
+                min-height: 30px; padding: 0 14px; font-weight: 650;
             }}
             QPushButton#dialogSecondaryButton:hover {{ background: {self._colors["hover"]}; }}
+            QPushButton#dialogPrimaryButton:disabled, QPushButton#dialogSecondaryButton:disabled {{
+                background: {self._colors["panel"]}; color: {self._colors["muted"]}; border-color: {self._colors["border"]};
+            }}
             QScrollArea#dialogScroll {{ background: transparent; border: none; }}
             QScrollArea#dialogScroll QWidget {{ background: transparent; }}
             QCheckBox#dontAskAgain {{ color: {self._colors["text"]}; background: transparent; spacing: 8px; font-size: 8.25pt; }}
@@ -312,6 +359,91 @@ class _FramelessDialog(QDialog):
                 font-size: 8.5pt;
             }}
         """)
+
+    def apply_input_theme(self) -> None:
+        """Apply explicit theme colors to editor fields, spin boxes and native popups."""
+        panel = self._colors["panel"]
+        surface = self._colors["surface"]
+        border = self._colors["border"]
+        text = self._colors["text"]
+        muted = self._colors["muted"]
+        accent = self._colors["primary"]
+        self.setStyleSheet(self.styleSheet() + f"""
+            QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+                background-color: {panel}; color: {text};
+                border: 1px solid {border};
+                selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox::drop-down {{
+                background-color: {panel}; border: none;
+                border-left: 1px solid {border}; width: 25px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background-color: {panel}; color: {text};
+                border: 1px solid {border}; outline: none;
+                selection-background-color: {accent}; selection-color: #ffffff;
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                background-color: {panel}; color: {text}; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background-color: {accent}; color: #ffffff;
+            }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+                background-color: {panel}; border: none; width: 17px;
+            }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+                background-color: {self._colors["hover"]};
+            }}
+        """)
+
+        inputs = (
+            self.findChildren(QLineEdit)
+            + self.findChildren(QTextEdit)
+            + self.findChildren(QPlainTextEdit)
+            + self.findChildren(QComboBox)
+            + self.findChildren(QAbstractSpinBox)
+        )
+        for widget in inputs:
+            palette = widget.palette()
+            for role in (
+                QPalette.ColorRole.Base,
+                QPalette.ColorRole.Window,
+                QPalette.ColorRole.Button,
+            ):
+                palette.setColor(role, QColor(panel))
+            palette.setColor(QPalette.ColorRole.AlternateBase, QColor(surface))
+            palette.setColor(QPalette.ColorRole.Text, QColor(text))
+            palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+            palette.setColor(QPalette.ColorRole.ButtonText, QColor(text))
+            palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(muted))
+            palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+            palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+            for role in (
+                QPalette.ColorRole.Text,
+                QPalette.ColorRole.WindowText,
+                QPalette.ColorRole.ButtonText,
+            ):
+                palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(muted))
+            widget.setPalette(palette)
+
+            if isinstance(widget, QComboBox):
+                popup = widget.view()
+                popup.setPalette(palette)
+                popup.viewport().setPalette(palette)
+                popup.setAutoFillBackground(True)
+                popup.viewport().setAutoFillBackground(True)
+                popup.setStyleSheet(f"""
+                    QAbstractItemView {{
+                        background-color: {panel}; color: {text};
+                        selection-background-color: {accent};
+                        selection-color: #ffffff;
+                    }}
+                    QAbstractItemView::item {{ background-color: {panel}; color: {text}; }}
+                    QAbstractItemView::item:selected {{
+                        background-color: {accent}; color: #ffffff;
+                    }}
+                """)
 
     def add_footer_spacer(self):
         self.footer_layout.addStretch(1)
@@ -477,10 +609,10 @@ class MessageDialog(_FramelessDialog):
     """A consistent, themed replacement for QMessageBox."""
 
     _LEVELS = {
-        "info": ("fa6s.circle-info", "#287db5"),
-        "warning": ("fa6s.triangle-exclamation", "#d97706"),
-        "critical": ("fa6s.circle-xmark", "#dc3545"),
-        "question": ("fa6s.circle-question", "#287db5"),
+        "info": ("fa6s.circle-info", "accent"),
+        "warning": ("fa6s.triangle-exclamation", "warning"),
+        "critical": ("fa6s.circle-xmark", "danger"),
+        "question": ("fa6s.circle-question", "accent"),
     }
 
     def __init__(
@@ -493,7 +625,8 @@ class MessageDialog(_FramelessDialog):
         question=False,
         default_button=StandardButton.No,
     ):
-        icon_name, accent = self._LEVELS.get(level, self._LEVELS["info"])
+        icon_name, role = self._LEVELS.get(level, self._LEVELS["info"])
+        accent = getattr(desktop_palette(CONFIG["mode"]), role)
         super().__init__(parent, str(title), icon_name, accent, width=460)
         self.choice = StandardButton.No if question else StandardButton.Ok
         self._question = question
@@ -549,7 +682,7 @@ class MessageDialog(_FramelessDialog):
     def _copy_message(self):
         """Copy the exact displayed plain-text message and give brief feedback."""
         QApplication.clipboard().setText(self._message_text)
-        self.copy_button.setText("Copied")
+        set_localized_text(self.copy_button, "Copied")
         self.copy_button.setIcon(qta.icon("fa6s.check", color=self._colors["text"]))
         if not hasattr(self, "_copy_feedback_timer"):
             self._copy_feedback_timer = QTimer(self)
@@ -560,7 +693,7 @@ class MessageDialog(_FramelessDialog):
     def _restore_copy_button(self):
         if not hasattr(self, "copy_button"):
             return
-        self.copy_button.setText("Copy text")
+        set_localized_text(self.copy_button, "Copy text")
         self.copy_button.setIcon(qta.icon("fa6s.copy", color=self._colors["text"]))
 
     def _choose_yes(self):
@@ -624,7 +757,7 @@ class ShortcutCaptureDialog(_FramelessDialog):
             parent,
             "Change global shortcut",
             "fa6s.keyboard",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=520,
         )
         self.shortcut: str | None = None
@@ -642,7 +775,8 @@ class ShortcutCaptureDialog(_FramelessDialog):
         intro.setWordWrap(True)
         self.body_layout.addWidget(intro)
 
-        current = QLabel(f"CURRENT  ·  {current_shortcut}", self.body_host)
+        current = QLabel(self.body_host)
+        set_localized_text(current, f"CURRENT  ·  {current_shortcut}")
         current.setObjectName("shortcutCaptureHint")
         self.body_layout.addWidget(current)
 
@@ -707,9 +841,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
         self._pending_key = None
         self._held_modifiers.clear()
         self._listening = True
-        self.capture_value.setText("Press a modifier and a key…")
-        self.badge.setText("●  LISTENING FOR INPUT")
-        self._listening_note.setText(
+        set_localized_text(self.capture_value, "Press a modifier and a key…")
+        set_localized_text(self.badge, "●  LISTENING FOR INPUT")
+        set_localized_text(self._listening_note, 
             "Waiting for a new combination. Modifier keys alone are not saved."
         )
         self.apply_button.setEnabled(False)
@@ -762,9 +896,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
         self._pending_shortcut = None
         self._pending_key = None
         self._listening = False
-        self.capture_value.setText(normalized)
-        self.badge.setText("✓  COMBINATION CAPTURED")
-        self._listening_note.setText(
+        set_localized_text(self.capture_value, normalized)
+        set_localized_text(self.badge, "✓  COMBINATION CAPTURED")
+        set_localized_text(self._listening_note, 
             "Press Enter or Apply shortcut to save. Use Listen again or Backspace to record another combination."
         )
         self.apply_button.setEnabled(True)
@@ -783,7 +917,7 @@ class ShortcutCaptureDialog(_FramelessDialog):
             if self._captured_shortcut:
                 self._apply_captured()
             else:
-                self._listening_note.setText(
+                set_localized_text(self._listening_note, 
                     "Nothing captured yet. Press a modifier plus a key first."
                 )
             event.accept()
@@ -803,9 +937,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
             self._pending_shortcut = None
             self._pending_key = None
             self._captured_shortcut = None
-            self.capture_value.setText(self._live_chord(modifiers=modifiers))
-            self.badge.setText("●  KEYS HELD")
-            self._listening_note.setText("Modifier detected. Keep it held and press the main key.")
+            set_localized_text(self.capture_value, self._live_chord(modifiers=modifiers))
+            set_localized_text(self.badge, "●  KEYS HELD")
+            set_localized_text(self._listening_note, "Modifier detected. Keep it held and press the main key.")
             self.apply_button.setEnabled(False)
             event.accept()
             return
@@ -813,9 +947,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
             self._pending_shortcut = None
             self._pending_key = key
             self._captured_shortcut = None
-            self.capture_value.setText(self._live_chord(key, modifiers))
-            self.badge.setText("●  TRY ANOTHER KEY")
-            self._listening_note.setText(
+            set_localized_text(self.capture_value, self._live_chord(key, modifiers))
+            set_localized_text(self.badge, "●  TRY ANOTHER KEY")
+            set_localized_text(self._listening_note, 
                 "That key cannot be represented. Try a letter, number, function key, or navigation key."
             )
             self.apply_button.setEnabled(False)
@@ -832,9 +966,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
             normalized = parse_hotkey(sequence).text
         except (TypeError, ValueError, RuntimeError) as exc:
             self._pending_shortcut = None
-            self.capture_value.setText(self._live_chord(key, modifiers))
-            self.badge.setText("●  INPUT PREVIEW")
-            self._listening_note.setText(str(exc))
+            set_localized_text(self.capture_value, self._live_chord(key, modifiers))
+            set_localized_text(self.badge, "●  INPUT PREVIEW")
+            set_localized_text(self._listening_note, str(exc))
             self.apply_button.setEnabled(False)
             event.accept()
             return
@@ -842,9 +976,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
         # Show the chord on key-down, but don't finalize it until key-up. This
         # keeps the preview live while the user is physically holding the keys.
         self._pending_shortcut = normalized
-        self.capture_value.setText(normalized)
-        self.badge.setText("●  COMBINATION HELD")
-        self._listening_note.setText(
+        set_localized_text(self.capture_value, normalized)
+        set_localized_text(self.badge, "●  COMBINATION HELD")
+        set_localized_text(self._listening_note, 
             "Live preview — release the main key to finish capturing, then press Enter or Apply shortcut."
         )
         self.apply_button.setEnabled(False)
@@ -862,11 +996,11 @@ class ShortcutCaptureDialog(_FramelessDialog):
         if key in self._MODIFIER_KEYS:
             self._held_modifiers.pop(key, None)
             if not self._pending_shortcut:
-                self.capture_value.setText(self._live_chord())
+                set_localized_text(self.capture_value, self._live_chord())
                 if self._held_modifiers:
-                    self.badge.setText("●  KEYS HELD")
+                    set_localized_text(self.badge, "●  KEYS HELD")
                 else:
-                    self.badge.setText("●  LISTENING FOR INPUT")
+                    set_localized_text(self.badge, "●  LISTENING FOR INPUT")
             event.accept()
             return
 
@@ -878,9 +1012,9 @@ class ShortcutCaptureDialog(_FramelessDialog):
                 self._finish_capture(normalized)
             else:
                 self._captured_shortcut = None
-                self.capture_value.setText(self._live_chord())
-                self.badge.setText("●  LISTENING FOR INPUT")
-                self._listening_note.setText(
+                set_localized_text(self.capture_value, self._live_chord())
+                set_localized_text(self.badge, "●  LISTENING FOR INPUT")
+                set_localized_text(self._listening_note, 
                     "Add Ctrl, Alt, Shift, or Win to create a valid global shortcut."
                 )
             event.accept()
