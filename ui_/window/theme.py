@@ -38,13 +38,14 @@ def _read_desktop_setting(command: list[str]) -> str:
     return ""
 
 
-def system_animations_enabled(platform: str | None = None) -> bool:
-    """Return whether the OS permits motion effects; unknown means no animation.
+_SYSTEM_ANIMATION_CACHE_LOCK = threading.Lock()
+_SYSTEM_ANIMATION_CACHE: dict[str, tuple[bool, float]] = {}
+_SYSTEM_ANIMATION_REFRESH_PENDING: set[str] = set()
+_SYSTEM_ANIMATION_CACHE_TTL_SECONDS = 2.0
 
-    The preference is queried when the theme changes, so enabling Reduce Motion
-    while TorProxy is running is respected without restarting the application.
-    """
-    current_platform = platform or sys.platform
+
+def _detect_system_animations_enabled(current_platform: str) -> bool:
+    """Read the real desktop motion preference; this may invoke a slow OS command."""
     if current_platform == "win32":
         return _windows_animations_enabled()
 
@@ -99,6 +100,69 @@ def system_animations_enabled(platform: str | None = None) -> bool:
 
     return False
 
+
+def _refresh_system_animations_enabled_async(current_platform: str) -> None:
+    """Refresh the OS motion setting off the GUI thread, without duplicate probes."""
+    with _SYSTEM_ANIMATION_CACHE_LOCK:
+        if current_platform in _SYSTEM_ANIMATION_REFRESH_PENDING:
+            return
+        _SYSTEM_ANIMATION_REFRESH_PENDING.add(current_platform)
+
+    def refresh() -> None:
+        try:
+            enabled = _detect_system_animations_enabled(current_platform)
+        except Exception:
+            # Unknown motion settings retain the reduced-motion-safe behavior.
+            enabled = False
+        finally:
+            with _SYSTEM_ANIMATION_CACHE_LOCK:
+                if "enabled" in locals():
+                    _SYSTEM_ANIMATION_CACHE[current_platform] = (
+                        bool(enabled), time.monotonic()
+                    )
+                _SYSTEM_ANIMATION_REFRESH_PENDING.discard(current_platform)
+
+    worker = threading.Thread(
+        target=refresh,
+        name="torproxy-motion-preference",
+        daemon=True,
+    )
+    try:
+        worker.start()
+    except RuntimeError:
+        with _SYSTEM_ANIMATION_CACHE_LOCK:
+            _SYSTEM_ANIMATION_REFRESH_PENDING.discard(current_platform)
+
+
+def prefetch_system_animations_enabled() -> None:
+    """Start loading Reduce Motion in the background before the user requests a transition."""
+    _refresh_system_animations_enabled_async(sys.platform)
+
+
+def system_animations_enabled(platform: str | None = None) -> bool:
+    """Return the cached OS motion preference without blocking the GUI thread.
+
+    Explicit platform arguments remain synchronous for diagnostics and tests.
+    The live application uses the cached value; the first read is conservative
+    until the background probe completes, and stale values refresh in the
+    background while the last known value remains immediately available.
+    """
+    if platform is not None:
+        return _detect_system_animations_enabled(platform)
+
+    current_platform = sys.platform
+    now = time.monotonic()
+    with _SYSTEM_ANIMATION_CACHE_LOCK:
+        cached = _SYSTEM_ANIMATION_CACHE.get(current_platform)
+
+    if cached is None:
+        _refresh_system_animations_enabled_async(current_platform)
+        return False
+
+    enabled, checked_at = cached
+    if now - checked_at >= _SYSTEM_ANIMATION_CACHE_TTL_SECONDS:
+        _refresh_system_animations_enabled_async(current_platform)
+    return bool(enabled)
 
 def resolve_system_theme(app=None) -> str:
     """Return dark or light using Qt's native platform color scheme.
