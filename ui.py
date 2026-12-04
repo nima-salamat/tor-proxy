@@ -921,6 +921,21 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
         super().__init__(text, parent)
         self._init_glass_surface()
 
+    def _menu_indicator_path(self):
+        """Return the custom chevron geometry in widget coordinates."""
+        center_x = self.rect().right() - 13
+        center_y = self.rect().bottom() - 8
+        path = QPainterPath()
+        if self._menu_indicator_open:
+            path.moveTo(center_x - 3, center_y + 1)
+            path.lineTo(center_x, center_y - 2)
+            path.lineTo(center_x + 3, center_y + 1)
+        else:
+            path.moveTo(center_x - 3, center_y - 1)
+            path.lineTo(center_x, center_y + 2)
+            path.lineTo(center_x + 3, center_y - 1)
+        return path
+
     def paintEvent(self, event):
         del event
         self._paint_glass_surface()
@@ -1007,17 +1022,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
 
         # Reserve a dedicated lower-right slot. Keep the glyph inset from the
         # rounded border and away from the label/icon content area.
-        center_x = self.rect().right() - 13
-        center_y = self.rect().bottom() - 8
-        path = QPainterPath()
-        if self._menu_indicator_open:
-            path.moveTo(center_x - 3, center_y + 1)
-            path.lineTo(center_x, center_y - 2)
-            path.lineTo(center_x + 3, center_y + 1)
-        else:
-            path.moveTo(center_x - 3, center_y - 1)
-            path.lineTo(center_x, center_y + 2)
-            path.lineTo(center_x + 3, center_y - 1)
+        path = self._menu_indicator_path()
         try:
             painter.drawPath(path)
         finally:
