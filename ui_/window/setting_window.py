@@ -93,10 +93,13 @@ class _BridgeTextEdit(QTextEdit):
 
 
 class SettingWindow(QWidget):
-    PRIVACY_PAGE_INDEX = 3
+    TOR_PAGE_INDEX = 1
+    BRIDGES_PAGE_INDEX = 2
+    PROXY_PAGE_INDEX = 3
+    PRIVACY_PAGE_INDEX = 4
     BLOCKED_HOSTS_PAGE_INDEX = PRIVACY_PAGE_INDEX
     EXCLUDED_HOSTS_PAGE_INDEX = PRIVACY_PAGE_INDEX
-    RECOVERY_PAGE_INDEX = 4
+    RECOVERY_PAGE_INDEX = 5
     ADVANCED_PAGE_INDEX = RECOVERY_PAGE_INDEX
 
     def __init__(self, parent=None):
@@ -138,6 +141,7 @@ class SettingWindow(QWidget):
         self.settings_nav_icon_names = (
             "fa6s.sliders",
             "fa6s.circle-nodes",
+            "fa6s.link",
             "fa6s.network-wired",
             "fa6s.shield-halved",
             "fa6s.broom",
@@ -145,6 +149,7 @@ class SettingWindow(QWidget):
         self.settings_nav_titles = (
             "General",
             "Tor",
+            "Bridges",
             "Proxy",
             "Privacy",
             "Recovery",
@@ -168,6 +173,7 @@ class SettingWindow(QWidget):
         main_layout.addWidget(self.page_setting, 1)
         self.first_page, self.first_page_layout = self._create_scroll_page()
         self.tor_page, self.tor_page_layout = self._create_scroll_page()
+        self.bridges_page, self.bridges_page_layout = self._create_scroll_page()
         self.proxy_page, self.proxy_page_layout = self._create_scroll_page()
 
         # Privacy is one destination with two focused rule views. The host
@@ -182,10 +188,8 @@ class SettingWindow(QWidget):
         self.exclude_hosts_page = None
         self.advanced_page, self.advanced_page_layout = self._create_scroll_page()
 
-        # Preserve internal aliases while feature code uses the consolidated
-        # page names. All Tor controls share one scroll surface.
-        self.bridges_page = self.tor_page
-        self.bridges_page_layout = self.tor_page_layout
+        # Preserve feature aliases while keeping Bridges physically separate
+        # from Tor runtime and pool settings.
         self.second_page = self.proxy_page
         self.second_page_layout = self.proxy_page_layout
         self.services_page = self.tor_page
@@ -254,7 +258,7 @@ class SettingWindow(QWidget):
 
         for index, button in enumerate(self.settings_nav_buttons):
             grid.addWidget(button, index // columns, index % columns)
-        for column in range(5):
+        for column in range(len(self.settings_nav_buttons)):
             grid.setColumnStretch(column, int(column < columns))
         self._settings_navigation.updateGeometry()
 
@@ -301,8 +305,9 @@ class SettingWindow(QWidget):
 
         initializers = {
             0: self.initialize_first_page,
-            1: self.initialize_tor_page,
-            2: self.initialize_second_page,
+            self.TOR_PAGE_INDEX: self.initialize_tor_page,
+            self.BRIDGES_PAGE_INDEX: self.initialize_bridges_page,
+            self.PROXY_PAGE_INDEX: self.initialize_second_page,
             self.RECOVERY_PAGE_INDEX: self.initialize_advanced_page,
         }
         initializer = initializers.get(index)
@@ -358,7 +363,7 @@ class SettingWindow(QWidget):
             return
 
         self._settings_initialized.add(index)
-        if index == 1:
+        if index == self.BRIDGES_PAGE_INDEX:
             self.set_bridges()
         if index != 0:
             self.apply_theme(CONFIG["mode"])
@@ -384,7 +389,7 @@ class SettingWindow(QWidget):
                 )
 
         self.page_setting.setCurrentIndex(index)
-        if index == 2 and hasattr(self, "chk_http_proxy_enabled"):
+        if index == self.PROXY_PAGE_INDEX and hasattr(self, "chk_http_proxy_enabled"):
             self._refresh_http_proxy_status()
         for page_index, button in enumerate(self.settings_nav_buttons):
             button.setChecked(page_index == index)
@@ -930,11 +935,9 @@ class SettingWindow(QWidget):
 
 
     def initialize_tor_page(self):
-        """Collect primary Tor, bridges, runtime and bundle-trust settings."""
+        """Collect Tor circuit, instance-pool, concurrency and bundle-trust settings."""
         self.tor_page_layout.addWidget(self._section_title("Main Tor settings"))
         self.initialize_tor_circuit_settings()
-        self.tor_page_layout.addSpacing(10)
-        self.initialize_bridges_page()
         self.tor_page_layout.addSpacing(10)
         self.initialize_tor_services_page()
         self.tor_page_layout.addSpacing(10)
@@ -1093,6 +1096,7 @@ class SettingWindow(QWidget):
         self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
         self.qrcode_widget = QrCodeFloatingWindow(self)
         self.threadpool = QThreadPool(self)
+        self.bridges_page_layout.addStretch(1)
 
     def _refresh_bridge_cards(self, records, *, removable=True):
         """Render the saved bridge list as independent, copyable/removable cards."""

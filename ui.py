@@ -40,7 +40,6 @@ from PySide6.QtGui import (
     QLinearGradient,
     QPen,
     QMouseEvent,
-    QRegion,
 )
 from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, visual_theme_key,
@@ -290,11 +289,42 @@ class GlassIsland(QFrame):
         painter.end()
 
 
+class TopNotificationButton(QPushButton):
+    """Notification control which can surrender its count caption at narrow widths."""
+
+    _FULL_WIDTH = 46
+    _COMPACT_SIZE = 34
+    _HEIGHT = 34
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._compact = False
+        self._count_text = "0"
+        self.setFixedSize(self._FULL_WIDTH, self._HEIGHT)
+
+    def setCount(self, count) -> None:
+        self._count_text = str(count)
+        self.setText("" if self._compact else self._count_text)
+
+    def fullWidthHint(self) -> int:
+        return self._FULL_WIDTH
+
+    def setCompact(self, compact: bool) -> None:
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        size = self._COMPACT_SIZE if compact else self._FULL_WIDTH
+        self.setFixedSize(size, self._HEIGHT)
+        self.setText("" if compact else self._count_text)
+        self.updateGeometry()
+        self.update()
+
+
 class TopMenuBar(QWidget):
-    """Keep page buttons fixed and compact the island without layout feedback loops."""
+    """Keep the navigation and right-hand island responsive during live resizing."""
 
     _NORMAL_GAP = 3
-    _MIN_GAP = 0
     _HYSTERESIS = 18
     _FULL_MARGINS = (8, 5, 8, 5)
     _CORNER_SPACING = 7
@@ -324,6 +354,7 @@ class TopMenuBar(QWidget):
         self._corner = None
         self._exit_button = None
         self._status_button = None
+        self._notification_button = None
         self._compact_stage = 0
         self._syncing_layout = False
         self._layout_update_pending = False
@@ -335,18 +366,24 @@ class TopMenuBar(QWidget):
             self._run_scheduled_layout_update
         )
 
-    def set_corner(self, corner, *, exit_button=None, status_button=None):
+    def set_corner(
+        self,
+        corner,
+        *,
+        exit_button=None,
+        status_button=None,
+        notification_button=None,
+    ):
         self._corner = corner
         self._exit_button = exit_button
         self._status_button = status_button
+        self._notification_button = notification_button
 
         layout = corner.layout()
         if layout is not None:
             layout.setContentsMargins(*self._FULL_MARGINS)
             layout.setSpacing(self._CORNER_SPACING)
 
-        # The corner is deliberately fixed-size. The state machine below is
-        # the only mechanism allowed to change its width.
         corner.setSizePolicy(
             QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
         )
@@ -391,6 +428,8 @@ class TopMenuBar(QWidget):
                 width = 34 if stage >= 1 else widget.fullWidthHint()
             elif widget is self._exit_button:
                 width = 34 if stage >= 2 else widget.fullWidthHint()
+            elif widget is self._notification_button:
+                width = 34 if stage >= 3 else widget.fullWidthHint()
             else:
                 width = max(
                     widget.sizeHint().width(),
@@ -419,18 +458,16 @@ class TopMenuBar(QWidget):
             compact_required = (
                 margins.left()
                 + margins.right()
-                + self._required_content_width(2)
+                + self._required_content_width(3)
             )
-            # Keep this value independent of the current compact stage.
             hint.setWidth(compact_required)
         return hint
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # Reflowing the navigation on every WM_SIZE tick changes child geometry
-        # while the user is still dragging the frame. Coalesce on other platforms;
-        # Windows additionally suppresses this timer for its native size loop.
-        if not self._live_resize_active:
+        if self._live_resize_active:
+            self._apply_responsive_layout()
+        else:
             self._responsive_resize_timer.start()
 
     def changeEvent(self, event):
@@ -457,7 +494,7 @@ class TopMenuBar(QWidget):
         self._apply_responsive_layout()
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Freeze top-bar geometry changes during native interactive resizing."""
+        """Keep the right-hand island adaptive for the entire native resize loop."""
         active = bool(active)
         if active == self._live_resize_active:
             return
@@ -465,13 +502,14 @@ class TopMenuBar(QWidget):
         if active:
             self._responsive_resize_timer.stop()
             self._layout_update_pending = True
+            self._apply_responsive_layout()
             return
         if self._corner is not None:
             self._layout_update_pending = True
             self._responsive_resize_timer.start(0)
 
     def _set_compact_stage(self, stage):
-        stage = max(0, min(2, int(stage)))
+        stage = max(0, min(3, int(stage)))
         if stage == self._compact_stage:
             return
 
@@ -489,22 +527,23 @@ class TopMenuBar(QWidget):
                 self._status_button.setCompact(stage >= 1)
             if self._exit_button is not None:
                 self._exit_button.setCompact(stage >= 2)
+            if self._notification_button is not None:
+                self._notification_button.setCompact(stage >= 3)
         finally:
             if layout is not None:
                 layout.setEnabled(True)
             corner.setUpdatesEnabled(True)
 
-        # Apply the two control changes as one layout transaction, rather than
-        # exposing an intermediate state with one button compacted and one not.
         corner.updateGeometry()
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
+        self._row.invalidate()
+        self._row.activate()
         corner.update()
 
     def _apply_responsive_layout(self):
-        if (
-            self._corner is None
-            or self._syncing_layout
-            or self._live_resize_active
-        ):
+        if self._corner is None or self._syncing_layout:
             return
 
         self._syncing_layout = True
@@ -515,11 +554,13 @@ class TopMenuBar(QWidget):
             )
             full_required = self._required_content_width(0)
             status_compact_required = self._required_content_width(1)
+            exit_compact_required = self._required_content_width(2)
+            notification_compact_required = self._required_content_width(3)
             stage = self._compact_stage
 
-            # Ordered, hysteretic states avoid oscillation at a breakpoint:
-            # 0 = full labels, 1 = icon-only Status, 2 = icon-only Status + Exit.
-            for _ in range(3):
+            # 0 = full captions, 1 = compact status, 2 = compact status + Exit,
+            # 3 = compact status + Exit + notification count.
+            for _ in range(5):
                 if stage == 0 and available < full_required:
                     stage = 1
                     continue
@@ -530,21 +571,19 @@ class TopMenuBar(QWidget):
                     if available >= full_required + self._HYSTERESIS:
                         stage = 0
                         continue
-                if (
-                    stage == 2
-                    and available
-                    >= status_compact_required + self._HYSTERESIS
-                ):
-                    stage = 1
+                if stage == 2:
+                    if available < exit_compact_required:
+                        stage = 3
+                        continue
+                    if available >= status_compact_required + self._HYSTERESIS:
+                        stage = 1
+                        continue
+                if stage == 3 and available >= notification_compact_required + self._HYSTERESIS:
+                    stage = 2
                     continue
                 break
 
             self._set_compact_stage(stage)
-
-            # Navigation spacing is constant. Width pressure is handled only
-            # by the island's discrete compact stages; changing inter-button
-            # gaps on successive resize ticks made the whole navigation row
-            # drift horizontally even when no breakpoint had changed.
         finally:
             self._syncing_layout = False
 
@@ -1092,8 +1131,94 @@ class TrayPopupFrame(QFrame):
         painter.drawPath(path)
 
 
+class _WindowFrameSegment(QWidget):
+    """Paint one narrow edge or one antialiased corner of the window frame."""
+
+    def __init__(self, parent, kind: str):
+        super().__init__(parent)
+        self._kind = kind
+        self._border_width = 0
+        self._border_color = QColor("#66768b")
+        self._corner_radius = 8.0
+        self._square_edges = False
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setStyleSheet("background: transparent; border: none;")
+        self.hide()
+
+    def set_frame_style(
+        self, width: int, color: QColor, radius: float, square_edges: bool
+    ) -> None:
+        changed = (
+            self._border_width != width
+            or self._border_color != color
+            or self._corner_radius != radius
+            or self._square_edges != square_edges
+        )
+        self._border_width = width
+        self._border_color = QColor(color)
+        self._corner_radius = float(radius)
+        self._square_edges = bool(square_edges)
+        if changed:
+            self.update()
+
+    def paintEvent(self, event):
+        del event
+        if self._border_width <= 0 or self.width() <= 0 or self.height() <= 0:
+            return
+
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._border_color)
+
+        if self._kind == "edge":
+            painter.drawRect(QRectF(self.rect()))
+            painter.end()
+            return
+
+        # A floating Windows window gets its outside clipping contour from DWM.
+        # Other platforms paint the same rounded outer curve directly. A hard
+        # edge uses one square-corner policy for all four pieces.
+        outer = QRectF(self.rect())
+        thickness = float(self._border_width)
+        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.OddEvenFill)
+
+        radius = min(
+            self._corner_radius,
+            max(0.0, min(outer.width(), outer.height()) / 2.0),
+        )
+        if IS_WINDOWS or self._square_edges:
+            path.addRect(outer)
+        else:
+            path.addRoundedRect(outer, radius, radius)
+
+        if inner.width() > 0.0 and inner.height() > 0.0:
+            if self._square_edges:
+                path.addRect(inner)
+            else:
+                inner_radius = max(0.0, radius - thickness)
+                path.addRoundedRect(inner, inner_radius, inner_radius)
+
+        painter.drawPath(path)
+        painter.end()
+
+
 class WindowFrameOverlay(QWidget):
-    """Paint a border with one consistent corner mode and radius on all sides."""
+    """Zero-area controller for independently painted window-frame segments.
+
+    The old implementation placed a translucent child over the entire page
+    stack. These segments keep the drawable surfaces limited to the four thin
+    edges and four small corners, without rectangular masks or corner aliasing.
+    """
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -1102,17 +1227,26 @@ class WindowFrameOverlay(QWidget):
         self._corner_radius = 8.0
         self._square_edges = frozenset()
         self.setObjectName("windowFrameOverlay")
-        # Override application-wide widget surfaces so the overlay stays transparent.
         self.setStyleSheet("background: transparent; border: none;")
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setGeometry(parent.rect())
+        self.setGeometry(0, 0, 0, 0)
+
+        self._segments = {
+            "top": _WindowFrameSegment(parent, "edge"),
+            "bottom": _WindowFrameSegment(parent, "edge"),
+            "left": _WindowFrameSegment(parent, "edge"),
+            "right": _WindowFrameSegment(parent, "edge"),
+            "top_left": _WindowFrameSegment(parent, "corner"),
+            "top_right": _WindowFrameSegment(parent, "corner"),
+            "bottom_left": _WindowFrameSegment(parent, "corner"),
+            "bottom_right": _WindowFrameSegment(parent, "corner"),
+        }
         parent.installEventFilter(self)
-        self.raise_()
-        self.show()
+        self.hide()
 
     @staticmethod
     def _normalize_square_edges(square_edges):
@@ -1123,22 +1257,65 @@ class WindowFrameOverlay(QWidget):
         }
         return frozenset({"left", "right", "top", "bottom"}) if valid_edges else frozenset()
 
-    def _update_visible_region(self) -> None:
-        """Clip the translucent child to the narrow perimeter it actually paints."""
-        if self._border_width <= 0:
-            self.clearMask()
+    def _sync_segment_geometry(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
             return
 
-        outer = self.rect()
-        thickness = int(self._border_width)
-        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
-        visible_region = QRegion(outer)
-        if inner.width() > 0 and inner.height() > 0:
-            visible_region = visible_region.subtracted(QRegion(inner))
-        self.setMask(visible_region)
+        width = max(0, int(self._border_width))
+        parent_width = max(0, int(parent.width()))
+        parent_height = max(0, int(parent.height()))
+        radius = min(
+            self._corner_radius,
+            parent_width / 2.0,
+            parent_height / 2.0,
+        )
+        corner_size = max(0, int(round(radius * 2.0)))
+        thickness = min(width, parent_width, parent_height)
+
+        rectangles = {
+            "top": QRect(corner_size // 2, 0, max(0, parent_width - corner_size), thickness),
+            "bottom": QRect(
+                corner_size // 2,
+                max(0, parent_height - thickness),
+                max(0, parent_width - corner_size),
+                thickness,
+            ),
+            "left": QRect(0, corner_size // 2, thickness, max(0, parent_height - corner_size)),
+            "right": QRect(
+                max(0, parent_width - thickness),
+                corner_size // 2,
+                thickness,
+                max(0, parent_height - corner_size),
+            ),
+            "top_left": QRect(0, 0, corner_size, corner_size),
+            "top_right": QRect(max(0, parent_width - corner_size), 0, corner_size, corner_size),
+            "bottom_left": QRect(0, max(0, parent_height - corner_size), corner_size, corner_size),
+            "bottom_right": QRect(
+                max(0, parent_width - corner_size),
+                max(0, parent_height - corner_size),
+                corner_size,
+                corner_size,
+            ),
+        }
+        square = bool(self._square_edges)
+        for key, segment in self._segments.items():
+            segment.set_frame_style(
+                width, self._border_color, radius, square
+            )
+            segment.setGeometry(rectangles[key])
+            if width > 0 and rectangles[key].width() > 0 and rectangles[key].height() > 0:
+                segment.show()
+            else:
+                segment.hide()
+
+        for key in ("top", "bottom", "left", "right"):
+            self._segments[key].raise_()
+        for key in ("top_left", "top_right", "bottom_left", "bottom_right"):
+            self._segments[key].raise_()
 
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
-        """Update the outline without changing layout or intercepting input."""
+        """Update the frame color and geometry without covering the page surface."""
         width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
@@ -1152,77 +1329,21 @@ class WindowFrameOverlay(QWidget):
         self._border_color = color
         self._square_edges = edges
         self._last_border_width = width
-        self._update_visible_region()
-
         if width:
-            # Raising a transparent overlay on every WM_SIZE repaint causes
-            # visible child repaint churn. It only needs raising on first show.
             if self.isHidden():
                 self.show()
-                self.raise_()
         elif not self.isHidden():
             self.hide()
-
-        if changed:
-            self.update()
+        self._sync_segment_geometry()
         return changed
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self._border_width > 0:
-            self._update_visible_region()
-
     def eventFilter(self, watched, event):
-        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            # The overlay is anchored at (0, 0), so only its size changes.
-            # Avoid a redundant setGeometry() move+resize path on every frame.
-            target_size = watched.size()
-            if self.size() != target_size:
-                self.resize(target_size)
+        if watched is self.parentWidget() and event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+        ):
+            self._sync_segment_geometry()
         return super().eventFilter(watched, event)
-
-    def paintEvent(self, event):
-        if self._border_width <= 0:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self._border_color)
-
-        # Build a filled ring instead of stroking a centre-line. A centred
-        # QPen expands its outer curve by half its width, so changing the
-        # configured thickness used to move the visible corner away from the
-        # actual HWND contour.
-        outer = QRectF(0.0, 0.0, float(self.width()), float(self.height()))
-        thickness = float(self._border_width)
-        inner = outer.adjusted(thickness, thickness, -thickness, -thickness)
-        path = QPainterPath()
-        path.setFillRule(Qt.FillRule.OddEvenFill)
-
-        # A floating Windows window gets its outside curve from DWM. Keep
-        # the outer path square so it reaches the exact native clipping edge,
-        # but round the inside edge of the ring by the same inset amount. The
-        # previous square inner cut-out made thick borders look like clipped
-        # blocks at the corners.
-        square_corners = bool(self._square_edges)
-        radius = min(
-            self._corner_radius,
-            max(0.0, min(outer.width(), outer.height()) / 2.0),
-        )
-        if IS_WINDOWS or square_corners:
-            path.addRect(outer)
-        else:
-            path.addRoundedRect(outer, radius, radius)
-
-        if inner.width() > 0.0 and inner.height() > 0.0:
-            if square_corners:
-                path.addRect(inner)
-            else:
-                inner_radius = max(0.0, radius - thickness)
-                path.addRoundedRect(inner, inner_radius, inner_radius)
-
-        painter.drawPath(path)
-        painter.end()
 
 
 class Window(QMainWindow):
@@ -1294,6 +1415,7 @@ class Window(QMainWindow):
         )
         self._page_loading_index = None
         self._page_preload_started = False
+        self._pending_settings_navigation = None
         self._page_load_timer = QTimer(self)
         self._page_load_timer.setSingleShot(True)
         self._page_load_timer.timeout.connect(self._load_next_deferred_page)
@@ -1755,6 +1877,8 @@ class Window(QMainWindow):
             placeholder.deleteLater()
             if was_current:
                 self.stack.setCurrentWidget(page)
+            if index == self.PAGE_SETTINGS:
+                self._apply_pending_settings_navigation()
             logger.debug(
                 "Deferred page %s finished loading.",
                 self._page_titles.get(index, index),
@@ -3212,11 +3336,10 @@ class Window(QMainWindow):
         self.notifications_menu.addAction(self.notifications_menu_header_action)
         self.notifications_menu.addSeparator()
         self._notification_menu_actions = []
-        self.notification_btn = QPushButton(self)
+        self.notification_btn = TopNotificationButton(self)
         self.notification_btn.setObjectName("notificationButton")
         self.notification_btn.setToolTip("Notifications")
         self.notification_btn.setAccessibleName(translate_text("Notifications"))
-        self.notification_btn.setFixedSize(46, 34)
         self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.notification_btn.clicked.connect(self._show_notifications)
 
@@ -3251,6 +3374,7 @@ class Window(QMainWindow):
             corner,
             exit_button=self.exit_nav_button,
             status_button=self.global_state,
+            notification_button=self.notification_btn,
         )
 
     def _show_notifications(self):
@@ -3267,7 +3391,7 @@ class Window(QMainWindow):
         })
         self._notification_entries = self._notification_entries[-30:]
         count = len(self._notification_entries)
-        self.notification_btn.setText(str(count if count < 100 else "99+"))
+        self.notification_btn.setCount(count if count < 100 else "99+")
         set_localized_tooltip(self.notification_btn, "{}: {}".format(title, message))
         self._rebuild_notifications_menu()
 
@@ -3344,7 +3468,7 @@ class Window(QMainWindow):
 
     def _clear_notifications(self):
         self._notification_entries.clear()
-        self.notification_btn.setText("0")
+        self.notification_btn.setCount(0)
         set_localized_tooltip(self.notification_btn, "No new notifications")
         self._rebuild_notifications_menu()
 
@@ -3613,8 +3737,8 @@ class Window(QMainWindow):
         self.exit_nav_button.setNormalIconColor(icon_color)
         self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=icon_color))
         self.notification_btn.setIcon(qta.icon("fa6s.bell", color=icon_color))
-        self.notification_btn.setText(
-            str(len(self._notification_entries) if len(self._notification_entries) < 100 else "99+")
+        self.notification_btn.setCount(
+            len(self._notification_entries) if len(self._notification_entries) < 100 else "99+"
         )
         self.notification_btn.setIconSize(QSize(15, 15))
         self._rebuild_notifications_menu(mode)
@@ -4186,6 +4310,43 @@ class Window(QMainWindow):
 
     def _show_home(self):
         self._show_page(self.PAGE_HOME)
+
+    def _show_settings_subpage(
+        self, page_index: int, focus_widget_name: str | None = None
+    ) -> None:
+        """Open a Settings subsection safely, including while its page is loading."""
+        self._pending_settings_navigation = (
+            int(page_index),
+            str(focus_widget_name) if focus_widget_name else None,
+        )
+        self._show_page(self.PAGE_SETTINGS)
+        self._apply_pending_settings_navigation()
+
+    def _apply_pending_settings_navigation(self) -> bool:
+        pending = self._pending_settings_navigation
+        settings_page = getattr(self, "settingWidget", None)
+        if pending is None or settings_page is None:
+            return False
+
+        page_index, focus_widget_name = pending
+        select_page = getattr(settings_page, "_set_settings_page", None)
+        if not callable(select_page):
+            return False
+        select_page(page_index)
+
+        if focus_widget_name:
+            target = getattr(settings_page, focus_widget_name, None)
+            if target is not None:
+                QTimer.singleShot(
+                    0,
+                    lambda widget=target: (
+                        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+                        if widget is not None and widget.isVisible() and widget.isEnabled()
+                        else None
+                    ),
+                )
+        self._pending_settings_navigation = None
+        return True
 
     def _show_setting(self):
         self._show_page(self.PAGE_SETTINGS)

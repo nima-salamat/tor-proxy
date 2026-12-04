@@ -2213,13 +2213,22 @@ class ProxyWindow(QWidget):
             popup.hide()
         if self._parent is None:
             return
+
+        # Settings is lazily constructed. The main window keeps this request
+        # until the page exists, then opens the Proxy section and focuses the
+        # automatic-management switch after that section has been initialized.
+        open_subpage = getattr(self._parent, "_show_settings_subpage", None)
+        if callable(open_subpage):
+            open_subpage(3, "chk_system_proxy_auto")
+            return
+
         show_settings = getattr(self._parent, "_show_setting", None)
         if callable(show_settings):
             show_settings()
         settings_page = getattr(self._parent, "settingWidget", None)
-        select_general = getattr(settings_page, "_set_settings_page", None)
-        if callable(select_general):
-            select_general(0)
+        select_proxy = getattr(settings_page, "_set_settings_page", None)
+        if callable(select_proxy):
+            select_proxy(3)
         preference = getattr(settings_page, "chk_system_proxy_auto", None)
         if preference is not None:
             preference.setFocus(Qt.FocusReason.OtherFocusReason)

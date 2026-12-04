@@ -468,12 +468,11 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     expected_settings_nav = (
         'self.settings_nav_titles = ('
         '\n            "General",'
+        '\n            "Tor",'
         '\n            "Bridges",'
-        '\n            "Ports",'
-        '\n            "Custom Tor",'
-        '\n            "Blocked Hosts",'
-        '\n            "Excluded Hosts",'
-        '\n            "Advanced",'
+        '\n            "Proxy",'
+        '\n            "Privacy",'
+        '\n            "Recovery",'
     )
     assert expected_settings_nav in settings_source
     assert "verify_tor_signatures" in settings_source
@@ -5173,7 +5172,7 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
     try:
         parent.show()
         qt_app.processEvents()
-        assert overlay.geometry() == parent.rect()
+        assert overlay.geometry().isEmpty()
 
         overlay.set_border(4, "light", square_edges={"left", "top"})
         assert overlay._border_width == 4
@@ -5185,7 +5184,8 @@ def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app
 
         parent.resize(640, 360)
         qt_app.processEvents()
-        assert overlay.geometry() == parent.rect()
+        assert overlay._segments["top"].geometry().width() == 640 - 16
+        assert overlay._segments["left"].geometry().height() == 360 - 16
 
         overlay.set_border(0, "dark", square_edges=set())
         assert overlay._border_width == 0
@@ -5223,7 +5223,8 @@ def test_window_frame_overlay_uses_identical_curve_geometry_at_all_four_corners(
             QImage.Format.Format_ARGB32_Premultiplied,
         )
         image.fill(Qt.GlobalColor.transparent)
-        overlay.render(image)
+        for segment in overlay._segments.values():
+            segment.render(image, segment.pos())
 
         # The four corner patches must be exact mirror images, not merely
         # share a nominal radius while being drawn with separate path segments.
@@ -5270,7 +5271,8 @@ def test_window_frame_border_thickness_does_not_change_its_outer_curve(qt_app):
                 QImage.Format.Format_ARGB32_Premultiplied,
             )
             image.fill(Qt.GlobalColor.transparent)
-            overlay.render(image)
+            for segment in overlay._segments.values():
+                segment.render(image, segment.pos())
             top_edges.append([
                 image.pixelColor(x, 0).alpha() > 0
                 for x in range(image.width())
@@ -5342,7 +5344,8 @@ def test_window_frame_hard_edge_border_is_square_and_stays_square_when_thick(qt_
                 QImage.Format.Format_ARGB32_Premultiplied,
             )
             image.fill(Qt.GlobalColor.transparent)
-            overlay.render(image)
+            for segment in overlay._segments.values():
+                segment.render(image, segment.pos())
             # At a hard edge the actual outermost corner is painted; it must
             # not depend on border thickness or merely disappear underneath.
             assert image.pixelColor(0, 0).alpha() > 0
@@ -5681,42 +5684,99 @@ def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creati
     ]
     assert "self.refresh_localized_geometry()" in selected_page
 
+def test_automatic_proxy_settings_link_targets_the_proxy_section_not_general():
+    repository = Path(__file__).resolve().parents[1]
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    app = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert 'open_subpage(3, "chk_system_proxy_auto")' in home
+    assert "def _show_settings_subpage(" in app
+    assert "def _apply_pending_settings_navigation(" in app
+    assert "self._apply_pending_settings_navigation()" in app
+    assert "PROXY_PAGE_INDEX = 3" in settings
+    assert "select_general(0)" not in home
 
 
-def test_window_frame_overlay_masks_the_translucent_surface_to_its_border(qt_app):
-    from PySide6.QtCore import QPoint
-    from PySide6.QtWidgets import QWidget
-    from ui import WindowFrameOverlay
+def test_bridges_are_a_lazy_independent_settings_destination():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    tor_page = source[
+        source.index("    def initialize_tor_page(self):"):
+        source.index("    def initialize_bridges_page(self):")
+    ]
+    assert "BRIDGES_PAGE_INDEX = 2" in source
+    assert "PROXY_PAGE_INDEX = 3" in source
+    assert "self.bridges_page, self.bridges_page_layout = self._create_scroll_page()" in source
+    assert "self.BRIDGES_PAGE_INDEX: self.initialize_bridges_page" in source
+    assert "self.initialize_bridges_page()" not in tor_page
+    assert "self.initialize_tor_services_page()" in tor_page
+    assert "self.initialize_tor_bundle_trust_settings()" in tor_page
 
-    parent = QWidget()
-    parent.resize(400, 300)
-    overlay = WindowFrameOverlay(parent)
+
+def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+    from ui import TopMenuBar, TopNotificationButton, TopStatusButton
+
+    class ExitButton(QPushButton):
+        def __init__(self, parent=None):
+            super().__init__("Exit", parent)
+            self._compact = False
+            self.setFixedSize(self.fullWidthHint(), 34)
+
+        def fullWidthHint(self):
+            return 76
+
+        def setCompact(self, compact):
+            self._compact = bool(compact)
+            self.setFixedSize(34 if self._compact else self.fullWidthHint(), 34)
+            self.updateGeometry()
+
+    menu = TopMenuBar()
+    corner = QWidget(menu)
+    corner_layout = QHBoxLayout(corner)
+    status = TopStatusButton(corner)
+    notifications = TopNotificationButton(corner)
+    toggle = QPushButton("Theme", corner)
+    toggle.setFixedSize(34, 34)
+    exit_button = ExitButton(corner)
+    corner_layout.addWidget(status)
+    corner_layout.addWidget(notifications)
+    corner_layout.addWidget(toggle)
+    corner_layout.addWidget(exit_button)
+    menu.set_corner(
+        corner,
+        exit_button=exit_button,
+        status_button=status,
+        notification_button=notifications,
+    )
     try:
-        overlay.set_border(2, "dark")
-        parent.show()
+        menu.resize(220, 48)
+        menu.show()
+        qt_app.processEvents()
+        menu.set_live_resize_active(True)
+        menu.resize(220, 48)
         qt_app.processEvents()
 
-        mask = overlay.mask()
-        assert mask.contains(QPoint(0, 150))
-        assert mask.contains(QPoint(399, 150))
-        assert mask.contains(QPoint(200, 0))
-        assert mask.contains(QPoint(200, 299))
-        assert not mask.contains(QPoint(200, 150))
+        assert menu._compact_stage >= 2
+        assert status.width() == 34
+        assert exit_button.width() == 34
 
-        # The native child keeps tracking the frame, but its drawable region
-        # remains limited to the narrow perimeter after each resize.
-        parent.resize(520, 500)
+        # A narrower live resize can remove the count caption as well.
+        menu.resize(185, 48)
         qt_app.processEvents()
-        resized_mask = overlay.mask()
-        assert resized_mask.contains(QPoint(0, 250))
-        assert resized_mask.contains(QPoint(519, 250))
-        assert resized_mask.contains(QPoint(260, 0))
-        assert not resized_mask.contains(QPoint(260, 250))
-        assert overlay.geometry() == parent.rect()
+        assert menu._compact_stage == 3
+        assert notifications.width() == 34
 
-        overlay.set_border(0, "dark")
-        assert overlay.mask().isEmpty()
+        # Widening during the same native size loop restores captions immediately.
+        menu.resize(700, 48)
+        qt_app.processEvents()
+        assert menu._compact_stage == 0
+        assert status.width() == status.fullWidthHint()
+        assert exit_button.width() == exit_button.fullWidthHint()
+        assert notifications.width() == notifications.fullWidthHint()
     finally:
-        parent.close()
-        parent.deleteLater()
+        menu.set_live_resize_active(False)
+        menu.close()
+        menu.deleteLater()
         qt_app.processEvents()
