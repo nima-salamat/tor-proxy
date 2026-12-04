@@ -3775,6 +3775,65 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
+def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
+    from ui_.window.setting_window import _settings_navigation_mode
+
+    assert _settings_navigation_mode(850, "row") == "row"
+    assert _settings_navigation_mode(830, "row") == "grid"
+    assert _settings_navigation_mode(1190, "row") == "row"
+    assert _settings_navigation_mode(1200, "row") == "rail"
+    assert _settings_navigation_mode(1170, "rail") == "rail"
+    assert _settings_navigation_mode(1150, "rail") == "row"
+
+
+def test_statistics_breakpoints_have_hysteresis_dead_bands():
+    from ui_.window.statistics_window import _hysteretic_bucket, _hysteretic_below
+
+    assert _hysteretic_bucket(990, (980,), 0) == 0
+    assert _hysteretic_bucket(1000, (980,), 0) == 1
+    assert _hysteretic_bucket(970, (980,), 1) == 1
+    assert _hysteretic_bucket(950, (980,), 1) == 0
+    assert _hysteretic_below(630, 650, False)
+    assert not _hysteretic_below(635, 650, False)
+    assert _hysteretic_below(665, 650, True)
+    assert not _hysteretic_below(670, 650, True)
+
+
+def test_pulse_button_animation_phase_advances_from_monotonic_time(qt_app, monkeypatch):
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    clock = {"now": 100.0}
+    monkeypatch.setattr(pulse_button.time, "monotonic", lambda: clock["now"])
+
+    button = pulse_button.PulseButton()
+    try:
+        button._phase_started_at = 100.0
+        button._refresh_animation_phase()
+        first_phase = button._pulse_radius
+
+        # No QPropertyAnimation tick is needed: the next resize paint can
+        # recover the phase directly from elapsed wall-clock time.
+        clock["now"] += 0.5
+        button._refresh_animation_phase()
+        assert button._pulse_radius > first_phase
+        assert button._pulse_radius <= 124.0
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_home_resize_breakpoints_use_hysteresis_dead_bands():
+    from ui_.window.proxy_window import _hysteretic_below
+
+    assert not _hysteretic_below(670, 680, False, margin=18)
+    assert _hysteretic_below(661, 680, False, margin=18)
+    assert _hysteretic_below(695, 680, True, margin=18)
+    assert not _hysteretic_below(699, 680, True, margin=18)
+
+
 def test_pulse_button_keeps_pulses_running_during_live_resize(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
     from ui_.btn import pulse_button
@@ -3831,7 +3890,7 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     ]
     assert "self._home_resize_timer = QTimer(self)" in initialization
     assert "self._home_resize_timer.setSingleShot(True)" in initialization
-    assert "self._home_resize_timer.setInterval(150)" in initialization
+    assert "self._home_resize_timer.setInterval(240)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
 
     resize_event = home_source[

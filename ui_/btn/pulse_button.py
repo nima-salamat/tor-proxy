@@ -1,4 +1,5 @@
 from math import cos, pi, sin
+import time
 
 from config import CONFIG
 from ui_.window.button_focus import has_keyboard_focus
@@ -42,10 +43,14 @@ class PulseButtonHost(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync_button_geometry()
+        if self.button is not None:
+            self.button.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_button_geometry()
+        if self.button is not None:
+            self.button.update()
 
     def _sync_button_geometry(self):
         if not self.isVisible():
@@ -105,7 +110,11 @@ class PulseButton(QPushButton):
     def __init__(self, text="CONNECT"):
         super().__init__(text)
         self._diameter = 264
-        self.setFixedSize(self._diameter, self._diameter)
+        # The host positions this child manually. Keep a stable legal size range
+        # and resize it without publishing a changing sizeHint on every WM_SIZE.
+        self.setMinimumSize(96, 96)
+        self.setMaximumSize(420, 420)
+        self.resize(self._diameter, self._diameter)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setProperty("buttonOwnsFocusRing", True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -114,6 +123,12 @@ class PulseButton(QPushButton):
         self.hovered = False
         self._pulse_radius = 103.0
         self._halo_radius = 115.0
+        self._phase_started_at = time.monotonic()
+        self._live_resize_active = False
+        self._frame_timer = QTimer(self)
+        self._frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._frame_timer.setInterval(16)
+        self._frame_timer.timeout.connect(self.update)
 
         self.outer_anim = QPropertyAnimation(self, b"pulseRadius", self)
         self.outer_anim.setStartValue(101)
@@ -145,6 +160,7 @@ class PulseButton(QPushButton):
         self._motion = VISUAL_THEMES[theme].motion
         self._palette = desktop_palette(mode, theme)
         self._animations_enabled = system_animations_enabled()
+        self._phase_started_at = time.monotonic()
         if self._state == "connecting":
             self._connecting_dots_timer.start()
         else:
@@ -169,6 +185,13 @@ class PulseButton(QPushButton):
     def _sync_animations(self):
         """Run continuously while visible and enabled, including live window resizing."""
         animate = self.isVisible() and self.isEnabled() and self._animations_enabled
+        resize_frame_updates = animate and self._live_resize_active
+        if resize_frame_updates:
+            if not self._frame_timer.isActive():
+                self._frame_timer.start()
+        elif self._frame_timer.isActive():
+            self._frame_timer.stop()
+
         for animation in (self.outer_anim, self.halo_anim):
             should_run = animate and (
                 animation is not self.halo_anim or self._motion == "ripple"
@@ -196,16 +219,28 @@ class PulseButton(QPushButton):
         if diameter == self._diameter:
             return
         self._diameter = diameter
-        # Only update the layout constraint when the computed target changes.
-        self.setFixedSize(diameter, diameter)
-        # PulseButtonHost positions this circular child directly; it is not a layout item.
-        # Avoid a parent layout negotiation every time the circle changes size.
+        # PulseButton is manually positioned inside PulseButtonHost, not managed
+        # by a layout. Change its geometry without changing layout constraints.
+        self.resize(diameter, diameter)
         self.update()
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Compatibility hook; live resizing must never pause the Connect animation."""
-        del active
+        """Keep Connect's animation clock active throughout the native resize loop."""
+        self._live_resize_active = bool(active)
         self._sync_animations()
+        self.update()
+
+    def _refresh_animation_phase(self) -> None:
+        """Derive visual phase from monotonic time, independent of Qt animation ticks."""
+        if not self._animations_enabled:
+            return
+        duration, halo_duration = self._STATE_TIMING[self._state]
+        tempo = self._MOTION_TEMPO[self._motion]
+        elapsed_ms = max(0.0, (time.monotonic() - self._phase_started_at) * 1000.0)
+        pulse_period = max(1.0, duration * tempo)
+        halo_period = max(1.0, halo_duration * tempo)
+        self._pulse_radius = 101.0 + 23.0 * ((elapsed_ms % pulse_period) / pulse_period)
+        self._halo_radius = 108.0 + 19.0 * ((elapsed_ms % halo_period) / halo_period)
 
     def _apply_motion_timing(self):
         # Bootstrap stays more energetic than idle, at each theme's own tempo.
@@ -221,6 +256,7 @@ class PulseButton(QPushButton):
         self._connecting_dots_timer.stop()
         self._state = state
         self.connected = state in {"connected", "disconnect", "stopping"}
+        self._phase_started_at = time.monotonic()
         self._apply_motion_timing()
         set_localized_text(self, text)
         self.update()
@@ -340,6 +376,9 @@ class PulseButton(QPushButton):
             ring(104 + 17 * (1 - (1 - halo) ** 2), 115 * sin(pi * halo))
 
     def paintEvent(self, event):
+        # A resize paint can arrive even when the native sizing loop delays
+        # Qt's animation timer. Wall-clock phase keeps the visual motion current.
+        self._refresh_animation_phase()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         center = QRectF(self.rect()).center()

@@ -61,6 +61,16 @@ import qtawesome as qta
 logger = logging.getLogger(__name__)
 
 
+def _hysteretic_below(
+    value: int, threshold: int, previous: bool | None, margin: int = 18
+) -> bool:
+    """Apply a dead band around a responsive breakpoint to prevent resize chatter."""
+    if previous is None:
+        return int(value) < int(threshold)
+    boundary = int(threshold) + int(margin) if previous else int(threshold) - int(margin)
+    return int(value) < boundary
+
+
 def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
     """Return traffic recorded from local calendar-month start through now."""
     current = now if now is not None else datetime.now()
@@ -375,6 +385,8 @@ class ProxyWindow(QWidget):
         self.home_layout.setSpacing(10)
 
         self._home_responsive_mode = None
+        self._home_responsive_flags: dict[str, bool] = {}
+        self._home_height_band: int | None = None
         self.connection_status_frame = ConnectionStatusPill(self.home_content)
         self.connection_status_frame.setMinimumHeight(48)
         self.connection_status_frame.setMaximumHeight(63)
@@ -708,7 +720,7 @@ class ProxyWindow(QWidget):
         self._live_resize_active = False
         self._home_resize_timer = QTimer(self)
         self._home_resize_timer.setSingleShot(True)
-        self._home_resize_timer.setInterval(150)
+        self._home_resize_timer.setInterval(240)
         self._home_resize_timer.timeout.connect(self._apply_home_resize_update)
         self._update_home_responsive_layout()
         QTimer.singleShot(0, self._update_home_responsive_layout)
@@ -893,21 +905,42 @@ class ProxyWindow(QWidget):
 
         width = max(0, self.home_content.width() or self.width())
         height = max(0, self.height())
-        very_compact = height < 490
-        compact = height < 570 or width < 820
-        stacked_service_controls = width < 680
-        stacked_endpoints = width < 680
-        stacked_metrics = width < 520
-        stacked_actions = width < 620
-        stacked_proxy_mode = width < 440
-        stacked_endpoint_values = width < 300
-        height_band = (
-            0 if height < 490 else
-            1 if height < 530 else
-            2 if height < 570 else
-            3 if height < 630 else
-            4 if height < 700 else 5
-        )
+        flags = self._home_responsive_flags
+
+        def below(key: str, value: int, threshold: int) -> bool:
+            state = _hysteretic_below(value, threshold, flags.get(key))
+            flags[key] = state
+            return state
+
+        very_compact = below("very_compact_height", height, 490)
+        compact_height = below("compact_height", height, 570)
+        compact_width = below("compact_width", width, 820)
+        compact = compact_height or compact_width
+        stacked_service_controls = below("stacked_service_controls", width, 680)
+        stacked_endpoints = below("stacked_endpoints", width, 680)
+        stacked_metrics = below("stacked_metrics", width, 520)
+        stacked_actions = below("stacked_actions", width, 620)
+        stacked_proxy_mode = below("stacked_proxy_mode", width, 440)
+        stacked_endpoint_values = below("stacked_endpoint_values", width, 300)
+
+        # Height has six spacing bands. Hold the current band until the window
+        # crosses the edge by the hysteresis margin in either direction.
+        height_thresholds = (490, 530, 570, 630, 700)
+        height_band = self._home_height_band
+        if height_band is None:
+            height_band = sum(height >= threshold for threshold in height_thresholds)
+        else:
+            while (
+                height_band < len(height_thresholds)
+                and height >= height_thresholds[height_band] + 18
+            ):
+                height_band += 1
+            while (
+                height_band > 0
+                and height < height_thresholds[height_band - 1] - 18
+            ):
+                height_band -= 1
+        self._home_height_band = height_band
         mode = (
             height_band, very_compact, compact, stacked_service_controls,
             stacked_endpoints, stacked_metrics, stacked_actions,
@@ -1052,8 +1085,6 @@ class ProxyWindow(QWidget):
         self.system_tunnel_hint.setMaximumHeight(16777215)
         self.system_proxy_mode.setMinimumHeight(32)
         self.system_proxy_mode.setMaximumHeight(16777215)
-        self._home_proxy_controls_layout.activate()
-        self._home_tunnel_hint_layout.activate()
         shared_service_control_height = max(
             self._home_proxy_controls.sizeHint().height(),
             self.system_tunnel_hint.sizeHint().height(),
@@ -1082,7 +1113,6 @@ class ProxyWindow(QWidget):
             if card_layout.parentWidget() is not None
         ]
         for card_layout in self._home_endpoint_card_layouts.values():
-            card_layout.activate()
         endpoint_card_height = max(
             endpoint_card_base_height,
             *(card.sizeHint().height() for card in endpoint_cards),
@@ -1091,8 +1121,9 @@ class ProxyWindow(QWidget):
             card.setFixedHeight(endpoint_card_height)
         self.exit_ip_card.setFixedHeight(endpoint_card_height)
 
-        self.home_content.updateGeometry()
-        self.home_layout.activate()
+        # Layout invalidation is enough here. Forcing a synchronous parent
+        # negotiation during interactive resize re-entered Home while child
+        # sizes were still changing, producing visible whole-page jumps.
 
     def _apply_home_resize_update(self) -> None:
         """Retarget the drawer and reflow once the native interactive resize has ended."""
@@ -1151,6 +1182,9 @@ class ProxyWindow(QWidget):
             return
 
         self._live_resize_active = active
+        button = getattr(self, "connect_btn", None)
+        if button is not None:
+            button.set_live_resize_active(active)
         resize_timer = getattr(self, "_home_resize_timer", None)
         if resize_timer is None:
             if not active:
@@ -2759,7 +2793,11 @@ class ProxyWindow(QWidget):
         )
         currently_elided = bool(full_text) and bool(self.btn_status.toolTip())
         must_shrink = max_frame_width < self.connection_status_frame.width()
-        if not (text_or_font_changed or currently_elided or must_shrink):
+        can_expand = (
+            currently_elided
+            and max_frame_width > self.connection_status_frame.width() + 16
+        )
+        if not (text_or_font_changed or must_shrink or can_expand):
             return
 
         if self.connection_status_frame.maximumWidth() != max_frame_width:

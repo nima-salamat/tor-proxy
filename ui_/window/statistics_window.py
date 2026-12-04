@@ -71,6 +71,29 @@ def _nice_axis_max(value: float) -> float:
     return factor * power
 
 
+def _hysteretic_bucket(
+    value: int, thresholds: tuple[int, ...], previous: int | None, margin: int = 18
+) -> int:
+    """Keep the current responsive bucket until a breakpoint is crossed decisively."""
+    if previous is None:
+        return sum(int(value) >= threshold for threshold in thresholds)
+    bucket = max(0, min(len(thresholds), int(previous)))
+    while bucket < len(thresholds) and int(value) >= thresholds[bucket] + margin:
+        bucket += 1
+    while bucket > 0 and int(value) < thresholds[bucket - 1] - margin:
+        bucket -= 1
+    return bucket
+
+
+def _hysteretic_below(
+    value: int, threshold: int, previous: bool | None, margin: int = 18
+) -> bool:
+    if previous is None:
+        return int(value) < int(threshold)
+    boundary = int(threshold) + margin if previous else int(threshold) - margin
+    return int(value) < boundary
+
+
 @dataclass(frozen=True, slots=True)
 class _TrafficSample:
     timestamp: float
@@ -578,7 +601,7 @@ class StatisticsWindow(QWidget):
         self.history_refresh_timer.timeout.connect(self._refresh_history_if_visible)
         self._statistics_reflow_timer = QTimer(self)
         self._statistics_reflow_timer.setSingleShot(True)
-        self._statistics_reflow_timer.setInterval(160)
+        self._statistics_reflow_timer.setInterval(240)
         self._statistics_reflow_timer.timeout.connect(self._reflow_responsive_layout)
         self._reflow_responsive_layout()
 
@@ -607,10 +630,21 @@ class StatisticsWindow(QWidget):
         # Use the stable scroll-area width; viewport width can toggle when its
         # vertical scrollbar appears, feeding back into the responsive breakpoint.
         width = max(1, self.scroll_area.width())
-        metric_columns = 1 if width < 560 else 2 if width < 1180 else 3
-        chart_columns = 1 if width < 980 else 2
-        narrow = width < 650
-        compact_cards = width < 680
+        previous = self._statistics_layout_mode
+        metric_bucket = _hysteretic_bucket(
+            width, (560, 1180), previous[0] - 1 if previous is not None else None
+        )
+        chart_bucket = _hysteretic_bucket(
+            width, (980,), previous[1] - 1 if previous is not None else None
+        )
+        metric_columns = metric_bucket + 1
+        chart_columns = chart_bucket + 1
+        narrow = _hysteretic_below(
+            width, 650, previous[2] if previous is not None else None
+        )
+        compact_cards = _hysteretic_below(
+            width, 680, previous[3] if previous is not None else None
+        )
         mode = (metric_columns, chart_columns, narrow, compact_cards)
         if mode == self._statistics_layout_mode:
             return

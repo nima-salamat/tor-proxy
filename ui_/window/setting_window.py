@@ -34,6 +34,27 @@ from functools import partial
 
 logger = logging.getLogger(__name__)
 
+
+def _settings_navigation_mode(width: int, current: str | None = None) -> str:
+    """Choose a navigation layout with a dead band around each breakpoint."""
+    width = int(width)
+    if current == "rail":
+        return "row" if width < 1164 else "rail"
+    if current == "row":
+        if width >= 1196:
+            return "rail"
+        if width < 844:
+            return "grid"
+        return "row"
+    if current == "grid":
+        if width >= 1196:
+            return "rail"
+        if width >= 876:
+            return "row"
+        return "grid"
+    return "rail" if width >= 1180 else "row" if width >= 860 else "grid"
+
+
 from config import CONFIG
 from torproxy.socks_gateway_credentials import (
     SocksGatewayCredentialError,
@@ -105,7 +126,7 @@ class SettingWindow(QWidget):
         self._settings_nav_layout_mode = None
         self._settings_navigation_reflow_timer = QTimer(self)
         self._settings_navigation_reflow_timer.setSingleShot(True)
-        self._settings_navigation_reflow_timer.setInterval(160)
+        self._settings_navigation_reflow_timer.setInterval(240)
         self._settings_navigation_reflow_timer.timeout.connect(
             self._reflow_settings_navigation
         )
@@ -202,7 +223,7 @@ class SettingWindow(QWidget):
     def _reflow_settings_navigation(self) -> None:
         """Use a horizontal category row at common sizes and a rail on wide windows."""
         width = max(0, int(self.width()))
-        mode = "rail" if width >= 1180 else "row" if width >= 860 else "grid"
+        mode = _settings_navigation_mode(width, self._settings_nav_layout_mode)
         if mode == self._settings_nav_layout_mode:
             return
 
