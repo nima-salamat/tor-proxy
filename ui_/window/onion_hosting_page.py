@@ -1188,6 +1188,9 @@ class OnionHostingPage(QWidget):
         self.runtime_state.setProperty("runtimeState", state_value)
         self.runtime_state.style().unpolish(self.runtime_state)
         self.runtime_state.style().polish(self.runtime_state)
+        current_snapshot = dict(self._last_snapshot or {})
+        current_snapshot["state"] = state_value
+        self._last_snapshot = current_snapshot
         # Keep Stop available as soon as the first STARTING/BOOTSTRAPPING
         # update arrives, even before the next dashboard snapshot completes.
         self._update_action_states()
