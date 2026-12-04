@@ -1145,31 +1145,32 @@ class ProxyWindow(QWidget):
                 self._logs_last_docked_width = target_width
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Suspend animations and responsive reflow for the full native size/move loop."""
+        """Defer expensive Home reflow during native resize; child animations keep running."""
         active = bool(active)
-        if active != self._live_resize_active:
-            self._live_resize_active = active
-            resize_timer = getattr(self, "_home_resize_timer", None)
-            if resize_timer is not None:
-                if active:
-                    resize_timer.stop()
-                else:
-                    # One consolidated pass after Windows releases the resize loop.
-                    resize_timer.start()
-        button = getattr(self, "connect_btn", None)
-        if button is not None:
-            button.set_live_resize_active(active)
-        if not active:
-            self._update_home_responsive_layout(refresh_status=False)
+        if active == self._live_resize_active:
+            return
+
+        self._live_resize_active = active
+        resize_timer = getattr(self, "_home_resize_timer", None)
+        if resize_timer is None:
+            if not active:
+                self._apply_home_resize_update()
+            return
+
+        if active:
+            # ResizeEvent must not rebuild layouts during the native drag loop.
+            resize_timer.stop()
+        else:
+            # Exactly one consolidated reflow after Windows releases the edge.
+            resize_timer.start()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Reflow only when a responsive breakpoint changes; the button can then
-        # follow the host's current geometry immediately without a delayed jump.
-        self._update_home_responsive_layout(refresh_status=False)
-        # Windows sends many intermediate sizes while dragging. The native
-        # WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE pair owns the complete interaction;
-        # other platforms use this longer debounce as a safe fallback.
+        # Child layouts and PulseButtonHost still receive every geometry change,
+        # so Connect remains centered and scales live. Defer the expensive Home
+        # breakpoint rebuild and log-drawer retargeting until the user releases
+        # the resize edge; doing that work on every pixel used to cause whole-page
+        # layout churn and visible shaking.
         resize_timer = getattr(self, "_home_resize_timer", None)
         if resize_timer is not None and not self._live_resize_active:
             resize_timer.start()

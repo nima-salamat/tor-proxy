@@ -134,7 +134,6 @@ class PulseButton(QPushButton):
         self._connecting_dots_timer = QTimer(self)
         self._connecting_dots_timer.setInterval(700)
         self._connecting_dots_timer.timeout.connect(self._advance_connecting_dots)
-        self._live_resize_active = False
         self.set_appearance(CONFIG.get("mode", "dark"))
 
     @property
@@ -168,17 +167,19 @@ class PulseButton(QPushButton):
             self._sync_animations()
 
     def _sync_animations(self):
-        """Avoid decorative repaint work while hidden, disabled or resizing."""
+        """Run continuously while visible and enabled, including live window resizing."""
         animate = self.isVisible() and self.isEnabled() and self._animations_enabled
         for animation in (self.outer_anim, self.halo_anim):
-            if not animate or (animation is self.halo_anim and self._motion != "ripple"):
-                animation.stop()
-            elif self._live_resize_active:
-                if animation.state() == QAbstractAnimation.State.Running:
-                    animation.pause()
-            elif animation.state() == QAbstractAnimation.State.Paused:
-                animation.resume()
-            elif animation.state() == QAbstractAnimation.State.Stopped:
+            should_run = animate and (
+                animation is not self.halo_anim or self._motion == "ripple"
+            )
+            if not should_run:
+                if animation.state() != QAbstractAnimation.State.Stopped:
+                    animation.stop()
+            elif animation.state() != QAbstractAnimation.State.Running:
+                # A resize is not a lifecycle or visibility change. Keep the
+                # running animation and its phase untouched while the window
+                # changes geometry; never pause/restart it for WM_SIZE.
                 animation.start()
 
     @property
@@ -200,13 +201,6 @@ class PulseButton(QPushButton):
         # PulseButtonHost positions this circular child directly; it is not a layout item.
         # Avoid a parent layout negotiation every time the circle changes size.
         self.update()
-
-    def set_live_resize_active(self, active: bool) -> None:
-        """Pause decorative pulses during live resizing without resetting their phase."""
-        if self._live_resize_active != active:
-            self._live_resize_active = active
-            self._sync_animations()
-            self.update()
 
     def _apply_motion_timing(self):
         # Bootstrap stays more energetic than idle, at each theme's own tempo.
