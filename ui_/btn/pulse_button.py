@@ -109,6 +109,7 @@ class PulseButton(QPushButton):
 
     def __init__(self, text="CONNECT"):
         super().__init__(text)
+        self.setObjectName("connectPulseButton")
         # PulseButton paints its own circular geometry. Prevent QSS from
         # painting the palette's rectangular button background behind it.
         self.setStyleSheet(
