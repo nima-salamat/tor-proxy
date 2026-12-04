@@ -6087,3 +6087,9 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
     assert "popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))" in popup
     assert "_system_proxy_settings_link_stylesheet(palette)" in popup
     assert "settings_link.setAutoFillBackground(False)" in popup
+    assert "popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in popup
+    assert "popup.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)" in popup
+    assert "popup.setAutoFillBackground(False)" in popup
+    assert "popup.setFrameShape(QFrame.Shape.NoFrame)" in popup
+    assert "popup.setLineWidth(0)" in popup
+    assert "popup.setMidLineWidth(0)" in popup
