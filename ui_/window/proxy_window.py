@@ -2035,6 +2035,10 @@ class ProxyWindow(QWidget):
                 background: {hover}; border-color: {accent};
             }}
         """)
+        # PulseButton owns its circular paint surface; never let the parent
+        # stylesheet enable a rectangular styled background behind the circle.
+        self.connect_btn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.connect_btn.setAutoFillBackground(False)
         proxy_mode_icons = {
             "set": "fa6s.link",
             "unchanged": "fa6s.circle-minus",
