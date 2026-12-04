@@ -46,7 +46,7 @@ from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
     visual_theme_key,
 )
-from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
+from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import ThemeCrossfade
 from ui_.window.theme import (
@@ -316,6 +316,55 @@ class _ReleaseSafeButton(QPushButton):
             self.setDown(False)
             self.update()
         return result
+
+
+class _HomeIslandMouseReleaseGuard(QObject):
+    """Observe application-wide mouse releases and repair Home island press state.
+
+    A release outside the rounded corner panel can be delivered to another
+    widget, while UngrabMouse can be delivered to the widget that lost capture.
+    Watching only each QPushButton therefore misses some real pointer sequences.
+    """
+
+    _CAPTURE_LOSS_EVENTS = frozenset({
+        QEvent.Type.UngrabMouse,
+        QEvent.Type.WindowDeactivate,
+        QEvent.Type.ApplicationDeactivate,
+        QEvent.Type.Hide,
+        QEvent.Type.EnabledChange,
+    })
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._buttons = ()
+
+    def set_buttons(self, buttons):
+        self._buttons = tuple(button for button in buttons if button is not None)
+
+    def release_pressed_buttons(self):
+        """Clear only transient down state; preserve checkable/toggled state."""
+        for button in self._buttons:
+            try:
+                if button.isDown():
+                    button.setDown(False)
+                    button.update()
+            except RuntimeError:
+                # A deferred page/window teardown may already have deleted a button.
+                continue
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if (
+            kind == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            # QApplication filters run before the receiving widget. Defer cleanup
+            # one event-loop turn so an ordinary in-button release can still emit
+            # clicked(); if the release went elsewhere, stale down states are reset.
+            QTimer.singleShot(0, self.release_pressed_buttons)
+        elif kind in self._CAPTURE_LOSS_EVENTS:
+            self.release_pressed_buttons()
+        return super().eventFilter(watched, event)
 
 
 class TopNotificationButton(_ReleaseSafeButton):
@@ -2680,11 +2729,18 @@ class Window(QMainWindow):
                 user32.ReleaseCapture()
                 return True, 0
 
-            if native_message.message == _WM_CAPTURECHANGED and self._native_max_button_pressed:
-                self._native_max_button_pressed = False
-                if max_button is not None:
-                    max_button.setDown(False)
-                self._set_native_max_button_hovered(False)
+            if native_message.message == _WM_CAPTURECHANGED:
+                # Capture can be stolen by another HWND while one of the Home
+                # island controls is held. This native notification is broader
+                # than the individual QPushButton's Qt event stream.
+                guard = getattr(self, "_home_island_mouse_guard", None)
+                if guard is not None:
+                    guard.release_pressed_buttons()
+                if self._native_max_button_pressed:
+                    self._native_max_button_pressed = False
+                    if max_button is not None:
+                        max_button.setDown(False)
+                    self._set_native_max_button_hovered(False)
                 return super().nativeEvent(event_type, message)
 
             if native_message.message == _WM_ENTERSIZEMOVE:
@@ -3705,6 +3761,20 @@ class Window(QMainWindow):
             status_button=self.global_state,
             notification_button=self.notification_btn,
         )
+
+        # A release outside the island may be delivered to another widget, not
+        # to the pressed button. Observe Qt's application event stream so all
+        # four controls return to their normal visual state in that case too.
+        self._home_island_mouse_guard = _HomeIslandMouseReleaseGuard(self)
+        self._home_island_mouse_guard.set_buttons((
+            self.exit_nav_button,
+            self.notification_btn,
+            self.toggle_btn,
+            self.global_state,
+        ))
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._home_island_mouse_guard)
 
     def _show_notifications(self):
         self.notifications_menu.exec(
