@@ -148,6 +148,7 @@ class OnionHostingManager:
         self._runtime_start_lock = threading.Lock()
         self._service_lifecycle_lock = threading.RLock()
         self._runtime_cancel_event: threading.Event | None = None
+        self._runtime_start_cancel_pending = False
         self._shutdown_requested = False
         self._manager: TorManager | None = None
         self._started_at: float | None = None
@@ -708,6 +709,11 @@ class OnionHostingManager:
             raise OnionHostingError("Developer Tor is already starting, stopping, or restarting.")
         try:
             with self._lock:
+                if self._runtime_start_cancel_pending:
+                    self._runtime_start_cancel_pending = False
+                    raise OnionHostingCancelled(
+                        "Developer Tor startup was cancelled before the runtime could be created."
+                    )
                 if self._shutdown_requested:
                     raise OnionHostingError("Developer Tor is shutting down and cannot be started again.")
                 previous = self._manager
@@ -733,18 +739,25 @@ class OnionHostingManager:
                     self._manager = None
 
                 # Publish the cancellation event before constructing the
-                # TorManager. A Stop request arriving during settings/manager
-                # creation can then cancel startup before it launches a child.
+                # TorManager. Release the manager lock around user settings and
+                # factory work so Stop can signal this event even if creation is
+                # slow; the new manager will inherit an already-set event.
                 cancel_event = threading.Event()
                 self._runtime_cancel_event = cancel_event
-                try:
-                    manager = self._manager_factory(self._settings_factory())
-                except Exception:
-                    self._runtime_cancel_event = None
-                    raise
+                self._started_at = time.monotonic()
+
+            try:
+                manager = self._manager_factory(self._settings_factory())
+            except Exception:
+                with self._lock:
+                    if self._runtime_cancel_event is cancel_event:
+                        self._runtime_cancel_event = None
+                    self._started_at = None
+                raise
+
+            with self._lock:
                 manager._start_cancel_event = cancel_event
                 self._manager = manager
-                self._started_at = time.monotonic()
 
             def report(state, progress, message):
                 text_state = getattr(state, "value", str(state)).lower()
@@ -787,13 +800,20 @@ class OnionHostingManager:
         finally:
             self._runtime_start_lock.release()
 
-    def request_runtime_stop(self, *, shutdown: bool = False) -> None:
+    def request_runtime_stop(
+        self, *, shutdown: bool = False, cancel_start: bool = False
+    ) -> None:
         """Publish cancellation immediately without waiting for startup to unwind."""
         with self._lock:
             if shutdown:
                 self._shutdown_requested = True
             cancel_event = self._runtime_cancel_event
             manager = self._manager
+            # A Start worker may have been scheduled but not yet published its
+            # Event. Remember this one pending cancellation so that it cannot
+            # slip through after Stop wins the lifecycle lock.
+            if (shutdown or cancel_start) and cancel_event is None and self._runtime_start_lock.locked():
+                self._runtime_start_cancel_pending = True
             if cancel_event is not None:
                 cancel_event.set()
             manager_cancel = getattr(manager, "_start_cancel_event", None)
@@ -807,8 +827,6 @@ class OnionHostingManager:
         self.request_runtime_stop(shutdown=shutdown)
         with self._lock:
             manager = self._manager
-        if manager is None:
-            manager = self._discover_orphaned_manager()
 
         settings = getattr(manager, "settings", None)
         startup_timeout = max(
@@ -837,6 +855,11 @@ class OnionHostingManager:
         try:
             with self._lock:
                 manager = self._manager
+            # Orphan discovery must happen only after the start lifecycle lock
+            # is owned; otherwise a Stop arriving during manager construction
+            # could create a second inspection manager against the same state.
+            if manager is None:
+                manager = self._discover_orphaned_manager()
 
             if manager is not None:
                 try:
