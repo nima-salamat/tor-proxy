@@ -3377,6 +3377,7 @@ class ProxyWindow(QWidget):
             + str(reason or ""),
             level="info",
         )
+        self._apply_pending_listener_ports()
         self._update_proxy_buttons()
         self._update_tunnel_hint()
 
@@ -3394,6 +3395,7 @@ class ProxyWindow(QWidget):
         self._set_connect_enabled(True)
         self._set_home_status_text("CONNECTION PREFLIGHT FAILED")
         self.set_btn_status_style("disconnected")
+        self._apply_pending_listener_ports()
         self._update_proxy_buttons()
         QMessageBox.warning(self, "Connection preflight", str(error))
 
@@ -3433,6 +3435,7 @@ class ProxyWindow(QWidget):
             self.set_btn_status_style("disconnected")
             self._set_home_status_text("PORT CHECK FAILED")
             self._set_connect_enabled(True)
+            self._apply_pending_listener_ports()
             QMessageBox.warning(
                 self,
                 "Connection preflight",
@@ -3460,7 +3463,8 @@ class ProxyWindow(QWidget):
             if "dns_port" in ports:
                 self.tor_dns_port = int(ports["dns_port"])
                 self.tor.dns_port = self.tor_dns_port
-            self._pending_listener_ports.clear()
+            # Keep any edits made after the worker's port snapshot. They are
+            # intentionally applied after this connection stops, not discarded.
             self._refresh_home_endpoint_display(
                 resolve_lan_ip=False, lan_ip=self._home_lan_ipv4
             )

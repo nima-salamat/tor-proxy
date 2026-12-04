@@ -111,6 +111,16 @@ def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
         assert f'changed.emit("{stage}")' in proxy
 
 
+def test_listener_port_preflight_does_not_discard_edits_made_during_the_check():
+    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    checked = proxy[proxy.index("def _on_ports_checked") : proxy.index("def _check_ports_worker")]
+    cancelled = proxy[proxy.index("def _on_port_check_cancelled") : proxy.index("def _on_ports_checked")]
+    failed = proxy[proxy.index("def _on_port_check_error") : proxy.index("def _on_ports_checked")]
+    assert "_pending_listener_ports.clear()" not in checked
+    assert "_apply_pending_listener_ports()" in cancelled
+    assert "_apply_pending_listener_ports()" in failed
+
+
 def test_listener_port_settings_use_the_central_home_port_api():
     settings = (ROOT / "ui_/window/setting_window.py").read_text(encoding="utf-8")
     proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
