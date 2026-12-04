@@ -1028,11 +1028,10 @@ class HoverIconButton(QPushButton):
         *,
         normal_foreground: str,
         normal_background: str,
-        border_color: str,
         danger_color: str,
-        focus_color: str,
+        focus_background: str,
     ) -> None:
-        """Apply an isolated, state-complete Exit style that cannot be masked by parent QSS."""
+        """Apply a borderless Exit capsule with an unmistakably red hover state."""
         self._normal_icon_color = str(normal_foreground)
         self._hover_icon_color = "#ffffff"
         self._sync_icon()
@@ -1040,7 +1039,7 @@ class HoverIconButton(QPushButton):
             QPushButton#topNavExitButton {{
                 color: {normal_foreground};
                 background: {normal_background};
-                border: 1px solid {border_color};
+                border: none;
                 border-radius: 16px;
                 padding: 0 11px;
                 min-height: 32px;
@@ -1060,10 +1059,11 @@ class HoverIconButton(QPushButton):
             QPushButton#topNavExitButton:pressed {{
                 color: #ffffff;
                 background: {danger_color};
-                border-color: {danger_color};
+                border: none;
             }}
             QPushButton#topNavExitButton:focus {{
-                border-color: {focus_color};
+                background: {focus_background};
+                border: none;
             }}
         """)
 
@@ -3661,7 +3661,11 @@ class Window(QMainWindow):
         failed_border = qss_rgba(p.danger, 112)
         notification_surface = qss_rgba(p.accent, 22)
         notification_border = qss_rgba(p.accent, 104)
-        exit_surface = qss_rgba(p.danger, 24)
+        # Exit is a destructive action: keep its hue red in every visual theme
+        # rather than inheriting the violet theme's magenta-leaning danger token.
+        exit_red = "#D92D20" if not dark else "#F04438"
+        exit_surface = qss_rgba(exit_red, 24)
+        status_hover = qss_rgba(p.accent, 38)
 
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
@@ -3722,13 +3726,13 @@ class Window(QMainWindow):
             }}
             QPushButton#topNavExitButton {{
                 min-height: 32px; padding: 0 9px; margin: 0 1px;
-                border: 1px solid {p.danger}; border-radius: 16px;
-                color: {p.danger}; background: {exit_surface};
+                border: none; border-radius: 16px;
+                color: {exit_red}; background: {exit_surface};
                 font-size: 9pt; font-weight: 700;
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton {{
-                border: 1px solid {p.danger}; border-radius: 16px; padding: 0 11px;
-                color: {p.danger}; background: {exit_surface};
+                border: none; border-radius: 16px; padding: 0 11px;
+                color: {exit_red}; background: {exit_surface};
             }}
             QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
@@ -3738,7 +3742,7 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#topNavExitButton:hover,
             QPushButton#topNavExitButton:pressed,
             QWidget#menuBarCorner QPushButton#topNavExitButton:pressed {{
-                color: #ffffff; background: {p.danger}; border-color: {p.danger};
+                color: #ffffff; background: {exit_red}; border: none;
             }}
             QPushButton#topNavExitButton:focus,
             QWidget#menuBarCorner QPushButton#topNavExitButton:focus {{
@@ -3750,7 +3754,7 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#globalState {{
                 min-height: 28px;
                 background: {p.field}; color: {p.muted};
-                border: 1px solid {border}; border-radius: 14px;
+                border: none; border-radius: 14px;
                 padding: 0 11px; margin: 0;
                 font-size: 9pt; font-weight: 700;
             }}
@@ -3760,36 +3764,37 @@ class Window(QMainWindow):
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
                 background: {ready_surface}; color: {p.success};
-                border: 1px solid {ready_border};
+                border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
                 background: {starting_surface}; color: {p.accent};
-                border: 1px solid {starting_border};
+                border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
                 background: {stopping_surface}; color: {p.warning};
-                border: 1px solid {stopping_border};
+                border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
                 background: {failed_surface}; color: {p.danger};
-                border: 1px solid {failed_border};
+                border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="ready"]:hover {{
-                background: {qss_rgba(p.success, 46)}; border-color: {p.success};
+                background: {qss_rgba(p.success, 46)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"]:hover,
             QWidget#menuBarCorner QPushButton#globalState[torState="starting"]:hover {{
-                background: {qss_rgba(p.accent, 42)}; border-color: {p.accent};
+                background: {qss_rgba(p.accent, 42)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="stopping"]:hover {{
-                background: {qss_rgba(p.warning, 44)}; border-color: {p.warning};
+                background: {qss_rgba(p.warning, 44)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"]:hover {{
-                background: {qss_rgba(p.danger, 44)}; border-color: {p.danger};
+                background: {qss_rgba(p.danger, 44)}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#globalState:focus {{
-                border-color: {accent};
+                background: {p.selected};
+                border: none;
             }}
             QWidget#menuBarCorner QPushButton {{
                 background: transparent; color: {text}; border: none; border-radius: 17px;
@@ -3798,26 +3803,27 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
                 background: {notification_surface}; color: {accent};
-                border: 1px solid {notification_border}; border-radius: 17px;
+                border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 background: {p.field}; color: {accent};
-                border: 1px solid {border}; border-radius: 17px;
+                border: none; border-radius: 17px;
                 padding: 0;
             }}
             QWidget#menuBarCorner QPushButton#notificationButton:hover,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
-                background: {p.selected}; border-color: {accent};
+                background: {p.selected}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#notificationButton:pressed,
             QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
-                background: {p.pressed}; border-color: {accent};
+                background: {p.pressed}; border: none;
             }}
             QWidget#menuBarCorner QPushButton#notificationButton:focus,
             QWidget#menuBarCorner QPushButton#themeToggle:focus {{
-                border: 1px solid {accent};
+                border: none;
+                background: {p.selected};
             }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
@@ -3929,11 +3935,10 @@ class Window(QMainWindow):
         self.tunnel_update_action.setIcon(qta.icon("fa6s.network-wired", color=icon_color))
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
         self.exit_nav_button.setThemeColors(
-            normal_foreground=p.danger,
+            normal_foreground=exit_red,
             normal_background=exit_surface,
-            border_color=qss_rgba(p.danger, 108),
-            danger_color=p.danger,
-            focus_color=accent,
+            danger_color=exit_red,
+            focus_background=qss_rgba(accent, 48),
         )
         self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=accent))
         self.notification_btn.setIcon(qta.icon("fa6s.bell", color=accent))
@@ -4314,7 +4319,19 @@ class Window(QMainWindow):
                 # Show and start the cached old frame first. The expensive theme
                 # update is queued to the next event-loop turn, so the transition
                 # is already active before QApplication and page styles are repolished.
-                overlay = ThemeCrossfade(self, old_snapshot, duration_ms=300)
+                proxy_widget = getattr(self, "proxyWidget", None)
+                connect_button = getattr(proxy_widget, "connect_btn", None)
+                live_widgets = (
+                    (connect_button,)
+                    if connect_button is not None and connect_button.isVisible()
+                    else ()
+                )
+                overlay = ThemeCrossfade(
+                    self,
+                    old_snapshot,
+                    duration_ms=300,
+                    live_widgets=live_widgets,
+                )
                 overlay.setGeometry(self.rect())
                 overlay.finished.connect(
                     lambda current=overlay: self._finish_theme_reveal(current)
