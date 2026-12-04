@@ -1371,8 +1371,12 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
     assert "QPainterPath" not in transition_source
     assert "widget.render(" not in transition_source
-    assert "visible_region = QRegion(self.rect())" in transition_source
-    assert "visible_region.subtracted(widget_region)" in transition_source
+    assert "paint_theme_transition" in transition_source
+    assert "widget.render(" not in transition_source
+    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    assert "def paint_theme_transition(self, painter, offset):" in pulse_source
+    assert "def _paint_button_contents(self, painter):" in pulse_source
+    assert "WA_StyledBackground, False" in pulse_source
     assert "WA_TranslucentBackground" in transition_source
     assert "WA_TransparentForMouseEvents" in transition_source
 
@@ -4789,6 +4793,13 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     shell = source[shell_start:shell_end]
     assert "desktop_theme_overrides(mode)" in shell
     assert "self.setStyleSheet(desktop_theme_overrides(mode) + f\"\"\"" in shell
+
+    async_start = source.index("def _apply_local_theme_styles_async(")
+    async_end = source.index("def _sync_tray_menu_theme", async_start)
+    staged = source[async_start:async_end]
+    assert "def apply_next(index: int)" in staged
+    assert "QTimer.singleShot(0," in staged
+    assert "_ensure_page_theme(page, mode)" in staged
 
 
 
