@@ -125,6 +125,7 @@ class SystemProxyAutoHintPopup(QFrame):
         self.setMidLineWidth(0)
         self._surface_color = QColor("#ffffff")
         self._border_color = QColor("#dcd7e3")
+        self._event_filter_installed = False
 
     def set_palette(self, palette) -> None:
         self._surface_color = QColor(palette.surface)
@@ -134,8 +135,9 @@ class SystemProxyAutoHintPopup(QFrame):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         app = QApplication.instance()
-        if app is not None:
+        if app is not None and not self._event_filter_installed:
             app.installEventFilter(self)
+            self._event_filter_installed = True
         self.visibility_changed.emit(True)
 
     def hideEvent(self, event) -> None:
