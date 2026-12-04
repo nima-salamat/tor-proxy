@@ -130,18 +130,17 @@ def main() -> int:
 
     notify_launcher("starting", "Loading Python and desktop components…")
     import portalocker
-    import qdarkstyle
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
-    from qdarkstyle.dark.palette import DarkPalette
-    from qdarkstyle.light.palette import LightPalette
 
     from config import CONFIG
     from torproxy.paths import user_directories
-    from ui import Window, _THEME_STYLESHEET_CACHE
+    from ui import Window, _theme_stylesheet
+    from ui_.window.button_focus import install_button_focus_policy
     from ui_.window.dialogs import QMessageBox
     from ui_.window.theme import resolve_system_theme
+    from ui_.window.i18n import install_language_support
     from utils import resource_path
 
     imports_finished = time.perf_counter()
@@ -160,6 +159,11 @@ def main() -> int:
             QMessageBox.critical(None, "TorProxy configuration error", str(exc))
         return 2
     config_finished = time.perf_counter()
+
+    language_started = time.perf_counter()
+    install_button_focus_policy(app)
+    install_language_support(app, CONFIG.get("language", "en"))
+    language_finished = time.perf_counter()
 
     # Resolve System before the first stylesheet is installed, so first-run
     # startup already matches the desktop appearance without a light/dark flash.
@@ -184,6 +188,10 @@ def main() -> int:
         (config_finished - config_started) * 1000.0,
     )
     LOGGER.info(
+        "Startup phase: language initialization %.1f ms.",
+        (language_finished - language_started) * 1000.0,
+    )
+    LOGGER.info(
         "Startup phase: theme resolution %.1f ms.",
         (theme_resolved - theme_started) * 1000.0,
     )
@@ -203,14 +211,7 @@ def main() -> int:
     try:
         with portalocker.Lock(str(lock_path), mode="a", timeout=0):
             stylesheet_started = time.perf_counter()
-            if CONFIG["mode"] == "light":
-                stylesheet = qdarkstyle.load_stylesheet(palette=LightPalette())
-            else:
-                stylesheet = qdarkstyle.load_stylesheet(palette=DarkPalette())
-            # Window._set_theme() runs during Home construction. Share the exact
-            # startup stylesheet so it does not regenerate the same large QSS.
-            _THEME_STYLESHEET_CACHE[CONFIG["mode"]] = stylesheet
-            app.setStyleSheet(stylesheet)
+            app.setStyleSheet(_theme_stylesheet(CONFIG["mode"]))
             LOGGER.info(
                 "Startup phase: stylesheet generation and install %.1f ms.",
                 (time.perf_counter() - stylesheet_started) * 1000.0,

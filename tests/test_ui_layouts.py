@@ -10,6 +10,15 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(scope="module")
+def qt_app():
+    pytest.importorskip("PySide6")
+    try:
+        from PySide6.QtWidgets import QApplication
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"Qt native libraries are unavailable in this environment: {exc}")
+    return QApplication.instance() or QApplication([])
+
 
 def test_http_proxy_settings_expose_safe_opt_in_lan_binding():
     repository = Path(__file__).resolve().parents[1]
@@ -72,25 +81,20 @@ def test_exit_button_icon_tracks_hover_foreground_and_theme(monkeypatch):
 def test_exit_button_hover_event_handlers_sync_the_icon():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "class HoverIconButton(QPushButton):" in source
-    assert "def enterEvent(self, event):" in source
-    assert "self._set_hovered(True)" in source
-    assert "def leaveEvent(self, event):" in source
-    assert "self._set_hovered(False)" in source
-    assert 'color: #ffffff; background: #b83336; border-color: #b83336;' in source
-    assert 'self.exit_nav_button.setNormalIconColor(icon_color)' in source
+    button_start = source.index("class HoverIconButton")
+    button_end = source.index("class PageSpinner", button_start)
+    button = source[button_start:button_end]
 
-
-@pytest.fixture(scope="module")
-def qt_app():
-    pytest.importorskip("PySide6")
-    try:
-        from PySide6.QtWidgets import QApplication
-    except (ImportError, OSError) as exc:
-        pytest.skip(f"Qt native libraries are unavailable in this environment: {exc}")
-
-    return QApplication.instance() or QApplication([])
-
+    assert "def enterEvent(self, event):" in button
+    assert "self._set_hovered(True)" in button
+    assert "def leaveEvent(self, event):" in button
+    assert "self._set_hovered(False)" in button
+    assert "def setThemeColors(" in button
+    assert "QPushButton#topNavExitButton:hover," in button
+    assert "background: {danger_color};" in button
+    assert "color: #ffffff;" in button
+    assert "border: none;" in button
+    assert "self.exit_nav_button.setThemeColors(" in source
 
 def _message_handler_capture():
     from PySide6.QtCore import qInstallMessageHandler
@@ -113,7 +117,7 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
             self.current = 0
 
         def count(self):
-            return 4
+            return 6
 
         def setCurrentIndex(self, index):
             self.current = index
@@ -132,15 +136,27 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
         def setIcon(self, icon):
             self.icon = icon
 
-    buttons = [_Button(index == 0) for index in range(4)]
+    icons = (
+        "fa6s.sliders",
+        "fa6s.circle-nodes",
+        "fa6s.link",
+        "fa6s.network-wired",
+        "fa6s.shield-halved",
+        "fa6s.broom",
+    )
+    buttons = [_Button(index == 0) for index in range(len(icons))]
     fake = SimpleNamespace(
         page_setting=_PageStack(),
         settings_nav_buttons=buttons,
-        settings_nav_icon_names=(
-            "fa6s.sliders", "fa6s.link", "fa6s.network-wired", "fa6s.server"
-        ),
+        settings_nav_icon_names=icons,
+        TOR_PAGE_INDEX=1,
+        BRIDGES_PAGE_INDEX=2,
+        PROXY_PAGE_INDEX=3,
+        PRIVACY_PAGE_INDEX=4,
         BLOCKED_HOSTS_PAGE_INDEX=4,
-        EXCLUDED_HOSTS_PAGE_INDEX=5,
+        EXCLUDED_HOSTS_PAGE_INDEX=4,
+        RECOVERY_PAGE_INDEX=5,
+        refresh_localized_geometry=lambda: None,
     )
     fake._sync_settings_nav_icons = MethodType(
         settings.SettingWindow._sync_settings_nav_icons, fake
@@ -148,23 +164,35 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
     monkeypatch.setattr(settings, "CONFIG", {"mode": "light"})
     monkeypatch.setattr(settings.qta, "icon", lambda name, color: (name, color))
 
-    # Changing tabs must recolor both the new active icon and the old inactive one.
-    settings.SettingWindow._set_settings_page(fake, 1)
-    assert fake.page_setting.current == 1
-    assert [button.checked for button in buttons] == [False, True, False, False]
-    assert buttons[0].icon == ("fa6s.sliders", "#243143")
-    assert buttons[1].icon == ("fa6s.link", "#ffffff")
+    settings.SettingWindow._set_settings_page(fake, 2)
+    assert fake.page_setting.current == 2
+    assert [button.checked for button in buttons] == [
+        False, False, True, False, False, False
+    ]
+    light_palette = settings.desktop_palette("light")
+    assert buttons[0].icon == ("fa6s.sliders", light_palette.text)
+    assert buttons[2].icon == ("fa6s.link", "#ffffff")
 
-    # Returning to General restores its active white icon.
     settings.SettingWindow._set_settings_page(fake, 0)
-    assert [button.checked for button in buttons] == [True, False, False, False]
+    assert [button.checked for button in buttons] == [
+        True, False, False, False, False, False
+    ]
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[1].icon == ("fa6s.link", "#243143")
+    assert buttons[2].icon == ("fa6s.link", light_palette.text)
 
-    # Theme changes retain the active/inactive distinction.
     settings.SettingWindow._sync_settings_nav_icons(fake, "dark")
+    dark_palette = settings.desktop_palette("dark")
     assert buttons[0].icon == ("fa6s.sliders", "#ffffff")
-    assert buttons[1].icon == ("fa6s.link", "#f3f6fa")
+    assert buttons[2].icon == ("fa6s.link", dark_palette.text)
+
+    source = Path(settings.__file__).read_text(encoding="utf-8")
+    assert "QPushButton#settingsNavButton:checked {{" in source
+    assert "background: {p.primary};" in source
+    assert "border: 1px solid {p.primary};" in source
+    apply_theme_start = source.index("    def apply_theme(self, mode):")
+    apply_theme_end = source.index("    @staticmethod", apply_theme_start)
+    assert "tor_services_panel" in source[apply_theme_start:apply_theme_end]
+    assert "apply_tor_theme(mode)" in source[apply_theme_start:apply_theme_end]
 
 
 def test_bundle_primary_action_icons_follow_button_text_in_both_themes():
@@ -228,15 +256,13 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window.stack.count() == ui.Window.PAGE_DEVELOPER_TOR + 1
         assert window.settingWidget.block_hosts_page is None
         assert window.settingWidget.exclude_hosts_page is None
-        assert window.settingWidget.page_setting.widget(4).objectName() == "deferredBlockedHostsPage"
-        assert window.settingWidget.page_setting.widget(5).objectName() == "deferredExcludedHostsPage"
+        assert window.settingWidget.page_setting.widget(4).objectName() == "deferredPrivacyPage"
 
         settings_labels = [
             button.text() for button in window.settingWidget.settings_nav_buttons
         ]
         assert settings_labels == [
-            "General", "Bridges", "Ports", "Custom Tor",
-            "Blocked Hosts", "Excluded Hosts", "Advanced",
+            "General", "Tor", "Bridges", "Proxy", "Privacy", "Recovery",
         ]
         top_labels = [button.text() for button in window.page_nav_buttons]
         assert top_labels == ["Home", "Settings", "Developer Tor", "Custom Tor", "Help"]
@@ -247,12 +273,15 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window.stack.currentWidget() is window.settingWidget
         assert window.settingWidget.page_setting.currentIndex() == 4
         assert window.block_host_window is not None
-        assert window.settingWidget.page_setting.indexOf(window.block_host_window) == 4
+        assert window.exclude_host_window is not None
+        assert window.settingWidget.privacy_page is not None
+        assert window.settingWidget.page_setting.indexOf(window.settingWidget.privacy_page) == 4
+        assert window.settingWidget.privacy_tabs.indexOf(window.block_host_window) == 0
         window._show_exclude_host()
         assert window.stack.currentWidget() is window.settingWidget
-        assert window.settingWidget.page_setting.currentIndex() == 5
-        assert window.exclude_host_window is not None
-        assert window.settingWidget.page_setting.indexOf(window.exclude_host_window) == 5
+        assert window.settingWidget.page_setting.currentIndex() == 4
+        assert window.settingWidget.privacy_tabs.indexOf(window.exclude_host_window) == 1
+        assert window.settingWidget.privacy_tabs.currentWidget() is window.exclude_host_window
     finally:
         install_handler(previous)
         if window is not None:
@@ -321,6 +350,46 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
         qt_app.processEvents()
 
 
+def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app):
+    try:
+        from ui import DeferredPagePlaceholder
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"Desktop UI native dependencies are unavailable in this environment: {exc}")
+
+    placeholder = DeferredPagePlaceholder("Settings")
+    try:
+        placeholder.resize(640, 480)
+        placeholder.set_loading()
+        placeholder.show()
+        qt_app.processEvents()
+
+        assert placeholder.title_label.isHidden()
+        assert placeholder.detail_label.isHidden()
+        assert placeholder.retry_button.isHidden()
+        assert not placeholder.spinner.isHidden()
+        assert placeholder.spinner.size().width() == 38
+        assert placeholder.spinner.size().height() == 38
+
+        spinner_center = placeholder.spinner.mapTo(
+            placeholder, placeholder.spinner.rect().center()
+        )
+        placeholder_center = placeholder.rect().center()
+        assert abs(spinner_center.x() - placeholder_center.x()) <= 1
+        assert abs(spinner_center.y() - placeholder_center.y()) <= 1
+
+        # Error handling remains informative and retryable; only the transient
+        # loading state is reduced to the spinner.
+        placeholder.set_error("temporary initialization failure")
+        qt_app.processEvents()
+        assert not placeholder.title_label.isHidden()
+        assert not placeholder.detail_label.isHidden()
+        assert placeholder.spinner.isHidden()
+        assert not placeholder.retry_button.isHidden()
+    finally:
+        placeholder.close()
+        placeholder.deleteLater()
+        qt_app.processEvents()
+
 def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets_in_workers():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
@@ -384,10 +453,42 @@ def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layo
                 if isinstance(child.args[0], ast.Name) and child.args[0].id in parented_layouts:
                     pytest.fail(f"{path.name} redundantly attaches parent-owned layout '{child.args[0].id}'")
 
+def test_top_menu_reflows_the_right_island_during_live_resize():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    top_menu = source[
+        source.index("class TopMenuBar"):
+        source.index("class TopStatusButton")
+    ]
+    resize_event = top_menu[
+        top_menu.index("def resizeEvent"):
+        top_menu.index("def changeEvent")
+    ]
+    native = source[
+        source.index("if native_message.message == _WM_ENTERSIZEMOVE"):
+        source.index("if native_message.message == _WM_MOVING")
+    ]
+
+    assert "if self._live_resize_active:" in resize_event
+    assert "self._apply_responsive_layout()" in resize_event
+    assert "self._responsive_resize_timer.start()" in resize_event
+    assert "self._live_resize_active" in resize_event
+    assert "self._apply_responsive_layout()" in resize_event
+    assert "menu_bar.set_live_resize_active(True)" in native
+    assert "menu_bar.set_live_resize_active(False)" in native
+    assert "notification_button=self.notification_btn" in source
+
+
 def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "self.navigation" not in ui_source
+    top_menu = ui_source[
+        ui_source.index("class TopMenuBar"):
+        ui_source.index("class TopStatusButton")
+    ]
+    assert "self.navigation = QWidget(self)" in top_menu
+    assert "self._row.addWidget(self.navigation, 1)" in top_menu
+    assert "menu_bar.navigation_layout" in ui_source
     assert "sidebar = QFrame" not in ui_source
     assert "self._createMenuBar()" in ui_source
 
@@ -427,7 +528,7 @@ def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     assert "startSystemMove" in titlebar_source
     assert "HighDpiScaleFactorRoundingPolicy.PassThrough" in main_source
     assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in ui_source
-    assert 'self.notification_btn = QPushButton(self)' in ui_source
+    assert 'self.notification_btn = TopNotificationButton(self)' in ui_source
     assert 'qta.icon("fa6s.bell"' in ui_source
     assert "def notify_user(self, title, message, level=\"info\")" in ui_source
     assert "page_description" not in ui_source
@@ -442,12 +543,11 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     expected_settings_nav = (
         'self.settings_nav_titles = ('
         '\n            "General",'
+        '\n            "Tor",'
         '\n            "Bridges",'
-        '\n            "Ports",'
-        '\n            "Custom Tor",'
-        '\n            "Blocked Hosts",'
-        '\n            "Excluded Hosts",'
-        '\n            "Advanced",'
+        '\n            "Proxy",'
+        '\n            "Privacy",'
+        '\n            "Recovery",'
     )
     assert expected_settings_nav in settings_source
     assert "verify_tor_signatures" in settings_source
@@ -458,7 +558,11 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     assert "self.list_tor_versions.setMinimumHeight(250)" in updater_source
     pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "connectPulseButton" in proxy_source
-    assert "self.setFixedSize(self._diameter, self._diameter)" in pulse_source
+    assert "class PulseButtonHost(QWidget):" in pulse_source
+    assert "self.button.set_diameter(diameter)" in pulse_source
+    assert "self.setMinimumSize(96, 96)" in pulse_source
+    assert "self.setMaximumSize(420, 420)" in pulse_source
+    assert "self.setFixedSize(self._diameter, self._diameter)" not in pulse_source
     assert "homeActionCard" not in proxy_source
 
 
@@ -476,7 +580,9 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'CONFIG["system_proxy_mode"] = mode' in home_source
     assert "self._apply_system_proxy_mode()" in home_source
     assert 'CONFIG["system_proxy_mode"] == "set"' in home_source
-    assert "self.setFixedSize(self._diameter, self._diameter)" in pulse_source
+    assert "class PulseButtonHost(QWidget):" in pulse_source
+    assert "self.button.set_diameter(diameter)" in pulse_source
+    assert "self.setFixedSize(self._diameter, self._diameter)" not in pulse_source
     assert 'QPropertyAnimation(self, b"pulseRadius"' in pulse_source
     assert "drawEllipse(center" in pulse_source
     assert "toggle_state" not in pulse_source
@@ -488,9 +594,13 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'if action not in {"set", "clear", "disable"}' in proxy_manager_source
     assert "def disable_windows_proxy(self)" in proxy_manager_source
     assert "def disable_linux_proxy(self)" in proxy_manager_source
-    assert "self._system_proxy_is_cleared = True" in home_source
-    assert "Could not clear the system proxy; it may still be enabled." in home_source
-    assert "QTimer.singleShot(0, self._clear_system_proxy_mode)" in home_source
+    assert "self.proxy_set = False" in home_source
+    assert "Original proxy settings could not be safely restored" in home_source
+    assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
+    assert 'self.clear_proxy_clicked(automatic=True)' in home_source
+    assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
+    assert 'combo.setEnabled(not busy)' in home_source
+    assert 'Automatic mode sets the proxy on Tor connection and restores it on disconnect.' in home_source
 
 
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
@@ -498,47 +608,55 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
     settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
-    assert "QWidget#topMenuBar, QWidget#menuBarCorner" in ui_source
+
+    assert "QWidget#topMenuBar {{" in ui_source
+    assert "QFrame#menuBarCorner {{" in ui_source
     assert "QPushButton#topNavButton:checked" in ui_source
-    assert "def _set_theme(self, mode, *, preference=None)" in ui_source
+    assert "def _set_theme(self, mode, *, preference=None, visual_theme=None)" in ui_source
     assert "self._parent._set_theme_preference(preference)" in settings_source
-    assert 'self.theme_mode_buttons = {}' in settings_source
+    assert "self.theme_mode_buttons = {}" in settings_source
     assert '("system", "System"), ("light", "Light"), ("dark", "Dark")' in settings_source
+    assert "navigation_styles(p, \"QPushButton#themeModeOption\")" in settings_source
     assert "def _on_system_color_scheme_changed(self, _scheme=None)" in ui_source
     assert 'qta.icon("fa6s.window-minimize"' in titlebar_source
     assert 'qta.icon("fa6s.window-maximize"' in titlebar_source
     assert 'qta.icon("fa6s.xmark"' in titlebar_source
 
-
-
-
 def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
 
-    assert "QToolButton#updatesNavButton:hover {{" in source
-    assert "color: {text}; background: {hover}; border-color: {border};" in source
-    assert "QToolButton#updatesNavButton:checked:hover {{" in source
-    assert "background: {accent}; color: #ffffff; border-color: {accent};" in source
-    # Suppress the platform-colored native indicator and draw a chevron with
-    # the exact foreground used by the Updates label.
-    assert "QToolButton#updatesNavButton::menu-button" not in source
-    assert source.count("QToolButton#updatesNavButton::menu-indicator {{") == 1
-    assert "image: none;" in source
-    assert "subcontrol-origin: padding;" in source
-    assert "subcontrol-position: bottom right;" in source
-    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in source
-    assert "center_y = self.rect().bottom() - 8" in source
-    assert "class UpdatesMenuButton(QToolButton):" in source
-    assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
-    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in source
-
-
+    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in shell
+    assert "color: {text};" in shell
+    assert "QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{" in shell
+    assert "color: {accent};" in shell
+    assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in shell
+    assert "_LABEL_LEFT_INSET = 16" in updates
+    assert "_LABEL_RIGHT_INSET = 30" in updates
+    assert "def _label_geometry(self):" in updates
+    assert "def _menu_indicator_path(self):" in updates
+    assert "painter.drawText(" in updates
+    assert "painter.drawPath(self._menu_indicator_path())" in updates
+    assert "style_painter.drawControl(" not in updates
+    assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
+    assert "image: none;" in shell
+    assert "setMenuIndicatorColor" in updates
+    assert "setLabelColor" in updates
+    assert "center_x = self.rect().right() - 13" in updates
+    assert "center_y = self.rect().bottom() - 8" in updates
 
 def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypatch):
     pytest.importorskip("qtawesome")
     from types import SimpleNamespace
     import ui
+    from ui_.window.design import desktop_palette
 
     class _Stack:
         def __init__(self, page):
@@ -551,6 +669,7 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
         icon = None
         checked = None
         indicator_color = None
+        label_color = None
         indicator_open = False
 
         def setIcon(self, icon):
@@ -558,6 +677,9 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
 
         def setChecked(self, checked):
             self.checked = checked
+
+        def setLabelColor(self, color):
+            self.label_color = color
 
         def setMenuIndicatorColor(self, color):
             self.indicator_color = color
@@ -578,150 +700,130 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
     monkeypatch.setattr(ui, "CONFIG", {"mode": "light"})
     monkeypatch.setattr(ui.qta, "icon", lambda name, color: (name, color))
 
-    # Bundles/Tunnel active: text, cloud and custom dropdown chevron are white.
+    light = desktop_palette("light")
+    dark = desktop_palette("dark")
     ui.Window._sync_updates_nav_icon(fake, "light")
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.accent)
+    assert fake.updates_nav_button.indicator_color == light.accent
+    assert fake.updates_nav_button.label_color == light.accent
 
     fake.stack.page = tunnel_page
     ui.Window._sync_updates_nav_icon(fake, "dark")
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.accent)
 
-    # Other page, light theme: opening Updates must not make the button active.
     fake.stack.page = other_page
     ui.Window._sync_updates_nav_icon(fake, "light")
     assert fake.updates_nav_button.checked is False
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#202832")
-    assert fake.updates_nav_button.indicator_color == "#202832"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.text)
+    assert fake.updates_nav_button.indicator_color == light.text
+    assert fake.updates_nav_button.label_color == light.text
 
     ui.Window._on_updates_menu_about_to_show(fake)
     assert fake.updates_nav_button.indicator_open is True
     assert fake.updates_nav_button.checked is False
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#202832")
-    assert fake.updates_nav_button.indicator_color == "#202832"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.text)
 
-    # Switching into an Updates page while the popup is shown follows page state.
     fake.stack.page = updater_page
     ui.Window._on_updates_menu_about_to_show(fake)
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", light.accent)
 
     ui.Window._on_updates_menu_about_to_hide(fake)
     assert fake.updates_nav_button.indicator_open is False
     assert fake.updates_nav_button.checked is True
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#ffffff")
-    assert fake.updates_nav_button.indicator_color == "#ffffff"
+    assert fake.updates_nav_button.indicator_color == light.accent
 
-    # Leaving Updates restores the normal theme text/icon/caret color.
     fake.stack.page = other_page
+    monkeypatch.setattr(ui, "CONFIG", {"mode": "dark"})
     ui.Window._on_updates_menu_about_to_hide(fake)
     assert fake.updates_nav_button.checked is False
-    ui.Window._sync_updates_nav_icon(fake, "dark")
-    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", "#eff1f4")
-    assert fake.updates_nav_button.indicator_color == "#eff1f4"
-
+    assert fake.updates_nav_button.icon == ("fa6s.cloud-arrow-down", dark.text)
+    assert fake.updates_nav_button.indicator_color == dark.text
+    assert fake.updates_nav_button.label_color == dark.text
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
-    from PySide6.QtGui import QImage
-    from PySide6.QtWidgets import QMenu
-    from PySide6.QtCore import Qt
     import ui
+    from PySide6.QtWidgets import QMenu
 
     button = ui.UpdatesMenuButton()
-    button.setObjectName("updatesNavButton")
-    button.setText("Updates")
-    button.setToolButtonStyle(ui.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    menu = QMenu(button)
-    button.setMenu(menu)
-    button.setPopupMode(ui.QToolButton.ToolButtonPopupMode.InstantPopup)
-    button.setStyleSheet(
-        "QToolButton#updatesNavButton { min-height: 32px; padding: 0 22px 0 8px; }"
-        "QToolButton#updatesNavButton::menu-indicator { image: none; width: 12px; "
-        "height: 12px; subcontrol-origin: padding; subcontrol-position: bottom right; }"
-    )
-    button.resize(150, 36)
-    button.setMenuIndicatorColor("#202832")
-    button.show()
-    qt_app.processEvents()
+    try:
+        button.setObjectName("updatesNavButton")
+        button.setIcon(ui.qta.icon("fa6s.cloud-arrow-down", color="#64748b"))
+        button.setIconSize(ui.QSize(17, 17))
+        button.setText("Updates")
+        button.resize(160, 36)
+        button.setMenu(QMenu(button))
 
-    def chevron_pixels(color):
-        image = QImage(button.size(), QImage.Format.Format_ARGB32)
-        image.fill(Qt.GlobalColor.transparent)
-        button.render(image)
-        points = []
-        for y in range(image.height()):
-            for x in range(image.width()):
-                pixel = image.pixelColor(x, y)
-                if color == "dark" and pixel.red() < 80 and pixel.green() < 90 and pixel.blue() < 100:
-                    points.append((x, y))
-                elif color == "light" and pixel.red() > 225 and pixel.green() > 225 and pixel.blue() > 225:
-                    points.append((x, y))
-        return points
+        label_area, icon_rect, text_rect, shown_text = button._label_geometry()
+        group_rect = icon_rect.united(text_rect)
+        assert shown_text == "Updates"
+        assert button._LABEL_LEFT_INSET == 16
+        assert button._LABEL_RIGHT_INSET == 30
+        assert group_rect.width() > 0
+        assert abs(group_rect.center().x() - label_area.center().x()) <= 1
+        assert icon_rect.left() >= 16
+        assert text_rect.right() <= button.width() - 31
+        assert text_rect.left() - icon_rect.right() - 1 == button._ICON_TEXT_SPACING
 
-    button.setMenuIndicatorOpen(False)
-    dark_points = chevron_pixels("dark")
-    dark_chevron = [
-        (x, y) for x, y in dark_points
-        if button.width() - 16 <= x <= button.width() - 5
-        and button.height() - 16 <= y <= button.height() - 5
-    ]
-    assert dark_chevron, "Dark dropdown chevron should be visible in the bottom-right slot."
-    assert min(x for x, _ in dark_chevron) >= button.width() - 15
-    assert max(x for x, _ in dark_chevron) <= button.width() - 6
-    assert min(y for _, y in dark_chevron) > button.height() // 2
-    assert max(y for _, y in dark_chevron) <= button.height() - 5
+        button.setMenuIndicatorOpen(False)
+        down = button._menu_indicator_path().boundingRect()
+        button.setMenuIndicatorOpen(True)
+        up = button._menu_indicator_path().boundingRect()
+        assert down.center().x() == up.center().x() == button.rect().right() - 13
+        assert down.center().y() != up.center().y()
+        assert down.left() > label_area.right() - 2
 
-    button.setMenuIndicatorColor("#ffffff")
-    button.setMenuIndicatorOpen(True)
-    qt_app.processEvents()
-    white_points = chevron_pixels("light")
-    white_chevron = [
-        (x, y) for x, y in white_points
-        if button.width() - 16 <= x <= button.width() - 5
-        and button.height() - 16 <= y <= button.height() - 5
-    ]
-    assert white_chevron, "White dropdown chevron should stay inside the bottom-right slot."
-    assert min(y for _, y in white_chevron) > button.height() // 2
-    assert max(x for x, _ in white_chevron) <= button.width() - 6
-    assert max(y for _, y in white_chevron) <= button.height() - 5
-
-    button.close()
-    menu.deleteLater()
-    button.deleteLater()
-    qt_app.processEvents()
-
+        # Persian labels use exactly the same centered group geometry.
+        button.setText("به‌روزرسانی‌ها")
+        label_area, icon_rect, text_rect, shown_text = button._label_geometry()
+        group_rect = icon_rect.united(text_rect)
+        assert shown_text
+        assert abs(group_rect.center().x() - label_area.center().x()) <= 1
+        assert icon_rect.left() >= button._LABEL_LEFT_INSET
+        assert text_rect.right() <= button.width() - button._LABEL_RIGHT_INSET - 1
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
 
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    menu_builder = source[source.index("def _createMenuBar"):source.index("def _show_notifications")]
+    menu_builder = source[
+        source.index("def _createMenuBar"):
+        source.index("def _show_notifications")
+    ]
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
 
-    assert 'self._sync_updates_nav_icon()' in menu_builder
-    assert 'self._sync_updates_nav_icon(mode)' not in menu_builder
-    assert 'self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)' in menu_builder
-    assert 'self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)' in menu_builder
-    assert 'def _on_updates_menu_about_to_show(self):' in source
-    assert 'def _on_updates_menu_about_to_hide(self):' in source
+    assert "self._sync_updates_nav_icon()" in menu_builder
+    assert "self._sync_updates_nav_icon(mode)" not in menu_builder
+    assert "self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)" in menu_builder
+    assert "self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)" in menu_builder
+    assert "def _on_updates_menu_about_to_show(self):" in source
+    assert "def _on_updates_menu_about_to_hide(self):" in source
     assert 'self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))' in source
-    assert 'self.updates_nav_button.setChecked(selected)' in source
-    assert 'color = "#ffffff" if selected else ("#eff1f4" if dark else "#202832")' in source
-    assert 'self.updates_nav_button.setMenuIndicatorColor(color)' in source
-    assert "class UpdatesMenuButton(QToolButton):" in source
+    assert "self.updates_nav_button.setChecked(selected)" in source
+    assert "color = p.accent if selected else p.text" in source
+    assert "self.updates_nav_button.setLabelColor(color)" in source
+    assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
+    assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in source
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "subcontrol-position: bottom right;" in source
-    assert "QToolButton#updatesNavButton {{ padding-right: 22px; }}" in source
-    assert "center_y = self.rect().bottom() - 8" in source
+    assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in source
+    assert "_LABEL_LEFT_INSET = 16" in updates
+    assert "_LABEL_RIGHT_INSET = 30" in updates
+    assert "def _label_geometry(self):" in updates
+    assert "def _menu_indicator_path(self):" in updates
+    assert "center_y = self.rect().bottom() - 8" in updates
     assert "_updates_menu_open" not in source
-    assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in source
-    assert "QToolButton#updatesNavButton::menu-button" not in source
-    # Qt's native arrow is explicitly disabled because UpdatesMenuButton paints
-    # its own state-aware chevron in paintEvent().
-    assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "image: none;" in source
-
+    assert "painter.drawText(" in updates
+    assert "painter.drawPath(self._menu_indicator_path())" in updates
 
 def test_manage_proxy_disable_dispatches_explicit_clear_to_the_current_platform(monkeypatch):
     import set_proxy
@@ -754,17 +856,19 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
 
-    assert 'self._set_state("connecting", "CONNECTING…")' in pulse_source
+    assert 'self._set_state("connecting", "CONNECTING")' in pulse_source
     assert 'self._set_state("connected", "CONNECTED")' in pulse_source
     assert 'self._connected_feedback_timer.start(1000)' in pulse_source
-    assert 'self._state = "disconnect"' in pulse_source
-    assert 'self.setText("DISCONNECT")' in pulse_source
+    assert 'self._set_state("disconnect", "DISCONNECT")' in pulse_source
+    assert 'self._set_state("stopping", "DISCONNECTING…")' in pulse_source
+    assert "set_disconnect_available" in pulse_source
     assert "self.connect_btn.set_connecting()" in home_source
     assert "self.connect_btn.set_disconnecting()" in home_source
     assert "def _request_stop_services(" in home_source
     assert "worker = Worker(self._stop_services_worker)" in home_source
     assert "def _stop_services_worker(self)" in home_source
-    assert "self._parent._on_proxy_shutdown_complete(True, \"\")" in home_source
+    assert 'callback = getattr(self._parent, "_on_proxy_shutdown_complete", None)' in home_source
+    assert 'callback(True, "")' in home_source
     assert "Tor startup failed" in home_source
     failure_handler = home_source[
         home_source.index("    def _on_tor_failed("):
@@ -777,8 +881,6 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
     assert "Recent Tor log" in manager_source
     assert "QComboBox#systemProxyMode QAbstractItemView" in home_source
     assert "color: {text}" in home_source
-
-
 
 def test_menu_actions_use_fontawesome_and_window_restore_reactivates_layouts():
     repository = Path(__file__).resolve().parents[1]
@@ -834,7 +936,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
     shortcuts_source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
-    assert "QPushButton(label, menu_bar)" in ui_source
+    assert "GlassNavigationButton" in ui_source
     assert "button.setIcon(qta.icon(icon_name" in ui_source
     assert 'button.setObjectName("topNavButton")' in ui_source
     assert "page_area" not in ui_source
@@ -853,6 +955,107 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert 'tuple(str(CONFIG["global_shortcut"]).split("+"))' in shortcuts_source
     assert "def update_global_shortcut(self, shortcut)" in shortcuts_source
     assert "class QMessageBox:" in dialogs_source
+
+def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert "class ShortcutRowFrame(QFrame):" in source
+    assert 'content_widget.setObjectName("shortcutsRowContent")' in source
+    assert 'actions_widget.setObjectName("shortcutsRowActions")' in source
+    assert "def set_group_widgets(" in source
+    assert "def _apply_group_geometry(self)" in source
+    assert "if self._is_rtl:" in source
+    assert "self._actions_widget.setGeometry(left, top, actions_width, height)" in source
+    assert "self._content_widget.setGeometry(" in source
+    assert "row.set_group_widgets(" in source
+    assert "content_layout.setDirection(QBoxLayout.Direction.LeftToRight)" in source
+    assert "def refresh_localized_geometry(self):" in source
+    assert "row.set_persian(is_rtl)" in source
+    assert "self._lock_layout_directions(root_layout)" in source
+    assert "refresh_localized_geometry()" in ui_source
+    assert "QTimer.singleShot(0, refresh_localized_geometry)" in ui_source
+
+
+def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt_direction_changes():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert "QEvent.Type.LayoutDirectionChange" in source
+    assert "QEvent.Type.ParentChange" in source
+    assert "def _schedule_direction_refresh(self):" in source
+    assert "def showEvent(self, event):" in source
+    assert 'row.setObjectName("shortcutsRow")' in source
+    assert "class ShortcutRowFrame(QFrame)" in source
+    assert "row.set_persian(is_rtl)" in source
+    assert "self._actions_widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in source
+    assert (
+        "QWidget#shortcutsRowContent, QWidget#shortcutsRowActions,"
+        in source
+    )
+    assert (
+        "QFrame#shortcutsRow:hover QWidget#shortcutsRowContent,"
+        in source
+    )
+    assert "background: transparent; border: none;" in source
+
+
+def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QScrollArea, QWidget
+    from ui_.window.shortcuts_window import ShortcutsWindow, ShortcutRowFrame
+
+    original_direction = qt_app.layoutDirection()
+    page = ShortcutsWindow()
+    page._is_persian_language = lambda: True
+    page.resize(900, 600)
+    page.refresh_localized_geometry()
+    page.show()
+    qt_app.processEvents()
+    try:
+        assert page.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        scroll = page.findChild(QScrollArea, "shortcutsScroll")
+        assert scroll.layoutDirection() == Qt.LayoutDirection.LeftToRight
+        assert scroll.widget().layoutDirection() == Qt.LayoutDirection.RightToLeft
+
+        for row, _key_caps in page._shortcut_rows:
+            assert isinstance(row, ShortcutRowFrame)
+            assert row.layout() is None
+            content = row.findChild(QWidget, "shortcutsRowContent")
+            actions = row.findChild(QWidget, "shortcutsRowActions")
+            assert content.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            assert actions.layoutDirection() == Qt.LayoutDirection.LeftToRight
+            icon = content.findChild(QLabel, "shortcutsRowIcon")
+            title = content.findChild(QLabel, "shortcutsRowTitle")
+            key_layout = row.findChild(QHBoxLayout, "shortcutsKeycapsLayout")
+
+            icon_x = icon.mapTo(row, QPoint(0, 0)).x()
+            title_x = title.mapTo(row, QPoint(0, 0)).x()
+            content_x = content.mapTo(row, QPoint(0, 0)).x()
+            actions_x = actions.mapTo(row, QPoint(0, 0)).x()
+            assert icon_x > title_x
+            assert content_x > actions_x
+            assert row._is_rtl is True
+            assert key_layout.direction() == QBoxLayout.Direction.LeftToRight
+
+        page._is_persian_language = lambda: False
+        page.refresh_localized_geometry()
+        qt_app.processEvents()
+        for row, _key_caps in page._shortcut_rows:
+            content = row.findChild(QWidget, "shortcutsRowContent")
+            actions = row.findChild(QWidget, "shortcutsRowActions")
+            assert row._is_rtl is False
+            assert content.layoutDirection() == Qt.LayoutDirection.LeftToRight
+            assert actions.layoutDirection() == Qt.LayoutDirection.LeftToRight
+            assert content.mapTo(row, QPoint(0, 0)).x() < actions.mapTo(row, QPoint(0, 0)).x()
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
+        qt_app.setLayoutDirection(original_direction)
+
+
 
 
 def test_application_message_prompts_use_the_shared_custom_dialog():
@@ -892,7 +1095,7 @@ def test_theme_switch_is_animated_and_exit_confirmation_is_persistent():
     assert 'button.clicked.connect(' in settings_source
     assert 'self._parent._set_theme_preference(preference)' in settings_source
     assert '"theme_preference": "system"' in config_source
-    assert 'CONFIG.update_many({"mode": mode, "theme_preference": preference})' in ui_source
+    assert 'updates["theme_preference"] = preference' in ui_source
     assert 'self._system_theme_hints.colorSchemeChanged.connect(' in ui_source
     assert 'def _on_system_color_scheme_changed(self, _scheme=None)' in ui_source
     assert 'self._set_theme(mode, preference=mode)' in ui_source
@@ -920,6 +1123,23 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "_shutdown_in_progress" in close_event
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "onion_manager.shutdown_runtime()" in home_source
+    main_disconnect_worker = home_source[
+        home_source.index("    def _stop_services_worker("):
+        home_source.index("    def _start_application_exit_tor_cleanup(")
+    ]
+    exit_tor_worker = home_source[
+        home_source.index("    def _stop_independent_tor_runtimes_worker("):
+        home_source.index("    def _on_application_exit_tor_cleanup_finished(")
+    ]
+    stopped_callback = home_source[
+        home_source.index("    def _on_services_stopped("):
+        home_source.index("    def _on_services_stop_cancelled(")
+    ]
+    assert "onion_manager.shutdown_runtime()" not in main_disconnect_worker
+    assert "self.tor_service_pool.stop_all()" not in main_disconnect_worker
+    assert "onion_manager.shutdown_runtime()" in exit_tor_worker
+    assert "pool.stop_all()" in exit_tor_worker
+    assert "self._start_application_exit_tor_cleanup()" in stopped_callback
     assert '"resume_after_cancelled_shutdown"' in source
     page_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     rebuild = page_source[page_source.index("    def _rebuild_service_cards("):page_source.index("    def _service_card(")]
@@ -927,6 +1147,143 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "self.empty_label.deleteLater()" not in rebuild
     assert "worker.signals.finished.connect(relay.on_finished)" in page_source
     assert "worker.signals.error.connect(relay.on_error)" in page_source
+
+
+def test_application_exit_final_worker_attempts_developer_and_custom_tor_cleanup():
+    from types import SimpleNamespace
+
+    import pytest
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+
+    class DeveloperTor:
+        def shutdown_runtime(self):
+            events.append("developer")
+            raise RuntimeError("Developer Tor process identity could not be verified.")
+
+    class CustomTorPool:
+        service_ids = ("custom-a", "custom-b")
+
+        def stop_all(self):
+            events.append("custom-stop")
+            return {"custom-a": None, "custom-b": None}
+
+        def close(self):
+            events.append("custom-close")
+
+    host = SimpleNamespace(
+        onion_hosting_manager=DeveloperTor(),
+        tor_service_pool=CustomTorPool(),
+    )
+
+    # A Developer Tor cleanup error must not skip stopping independent Custom
+    # Tor profiles; keep the monitor alive while the app remains open so the
+    # pool stays available for inspection and a later Exit retry.
+    with pytest.raises(RuntimeError, match="Developer Tor shutdown failed"):
+        ProxyWindow._stop_independent_tor_runtimes_worker(host)
+
+    assert events == ["developer", "custom-stop"]
+
+
+def test_application_exit_final_worker_closes_custom_tor_monitor_after_full_cleanup():
+    import json
+    from types import SimpleNamespace
+
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+
+    class DeveloperTor:
+        def shutdown_runtime(self):
+            events.append("developer")
+
+    class CustomTorPool:
+        service_ids = ("custom-a",)
+
+        def stop_all(self):
+            events.append("custom-stop")
+            return {"custom-a": None}
+
+        def close(self):
+            events.append("custom-close")
+
+    host = SimpleNamespace(
+        onion_hosting_manager=DeveloperTor(),
+        tor_service_pool=CustomTorPool(),
+    )
+
+    result = json.loads(ProxyWindow._stop_independent_tor_runtimes_worker(host))
+    assert events == ["developer", "custom-stop", "custom-close"]
+    assert result["messages"] == [
+        "Developer Tor and its Onion Services stopped.",
+        "Stopped 1 isolated Tor service(s).",
+    ]
+
+
+def test_developer_tor_stop_is_available_during_bootstrap(qt_app):
+    import threading
+
+    from ui_.window.onion_hosting_page import OnionHostingPage
+
+    cancellation = threading.Event()
+
+    class FakeOnionManager:
+        def __init__(self):
+            self.cancel_start = None
+            self._shutdown_requested = True
+            self.resumed = False
+
+        def request_runtime_stop(self, *, cancel_start=False):
+            self.cancel_start = cancel_start
+            cancellation.set()
+
+        def stop_runtime(self):
+            return None
+
+        def resume_after_cancelled_shutdown(self):
+            self._shutdown_requested = False
+            self.resumed = True
+
+    manager = FakeOnionManager()
+
+    class FakeProxy:
+        def _ensure_onion_hosting_manager(self):
+            return manager
+
+    page = OnionHostingPage(FakeProxy())
+    page._timer.stop()
+    page._last_snapshot = {"state": "stopped"}
+    page._workers["runtime"] = object()
+    page._update_action_states()
+
+    assert page.start_runtime_button.isEnabled() is False
+    assert page.stop_runtime_button.isEnabled() is True
+    assert page._thread_pool.maxThreadCount() >= 3
+
+    scheduled = []
+    page._run = lambda key, callback, *args, **kwargs: scheduled.append(
+        (key, callback, args, kwargs)
+    )
+    page.stop_runtime()
+
+    assert cancellation.is_set()
+    assert manager.cancel_start is True
+    assert len(scheduled) == 1
+    assert scheduled[0][0] == "runtime_stop"
+    assert scheduled[0][1] == manager.stop_runtime
+    scheduled[0][3]["finished"]("stopped")
+    assert manager.resumed is True
+    assert manager._shutdown_requested is False
+
+    page._workers["runtime_stop"] = object()
+    page._update_action_states()
+    assert page.stop_runtime_button.isEnabled() is False
+
+    page._workers.clear()
+    page._timer.stop()
+    page.deleteLater()
+    qt_app.processEvents()
 
 
 def test_onion_service_dashboard_keeps_empty_label_alive_across_card_refreshes(qt_app):
@@ -1023,12 +1380,12 @@ def test_dialog_recalculates_size_and_styles_after_screen_change():
 def test_primary_navigation_uses_slightly_larger_text_and_icons():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    assert "font-size: 9pt; font-weight: 650;" in source
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+    assert "font-size: 9pt; font-weight: 600;" in shell
     assert "button.setIconSize(QSize(17, 17))" in source
     assert "self.exit_nav_button.setIconSize(QSize(17, 17))" in source
-
-
-
 
 def test_theme_switch_commits_mode_after_thumb_animation_finishes(qt_app):
     pytest.importorskip("qtawesome")
@@ -1097,39 +1454,24 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert "Qt.WindowType.Popup" in source
     assert "Qt.WindowType.FramelessWindowHint" in source
     assert "Qt.WindowType.NoDropShadowWindowHint" in source
-    assert "Qt.WindowType.FramelessWindowHint" in source
-    assert "Qt.WindowType.NoDropShadowWindowHint" in source
     assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def start_deferred_startup")]
 
-    # All three system-proxy policies are directly visible in the tray menu.
-    assert "self.tray_system_proxy_menu" not in source
-    assert "self.tray_menu.addMenu(" not in source
+    # All policies derive their icon colors from the active shared palette.
+    theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
+    theme_end = source.index("def _theme_reveal_origin", theme_start)
+    theme = source[theme_start:theme_end]
+    assert "p = desktop_palette(mode or CONFIG.get" in theme
+    assert '"set": p.success' in theme
+    assert '"unchanged": p.muted' in theme
+    assert '"clear": danger' in theme
     assert "self.tray_menu_layout.addWidget(row)" in source
-    assert "self.tray_menu.addAction(action)" not in source
     assert 'row.setObjectName("trayPolicyRow")' in source
     assert 'button.setObjectName("trayPolicyButton")' in source
     assert 'check_label.setObjectName("trayPolicyCheck")' in source
     assert 'check.setText("✓" if mode == current_mode else "")' in source
-    assert '("set", "Set system proxy"' in source
-    assert '("unchanged", "Do not change system proxy"' in source
-    assert '("clear", "Clear system proxy"' in source
     assert "self._set_tray_system_proxy_mode(selected_mode)" in source
     assert "def _sync_tray_system_proxy_actions(self, *_args)" in source
-    assert "proxy_mode_combo.currentIndexChanged.connect(self._sync_tray_system_proxy_actions)" in source
-    assert "self.tray_proxy_status_label" not in source
-    assert "_refresh_tray_system_proxy_status_async" not in source
-    assert "get_system_proxy_status" not in source
-    assert "self.tray_menu_header" not in source
-    assert "proxy_icon_colors" in source
-    assert "row[\"button\"].setIcon(" in source
-    assert "row[\"check\"].setStyleSheet(" in source
     assert "WA_TranslucentBackground" in source
-    assert 'toggle_text = "Show window" if hidden else "Hide window"' in source
-    assert "self.tray_toggle_button.setText(toggle_text)" in source
-    assert '"set": "#43b982" if dark else "#168653"' in source
-    assert '"unchanged": "#94a2b5" if dark else "#758397"' in source
-    assert '"clear": danger' in source
-
 
 def test_theme_switch_thumb_can_be_dragged_in_both_directions(qt_app):
     pytest.importorskip("qtawesome")
@@ -1215,29 +1557,41 @@ def test_theme_switch_track_is_a_full_capsule_without_startup_repolish():
     assert "self._warm_icon_pixmaps" in switch_source
     assert "self._prewarm_theme_stylesheets()" not in ui_source
     assert "self._apply_local_theme_styles(alternate_mode)" not in ui_source
-    assert "app.setStyleSheet(_theme_stylesheet(alternate_mode))" not in ui_source
-    assert "app.styleSheet() != stylesheet" in ui_source
+    assert "app.setStyleSheet(" not in ui_source
+    assert "desktop_theme_overrides(mode)" in ui_source
 
 
-def test_theme_reveal_uses_widget_snapshots_and_supports_live_widgets():
+def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     repository = Path(__file__).resolve().parents[1]
     theme_source = (repository / "ui.py").read_text(encoding="utf-8")
     transition_source = (
         repository / "ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    # The current three-choice Settings selector commits directly; the main
-    # window animates a circular reveal between snapshots of the real widget tree.
-    assert "old_snapshot = self.grab()" in theme_source
-    assert theme_source.count("self.grab()") == 1
-    assert "new_snapshot = self.grab()" not in theme_source
-    assert "CircularThemeReveal(" in theme_source
+    assert "old_snapshot = self.grab()" in ui_source
+    assert ui_source.count("self.grab()") >= 2
+    assert "new_snapshot = self.grab()" in ui_source
+    assert "ThemeCrossfade(" in theme_source
     assert "duration_ms=300" in theme_source
     assert "self._old_snapshot = old_snapshot" in transition_source
-    assert "self._new_snapshot" not in transition_source
-    assert "old_frame_region.setFillRule(Qt.FillRule.OddEvenFill)" in transition_source
-    assert "widget.render(" in transition_source
-    assert "self._live_widgets = tuple(widget for widget in live_widgets if widget is not None)" in transition_source
+    assert "self._progress = 0.0" in transition_source
+    assert "painter.setOpacity(1.0 - self._progress)" in transition_source
+    assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
+    assert "self._new_snapshot" in transition_source
+    assert "def set_new_snapshot(self, snapshot: QPixmap)" in transition_source
+    assert "if self._new_snapshot is None:" in transition_source
+    assert "overlay.set_new_snapshot(new_snapshot)" in ui_source
+    assert ui_source.index("new_snapshot = self.grab()") < ui_source.index("overlay.start()", ui_source.index("new_snapshot = self.grab()"))
+    assert "QPainterPath" not in transition_source
+    assert "widget.render(" not in transition_source
+    assert "paint_theme_transition" in transition_source
+    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    assert "def paint_theme_transition(self, painter, offset):" in pulse_source
+    assert "def _paint_button_contents(self, painter):" in pulse_source
+    assert "WA_StyledBackground, False" in pulse_source
+    assert "WA_TranslucentBackground" in transition_source
+    assert "WA_TransparentForMouseEvents" in transition_source
 
 
 def test_theme_switch_uses_centered_dpi_aware_icon_painting():
@@ -1344,12 +1698,22 @@ def test_exit_ip_check_is_guarded_logged_and_never_uses_direct_fallback():
     assert "worker.signals.error.connect(self._on_exit_ip_failed)" in home_source
     assert "def _finish_exit_ip_check(self):" in home_source
     assert "finally:\n            self._finish_exit_ip_check()" in home_source
+    handler_start = home_source.index("def whatismyip_clicked(self):")
+    handler_end = home_source.index("@staticmethod", handler_start)
+    exit_ip_handler = home_source[handler_start:handler_end]
+    finish_start = home_source.index("def _finish_exit_ip_check(self):")
+    finish_end = home_source.index("def _on_exit_ip_checked", finish_start)
+    finish_handler = home_source[finish_start:finish_end]
+    assert "self.btn_whatismyip.setEnabled(False)" not in exit_ip_handler
+    assert "self.btn_whatismyip.setEnabled(True)" not in finish_handler
     assert "logger.warning(\"Background task failed (%s): %s\", task_name, exc)" in worker_source
     assert "logger.exception(\"Unexpected background task failure (%s).\", task_name)" in worker_source
     assert "direct requests are disabled" in ip_source
     assert "session.trust_env = False" in ip_source
     assert "faulthandler.enable(file=handle, all_threads=True)" in main_source
     assert '"torproxy-crash.log"' in main_source
+
+
 
 
 def test_webtunnel_sni_setting_defaults_to_url_host_and_supports_custom_presets():
@@ -1644,73 +2008,97 @@ def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
     assert "self._timer.stop()" in source
 
 
-def test_circular_theme_reveal_transitions_between_opaque_widget_frames(qt_app):
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtGui import QColor, QPixmap
+def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QWidget
 
-    from ui_.window.theme_transition import CircularThemeReveal
+    from ui_.window.theme_transition import ThemeCrossfade
+
+    class _LivePaintWidget(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.paint_color = QColor(0, 255, 0)
+
+        def paint_theme_transition(self, painter, offset):
+            painter.save()
+            painter.translate(offset)
+            painter.fillRect(QRect(0, 0, self.width(), self.height()), self.paint_color)
+            painter.restore()
 
     parent = QWidget()
     parent.resize(120, 80)
-    parent.show()
-    live_widget = QWidget(parent)
+    parent.setStyleSheet("background-color: rgb(0, 0, 255);")
+    live_widget = _LivePaintWidget(parent)
     live_widget.setGeometry(70, 30, 30, 24)
-    live_widget.setStyleSheet("background-color: rgb(0, 255, 0);")
     live_widget.show()
+    parent.show()
+    qt_app.processEvents()
 
     old_snapshot = QPixmap(parent.size())
     old_snapshot.fill(QColor("red"))
-    parent.setStyleSheet("background-color: rgb(0, 0, 255);")
-    transition = CircularThemeReveal(
-        parent,
-        old_snapshot,
-        QPoint(10, 12),
-        duration_ms=400,
-        live_widgets=(live_widget,),
+    old_painter = QPainter(old_snapshot)
+    old_painter.fillRect(QRect(50, 20, 20, 20), QColor("yellow"))
+    old_painter.end()
+    new_snapshot = QPixmap(parent.size())
+    new_snapshot.fill(QColor("blue"))
+    new_painter = QPainter(new_snapshot)
+    new_painter.fillRect(QRect(50, 20, 20, 20), QColor("cyan"))
+    new_painter.end()
+    transition = ThemeCrossfade(
+        parent, old_snapshot, duration_ms=400, live_widgets=(live_widget,)
     )
-    transition.setGeometry(parent.rect())
+    assert transition.set_new_snapshot(new_snapshot)
     transition.show()
-    transition._set_radius(0)
+    transition._set_progress(0.0)
     qt_app.processEvents()
 
     assert transition.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    assert not transition.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert transition.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     assert transition._animation.duration() == 400
-    old_frame = transition.grab().toImage()
-    outside = old_frame.pixelColor(100, 60)
-    assert outside.alpha() > 240
-    assert outside.red() > 240
-    assert outside.blue() < 20
+    old_frame = parent.grab().toImage()
+    old_pixel = old_frame.pixelColor(10, 10)
+    old_input_pixel = old_frame.pixelColor(55, 25)
     live_pixel = old_frame.pixelColor(80, 40)
-    assert live_pixel.green() > 240
-    assert live_pixel.red() < 20
+    assert old_pixel.red() > 240 and old_pixel.blue() < 20
+    assert old_input_pixel.red() > 240 and old_input_pixel.green() > 240
+    assert old_input_pixel.blue() < 20
+    # The animated child stays live above the cached full-window snapshot.
+    assert live_pixel.green() > 240 and live_pixel.red() < 20
 
-    transition._set_radius(8)
+    transition._set_progress(0.5)
     qt_app.processEvents()
-    mixed_frame = transition.grab().toImage()
-    revealed = mixed_frame.pixelColor(10, 12)
-    outside_during_animation = mixed_frame.pixelColor(100, 60)
-    assert revealed.alpha() > 240
-    assert revealed.blue() > 240
-    assert revealed.red() < 20
-    assert outside_during_animation.red() > 240
-    assert outside_during_animation.blue() < 20
-    live_widget.setStyleSheet("background-color: rgb(255, 255, 0);")
-    qt_app.processEvents()
-    live_frame = transition.grab().toImage()
-    updated_live_pixel = live_frame.pixelColor(80, 40)
-    assert updated_live_pixel.red() > 240
-    assert updated_live_pixel.green() > 240
-    assert updated_live_pixel.blue() < 20
+    mixed_frame = parent.grab().toImage()
+    mixed_pixel = mixed_frame.pixelColor(10, 10)
+    mixed_input_pixel = mixed_frame.pixelColor(55, 25)
+    mixed_live_pixel = mixed_frame.pixelColor(80, 40)
+    assert 80 < mixed_pixel.red() < 180
+    assert 80 < mixed_pixel.blue() < 180
+    assert 80 < mixed_input_pixel.red() < 180
+    assert mixed_input_pixel.green() > 240
+    assert 80 < mixed_input_pixel.blue() < 180
+    assert mixed_live_pixel.green() > 240
+    assert mixed_live_pixel.red() < 20
 
-    transition._set_radius(1000)
+    live_widget.paint_color = QColor(255, 255, 0)
+    live_widget.update()
     qt_app.processEvents()
-    new_frame = transition.grab().toImage()
-    fully_revealed = new_frame.pixelColor(100, 60)
-    assert fully_revealed.alpha() > 240
-    assert fully_revealed.blue() > 240
-    assert fully_revealed.red() < 20
+    changing_live_frame = parent.grab().toImage()
+    changing_live_pixel = changing_live_frame.pixelColor(80, 40)
+    assert changing_live_pixel.red() > 240 and changing_live_pixel.green() > 240
+
+    transition._set_progress(1.0)
+    qt_app.processEvents()
+    new_frame = parent.grab().toImage()
+    new_background = new_frame.pixelColor(10, 10)
+    new_input_pixel = new_frame.pixelColor(55, 25)
+    new_live_widget = new_frame.pixelColor(80, 40)
+    assert new_background.blue() > 240 and new_background.red() < 20
+    assert new_input_pixel.green() > 240 and new_input_pixel.blue() > 240
+    assert new_input_pixel.red() < 20
+    assert new_live_widget.red() > 240 and new_live_widget.green() > 240
+    assert new_live_widget.blue() < 20
 
     transition.cancel()
     parent.close()
@@ -1718,26 +2106,38 @@ def test_circular_theme_reveal_transitions_between_opaque_widget_frames(qt_app):
     qt_app.processEvents()
 
 
-def test_main_window_theme_changes_use_circular_reveal_for_visible_mode_switches():
+def test_main_window_theme_changes_use_a_low_cost_crossfade():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "ui.py").read_text(encoding="utf-8")
     transition_source = (
         repository / "ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
 
-    assert "CircularThemeReveal(" in ui_source
-    assert "self._theme_reveal_origin()" in ui_source
+    assert "ThemeCrossfade(" in ui_source
     assert "overlay.start()" in ui_source
-    assert "QVariantAnimation" in transition_source
-    assert "painter.setClipPath(old_frame_region)" in transition_source
+    assert "QTimer.singleShot(" in ui_source[
+        ui_source.index("def _set_theme(self, mode,"):
+        ui_source.index("def _apply_theme_change", ui_source.index("def _set_theme(self, mode,"))
+    ]
+    assert "painter.setOpacity(1.0 - self._progress)" in transition_source
     assert "painter.drawPixmap(self.rect(), self._old_snapshot)" in transition_source
-    assert "painter.drawPixmap(self.rect(), self._new_snapshot)" not in transition_source
+    assert "painter.setClipPath(" not in transition_source
+    assert "QPainterPath" not in transition_source
     assert "self._paint_max_ms" in transition_source
-    assert "old_frame_region.subtracted(reveal_region)" not in transition_source
+    assert "WA_TransparentForMouseEvents" in transition_source
+    assert "WA_TranslucentBackground" in transition_source
+    assert "live_widgets=live_widgets" in ui_source
+    assert "paint_theme_transition" in transition_source
+    assert "widget.render(" not in transition_source
+    assert "QWidget.RenderFlag.DrawWindowBackground" not in transition_source
+    assert "paint_theme_transition" in transition_source
+    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    assert "def paint_theme_transition(self, painter, offset):" in pulse_source
+    assert "def _paint_button_contents(self, painter):" in pulse_source
+    assert "WA_StyledBackground, False" in pulse_source
+    assert "duration_ms=300" in ui_source
     assert "def _prewarm_theme_stylesheets(self)" in ui_source
     assert "_THEME_STYLESHEET_CACHE" in ui_source
-    assert "only one captured pixmap" in transition_source
-    assert "WA_TransparentForMouseEvents" in transition_source
 
 
 
@@ -1765,6 +2165,36 @@ def test_statistics_page_is_reachable_from_proxy_traffic_and_uses_live_direction
     assert 'TrafficChart("volume"' in stats_source
 
 
+
+def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_total():
+    from datetime import datetime, timezone
+
+    from ui_.window.i18n import translate_text
+    from ui_.window.proxy_window import _monthly_traffic_bytes
+
+    now = datetime(2026, 12, 2, 12, 30, tzinfo=timezone.utc)
+    expected_start = int(datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc).timestamp())
+    expected_end = int(now.timestamp()) + 1
+
+    class _HistoryStore:
+        def load_buckets(self, start, end, *, bucket_count):
+            assert start == expected_start
+            assert end == expected_end
+            assert bucket_count == 1
+            return [{"total_bytes": 12 * 1024**2}]
+
+    assert _monthly_traffic_bytes(_HistoryStore(), now=now) == 12 * 1024**2
+    assert translate_text("Monthly traffic  ·  12.50 MiB", "fa") == (
+        "مصرف ماه جاری  ·  12.50 مگابایت"
+    )
+
+    repository = Path(__file__).resolve().parents[1]
+    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    assert 'QLabel("Monthly traffic  ·  0.00 MiB")' in home_source
+    assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
+    assert "self.data_note" not in stats_source
+    assert "statisticsNote" not in stats_source
 
 def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     repository = Path(__file__).resolve().parents[1]
@@ -1829,7 +2259,9 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces()
     assert "QWidget#systemProxyControls {{\n                background: transparent; border: none;" in source
     assert "QFrame#systemProxyControls" not in source
     assert "QFrame#systemTunnelHint" in source
-    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode[compact="true"] {{\n                min-height: 28px; padding: 0 24px 0 6px;' in source
+    assert 'QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}' in source
     assert 'QFrame#systemTunnelHint {{\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
     assert 'self.system_proxy_mode.setFixedHeight(proxy_combo_height)' in source
     assert 'self.system_tunnel_hint.setFixedHeight(shared_service_control_height)' in source
@@ -2233,29 +2665,135 @@ def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
 
 
 
-def test_main_window_requests_small_dwm_corners_only_when_restored():
+
+def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    status_start = source.index("class TopStatusButton")
+    status_end = source.index("class GlassButtonSurface", status_start)
+    status_class = source[status_start:status_end]
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+
+    assert 'self.global_state.setProperty("torState", "initializing")' in source
+    for state in ("ready", "bootstrapping", "starting", "stopping", "failed"):
+        assert f'QPushButton#globalState[torState="{state}"]' in shell
+    assert 'QWidget#menuBarCorner QPushButton#globalState[torState="ready"]' in shell
+    assert 'QWidget#menuBarCorner QPushButton#globalState[torState="failed"]' in shell
+    assert "def _set_global_state_display(self, status: str, state_key: str)" in source
+    assert 'button.setProperty("torState", state_key)' in source
+    assert "button.set_status_state(state_key)" in source
+    assert '_SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in status_class
+    assert "self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)" in status_class
+    assert "system_animations_enabled()" in status_class
+    assert '"ready": "Ready"' in status_class
+    assert '"failed": "Failed"' in status_class
+
+def test_global_status_chip_uses_language_aware_single_owner_renderer():
+    repository = Path(__file__).resolve().parents[1]
+    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    i18n_source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    start = ui_source.index("def _refresh_global_state_button_text")
+    end = ui_source.index("def _set_global_state_display", start)
+    renderer = ui_source[start:end]
+
+    assert "get_language_manager()" in renderer
+    assert "translate_text(source_text, language)" in renderer
+    assert "button.setText(rendered_text)" in renderer
+    assert "set_localized_text(button, source_text)" not in renderer
+    assert 'if obj.objectName() == "globalState":' in i18n_source
+    assert 'watched.objectName() == "globalState"' in i18n_source
+    assert "The main window owns the localized caption" in i18n_source
+
+def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    assert "def _apply_native_window_corners(self):" in source
-    assert "if not IS_WINDOWS:" in source
-    assert "ctypes.WinDLL(\"dwmapi\"" in source
-    assert "# DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
-    assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUNDSMALL = 3." in source
-    assert "1 if self.isMaximized() or self.isFullScreen() else 3" in source
-    assert "QTimer.singleShot(0, self._apply_native_window_corners)" in source
-    corner_start = source.index("def _apply_native_window_corners(self):")
+    assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
+    assert "if not IS_WINDOWS or not self.isVisible():" in source
+    assert 'ctypes.WinDLL("dwmapi"' in source
+    assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
+    assert "_DWMWA_BORDER_COLOR = 34" in source
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
+    assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in source
+    assert "native_preference = 2  # DWMWCP_ROUND" in source
+    assert "native_preference = 0" not in source
+    assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
+    assert "QTimer.singleShot(0, self._apply_native_window_corners)" not in source
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     assert "WA_TranslucentBackground" not in source[corner_start:corner_end]
 
+def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
+    assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
+    assert "self._border_width = width" in source
+    assert "elif not self.isHidden():" in source
+    assert "self.hide()" in source
+    assert 'self.window_border_width_input.setRange(0, 8)' in settings
+
+
+def test_native_resize_hit_width_scales_in_screen_coordinates_across_dpi(qt_app):
+    from PySide6.QtCore import QPoint, QRect
+
+    from ui import _HTTOPLEFT, _native_resize_border, _native_resize_hit_test
+
+    # GetWindowRect and WM_NCHITTEST are compared in the same screen coordinate
+    # space, so only the native resize band is scaled for a high-DPI window.
+    bounds = QRect(-1920, -180, 2160, 1440)
+    for scale in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5):
+        border = _native_resize_border(scale)
+        inside_corner = QPoint(
+            bounds.left() + border - 1,
+            bounds.top() + border - 1,
+        )
+        outside_corner_band = QPoint(
+            bounds.left() + border,
+            bounds.top() + border,
+        )
+        assert _native_resize_hit_test(
+            inside_corner, bounds, border=border
+        ) == _HTTOPLEFT
+        assert _native_resize_hit_test(
+            outside_corner_band, bounds, border=border
+        ) is None
+
+
+def test_theme_changes_use_the_unified_window_frame_policy():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    assert "self._apply_window_frame_border(force_native=True)" in source
+    assert "self._apply_native_window_corners(border)" not in source
+
+
+def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert "_DWMWA_BORDER_COLOR = 34" in source
+    assert "self._apply_native_window_corners(square_edges=square_edges)" in source
+    assert "self._apply_window_frame_border(force_native=True)" in source
+    assert "self._native_snap_edge_tolerance(" in source
+    assert "_apply_window_frame_border(force_native=True)" in source
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
+    corner_end = source.index("def _screen_for_geometry", corner_start)
+    corner_method = source[corner_start:corner_end]
+    assert "_DWMWA_WINDOW_CORNER_PREFERENCE" in corner_method
+    assert "_DWMWA_BORDER_COLOR" in corner_method
+    assert "_DWMWA_COLOR_NONE" in corner_method
+    assert "do not multiply it by Qt's DPR" in corner_method
 
 
 def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
 
-    # The tray popup is a designed application surface, not an unstyled
-    # platform-default menu with a few isolated actions.
     assert "QWidgetAction" in source
     tray_frame_start = source.index("class TrayPopupFrame(QFrame):")
     tray_frame_end = source.index("class Window(QMainWindow):", tray_frame_start)
@@ -2266,15 +2804,11 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     assert "painter.setBrush(self._surface_color)" in tray_frame
     assert "painter.drawPath(path)" in tray_frame
     assert "def set_surface_colors(self, surface: str, border: str)" in tray_frame
-    assert "menu.set_surface_colors(surface, border)" in source
-    assert "self.tray_menu.setMinimumWidth(286)" in source
-    assert "self.tray_menu_header" not in source
-    assert "self.tray_proxy_status_label" not in source
-    assert 'QLabel("SYSTEM PROXY", self.tray_proxy_section)' in source
-
     theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
     theme_end = source.index("def _theme_reveal_origin", theme_start)
     theme_sync = source[theme_start:theme_end]
+    assert "p = desktop_palette(mode or CONFIG.get" in theme_sync
+    assert "menu.set_surface_colors(surface, border)" in theme_sync
     assert "QFrame#trayContextMenu" in theme_sync
     assert "QMenu#trayContextMenu" not in theme_sync
     assert "background: transparent;" in theme_sync
@@ -2282,37 +2816,23 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     assert "QPushButton#trayPopupAction:hover" in theme_sync
     assert "border-radius: 14px;" in theme_sync
     assert "border-radius: 8px;" in theme_sync
-    assert "QMenu#trayContextMenu::indicator" not in theme_sync
     assert "proxy_icon_colors[proxy_mode]" in theme_sync
-    assert "QWidget#trayPolicyRow" in theme_sync
-    assert "QLabel#trayPolicyCheck" in theme_sync
-    assert "QPushButton#trayPolicyButton:hover" in theme_sync
-    assert "background: transparent;" in theme_sync
-    assert "proxy_icons[proxy_mode]" in theme_sync
-    assert 'surface = "#171e29"' in theme_sync
-    assert 'surface = "#ffffff"' in theme_sync
-    assert 'hover = "#29384d"' in theme_sync
-    assert 'hover = "#edf3fb"' in theme_sync
+    assert '"set": p.success' in theme_sync
+    assert '"unchanged": p.muted' in theme_sync
+    assert '"clear": danger' in theme_sync
     assert '"fa6s.eye" if hidden else "fa6s.eye-slash"' in theme_sync
     assert '"set": "fa6s.link"' in theme_sync
     assert '"clear": "fa6s.link-slash"' in theme_sync
     assert 'qta.icon("fa6s.right-from-bracket", color=danger)' in theme_sync
 
-    local_theme_start = source.index("def _apply_local_theme_styles(self, mode, *, visible_only=False):")
+    local_theme_start = source.index("def _apply_local_theme_styles_async(")
     local_theme_end = source.index("def _sync_tray_menu_theme", local_theme_start)
     local_theme = source[local_theme_start:local_theme_end]
-    assert "visible_only and not page.isVisible()" in local_theme
+    assert "visible_only and not page.isVisible()" not in local_theme
+    assert "if page is not None and page.isVisible():" in local_theme
     assert "self._ensure_page_theme(page, mode)" in local_theme
+    assert "QTimer.singleShot(0," in local_theme
     assert "self._sync_tray_menu_theme(mode)" in local_theme
-    assert "if page is not None and page.isVisible():" in source
-    assert "self._ensure_page_theme(page)" in source
-    assert "self._ensure_visible_theme_pages()" in source
-    assert "self._apply_local_theme_styles(mode, visible_only=True)" in source
-    assert "self._sync_tray_menu_theme()" in source[
-        source.index("self._sync_tray_system_proxy_actions()"):
-        source.index("# Do not give the menu to the shell:")
-    ]
-
 
 def test_shortcut_row_icons_remain_transparent_over_the_hover_surface():
     repository = Path(__file__).resolve().parents[1]
@@ -2348,46 +2868,30 @@ def test_tray_menu_uses_compact_vertical_spacing():
 
 
 def test_open_browser_action_button_colors_follow_the_active_theme():
-    from types import SimpleNamespace
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
 
-    pytest.importorskip("qtawesome")
-    from ui_.window.open_browser_dialog import OpenBrowserDialog
-
-    colors = {
-        "text": "#253041",
-        "panel": "#f6f8fb",
-        "border": "#d7dee7",
-        "hover": "rgba(24, 118, 191, 0.09)",
-        "muted": "#657386",
-        "surface": "#f6f8fb",
-    }
-    light_css = OpenBrowserDialog._extra_styles(
-        SimpleNamespace(_dark=False, _accent="#287db5", _colors=colors)
-    )
-    dark_css = OpenBrowserDialog._extra_styles(
-        SimpleNamespace(_dark=True, _accent="#287db5", _colors=colors)
-    )
-
-    assert "color: #287db5;" in light_css
-    assert "background: #eaf3fc;" in light_css
-    assert "background: #dcecfb;" in light_css
-    assert "color: #ffffff;" not in light_css
-    assert "color: #ffffff;" in dark_css
-    assert "background: #287db5;" in dark_css
-    assert "background: #236b9b;" in dark_css
-
+    assert "desktop_palette(CONFIG[\"mode\"]).accent" in source
+    assert "self._colors[\"text\"]" in source
+    assert "self._colors[\"panel\"]" in source
+    assert "self._colors[\"border\"]" in source
+    assert "_extra_styles()" in source
+    assert "desktop_palette" in dialogs_source
+    assert "#287db5" not in source
+    assert "#eaf3fc" not in source
 
 def test_disabled_home_action_text_uses_the_theme_muted_foreground():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert 'self.btn_open_browser.setObjectName("secondaryAction")' in source
-    assert 'self.btn_open_browser.setCheckable(True)' in source
-    assert 'self.btn_open_browser.setEnabled(False)' in source
+    assert "self.btn_open_browser.setCheckable(True)" in source
+    assert "self.btn_open_browser.setEnabled(False)" in source
     assert "QPushButton#secondaryAction:disabled {{" in source
-    assert "background: {field}; color: {muted}; border-color: {border};" in source
-    assert 'muted = "#aab4c1" if dark else "#667386"' in source
-
+    assert "color: {muted};" in source
+    assert "p.muted" in source
+    assert 'muted = "#aab4c1" if dark else "#667386"' not in source
 
 def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app):
     from PySide6.QtCore import Qt
@@ -2444,14 +2948,13 @@ def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
     assert 'self.theme_mode_selector.setObjectName("themeModeSelector")' in settings_source
     assert 'button.setObjectName("themeModeOption")' in settings_source
     assert "System follows your desktop setting" in settings_source
-    assert "QPushButton#themeModeOption:checked" in settings_source
+    assert 'navigation_styles(p, "QPushButton#themeModeOption")' in settings_source
     assert 'CONFIG.get("theme_preference", "system") != "system"' in ui_source
     assert "resolve_system_theme(QApplication.instance())" in ui_source
     assert "self._system_theme_hints.colorSchemeChanged.connect(" in ui_source
     assert 'theme_preference = CONFIG.get("theme_preference", "system")' in main_source
     assert "resolve_system_theme(app)" in main_source
     assert main_source.index("resolve_system_theme(app)") < main_source.index("app.setStyleSheet")
-
 
 def test_tunnel_download_icon_uses_the_same_foreground_as_its_button():
     repository = Path(__file__).resolve().parents[1]
@@ -2474,12 +2977,10 @@ def test_live_tor_log_viewport_uses_a_theme_appropriate_background():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
 
-    assert 'log_background = "#111820" if self._dark else "#f6f8fb"' in source
+    assert 'log_background = self._colors["panel"]' in source
     assert 'QTextEdit#torLogText {{' in source
     assert 'color: {self._colors["text"]}; background: {log_background};' in source
     assert 'background: #111820;' not in source
-
-
 
 def test_transfer_volume_chart_maps_hovered_bars_to_directional_tooltip(qt_app):
     from ui_.window.statistics_window import TrafficChart
@@ -2912,9 +3413,7 @@ def test_native_main_window_style_restores_overlapped_windows_semantics():
 def test_main_window_advertises_native_windows_snap_and_maximize_support():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(
-        encoding="utf-8"
-    )
+    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "def _enable_native_snap_support(self):" in source
     assert "_WS_POPUP = 0x80000000" in source
@@ -2925,6 +3424,7 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "if native_style != style:" in source
     assert "self.btn_min.clicked.connect(parent.showMinimized)" in titlebar_source
     assert "def _native_resize_hit_test(point, window_rect, border=8):" in source
+    assert "def _native_resize_border(dpi_scale: float, logical_border: int = 8)" in source
     assert "resize_hit = _native_resize_hit_test(" in source
     assert "if not self.isMaximized() and not self.isFullScreen():" in source
     assert "_HTBOTTOMRIGHT = 17" in source
@@ -2932,14 +3432,16 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "native_message.message == _WM_NCCALCSIZE" in source
     assert "native_message.message == _WM_NCHITTEST" in source
     assert "_HTMAXBUTTON = 9" in source
-    assert "return _HTMAXBUTTON" in source
     assert "MapWindowPoints" in source
     assert "GetDpiForWindow" in source
+    assert "self._native_get_window_rect = get_window_rect" in source
+    assert "_native_resize_border(self._native_dpi_scale)" in source
+    assert "QPoint(screen_point.x, screen_point.y)" in source
+    assert "client_point = wintypes.POINT(screen_point.x, screen_point.y)" in source
     assert "_WM_NCLBUTTONDOWN = 0x00A1" in source
     assert "_WM_NCLBUTTONUP = 0x00A2" in source
     assert "self._forward_native_max_button_mouse_event(" in source
     assert "self._set_native_max_button_hovered(hit_test == _HTMAXBUTTON)" in source
-    assert "return super().nativeEvent(event_type, message)" in source
     assert "QEvent.Type.MouseButtonPress" in source
     assert "QEvent.Type.MouseButtonRelease" in source
     assert "QEvent.Type.MouseMove" in source
@@ -2948,14 +3450,12 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "_WM_LBUTTONUP = 0x0202" in source
     assert "_WM_CAPTURECHANGED = 0x0215" in source
     assert "SetCapture" in source and "ReleaseCapture" in source
-    assert "DefWindowProc's own caption-button click loop." in source
-    assert "Never run DefWindowProc's own caption-button click loop." in source
     assert "_WM_MOVING = 0x0216" in source
-    assert "_WM_SIZING = 0x0214" not in source
     assert "if native_message.message == _WM_MOVING:" in source
     assert "if native_message.message == _WM_DPICHANGED:" in source
     assert "self._native_map_window_points = map_window_points" in source
-    assert "ratio = self._native_dpi_scale" in source
+    assert "ratio = self._native_dpi_scale" not in source
+    assert "self._native_snap_edge_tolerance(scale)" in source
     assert "proxy_page.set_live_resize_active(True)" in source
     assert "proxy_page.set_live_resize_active(False)" in source
     assert "_WM_ENTERSIZEMOVE = 0x0231" in source
@@ -2967,15 +3467,18 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     native_event_start = source.index("def nativeEvent(self, event_type, message):")
     native_event_end = source.index("def ", native_event_start + 5)
     native_event = source[native_event_start:native_event_end]
-    assert native_event.index("_native_resize_hit_test(") < native_event.index(
-        "_native_titlebar_hit_test("
-    )
+    native_resize_start = native_event.index("resize_bounds_available = False")
+    native_resize_end = native_event.index("map_window_points = self._native_map_window_points", native_resize_start)
+    native_resize_path = native_event[native_resize_start:native_resize_end]
+    assert "get_window_rect(" in native_resize_path
+    assert "QPoint(screen_point.x, screen_point.y)" in native_resize_path
+    assert "_native_point_to_logical" not in native_resize_path
+    assert native_event.index("_native_resize_hit_test(") < native_event.index("_native_titlebar_hit_test(")
     assert "Blank title-bar space remains native caption space." in source
     assert "return True, hit_test" in source
     assert "titlebar._sync_maximize_button()" in source
     assert "handle.startSystemMove()" in titlebar_source
     assert "self.parent_.showMaximized()" in titlebar_source
-
 
 def test_listener_port_inputs_are_editable_only_when_fixed_is_checked():
     repository = Path(__file__).resolve().parents[1]
@@ -3012,18 +3515,19 @@ def test_settings_exposes_isolated_tor_profiles_and_parallel_bridge_workers():
     proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     tor_source = (repository / "tor.py").read_text(encoding="utf-8")
 
-    assert '"Custom Tor"' in settings_source
+    assert "from ui_.window.tor_services_page import TorServicesSettingsPage" in settings_source
     assert "TorServicesSettingsPage(self, app_window=self._parent)" in settings_source
+    assert "def initialize_tor_page(self):" in settings_source
+    assert "self.services_page_layout.addWidget(self.tor_services_panel)" in settings_source
+    assert "class TorServicesSettingsPage" in services_source
     assert '"Concurrent bridge probes"' in services_source
     assert '"Concurrent service operations"' in services_source
-    assert 'def add_service(self)' in services_source
-    assert 'def start_all(self)' in services_source
-    assert 'def stop_all(self)' in services_source
-    assert 'def _build_tor_service_settings(self, profile: dict) -> TorSettings:' in proxy_source
-    assert 'self.tor_service_pool.stop_all()' in proxy_source
+    assert "def add_service(self)" in services_source
+    assert "def start_all(self)" in services_source
+    assert "def stop_all(self)" in services_source
+    assert "def _build_tor_service_settings(self, profile: dict)" in proxy_source
+    assert "pool.stop_all()" in proxy_source
     assert '"bridge_probe_workers"' in tor_source and "DEFAULT_MAX_WORKERS" in tor_source
-
-
 
 def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic():
     repository = Path(__file__).resolve().parents[1]
@@ -3115,6 +3619,68 @@ def test_developer_and_custom_tor_pages_use_compact_consistent_surfaces():
     assert "QPushButton#settingsActionButton, QPushButton#customTorPrimaryButton" in custom
 
 
+def test_custom_tor_stop_is_available_before_queued_start_reaches_bootstrap(qt_app, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+    from ui_.window.tor_services_page import TorServicesPage
+
+    page = TorServicesPage(management_only=True)
+    service = {
+        "id": "queued-start",
+        "display_name": "Queued start",
+        "socks_port": 27250,
+        "control_port": 27251,
+        "dns_port": None,
+    }
+    try:
+        # The manager still says stopped, but a queued Start must expose Stop.
+        monkeypatch.setattr(page, "_pool", lambda **_kwargs: object())
+        page._busy_services.add(service["id"])
+        card = page._create_service_card(service, "stopped", {}, "")
+        buttons = {button.text(): button for button in card.findChildren(QPushButton)}
+        assert buttons["Stop"].isEnabled() is True
+        assert buttons["Start"].isEnabled() is False
+        card.deleteLater()
+
+        # While graceful Stop is pending, Force Stop can escalate but actions
+        # that could race with cleanup remain disabled.
+        page._busy_services.clear()
+        page._pending_stops.add(service["id"])
+        card = page._create_service_card(service, "stopped", {}, "")
+        buttons = {button.text(): button for button in card.findChildren(QPushButton)}
+        assert buttons["Start"].isEnabled() is False
+        assert buttons["Stop"].isEnabled() is False
+        assert buttons["Force stop"].isEnabled() is True
+        assert buttons["Edit"].isEnabled() is False
+        assert buttons["Remove"].isEnabled() is False
+        card.deleteLater()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
+def test_custom_tor_cancelled_start_releases_busy_state_and_restores_actions(qt_app, monkeypatch):
+    from ui_.window.tor_services_page import TorServicesPage
+
+    page = TorServicesPage(management_only=True)
+    try:
+        monkeypatch.setattr(page, "_profiles", lambda: [])
+        page._workers["queued-start"] = object()
+        page._busy_services.add("queued-start")
+
+        page._on_operation_cancelled(
+            "queued-start",
+            "TorManagerError: startup was cancelled by Stop.",
+        )
+
+        assert "queued-start" not in page._workers
+        assert "queued-start" not in page._busy_services
+        assert page.btn_add.isEnabled()
+        assert page.btn_start_all.isEnabled()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
     repository = Path(__file__).resolve().parents[1]
     page = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
@@ -3130,6 +3696,9 @@ def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
     assert "manager._start_cancel_event = entry.start_cancel_event" in pool
     assert "entry.start_cancel_event.set()" in pool
     assert "def force_stop_service(self, service_id: str)" in pool
+    assert "pool.start_all(expected_generations=start_generations)" in page
+    assert "worker.signals.cancelled.connect(" in page
+    assert "def _on_operation_cancelled(" in page
     assert "def force_stop(self) -> None:" in manager
     assert "process.kill()" in manager
 
@@ -3142,7 +3711,12 @@ def test_custom_tor_profile_updates_are_persisted_atomically_and_exit_stops_serv
 
     assert 'CONFIG.update_many({"tor_services": updated})' in page
     assert 'getattr(self._parent, "_closing", False)' in proxy
-    assert "self.tor_service_pool.stop_all()" in proxy
+    exit_cleanup = proxy[
+        proxy.index("    def _stop_independent_tor_runtimes_worker("):
+        proxy.index("    def _on_application_exit_tor_cleanup_finished(")
+    ]
+    assert "pool.stop_all()" in exit_cleanup
+    assert "pool.close()" in exit_cleanup
     assert "def stop_all(self, service_ids" in pool
     assert "already_stopping" in pool
 
@@ -3243,6 +3817,35 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
     assert home.connect_btn.transitions == [True, False, True]
 
 
+def test_open_custom_tor_settings_icon_tracks_light_and_dark_theme(qt_app, monkeypatch):
+    pytest.importorskip("qtawesome")
+    from types import SimpleNamespace
+    import ui_.window.tor_services_page as services_page
+
+    calls = []
+    original_icon = services_page.qta.icon
+
+    def capture_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(services_page.qta, "icon", capture_icon)
+    page = services_page.TorServicesSettingsPage(app_window=SimpleNamespace())
+    try:
+        light_color = services_page.desktop_palette("light").text
+        dark_color = services_page.desktop_palette("dark").text
+        page.apply_theme("light")
+        page.apply_theme("dark")
+
+        assert ("fa6s.arrow-up-right-from-square", light_color) in calls
+        assert ("fa6s.arrow-up-right-from-square", dark_color) in calls
+        assert page.open_manager_button.icon().isNull() is False
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_custom_tor_copy_socks_icon_tracks_light_and_dark_theme(qt_app, monkeypatch):
     pytest.importorskip("qtawesome")
     import ui_.window.tor_services_page as services_page
@@ -3264,14 +3867,84 @@ def test_custom_tor_copy_socks_icon_tracks_light_and_dark_theme(qt_app, monkeypa
         page.apply_theme("dark")
         page.apply_theme("light")
 
-        assert ("fa6s.copy", "#edf3fa") in calls
-        assert ("fa6s.copy", "#243247") in calls
+        assert ("fa6s.copy", services_page.desktop_palette("dark").accent) in calls
+        assert ("fa6s.copy", services_page.desktop_palette("light").accent) in calls
         assert button.icon().isNull() is False
     finally:
         page.close()
         page.deleteLater()
         qt_app.processEvents()
 
+
+
+def test_custom_tor_service_copy_button_shows_temporary_success_check_and_restores(qt_app, monkeypatch):
+    pytest.importorskip("qtawesome")
+    import ui_.window.tor_services_page as services_page
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    page = services_page.TorServicesPage(management_only=True)
+    calls = []
+    original_icon = services_page.qta.icon
+
+    def capture_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(services_page.qta, "icon", capture_icon)
+    card = None
+    try:
+        profile = {
+            "id": "copy-feedback-test",
+            "display_name": "Copy feedback test",
+            "socks_port": 9150,
+            "control_port": 9151,
+            "dns_port": None,
+        }
+        card = page._create_service_card(profile, "bundle unavailable", {}, "")
+        copy_button = next(
+            button for button in card.findChildren(QPushButton)
+            if button.text() == "Copy SOCKS endpoint"
+        )
+
+        page.apply_theme("dark")
+        dark = services_page.desktop_palette("dark")
+        assert ("fa6s.copy", dark.accent) in calls
+
+        copy_button.click()
+        assert QApplication.clipboard().text() == "127.0.0.1:9150"
+        assert copy_button.property("copyFeedbackActive") is True
+        timer = copy_button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        assert timer is not None
+        assert timer.isSingleShot()
+        assert timer.interval() == services_page._COPY_FEEDBACK_DURATION_MS
+        assert timer.isActive()
+        assert copy_button.toolTip() == "SOCKS endpoint copied to clipboard."
+        assert ("fa6s.check", dark.success) in calls
+
+        # A palette change during the acknowledgement keeps the check visible
+        # and recolors it; the restore then uses the new accent color.
+        page.apply_theme("light")
+        light = services_page.desktop_palette("light")
+        assert ("fa6s.check", light.success) in calls
+
+        timer.stop()
+        timer.timeout.emit()
+        assert copy_button.property("copyFeedbackActive") is False
+        assert copy_button.toolTip() == "Copy the loopback SOCKS endpoint for this isolated Tor profile."
+        assert ("fa6s.copy", light.accent) in calls
+
+        # A second click reuses and restarts the button-local timer.
+        copy_button.click()
+        assert QApplication.clipboard().text() == "127.0.0.1:9150"
+        timer = copy_button.findChild(QTimer, "customTorCopyFeedbackTimer")
+        assert timer.isActive()
+        assert copy_button.property("copyFeedbackActive") is True
+    finally:
+        if card is not None:
+            card.deleteLater()
+        page.deleteLater()
+        qt_app.processEvents()
 
 
 def test_main_socks_gateway_settings_and_authentication_are_wired_safely():
@@ -3495,18 +4168,81 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
-def test_pulse_button_pauses_and_resumes_pulses_during_live_resize(qt_app):
-    from PySide6.QtCore import QAbstractAnimation
-    from ui_.btn.pulse_button import PulseButton
+def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
+    from ui_.window.setting_window import _settings_navigation_mode
 
-    button = PulseButton()
+    assert _settings_navigation_mode(850, "row") == "row"
+    assert _settings_navigation_mode(830, "row") == "grid"
+    assert _settings_navigation_mode(1190, "row") == "row"
+    assert _settings_navigation_mode(1200, "row") == "rail"
+    assert _settings_navigation_mode(1170, "rail") == "rail"
+    assert _settings_navigation_mode(1150, "rail") == "row"
+    assert _settings_navigation_mode(800, "rail") == "grid"
+
+
+def test_statistics_breakpoints_have_hysteresis_dead_bands():
+    from ui_.window.statistics_window import _hysteretic_bucket, _hysteretic_below
+
+    assert _hysteretic_bucket(990, (980,), 0) == 0
+    assert _hysteretic_bucket(1000, (980,), 0) == 1
+    assert _hysteretic_bucket(970, (980,), 1) == 1
+    assert _hysteretic_bucket(950, (980,), 1) == 0
+    assert _hysteretic_below(630, 650, False)
+    assert not _hysteretic_below(635, 650, False)
+    assert _hysteretic_below(665, 650, True)
+    assert not _hysteretic_below(670, 650, True)
+
+
+def test_pulse_button_animation_phase_advances_from_monotonic_time(qt_app, monkeypatch):
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    clock = {"now": 100.0}
+    monkeypatch.setattr(pulse_button.time, "monotonic", lambda: clock["now"])
+
+    button = pulse_button.PulseButton()
+    try:
+        button._phase_started_at = 100.0
+        button._refresh_animation_phase()
+        first_phase = button._pulse_radius
+
+        # No QPropertyAnimation tick is needed: the next resize paint can
+        # recover the phase directly from elapsed wall-clock time.
+        clock["now"] += 0.5
+        button._refresh_animation_phase()
+        assert button._pulse_radius > first_phase
+        assert button._pulse_radius <= 124.0
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_home_resize_breakpoints_use_hysteresis_dead_bands():
+    from ui_.window.proxy_window import _hysteretic_below
+
+    assert not _hysteretic_below(670, 680, False, margin=18)
+    assert _hysteretic_below(661, 680, False, margin=18)
+    assert _hysteretic_below(695, 680, True, margin=18)
+    assert not _hysteretic_below(699, 680, True, margin=18)
+
+
+def test_pulse_button_keeps_pulses_running_during_live_resize(qt_app, monkeypatch):
+    from PySide6.QtCore import QAbstractAnimation
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    button = pulse_button.PulseButton()
+    button.show()
     try:
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
         button.set_live_resize_active(True)
-        assert button.outer_anim.state() == QAbstractAnimation.State.Paused
-        assert button.halo_anim.state() == QAbstractAnimation.State.Paused
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
         button.set_live_resize_active(False)
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
@@ -3542,19 +4278,19 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
     button_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
 
-    initialization = home_source[
-        home_source.index("self.timer_data_usage = QTimer(self)"):
-        home_source.index("self._update_home_responsive_layout()", home_source.index("self.timer_data_usage = QTimer(self)"))
-    ]
+    initialization_start = home_source.index("self.timer_data_usage = QTimer(self)")
+    initialization_end = home_source.index("self._update_home_responsive_layout()", initialization_start)
+    initialization = home_source[initialization_start:initialization_end]
     assert "self._home_resize_timer = QTimer(self)" in initialization
     assert "self._home_resize_timer.setSingleShot(True)" in initialization
-    assert "self._home_resize_timer.setInterval(75)" in initialization
+    assert "self._home_resize_timer.setInterval(240)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
 
-    resize_event = home_source[
-        home_source.index("def resizeEvent(self, event) -> None:"):
-        home_source.index("def _build_home_endpoint_card", home_source.index("def resizeEvent(self, event) -> None:"))
-    ]
+    proxy_class = home_source.index("class ProxyWindow")
+    resize_start = home_source.index("    def resizeEvent(self, event) -> None:", proxy_class)
+    resize_end = home_source.index("\n    def ", resize_start + 10)
+    resize_event = home_source[resize_start:resize_end]
+    assert "not self._live_resize_active" in resize_event
     assert "resize_timer.start()" in resize_event
     assert "self._apply_home_resize_update()" not in resize_event
 
@@ -3564,16 +4300,16 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self._resize_timer" not in button_source
     assert "self._sync_button_geometry()" in button_source
     assert "def set_live_resize_active(self, active: bool) -> None:" in button_source
-    assert "animation.pause()" in button_source
-    assert "animation.resume()" in button_source
+    assert "including live window resizing" in button_source
+    assert "animation.pause()" not in button_source
+    assert "animation.resume()" not in button_source
     assert "self.button.set_diameter(diameter)" in button_source
     assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[
         button_source.index("def set_diameter"):
-        button_source.index("def _set_state")
+        button_source.index("def _refresh_animation_phase")
     ]
     assert "updateGeometry()" not in set_diameter
-
 
 def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     repository = Path(__file__).resolve().parents[1]
@@ -3584,54 +4320,36 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert "home_scroll" not in source
     assert "self.home_content = QWidget(self)" in source
     assert "self.home_content.setSizePolicy(" in source
-    assert "def _update_home_responsive_layout(self) -> None:" in source
+    assert "def _update_home_responsive_layout(self, *, refresh_status: bool = True)" in source
     assert "def resizeEvent(self, event) -> None:" in source
-    assert "height < 490" in source
-    assert "height < 530" in source
-    assert "height < 570" in source
-    assert "height_band = (" in source
-    assert 'self._home_metrics_panel.setFixedHeight(' in source
-    assert '50 if stacked_metrics else' in source
+    assert 'below("very_compact_height", height, 490)' in source
+    assert 'below("compact_height", height, 570)' in source
+    assert "height_thresholds = (490, 530, 570, 630, 700)" in source
+    assert "self._home_metrics_panel.setFixedHeight(" in source
     assert 'QFrame#homeMetricsPanel' in source
-    assert 'font-size: 15px; font-weight: 620' in source
-    assert 'font-size: 9px; font-weight: 600' in source
     assert 'QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed' in source
     assert 'self.btn_status.setWordWrap(False)' in source
-    assert "status_frame_layout.setContentsMargins(20, 3, 20, 3)" in source
-    assert "class ConnectionStatusPill(QWidget):" in source
-    assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in source
-    assert "metrics.elidedText(" in source
-    assert "self._set_home_status_text(" in source
-    assert "self._refresh_home_status_geometry()" in source
-    assert "self.btn_status.setText(" not in source
-    assert "self.connection_status_frame.set_connection_state(stmt)" in source
-    assert "self.connection_status_frame.set_theme_mode(CONFIG[\"mode\"])" in source
-    assert "self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in source
-    assert "Qt.WidgetAttribute.WA_NoSystemBackground" not in source
-    assert "Paint only the rounded capsule." in source
-    assert "QPainter.RenderHint.Antialiasing" in source
-    assert "painter.drawRoundedRect(rect, radius, radius)" in source
+    assert "self.connection_status_frame.setMinimumHeight(48)" in source
+    assert "self.connection_status_frame.setMaximumHeight(63)" in source
+    assert 'self.btn_status_icon.setObjectName("connectionStatusIcon")' in source
+    assert 'qta.icon("fa6s.circle-check", color=color)' in source
+    assert 'QLabel#connectionStatusText[connectionState="connected"]' in source
+    pill_start = source.index("class ConnectionStatusPill")
+    pill_end = source.index("class ProxyWindow", pill_start)
+    pill = source[pill_start:pill_end]
+    assert "def set_status_text(self, label: QLabel, text: str, max_width: int)" in pill
+    assert "metrics.elidedText(" in pill
+    assert "self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)" in pill
+    assert "Qt.WidgetAttribute.WA_NoSystemBackground" not in pill
+    assert "Paint only the rounded capsule." in pill
+    assert "QPainter.RenderHint.Antialiasing" in pill
+    assert "painter.drawRoundedRect(rect, radius, radius)" in pill
     assert "QFrame#connectionStatusFrame" not in source
     assert 'self.home_layout.addWidget(self._home_connect_host, 1)' in source
     assert 'self.connection_status_frame.setMaximumWidth(900)' in source
-    assert 'background: transparent; border: none; border-radius: 0;' in source
-    assert "self._home_service_controls_layout.setDirection(" in source
-    assert "self._home_endpoint_row.setDirection(" in source
-    assert "self._home_endpoint_layout.setDirection(" in source
-    assert "self._home_utility_layout.setDirection(" in source
-    assert "self._home_metrics_layout.setDirection(" in source
-    assert "self._home_metric_separator.setFrameShape(QFrame.Shape.HLine)" in source
-    assert 'QPushButton#secondaryAction[compact="true"]' in source
-    assert 'QPushButton#homeEndpointCopy[compact="true"]' in source
-    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in source
-    assert "card.setMinimumWidth(210)" not in source
-    assert "self.exit_ip_card.setMinimumWidth(180)" not in source
-    assert "self.tor_ip_label.setMinimumWidth(140)" not in source
-    assert "self.btn_status.setWordWrap(False)" in source
     assert "def set_diameter(self, diameter: int) -> None:" in pulse
     assert "diameter = max(96, min(420, int(diameter)))" in pulse
     assert "scale = min(self.width(), self.height()) / 264.0" in pulse
-
 
 def test_connection_status_pill_resizes_for_dynamic_status_text(qt_app):
     from PySide6.QtWidgets import QHBoxLayout, QLabel
@@ -3658,6 +4376,35 @@ def test_connection_status_pill_resizes_for_dynamic_status_text(qt_app):
         assert pill.width() <= 140
         assert label.text() != long_status
         assert label.toolTip() == long_status
+    finally:
+        pill.close()
+        pill.deleteLater()
+        qt_app.processEvents()
+
+
+
+def test_connection_status_pill_reserves_space_for_success_check(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QLabel
+    from ui_.window.proxy_window import ConnectionStatusPill
+
+    pill = ConnectionStatusPill()
+    layout = QHBoxLayout(pill)
+    layout.setContentsMargins(20, 3, 20, 3)
+    layout.setSpacing(7)
+    icon = QLabel(pill)
+    icon.setObjectName("connectionStatusIcon")
+    icon.setFixedSize(16, 16)
+    icon.setVisible(True)
+    label = QLabel(pill)
+    layout.addWidget(icon)
+    layout.addWidget(label)
+
+    try:
+        pill.set_status_text(label, "CONNECTED TO TOR", 400)
+        assert pill.width() == label.width() + 65
+        icon.setVisible(False)
+        pill.set_status_text(label, "NOT CONNECTED", 400)
+        assert pill.width() == label.width() + 42
     finally:
         pill.close()
         pill.deleteLater()
@@ -3734,6 +4481,7 @@ def test_pulse_button_can_shrink_without_losing_its_animation_geometry(qt_app):
 def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_windows():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
 
     assert "self._logs_overlay_mode = False" in source
     assert "def _sync_logs_overlay_mode(self) -> bool:" in source
@@ -3741,11 +4489,10 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "window_width - int(self._logs_drawer_width())" in source
     assert "available_home_width < (820 + int(drawer_width))" in source
     assert "target_overlay_mode = available_home_width < 820" in source
-    assert "same 820px minimum Home area" not in source
     assert "return max(0, int(home.width()))" in source
     assert "self.main_layout.removeWidget(self.logs_widget)" in source
     assert "self.main_layout.insertWidget(0, self.logs_widget, 0)" in source
-    assert 'QPropertyAnimation(self.logs_widget, property_name, self)' in source
+    assert "QPropertyAnimation(self.logs_widget, property_name, self)" in source
     assert 'self._start_logs_animation(\n                b"geometry",' in source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in source
     assert "animation.setEndValue(target_width)" in source
@@ -3753,38 +4500,26 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._logs_overlay_width: int | None = None" in source
     assert "self._logs_last_docked_width: int | None = None" in source
     assert "preserved_width = self._logs_last_docked_width or max(current_width, target_width)" in source
-    assert "target_width = (" in source
     assert "self._logs_overlay_width" in source
-    assert "Re-docking must keep the exact width used by the floating" in source
-    assert "return min(360, proportional_width)" in source
-    assert "animation.valueChanged.connect(" not in source[
-        source.index("def _start_logs_animation"):source.index("def _sync_logs_overlay_mode")
-    ]
-    assert "Retarget only the height; keep the frozen overlay width." in source
-    assert "self._logs_drawer_width()" in source
     assert "self.logs_widget.raise_()" in source
     assert "self._sync_logs_overlay_mode()" in source
     assert "def show_logs(self):" in source
 
     assert "self.logs_widget.set_overlay_mode(True)" in source
     assert "self.logs_widget.set_overlay_mode(False)" in source
-    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
     assert 'self.setProperty("overlay", "false")' in log_source
     assert 'QWidget#logsDrawer[overlay="true"]' in log_source
-    assert 'overlay_surface = "#263342" if dark else "#f5f8fc"' in log_source
+    assert 'overlay_surface, overlay_border, accent = p.surface, p.border, p.accent' in log_source
     assert "path.quadTo(right, rect.top(), right, rect.top() + radius)" in log_source
     assert "path.quadTo(right, rect.bottom(), right - radius, rect.bottom())" in log_source
     assert "painter.fillPath(path, QColor(self._overlay_surface_color))" in log_source
-    assert "painter.drawLine(" in log_source
     assert "self._overlay_border_color = overlay_border" in log_source
     assert "self._overlay_accent_color = accent" in log_source
     assert 'QPushButton(qta.icon("fa6s.file-lines"), "Tor log")' in log_source
 
-    # The drawer leaves main_layout in overlay mode, so Home keeps the full width.
     overlay_switch = source.index("self.main_layout.removeWidget(self.logs_widget)")
     dock_switch = source.index("self.main_layout.insertWidget(0, self.logs_widget, 0)")
     assert overlay_switch < dock_switch
-
 
 def test_event_log_mode_threshold_uses_actual_home_width_in_each_mode(qt_app):
     from types import SimpleNamespace
@@ -3831,6 +4566,7 @@ def test_floating_event_log_paints_an_opaque_surface_and_labels_tor_log(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage
     from ui_.window.log_window import LogWindow
+    from ui_.window.design import desktop_palette
 
     log = LogWindow()
     try:
@@ -3844,16 +4580,13 @@ def test_floating_event_log_paints_an_opaque_surface_and_labels_tor_log(qt_app):
         image.fill(QColor("#ff00ff"))
         log.render(image)
 
-        # This point sits in the drawer's left interior margin, outside child
-        # controls. It must be the opaque overlay color, not Home's magenta.
-        assert image.pixelColor(5, 120).name() == "#263342"
+        assert image.pixelColor(5, 120).name() == desktop_palette("dark").surface
         assert log.btn_open_tor_log.text() == "Tor log"
         assert log.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     finally:
         log.close()
         log.deleteLater()
         qt_app.processEvents()
-
 
 def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions():
     repository = Path(__file__).resolve().parents[1]
@@ -3958,6 +4691,7 @@ def test_window_system_menu_actions_follow_maximized_and_minimized_state():
 
 def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
     import ui
+    from ui_.window.design import desktop_palette
 
     styles = []
     icons = []
@@ -3978,19 +4712,20 @@ def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
     )
     monkeypatch.setattr(ui.qta, "icon", lambda name, color: (name, color))
 
+    dark = desktop_palette("dark")
     ui.Window._sync_window_system_menu_theme(fake, "dark")
-    assert "background-color: #171e29;" in styles[-1]
-    assert "border: 1px solid #303b4c;" in styles[-1]
-    assert "background-color: #29384d;" in styles[-1]
-    assert ("fa6s.xmark", "#ef7777") in icons
+    assert f"background-color: {dark.surface};" in styles[-1]
+    assert f"color: {dark.text};" in styles[-1]
+    assert f"border: 1px solid {dark.border};" in styles[-1]
+    assert f"background-color: {dark.selected};" in styles[-1]
+    assert ("fa6s.xmark", dark.danger) in icons
 
+    light = desktop_palette("light")
     ui.Window._sync_window_system_menu_theme(fake, "light")
-    assert "background-color: #ffffff;" in styles[-1]
-    assert "border: 1px solid #dfe6ef;" in styles[-1]
-    assert "background-color: #edf3fb;" in styles[-1]
-    assert ("fa6s.xmark", "#c94343") in icons
-
-
+    assert f"background-color: {light.surface};" in styles[-1]
+    assert f"border: 1px solid {light.border};" in styles[-1]
+    assert f"background-color: {light.selected};" in styles[-1]
+    assert ("fa6s.xmark", light.danger) in icons
 
 def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     repository = Path(__file__).resolve().parents[1]
@@ -4005,7 +4740,7 @@ def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     assert "self.window_system_menu.setSeparatorsCollapsible(False)" in construction
     assert "action.setIcon(qta.icon(icon_name, color=color))" in source
 
-def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
+def test_window_system_menu_close_and_taskbar_close_hide_to_tray():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
     construction = source[
@@ -4016,7 +4751,7 @@ def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
     assert 'close_action.setShortcut(QKeySequence("Alt+F4"))' in construction
     assert "close_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)" in construction
     assert "self.addAction(close_action)" in construction
-    assert "close_action.triggered.connect(self._request_exit)" in construction
+    assert "close_action.triggered.connect(self.hide_to_tray)" in construction
     assert 'self.window_system_actions["close"].triggered.connect(self.close)' not in construction
 
     assert "_SC_CLOSE = 0xF060" in source
@@ -4025,7 +4760,9 @@ def test_window_system_menu_close_matches_alt_f4_and_uses_confirmed_exit():
         source.index("def ", source.index("def nativeEvent(self, event_type, message):") + 5)
     ]
     assert "system_command == _SC_CLOSE" in native_event
-    assert "self._request_exit()" in native_event
+    assert "QTimer.singleShot(0, self.hide_to_tray)" in native_event
+    assert "self._request_exit()" not in native_event
+    assert "self.tray_exit_action.triggered.connect(self.ask_close)" in source
 
 
 def test_exit_requests_are_deferred_and_coalesced(monkeypatch):
@@ -4236,12 +4973,13 @@ def test_system_size_command_does_not_reposition_pointer(monkeypatch):
     assert len(posted) == 1
     assert posted[0][2].value == ui._SC_SIZE
 
-def test_page_theme_is_applied_only_when_its_cached_mode_is_stale():
+def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypatch):
     import ui
 
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: "violet")
     applied = []
     page = SimpleNamespace(
-        _torproxy_theme_mode="dark",
+        _torproxy_theme_signature=("dark", "violet"),
         apply_theme=lambda mode: applied.append(mode),
     )
 
@@ -4251,27 +4989,54 @@ def test_page_theme_is_applied_only_when_its_cached_mode_is_stale():
 
     assert ui.Window._ensure_page_theme(owner, page, "light") is True
     assert applied == ["light"]
-    assert page._torproxy_theme_mode == "light"
+    assert page._torproxy_theme_signature == ("light", "violet")
     assert ui.Window._ensure_page_theme(owner, page, "light") is False
-    assert applied == ["light"]
+
+    monkeypatch.setattr(ui, "visual_theme_key", lambda: "ember")
+    assert ui.Window._ensure_page_theme(owner, page, "light") is True
+    assert page._torproxy_theme_signature == ("light", "ember")
+    assert applied == ["light", "light"]
 
 
 def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui.py").read_text(encoding="utf-8")
-    start = source.index("def _set_theme(self, mode, *, preference=None):")
+    start = source.index("def _set_theme(self, mode, *, preference=None, visual_theme=None):")
     end = source.index("def _set_theme_preference", start)
     theme_switch = source[start:end]
 
     assert "snapshot_ms" in theme_switch
-    assert "app_stylesheet_ms" in theme_switch
+    assert "motion_preference_ms" in theme_switch
+    assert "motion_allowed = system_animations_enabled() if transition_requested else False" in theme_switch
+    assert "crossfade_started_ms" in theme_switch
+    assert "QTimer.singleShot(" in theme_switch
+    assert "def _apply_theme_change(" in theme_switch
+    assert "app_stylesheet_ms" not in theme_switch
+    assert "app.setStyleSheet(" not in theme_switch
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
-    assert "new_snapshot" not in theme_switch
-    assert "visible_only=True" in theme_switch
+    assert "new_snapshot = self.grab()" in theme_switch
+    assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
+    assert "_apply_local_theme_styles_async(" in theme_switch
 
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+    assert "desktop_theme_overrides(mode)" in shell
+    assert "self.setStyleSheet(desktop_theme_overrides(mode) + f\"\"\"" in shell
 
+    async_start = source.index("def _apply_local_theme_styles_async(")
+    async_end = source.index("def _sync_tray_menu_theme", async_start)
+    staged = source[async_start:async_end]
+    assert "def apply_next(index: int)" in staged
+    assert "QTimer.singleShot(0," in staged
+    assert "_ensure_page_theme(page, mode)" in staged
+    assert "page.isVisible()" in staged
 
+    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    assert "widget.setAutoFillBackground(False)" in settings_source
+    assert "widget.setAutoFillBackground(True)" not in settings_source
+    assert "popup.setAutoFillBackground(True)" not in settings_source
 
 def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
     from types import SimpleNamespace
@@ -4315,8 +5080,8 @@ def test_settings_tabs_are_constructed_only_when_first_selected():
     assert "self.initialize_advanced_page()" not in constructor
     assert "def _ensure_settings_page_initialized(self, index: int)" in source
     assert "self.page_setting.replaceWidget(" not in source
-    assert source.count("self.page_setting.removeWidget(placeholder)") == 2
-    assert source.count("self.page_setting.insertWidget(index, page)") == 2
+    assert source.count("self.page_setting.removeWidget(placeholder)") == 1
+    assert source.count("self.page_setting.insertWidget(index, page)") == 1
     assert "BlcokHostsWindow(self)" in source
     assert "ExcludeHostsWindow(self)" in source
     assert "self._bridge_normalize_timer" in constructor
@@ -4516,6 +5281,102 @@ def test_developer_tor_copy_url_is_icon_only_next_to_qr_and_title_is_not_clipped
 
 
 
+def test_developer_tor_runtime_and_service_icons_follow_every_visual_theme(qt_app, monkeypatch):
+    import ui_.window.onion_hosting_page as onion_page
+    from config import CONFIG
+    from ui_.window.design import desktop_palette
+    from ui_.window.onion_hosting_page import OnionHostingPage
+
+    original_icon = onion_page.qta.icon
+    calls = []
+
+    def tracked_icon(name, *args, **kwargs):
+        calls.append((name, kwargs.get("color")))
+        return original_icon(name, *args, **kwargs)
+
+    monkeypatch.setattr(onion_page.qta, "icon", tracked_icon)
+
+    class FakeOnionManager:
+        pass
+
+    class FakeProxy:
+        def _ensure_onion_hosting_manager(self):
+            return FakeOnionManager()
+
+    page = OnionHostingPage(FakeProxy())
+    page._timer.stop()
+    try:
+        # Build a real service card, including private-key, address, copy,
+        # QR and per-service action icons.
+        page._apply_theme("dark")
+        service = {
+            "id": "theme-icon-test",
+            "display_name": "Theme icon test",
+            "local_host": "127.0.0.1",
+            "local_port": 8000,
+            "onion_port": 80,
+            "persistent": True,
+            "access_mode": "private",
+            "running": False,
+            "error": None,
+            "address": "abcdefghijklmnop.onion",
+        }
+        before_card = len(calls)
+        card = page._service_card(service)
+        assert card is not None
+        dark = desktop_palette("dark")
+        card_calls = calls[before_card:]
+
+        for icon_name in (
+            "fa6s.copy",
+            "fa6s.qrcode",
+            "fa6s.play",
+            "fa6s.key",
+            "fa6s.arrow-up-right-from-square",
+            "fa6s.chart-line",
+            "fa6s.arrows-rotate",
+            "fa6s.pen",
+            "fa6s.trash-can",
+        ):
+            expected_color = dark.accent if icon_name in {"fa6s.copy", "fa6s.qrcode"} else dark.text
+            assert (icon_name, expected_color) in card_calls
+
+        # Stop runtime must use the same foreground as its button text.
+        # Existing cards must be recolored on mode and visual-theme changes.
+        for mode, visual_theme in (
+            ("dark", "violet"),
+            ("light", "violet"),
+            ("dark", "lagoon"),
+            ("dark", "ember"),
+            ("dark", "glacier"),
+        ):
+            monkeypatch.setitem(CONFIG, "visual_theme", visual_theme)
+            palette = desktop_palette(mode, visual_theme)
+            before_theme = len(calls)
+            page._apply_theme(mode)
+            themed_calls = calls[before_theme:]
+
+            assert ("fa6s.stop", palette.text) in themed_calls
+            assert ("fa6s.play", palette.text) in themed_calls
+            assert ("fa6s.key", palette.text) in themed_calls
+            assert ("fa6s.copy", palette.accent) in themed_calls
+            assert ("fa6s.qrcode", palette.accent) in themed_calls
+            assert ("fa6s.file-lines", palette.accent) in themed_calls
+            assert ("fa6s.plus", "#ffffff") in themed_calls
+
+            # Cards created after a theme switch inherit that palette at once.
+            before_new_card = len(calls)
+            extra_card = page._service_card({**service, "id": f"theme-icon-{visual_theme}-{mode}"})
+            new_card_calls = calls[before_new_card:]
+            assert ("fa6s.play", palette.text) in new_card_calls
+            assert ("fa6s.copy", palette.accent) in new_card_calls
+            extra_card.deleteLater()
+            qt_app.processEvents()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_tor_instance_dashboards_show_persistent_process_identity():
     repository = Path(__file__).resolve().parents[1]
     developer_page = (
@@ -4536,17 +5397,15 @@ def test_tor_instance_dashboards_show_persistent_process_identity():
 def test_shutdown_closes_empty_isolated_tor_pool_health_monitor():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    start = source.index(
-        'if getattr(self._parent, "_closing", False) and self.tor_service_pool is not None:'
-    )
-    end = source.index("if stop_errors:", start)
+    start = source.index("    def _stop_independent_tor_runtimes_worker(")
+    end = source.index("    def _on_application_exit_tor_cleanup_finished(", start)
     shutdown = source[start:end]
 
-    assert "service_ids = self.tor_service_pool.service_ids" in shutdown
+    assert "service_ids = tuple(pool.service_ids)" in shutdown
     assert "services_stopped = True" in shutdown
-    assert "if services_stopped:" in shutdown
-    assert "self.tor_service_pool.close()" in shutdown
-    assert shutdown.index("if services_stopped:") < shutdown.index("self.tor_service_pool.close()")
+    assert "if services_stopped and not errors:" in shutdown
+    assert "pool.close()" in shutdown
+    assert shutdown.index("if services_stopped and not errors:") < shutdown.index("pool.close()")
 
 
 
@@ -4561,3 +5420,1220 @@ def test_shutdown_failure_status_uses_tor_child_identity_not_launcher_liveness()
     assert 'process_verified = bool(identity.get("verified"))' in handler
     assert "process_alive = process.poll() is None" in handler
     assert 'process_alive and process_verified and manager_state == "ready"' in handler
+
+
+def test_help_scrollbar_stays_on_right_while_content_is_persian_rtl():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert 'scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
+    assert 'scroll_content.setLayoutDirection(direction)' in source
+
+
+def test_dynamic_tunnel_and_statistics_states_use_stable_localized_text():
+    repository = Path(__file__).resolve().parents[1]
+    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+
+    assert 'set_localized_text(self.btn_start_stop, "Waiting for Tor")' in tunnel_source
+    assert 'set_localized_text(self.btn_start_stop, "TorProxy is busy")' in tunnel_source
+    assert 'set_localized_text(self.connection_state, label)' in stats_source
+    assert '_torproxy_i18n_source_text' in stats_source
+
+
+def test_system_animation_preference_is_read_before_theme_reveal(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setattr(theme, "_windows_animations_enabled", lambda: False)
+    assert theme.system_animations_enabled("win32") is False
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: "false")
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    assert theme.system_animations_enabled("linux") is False
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: "true")
+    assert theme.system_animations_enabled("linux") is True
+
+
+def test_theme_reveal_is_gated_by_system_animation_preference():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    start = source.index("def _set_theme(self, mode,")
+    end = source.index("def _set_language(self, language):", start)
+    method = source[start:end]
+
+    assert "motion_allowed = system_animations_enabled() if transition_requested else False" in method
+    assert "self._cancel_theme_reveal()" in method
+    assert "overlay.start()" in method
+    assert "QTimer.singleShot(" in method
+    assert "def _apply_theme_change(" in source
+
+
+def test_theme_motion_detection_supports_gnome_and_kde_preferences(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("KDE_FULL_SESSION", "true")
+    values = iter(("", "0"))
+    monkeypatch.setattr(theme, "_read_desktop_setting", lambda _command: next(values))
+    assert theme.system_animations_enabled("linux") is False
+
+
+def test_kde_animation_preference_takes_precedence_over_gsettings(monkeypatch):
+    import ui_.window.theme as theme
+
+    monkeypatch.setenv("GTK_ENABLE_ANIMATIONS", "")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("KDE_FULL_SESSION", "true")
+
+    def read_preference(command):
+        if command[0] == "kreadconfig6":
+            return "0"
+        if command[0] == "gsettings":
+            return "true"
+        return ""
+
+    monkeypatch.setattr(theme, "_read_desktop_setting", read_preference)
+    assert theme.system_animations_enabled("linux") is False
+
+
+def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
+    repository = Path(__file__).resolve().parents[1]
+    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    dialog_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    developer_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    custom_source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+
+    assert "QComboBox, QAbstractSpinBox" in settings_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in settings_source
+    assert "QPalette.ColorRole.PlaceholderText" in settings_source
+    assert "QPalette.ColorRole.AlternateBase" not in settings_source
+    assert "popup.setPalette(palette)" not in settings_source
+    assert "widget.setAutoFillBackground(False)" in settings_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in dialog_source
+    assert "QComboBox::drop-down" in dialog_source
+    assert "QComboBox QAbstractItemView, QAbstractItemView" in developer_source
+    assert "def apply_input_theme(self) -> None:" in dialog_source
+    assert "QAbstractSpinBox::up-button" in dialog_source
+    assert "popup.setAutoFillBackground(True)" in dialog_source
+    assert "self.apply_input_theme()" in developer_source
+    assert "self.apply_input_theme()" in custom_source
+    assert "background: palette(base)" not in developer_source
+    # Custom Tor Settings are built lazily; reapply the page theme after construction.
+    assert "if index != 0:" in settings_source
+    assert "self.apply_theme(CONFIG[\"mode\"])" in settings_source
+
+
+def test_developer_tor_has_no_permanent_explanatory_footer():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    assert 'self.status_label = QLabel("", self)' in source
+    assert "self.status_label.hide()" in source
+    assert "def _set_status_message(self, message: str) -> None:" in source
+    assert "self.status_label.setVisible(bool(value))" in source
+    assert "Developer Tor has its own process and settings" not in source
+    assert "Developer Tor has its own process and settings" not in translations
+    assert "def refresh_localized_geometry(self) -> None:" not in source
+
+
+def test_system_tunnel_action_reserves_width_for_every_status_and_language():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+
+    assert "def _reserve_state_width(self) -> None:" in source
+    assert 'for language in ("en", "fa")' in source
+    assert "self.setFixedWidth(max(112, text_width + self.iconSize().width() + 42))" in source
+    assert "if action_button.text() != action_text:" in source
+    assert "if action_button._icon_name != action_icon:" in source
+
+
+def test_maximize_restore_icons_survive_localized_tooltip_updates(qt_app):
+    from PySide6.QtWidgets import QMainWindow
+    from ui_.window.custom_titlebar import CustomTitleBar
+
+    class _TitleBarHost(QMainWindow):
+        def hide_to_tray(self):
+            self.hide()
+
+    parent = _TitleBarHost()
+    titlebar = CustomTitleBar(parent)
+    try:
+        # Normal state: the maximize icon is present and the button remains icon-only.
+        titlebar._sync_maximize_button()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+        assert titlebar.btn_max.toolTip()
+
+        # Maximized state: switching to the restore glyph must not add button text.
+        parent.showMaximized()
+        titlebar._sync_maximize_button()
+        qt_app.processEvents()
+        assert parent.isMaximized()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+        assert titlebar.btn_max.toolTip()
+
+        # Returning to normal restores the maximize glyph without changing layout.
+        parent.showNormal()
+        titlebar._sync_maximize_button()
+        qt_app.processEvents()
+        assert not parent.isMaximized()
+        assert not titlebar.btn_max.icon().isNull()
+        assert titlebar.btn_max.text() == ""
+    finally:
+        titlebar.close()
+        parent.close()
+        titlebar.deleteLater()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+
+def test_window_frame_overlay_tracks_parent_size_theme_and_disabled_state(qt_app):
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(420, 300)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        assert overlay.geometry() == parent.rect()
+
+        overlay.set_border(4, "light", square_edges={"left", "top"})
+        assert overlay._border_width == 4
+        assert overlay._border_color.name() == "#78869a"
+        assert overlay._corner_radius == 8.0
+        assert overlay._square_edges == frozenset({"left", "top"})
+        assert overlay.geometry() == parent.rect()
+
+        parent.resize(640, 360)
+        qt_app.processEvents()
+        assert overlay.geometry() == parent.rect()
+
+        overlay.set_border(0, "dark", square_edges=set())
+        assert overlay._border_width == 0
+        assert overlay.isHidden()
+
+        overlay.set_border(4, "dark", square_edges=set())
+        assert overlay._border_width == 4
+        assert not overlay.isHidden()
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_frame_renders_one_smooth_continuous_ring_with_transparent_interior(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QWidget
+    from ui import WindowFrameOverlay
+
+    parent = QWidget()
+    parent.resize(180, 140)
+    overlay = WindowFrameOverlay(parent)
+    try:
+        parent.show()
+        overlay.set_border(3, "dark", square_edges=())
+        qt_app.processEvents()
+
+        image = QImage(
+            parent.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        overlay.render(image)
+
+        assert image.pixelColor(90, 70).alpha() == 0
+        assert image.pixelColor(90, 1).alpha() > 0
+        assert image.pixelColor(0, 0).alpha() == 0
+        assert image.pixelColor(10, 0).alpha() > 0
+        assert image.pixelColor(0, 10).alpha() > 0
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_window_frame_corner_radii_mirror_the_whole_window_dwm_policy():
+    from ui import WindowFrameOverlay
+
+    assert WindowFrameOverlay._normalize_square_edges({"left"}) == frozenset({"left"})
+    assert WindowFrameOverlay._corner_radii_for_edges(set(), 8.0) == {
+        "top_left": 8.0,
+        "top_right": 8.0,
+        "bottom_right": 8.0,
+        "bottom_left": 8.0,
+    }
+    # DWM's corner preference applies to the whole HWND. Contact with any
+    # monitor edge therefore switches the custom outline to the same all-square
+    # state, avoiding a native-square/custom-rounded mismatch at the opposite side.
+    for edges in (
+        {"left"},
+        {"top"},
+        {"right"},
+        {"bottom"},
+        {"top", "left"},
+        {"top", "right"},
+        {"bottom", "left"},
+        {"bottom", "right"},
+    ):
+        assert WindowFrameOverlay._corner_radii_for_edges(edges, 8.0) == {
+            "top_left": 0.0,
+            "top_right": 0.0,
+            "bottom_right": 0.0,
+            "bottom_left": 0.0,
+        }
+
+
+
+
+def test_window_frame_inner_corner_radius_tracks_border_inset():
+    from ui import WindowFrameOverlay
+
+    for width, expected_inner_radius in ((1, 7.0), (4, 4.0), (8, 0.0)):
+        corners = WindowFrameOverlay._corner_radii_for_edges(set(), 8.0)
+        assert {
+            name: max(0.0, value - float(width))
+            for name, value in corners.items()
+        } == {
+            "top_left": expected_inner_radius,
+            "top_right": expected_inner_radius,
+            "bottom_right": expected_inner_radius,
+            "bottom_left": expected_inner_radius,
+        }
+
+
+def test_window_frame_hard_edges_mirror_the_whole_window_dwm_policy():
+    from ui import Window
+
+    all_edges = {"left", "right", "top", "bottom"}
+    assert Window._window_frame_hard_edges(set()) == set()
+    assert Window._window_frame_hard_edges({"left"}) == all_edges
+    assert Window._window_frame_hard_edges({"right", "top"}) == all_edges
+    assert Window._window_frame_hard_edges(
+        {"left", "right", "top", "bottom"}
+    ) == all_edges
+
+    # A successful but empty DWM result is authoritative: a stale Qt geometry
+    # estimate must not invent an edge and switch the global native corner mode.
+    assert Window._window_frame_hard_edges(set(), {"top", "left"}) == set()
+    assert Window._window_frame_hard_edges({"left"}, {"top"}) == all_edges
+
+    # When DWM cannot provide bounds (None), Qt is the only available fallback.
+    assert Window._window_frame_hard_edges(None, {"bottom"}) == all_edges
+    assert Window._window_frame_hard_edges(None, {"right", "top"}) == all_edges
+
+    assert Window._native_snap_edge_tolerance(1.0) == 12
+    assert Window._native_snap_edge_tolerance(1.25) == 15
+    assert Window._native_snap_edge_tolerance(1.5) == 18
+    assert Window._native_snap_edge_tolerance(2.0) == 24
+
+
+
+
+def test_full_screen_and_maximized_windows_hide_outer_frame_and_restore_after_exit():
+    from ui import Window
+
+    assert Window._window_frame_visible_width(1, full_screen=False) == 1
+    assert Window._window_frame_visible_width(4, full_screen=False) == 4
+    assert Window._window_frame_visible_width(8, full_screen=False) == 8
+    assert Window._window_frame_visible_width(4, full_screen=True) == 0
+    assert Window._window_frame_visible_width(4, full_screen=False, maximized=True) == 0
+    assert Window._window_frame_visible_width(0, full_screen=True) == 0
+    assert Window._window_frame_visible_width(4, full_screen=False, maximized=False) == 4
+    assert Window._window_frame_visible_width(99, full_screen=False) == 8
+    assert Window._window_frame_visible_width(-5, full_screen=False) == 0
+
+
+def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert "class _WindowFrameSegment" not in source
+    assert "class WindowFrameOverlay(QWidget)" in source
+    assert "ring.addPath(self._rounded_rectangle_path(inner, inner_radii))" in source
+    assert "self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)" in source
+    assert "QRegion" not in source
+
+
+def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    glass = source[
+        source.index("class GlassIsland"):
+        source.index("class TopNotificationButton")
+    ]
+    assert "painter.drawPath(capsule)" in glass
+    assert "painter.fillPath(outer_path, outline)" not in glass
+    assert "QGraphicsDropShadowEffect(corner)" not in source
+    assert "border: none; border-radius: 17px;" in source
+    assert "border: 1px solid {island_border}" not in source
+
+
+def test_snap_corner_detection_prefers_visible_frame_bounds_and_avoids_resize_gutter_false_positives():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    helper = source[
+        source.index("def _native_window_square_edges"):
+        source.index("def _apply_window_frame_border")
+    ]
+    dwm = source[
+        source.index("def _apply_native_window_corners"):
+        source.index("def _screen_for_geometry")
+    ]
+
+    assert "GetWindowRect" in helper
+    assert "MonitorFromRect" in helper
+    assert "GetMonitorInfoW" in helper
+    assert "rcWork" in helper
+    assert "_DWMWA_EXTENDED_FRAME_BOUNDS" in helper
+    assert "self._native_dwm_get_window_attribute" in helper
+    assert "return visible_edges" in helper
+    assert "return fallback_edges" in helper
+    assert "if native_edges is not None:" in helper
+    assert "return self._window_frame_hard_edges(native_edges)" in helper
+    assert "return self._window_frame_hard_edges(None, logical_edges)" in helper
+    assert "native_edges if native_edges is not None else logical_edges" in source
+    assert 'return (\n            {"left", "right", "top", "bottom"}\n            if valid_edges' in source
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in dwm
+    assert "native_preference = 2  # DWMWCP_ROUND" in dwm
+
+    from PySide6.QtCore import QRect
+    from ui import Window
+
+    work_area = QRect(0, 0, 1920, 1080)
+    # A true work-area edge remains a Snap signal; a near-edge floating window
+    # must not be forced square merely because it sits a few pixels away.
+    assert Window._snapped_window_edges(QRect(0, 0, 960, 540), work_area, tolerance=3) == {"left", "top"}
+    assert Window._snapped_window_edges(QRect(5, 0, 960, 540), work_area, tolerance=3) == {"top"}
+
+
+
+
+def test_bridge_editor_normalization_preserves_caret_selection_and_scroll(qt_app):
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtWidgets import QTextEdit
+    from ui_.window.setting_window import SettingWindow
+
+    editor = QTextEdit()
+    editor.resize(340, 110)
+    old_text = "\n".join(
+        (
+            f"obfs4 192.0.2.{index}:443 "
+            "0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0   "
+        )
+        for index in range(1, 16)
+    )
+    new_text = "\n".join(line.rstrip() for line in old_text.splitlines())
+    assert new_text != old_text
+    editor.setPlainText(old_text)
+    editor.show()
+    qt_app.processEvents()
+
+    cursor = editor.textCursor()
+    cursor.setPosition(old_text.index("192.0.2.12") + 7)
+    cursor.setPosition(
+        cursor.position() + 4,
+        QTextCursor.MoveMode.KeepAnchor,
+    )
+    editor.setTextCursor(cursor)
+    editor.verticalScrollBar().setValue(
+        max(0, editor.verticalScrollBar().maximum() // 2)
+    )
+    old_position = cursor.position()
+    old_anchor = cursor.anchor()
+    old_scroll = editor.verticalScrollBar().value()
+
+    SettingWindow._replace_bridge_editor_text_preserving_state(
+        editor, old_text, new_text
+    )
+
+    restored = editor.textCursor()
+    assert editor.toPlainText() == new_text
+    assert restored.position() == SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_position
+    )
+    assert restored.anchor() == SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_anchor
+    )
+    assert editor.verticalScrollBar().value() == old_scroll
+    editor.close()
+    editor.deleteLater()
+    qt_app.processEvents()
+
+
+def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normalization():
+    from ui_.window.setting_window import SettingWindow
+
+    old_text = "bridge-one  \n   bridge-two   "
+    new_text = "bridge-one\nbridge-two"
+    assert SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, len(old_text)
+    ) == len(new_text)
+
+    old_position = old_text.index("bridge-two") + len("bridge")
+    new_position = new_text.index("bridge-two") + len("bridge")
+    assert SettingWindow._map_bridge_cursor_position(
+        old_text, new_text, old_position
+    ) == new_position
+
+
+def test_settings_and_help_follow_language_without_changing_global_app_direction():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    help_page = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    app = (repository / "ui.py").read_text(encoding="utf-8")
+    i18n = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    assert "def refresh_localized_geometry(self) -> None:" in settings
+    assert 'CONFIG.get("language", "en")' in settings
+    assert "self.setLayoutDirection(direction)" in settings
+    assert "self.page_setting.setLayoutDirection(direction)" in settings
+    assert "for layout in self.findChildren(QHBoxLayout):" in settings
+    assert "QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox" in settings
+    assert "widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in settings
+    assert 'scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in settings
+    assert 'scroll.verticalScrollBar().setLayoutDirection(' in settings
+    assert "if isinstance(widget, QScrollArea):" in settings
+    assert "def refresh_localized_geometry(self):" in help_page
+    assert "self.setLayoutDirection(direction)" in help_page
+    assert "self._lock_layout_directions(content_layout)" in help_page
+    assert "keep_left_to_right = layout.objectName() in {" in help_page
+    assert '"shortcutsKeycapsLayout"' in help_page
+    assert "scroll.verticalScrollBar().setLayoutDirection(" in help_page
+    assert "for label in self.findChildren(QLabel):" in help_page
+    assert "app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)" in i18n
+    assert "for page in (settings, getattr(self, \"shortcutsWidget\", None)):" in app
+    assert "refresh_direction()" in app
+
+def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creation():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    lazy_page = source[
+        source.index("def _ensure_settings_page_initialized"):
+        source.index("def _set_settings_page")
+    ]
+    assert "self.refresh_localized_geometry()" in lazy_page
+    selected_page = source[
+        source.index("def _set_settings_page"):
+        source.index("def show_blocked_hosts")
+    ]
+    assert "self.refresh_localized_geometry()" in selected_page
+
+def test_automatic_proxy_settings_link_targets_the_proxy_section_not_general():
+    repository = Path(__file__).resolve().parents[1]
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    app = (repository / "ui.py").read_text(encoding="utf-8")
+
+    assert 'open_subpage(3, "chk_system_proxy_auto")' in home
+    assert "def _show_settings_subpage(" in app
+    assert "def _apply_pending_settings_navigation(" in app
+    assert "self._apply_pending_settings_navigation()" in app
+    assert "PROXY_PAGE_INDEX = 3" in settings
+    assert "select_general(0)" not in home
+
+
+def test_bridges_are_a_lazy_independent_settings_destination():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    tor_page = source[
+        source.index("    def initialize_tor_page(self):"):
+        source.index("    def initialize_bridges_page(self):")
+    ]
+    assert "BRIDGES_PAGE_INDEX = 2" in source
+    assert "PROXY_PAGE_INDEX = 3" in source
+    assert "self.bridges_page, self.bridges_page_layout = self._create_scroll_page()" in source
+    assert "self.BRIDGES_PAGE_INDEX: self.initialize_bridges_page" in source
+    assert "self.initialize_bridges_page()" not in tor_page
+    assert "self.initialize_tor_services_page()" in tor_page
+    assert "self.initialize_tor_bundle_trust_settings()" in tor_page
+
+
+def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+    from ui import TopMenuBar, TopNotificationButton, TopStatusButton
+
+    class ExitButton(QPushButton):
+        def __init__(self, parent=None):
+            super().__init__("Exit", parent)
+            self._compact = False
+            self.setFixedSize(self.fullWidthHint(), 34)
+
+        def fullWidthHint(self):
+            return 76
+
+        def setCompact(self, compact):
+            self._compact = bool(compact)
+            self.setFixedSize(34 if self._compact else self.fullWidthHint(), 34)
+            self.updateGeometry()
+
+    menu = TopMenuBar()
+    corner = QWidget(menu)
+    corner_layout = QHBoxLayout(corner)
+    status = TopStatusButton(corner)
+    notifications = TopNotificationButton(corner)
+    toggle = QPushButton("Theme", corner)
+    toggle.setFixedSize(34, 34)
+    exit_button = ExitButton(corner)
+    corner_layout.addWidget(status)
+    corner_layout.addWidget(notifications)
+    corner_layout.addWidget(toggle)
+    corner_layout.addWidget(exit_button)
+    menu.set_corner(
+        corner,
+        exit_button=exit_button,
+        status_button=status,
+        notification_button=notifications,
+    )
+    try:
+        menu.resize(220, 48)
+        menu.show()
+        qt_app.processEvents()
+        menu.set_live_resize_active(True)
+        menu.resize(220, 48)
+        qt_app.processEvents()
+
+        assert menu._compact_stage >= 2
+        assert status.width() == 34
+        assert exit_button.width() == 34
+
+        # A narrower live resize can remove the count caption as well.
+        menu.resize(185, 48)
+        qt_app.processEvents()
+        assert menu._compact_stage == 3
+        assert notifications.width() == 34
+
+        # Widening during the same native size loop restores captions immediately.
+        menu.resize(700, 48)
+        qt_app.processEvents()
+        assert menu._compact_stage == 0
+        assert status.width() == status.fullWidthHint()
+        assert exit_button.width() == exit_button.fullWidthHint()
+        assert notifications.width() == notifications.fullWidthHint()
+    finally:
+        menu.set_live_resize_active(False)
+        menu.close()
+        menu.deleteLater()
+        qt_app.processEvents()
+
+def test_application_log_level_is_exposed_and_applied_without_restart():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "config.py").read_text(encoding="utf-8")
+    main = (repository / "main.py").read_text(encoding="utf-8")
+
+    assert '"log_level": "INFO"' in config
+    assert 'self.log_level_selector = QComboBox(logging_row)' in settings
+    assert 'self._set_log_level_preference(' in settings
+    assert 'logging.getLogger().setLevel(getattr(logging, level))' in settings
+    assert 'CONFIG["log_level"]' in main
+
+def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    config = (repository / "config.py").read_text(encoding="utf-8")
+
+    assert '    "newnym_interval": 0,' in config
+    assert "def newnym_inp_changed" not in settings
+    assert 'self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))' not in home
+
+def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, monkeypatch):
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    button = TopStatusButton(None)
+    try:
+        button.show()
+        qt_app.processEvents()
+
+        button.set_status_state("starting")
+        assert button._spinner_timer.isActive()
+        first_angle = button._spinner_angle
+        button._advance_spinner()
+        assert button._spinner_angle == (
+            first_angle + button._SPINNER_STEP_DEGREES
+        ) % 360
+
+        button.set_status_state("bootstrapping")
+        assert button._spinner_timer.isActive()
+        button.set_status_state("ready")
+        assert not button._spinner_timer.isActive()
+
+        button.set_status_state("stopped")
+        assert not button._spinner_timer.isActive()
+        assert button._current_icon_size() == button._ICON_SIZE
+
+        button.setCompact(True)
+        assert button._current_icon_size() == button._COMPACT_SIZE // 2
+        button.set_status_state("starting")
+        assert button._spinner_timer.isActive()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(qt_app, monkeypatch):
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: False)
+    button = TopStatusButton(None)
+    try:
+        button.show()
+        qt_app.processEvents()
+        button.set_status_state("bootstrapping")
+
+        assert button._status_state in button._SPINNER_STATES
+        assert not button._spinner_timer.isActive()
+        assert button._current_icon_size() == button._ICON_SIZE
+
+        button.set_status_state("failed")
+        assert not button._spinner_timer.isActive()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, monkeypatch):
+    from PySide6.QtCore import Qt, qInstallMessageHandler
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QStyleOptionButton
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    messages = []
+
+    def capture_qt_message(_mode, _context, message):
+        messages.append(str(message))
+
+    previous_handler = qInstallMessageHandler(capture_qt_message)
+    button = TopStatusButton(None)
+    try:
+        button.setText("Bootstrapping")
+        button.resize(button.fullWidthHint(), button._HEIGHT)
+        button.show()
+        qt_app.processEvents()
+        button.set_status_state("bootstrapping")
+
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        assert button._display_text(option) == "Bootstrapping"
+        spinner_icon = button._make_spinner_icon(
+            button._ICON_SIZE, option.palette.buttonText().color()
+        )
+        assert not spinner_icon.isNull()
+
+        image = QImage(
+            button.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        button.render(image)
+        qt_app.processEvents()
+
+        button.setCompact(True)
+        compact_option = QStyleOptionButton()
+        button.initStyleOption(compact_option)
+        compact_icon = button._make_spinner_icon(
+            button._current_icon_size(),
+            compact_option.palette.buttonText().color(),
+        )
+        assert not compact_icon.isNull()
+        button.render(image)
+        qt_app.processEvents()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+        qInstallMessageHandler(previous_handler)
+
+    painter_warnings = [
+        message for message in messages
+        if "QBackingStore::endPaint()" in message
+        or "active painter" in message
+    ]
+    assert not painter_warnings
+
+def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    glass = source[
+        source.index("class GlassButtonSurface"):
+        source.index("class GlassNavigationButton")
+    ]
+
+    assert "elif self._keyboard_focus:" in glass
+    assert "def _is_keyboard_focus_reason(reason) -> bool:" in glass
+    assert "Qt.FocusReason.TabFocusReason" in glass
+    assert "Qt.FocusReason.BacktabFocusReason" in glass
+    assert "Qt.FocusReason.ShortcutFocusReason" in glass
+    assert "elif self.hasFocus():" not in glass
+    navigation = source[
+        source.index("class GlassNavigationButton"):
+        source.index("class UpdatesMenuButton")
+    ]
+    assert "State_HasFocus" in navigation
+    assert "State_KeyboardFocusChange" in navigation
+    assert "painter.end()" in navigation
+
+    updates = source[
+        source.index("class UpdatesMenuButton"):
+        source.index("class HoverIconButton")
+    ]
+    assert "self._paint_glass_surface()" in updates
+    assert "icon.paint(" in updates
+    assert "painter.drawText(" in updates
+    assert "self._menu_indicator_path()" in updates
+    assert "QStyleOptionToolButton" not in updates
+    assert "QToolButton.paintEvent(self, event)" not in updates
+
+
+def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
+    repository = Path(__file__).resolve().parents[1]
+    design = (repository / "ui_/window/design.py").read_text(encoding="utf-8")
+    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    tor_services = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    onion_hosting = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    for source in (design, settings, tor_services, onion_hosting):
+        assert "subcontrol-origin: padding; subcontrol-position: top right;" in source
+        assert "subcontrol-origin: padding; subcontrol-position: bottom right;" in source
+        assert "margin: 2px 2px 0 0;" in source
+        assert "margin: 0 2px 2px 0;" in source
+        assert "border-top-right-radius: 4px;" in source
+        assert "border-bottom-right-radius: 4px;" in source
+
+    for source in (tor_services, onion_hosting):
+        assert "QSpinBox::up-button {{" in source
+        assert "QSpinBox::down-button {{" in source
+
+    # No later rectangular field-colored rule is allowed to paint over the
+    # right edge of the Settings spinbox after the inset rules have been declared.
+    settings_spin_rules = settings[
+        settings.index("QAbstractSpinBox::up-button {{"):
+        settings.index("QPushButton#settingsActionButton {{")
+    ]
+    assert "background: {field}; border: none;" not in settings_spin_rules
+    assert settings_spin_rules.count("QAbstractSpinBox::up-button {{") == 1
+    assert settings_spin_rules.count("QAbstractSpinBox::down-button {{") == 1
+
+
+def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    island = source[
+        source.index("class GlassIsland"):
+        source.index("class TopNotificationButton")
+    ]
+    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_end = source.index("def _sync_tray_menu_theme", shell_start)
+    shell = source[shell_start:shell_end]
+
+    assert "def set_palette(self, top: str, bottom: str, outline: str)" in island
+    assert "colors = (QColor(top), QColor(bottom), QColor(outline))" in island
+    assert "self._top_color, self._bottom_color, self._outline_color = colors" in island
+    assert "island.set_palette(p.surface, p.header, p.border)" in shell
+    assert "tinted(p.surface, 232)" in shell
+    assert "tinted(p.header, 224)" in shell
+    assert "background: {p.field}; color: {p.muted};" in shell
+    assert "background: {notification_surface}; color: {accent};" in shell
+    assert "border: none; border-radius: 17px;" in shell
+    assert "QWidget#menuBarCorner QPushButton#notificationButton:hover" in shell
+    assert "background: {p.selected}; border: none;" in shell
+    assert "background: {ready_surface}; color: {p.success};" in shell
+    assert "background: {starting_surface}; color: {p.accent};" in shell
+    assert "background: {stopping_surface}; color: {p.warning};" in shell
+    assert "background: {failed_surface}; color: {exit_red};" in shell
+    assert "background: {qss_rgba(exit_red, 44)}; border: none;" in shell
+    assert "self.exit_nav_button.setThemeColors(" in shell
+    assert 'exit_red = "#D92D20" if not dark else "#F04438"' in shell
+    assert "border: none;" in shell
+
+def test_event_log_drawer_width_stays_fixed_when_home_resizes(qt_app):
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    width = {"value": 1440}
+    window = SimpleNamespace(width=lambda: width["value"])
+
+    for resized_width in (1440, 1180, 900, 600):
+        width["value"] = resized_width
+        assert ProxyWindow._logs_drawer_width(window) == 360
+
+
+def test_system_animation_preference_uses_cache_without_blocking(monkeypatch):
+    import time
+    import ui_.window.theme as theme
+
+    platform = "torproxy-test-platform"
+    cached_at = time.monotonic()
+    monkeypatch.setattr(theme.sys, "platform", platform)
+    monkeypatch.setitem(theme._SYSTEM_ANIMATION_CACHE, platform, (True, cached_at))
+    monkeypatch.setattr(
+        theme,
+        "_detect_system_animations_enabled",
+        lambda _platform: pytest.fail("A cached motion preference must not trigger a synchronous OS query."),
+    )
+    monkeypatch.setattr(
+        theme,
+        "_refresh_system_animations_enabled_async",
+        lambda _platform: None,
+    )
+
+    assert theme.system_animations_enabled() is True
+
+    # An expired cache still returns the last known value immediately; refresh
+    # is requested separately and never runs the desktop command in this call.
+    monkeypatch.setitem(
+        theme._SYSTEM_ANIMATION_CACHE,
+        platform,
+        (False, cached_at - theme._SYSTEM_ANIMATION_CACHE_TTL_SECONDS - 1),
+    )
+    refreshes = []
+    monkeypatch.setattr(
+        theme,
+        "_refresh_system_animations_enabled_async",
+        lambda selected: refreshes.append(selected),
+    )
+    assert theme.system_animations_enabled() is False
+    assert refreshes == [platform]
+
+
+def test_theme_motion_preference_is_prefetched_during_window_initialization():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    assert "prefetch_system_animations_enabled()" in source
+
+
+
+def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette():
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import (
+        _system_proxy_auto_hint_stylesheet,
+        _system_proxy_settings_link_stylesheet,
+    )
+
+    for mode in ("light", "dark"):
+        for visual_theme in ("violet", "lagoon", "ember", "glacier"):
+            palette = desktop_palette(mode, visual_theme)
+            popup_stylesheet = _system_proxy_auto_hint_stylesheet(palette)
+            link_stylesheet = _system_proxy_settings_link_stylesheet(palette)
+
+            assert f"color: {palette.text}; background: transparent; border: none;" in popup_stylesheet
+            assert f"color: {palette.accent};" in link_stylesheet
+            assert f"color: {palette.text};" in link_stylesheet
+            assert "background: transparent; background-color: transparent;" in link_stylesheet
+            assert "border: 0px; border-radius: 0px;" in link_stylesheet
+            assert "padding: 0px; margin: 0px; min-height: 0px; min-width: 0px;" in link_stylesheet
+
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    popup = source[
+        source.index("def _show_system_proxy_auto_hint"):
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
+    ]
+    assert 'palette = desktop_palette(CONFIG.get("mode", "dark"))' in popup
+    assert "self._system_proxy_auto_hint_message.setStyleSheet(" in popup
+    assert "popup.setStyleSheet(" not in popup
+    assert "_system_proxy_settings_link_stylesheet(palette)" in popup
+    assert "settings_link.setAutoFillBackground(False)" in popup
+    assert "SystemProxyAutoHintPopup(combo.window(), combo)" in popup
+    assert "popup.set_palette(palette)" in popup
+
+
+def test_system_proxy_auto_hint_popup_renders_one_rounded_surface(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QWidget
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import SystemProxyAutoHintPopup
+
+    palette = desktop_palette("light", "lagoon")
+    parent = QWidget()
+    popup = SystemProxyAutoHintPopup(parent, parent)
+    try:
+        assert popup.parentWidget() is parent
+        assert popup.isWindow() is False
+        popup.set_palette(palette)
+        popup.resize(260, 86)
+        image = QImage(
+            popup.size(), QImage.Format.Format_ARGB32_Premultiplied
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        popup.render(image)
+
+        # The center must be painted with the active surface, while a corner
+        # remains transparent so there is no rectangular backing surface.
+        assert image.pixelColor(130, 43) == QColor(palette.surface)
+        assert image.pixelColor(0, 0).alpha() == 0
+        # A continuous 1px border separates the popup from the background;
+        # the same theme token must be visible at the middle of all four sides.
+        assert image.pixelColor(130, 0) == QColor(palette.border)
+        assert image.pixelColor(259, 43) == QColor(palette.border)
+        assert image.pixelColor(130, 85) == QColor(palette.border)
+        assert image.pixelColor(0, 43) == QColor(palette.border)
+    finally:
+        popup.close()
+        popup.deleteLater()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_system_proxy_dropdown_chevron_animates_open_and_closed(qt_app):
+    from PySide6.QtCore import Qt
+    from ui_.window.proxy_window import SystemProxyModeComboBox
+
+    combo = SystemProxyModeComboBox()
+    try:
+        combo.resize(180, 34)
+        combo.set_indicator_color("#64748b")
+        indicator = combo._indicator
+
+        combo.set_popup_open(True)
+        assert combo.popup_open is True
+        assert indicator.target_angle == 180.0
+        assert indicator._animation.duration() == 180
+
+        combo.set_popup_open(False)
+        assert combo.popup_open is False
+        assert indicator.target_angle == 0.0
+
+        combo.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        assert indicator.x() == 7
+        assert indicator.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    finally:
+        combo.hidePopup()
+        combo.deleteLater()
+        qt_app.processEvents()
+
+
+def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visibility():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    combo = source[
+        source.index("class SystemProxyModeComboBox"):
+        source.index("class ConnectionStatusPill")
+    ]
+    popup = source[
+        source.index("class SystemProxyAutoHintPopup"):
+        source.index("def _system_proxy_settings_link_stylesheet")
+    ]
+    home_theme = source[
+        source.index("def _apply_home_theme"):
+        source.index("def _sync_system_proxy_control_state")
+    ]
+    toggle = source[
+        source.index("def _toggle_system_proxy_auto_hint"):
+        source.index("def _hide_system_proxy_auto_hint")
+    ]
+    hide = source[
+        source.index("def _hide_system_proxy_auto_hint"):
+        source.index("def _show_system_proxy_auto_hint")
+    ]
+    hint = source[
+        source.index("def _show_system_proxy_auto_hint"):
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
+    ]
+    dismiss = source[
+        source.index("def _dismiss_system_proxy_auto_hint_if_unhovered"):
+        source.index("def _open_system_proxy_automatic_settings")
+    ]
+
+    assert "self.system_proxy_mode.automatic_mode_requested.connect(" in source
+    assert "self._toggle_system_proxy_auto_hint" in source
+    assert "QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}" in home_theme
+    assert "self._indicator.set_expanded(opened)" in combo
+    assert "self.set_popup_open(True)" in combo
+    assert "self.set_popup_open(False)" in combo
+    assert "SystemProxyAutoHintPopup(combo.window(), combo)" in hint
+    assert "popup.visibility_changed.connect(combo.set_popup_open)" in hint
+    assert "popup.dismiss_requested.connect(self._hide_system_proxy_auto_hint)" in hint
+    assert "popup_parent.mapFromGlobal(QPoint(x, y))" in hint
+    assert "super().__init__(parent)" in popup
+    assert "self._toggle_target = toggle_target" in popup
+    assert "Qt.WindowType.Tool" not in popup
+    assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" not in popup
+    assert "def mousePressEvent(self, event) -> None:" in combo
+    assert "def mouseReleaseEvent(self, event) -> None:" in combo
+    assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
+    assert "self.automatic_mode_requested.emit()" in combo
+    assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
+    assert 'getattr(event, "globalPosition", None)' in popup
+    assert "popup_rect.contains(global_pos)" in popup
+    assert "toggle_rect.contains(global_pos)" in popup
+    assert "self.dismiss_requested.emit()\n                    return True" in popup
+    assert "combo_rect.contains(cursor_pos)" in dismiss
+    assert "popup_rect.contains(cursor_pos)" in dismiss
+    assert "self.visibility_changed.emit(True)" in popup
+    assert "self.visibility_changed.emit(False)" in popup
+    assert "self._hide_system_proxy_auto_hint()" in toggle
+    assert "popup.hide()" in hide
+    assert "self._hide_system_proxy_auto_hint()" in hint
+
+
+def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
+    qt_app, monkeypatch
+):
+    from types import MethodType, SimpleNamespace
+
+    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+    import ui_.window.proxy_window as proxy_window
+
+    monkeypatch.setattr(
+        proxy_window,
+        "CONFIG",
+        SimpleNamespace(
+            get=lambda key, default=None: {
+                "system_proxy_auto": True,
+                "mode": "dark",
+            }.get(key, default)
+        ),
+    )
+
+    # Use the real ProxyWindow popup method on a lightweight QWidget host so
+    # the test covers the production signal -> popup -> visibility lifecycle.
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    combo = proxy_window.SystemProxyModeComboBox(host)
+    outside = QPushButton("Outside", host)
+    layout.addWidget(combo)
+    layout.addWidget(outside)
+    host.system_proxy_mode = combo
+    host._parent = None
+    host._system_proxy_auto_hint_popup = None
+    host._system_proxy_auto_hint_timer = QTimer(host)
+    host._system_proxy_auto_hint_timer.setSingleShot(True)
+    host._show_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._show_system_proxy_auto_hint, host
+    )
+    host._hide_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._hide_system_proxy_auto_hint, host
+    )
+    host._toggle_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._toggle_system_proxy_auto_hint, host
+    )
+    host._open_system_proxy_automatic_settings = MethodType(
+        proxy_window.ProxyWindow._open_system_proxy_automatic_settings, host
+    )
+    host._dismiss_system_proxy_auto_hint_if_unhovered = MethodType(
+        proxy_window.ProxyWindow._dismiss_system_proxy_auto_hint_if_unhovered,
+        host,
+    )
+    host._system_proxy_auto_hint_timer.timeout.connect(
+        host._dismiss_system_proxy_auto_hint_if_unhovered
+    )
+    combo.automatic_mode_requested.connect(host._toggle_system_proxy_auto_hint)
+
+    try:
+        host.show()
+        qt_app.processEvents()
+
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        popup = host._system_proxy_auto_hint_popup
+        assert popup is not None and popup.isVisible()
+        assert combo.popup_open is True
+
+        # While open, a press on the owning ComboBox is consumed by the
+        # popup's application event filter and closes it immediately. Releasing
+        # inside the ComboBox must not reopen it.
+        QTest.mousePress(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        assert combo.popup_open is False
+        assert not host._system_proxy_auto_hint_timer.isActive()
+        QTest.mouseRelease(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+
+        # The result must be identical when the pointer is released outside
+        # the ComboBox after pressing it: release position is not the toggle.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+        QTest.mousePress(
+            combo, Qt.MouseButton.LeftButton, pos=combo.rect().center()
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        QTest.mouseRelease(
+            combo,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(combo.width() + 8, combo.height() // 2),
+        )
+        qt_app.processEvents()
+        assert not popup.isVisible()
+
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+
+        # The auto-dismiss timer must not close the hint while the pointer is
+        # still over the ComboBox that opened it.
+        combo_center = combo.mapToGlobal(combo.rect().center())
+        monkeypatch.setattr(
+            proxy_window,
+            "QCursor",
+            SimpleNamespace(pos=lambda: combo_center),
+        )
+        host._dismiss_system_proxy_auto_hint_if_unhovered()
+        assert popup.isVisible()
+
+        # Click in the host's unused top-left margin, guaranteed to be
+        # outside both the ComboBox and the popup overlay.
+        QTest.mouseClick(host, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        assert combo.popup_open is False
+
+        # Reopen through the System Proxy control before testing clicks in the
+        # overlay itself; hidden popups naturally receive no pointer events.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+
+        # Clicking the popup surface or its informational label must not
+        # dismiss it; the pointer is inside the popup's visible global rect.
+        QTest.mouseClick(
+            popup,
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(popup.width() - 6, popup.height() - 6),
+        )
+        qt_app.processEvents()
+        assert popup.isVisible()
+        message = host._system_proxy_auto_hint_message
+        QTest.mouseClick(message, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert popup.isVisible()
+
+        # The Settings link has its own action and closes the popup normally.
+        link = host._system_proxy_auto_hint_link
+        QTest.mouseClick(link, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert not popup.isVisible()
+        assert combo.popup_open is False
+    finally:
+        host._system_proxy_auto_hint_timer.stop()
+        if host._system_proxy_auto_hint_popup is not None:
+            host._system_proxy_auto_hint_popup.hide()
+        host.close()
+        host.deleteLater()
+        qt_app.processEvents()

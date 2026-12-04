@@ -2,7 +2,7 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
-## Unreleased
+## v1.7.0 — 2026-12-04
 
 - Main Tor shutdown now retries cleanup of abandoned isolated bridge-probe Tor processes after its own workers have joined; it leaves another application's active bridge-check lock untouched and reports unresolved owned probes as incomplete shutdown.
 - Serialized Main Tor Start/Stop and worker replacement registration; retained health-monitor, ControlPort, hotkey and HTTP-proxy worker ownership until each shutdown is confirmed.

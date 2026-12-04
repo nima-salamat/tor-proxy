@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui_.window.dialogs import _FramelessDialog
+from ui_.window.i18n import get_language_manager, set_localized_text, translate_text
 
 logger = logging.getLogger(__name__)
 
@@ -353,10 +354,8 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self.setObjectName("qrScannerDialog")
         self.resize(660, 610)
 
-        intro = QLabel(
-            "Point your camera at a Tor bridge QR code. Keep the code inside the frame until it's recognized.",
-            self.body_host,
-        )
+        intro = QLabel(self.body_host)
+        set_localized_text(intro, "Point your camera at a Tor bridge QR code. Keep the code inside the frame until it's recognized.")
         intro.setObjectName("qrIntro")
         intro.setWordWrap(True)
         self.body_layout.addWidget(intro)
@@ -371,12 +370,14 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self.camera_icon.setPixmap(qta.icon("fa6s.video", color="#53d9c5").pixmap(16, 16))
         camera_header.addWidget(self.camera_icon)
 
-        camera_title = QLabel("CAMERA PREVIEW", self.body_host)
+        camera_title = QLabel(self.body_host)
+        set_localized_text(camera_title, "CAMERA PREVIEW")
         camera_title.setObjectName("qrEyebrow")
         camera_header.addWidget(camera_title)
         camera_header.addStretch(1)
 
-        self.live_badge = QLabel("CONNECTING", self.body_host)
+        self.live_badge = QLabel(self.body_host)
+        set_localized_text(self.live_badge, "CONNECTING")
         self.live_badge.setObjectName("qrBadge")
         camera_header.addWidget(self.live_badge)
         self.body_layout.addLayout(camera_header)
@@ -411,23 +412,23 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self.status_dot.setFixedSize(9, 9)
         status_row.addWidget(self.status_dot, 0, Qt.AlignmentFlag.AlignTop)
 
-        self.status_label = QLabel("Waiting for camera…", self.body_host)
+        self.status_label = QLabel(self.body_host)
+        set_localized_text(self.status_label, "Waiting for camera…")
         self.status_label.setObjectName("qrStatusText")
         self.status_label.setWordWrap(True)
         status_row.addWidget(self.status_label, 1)
         self.body_layout.addLayout(status_row)
 
-        self.details_label = QLabel(
-            "Your QR data is checked locally. TorProxy only imports recognized bridge lines.",
-            self.body_host,
-        )
+        self.details_label = QLabel(self.body_host)
+        set_localized_text(self.details_label, "Your QR data is checked locally. TorProxy only imports recognized bridge lines.")
         self.details_label.setObjectName("qrDetails")
         self.details_label.setWordWrap(True)
         self.body_layout.addWidget(self.details_label)
 
         # A compact disclosure row keeps the main scan flow clean. The chevron
         # opens the exact bridge lines that were recognized in the frozen frame.
-        self.results_toggle = QPushButton("Detected bridges")
+        self.results_toggle = QPushButton()
+        set_localized_text(self.results_toggle, "Detected bridges")
         self.results_toggle.setObjectName("qrResultsToggle")
         self.results_toggle.setIcon(qta.icon("fa6s.chevron-down", color="#53d9c5"))
         self.results_toggle.setCheckable(True)
@@ -440,7 +441,8 @@ class QrCodeFloatingWindow(_FramelessDialog):
         results_layout = QVBoxLayout(self.results_panel)
         results_layout.setContentsMargins(10, 8, 10, 8)
         results_layout.setSpacing(4)
-        self.results_summary = QLabel("Recognized bridge lines")
+        self.results_summary = QLabel()
+        set_localized_text(self.results_summary, "Recognized bridge lines")
         self.results_summary.setObjectName("qrResultsSummary")
         results_layout.addWidget(self.results_summary)
         self.results_text = QPlainTextEdit(self.results_panel)
@@ -567,6 +569,12 @@ class QrCodeFloatingWindow(_FramelessDialog):
         super().showEvent(event)
         QTimer.singleShot(0, self.start_scanning)
 
+    @staticmethod
+    def _localized_message(message: str) -> str:
+        manager = get_language_manager()
+        language = manager.language if manager is not None else "en"
+        return translate_text(message, language)
+
     def _set_status(self, message: str, *, level: str = "working"):
         palette = {
             "working": ("#f4b860", "CONNECTING", "rgba(244, 184, 96, 0.10)", "rgba(244, 184, 96, 0.35)"),
@@ -577,12 +585,12 @@ class QrCodeFloatingWindow(_FramelessDialog):
         }
         color, badge, badge_background, badge_border = palette.get(level, palette["working"])
         self.status_dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
-        self.live_badge.setText(badge)
+        set_localized_text(self.live_badge, badge)
         self.live_badge.setStyleSheet(
             f"color: {color}; background: {badge_background}; border: 1px solid {badge_border}; "
             "border-radius: 9px; padding: 4px 8px; font-size: 7.5pt; font-weight: 850;"
         )
-        self.status_label.setText(message)
+        set_localized_text(self.status_label, message)
 
     def start_scanning(self):
         if self._finishing:
@@ -602,11 +610,11 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self.replace_button.hide()
         self.add_bridges_button.hide()
         self.retry_button.hide()
-        self.details_label.setText(
+        set_localized_text(self.details_label, 
             "Your QR data is checked locally. TorProxy only imports recognized bridge lines."
         )
         self.scan_overlay.clear_detection()
-        self.scan_overlay.set_placeholder("Opening camera…")
+        self.scan_overlay.set_placeholder(self._localized_message("Opening camera…"))
         self._set_status("Connecting to your camera…", level="working")
 
         self._scanner = _QrScannerThread(0, self)
@@ -623,9 +631,7 @@ class QrCodeFloatingWindow(_FramelessDialog):
     def _camera_failed(self, message: str):
         self.scan_overlay.stop_animation()
         logger.warning("QR camera unavailable: %s", message)
-        self.scan_overlay.set_placeholder(
-            "Camera unavailable\n\nCheck camera access and try again."
-        )
+        self.scan_overlay.set_placeholder(translate_text("Camera unavailable\n\nCheck camera access and try again.", "fa"))
         self._set_status(message, level="error")
         self.details_label.setText(
             "If another app is using your camera, close it and select Scan again."
@@ -667,8 +673,8 @@ class QrCodeFloatingWindow(_FramelessDialog):
             "The detected frame is frozen. Open the details below to review the bridge lines before importing."
         )
         self.results_text.setPlainText("\n".join(bridges))
-        self.results_summary.setText(f"{count} verified bridge line(s)")
-        self.results_toggle.setText(f"Detected bridges · {count}")
+        set_localized_text(self.results_summary, f"{count} verified bridge line(s)")
+        set_localized_text(self.results_toggle, f"Detected bridges · {count}")
         self.results_toggle.setChecked(False)
         self.results_toggle.setIcon(qta.icon("fa6s.chevron-down", color="#53d9c5"))
         self.results_toggle.show()

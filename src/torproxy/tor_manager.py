@@ -1555,8 +1555,16 @@ class TorManager:
             self._release_data_directory_lock()
             self._emit(on_status, TorState.STOPPED if was_stopped else TorState.FAILED, None, self.last_error)
             if isinstance(exc, TorManagerError):
+                if was_stopped:
+                    # Worker.run() treats this marker as a normal cancellation,
+                    # not an unexpected background task failure. It is only
+                    # set after the child and DataDirectory lock were cleaned.
+                    exc.expected_cancellation = True
                 raise
-            raise TorManagerError(str(exc)) from exc
+            error = TorManagerError(str(exc))
+            if was_stopped:
+                error.expected_cancellation = True
+            raise error from exc
         finally:
             self._start_lock.release()
 

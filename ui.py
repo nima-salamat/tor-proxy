@@ -14,13 +14,17 @@ from PySide6.QtWidgets import (
     QLabel,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QToolButton,
     QButtonGroup,
     QFrame,
     QSystemTrayIcon,
-    QWidgetAction
+    QWidgetAction,
 )
 from PySide6.QtGui import (
     QAction,
@@ -32,16 +36,31 @@ from PySide6.QtGui import (
     QKeySequence,
     QPainter,
     QPainterPath,
+    QLinearGradient,
     QPen,
+    QPalette,
     QMouseEvent,
+    QPixmap,
 )
-import qdarkstyle
-from qdarkstyle.dark.palette import DarkPalette
-from qdarkstyle.light.palette import LightPalette
+from ui_.window.design import (
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
+    visual_theme_key,
+)
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
-from ui_.window.theme_transition import CircularThemeReveal
-from ui_.window.theme import resolve_system_theme
+from ui_.window.theme_transition import ThemeCrossfade
+from ui_.window.theme import (
+    prefetch_system_animations_enabled,
+    resolve_system_theme,
+    system_animations_enabled,
+)
+from ui_.window.i18n import (
+    get_language_manager,
+    set_application_language,
+    set_localized_text,
+    set_localized_tooltip,
+    translate_text,
+)
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
@@ -77,6 +96,10 @@ _SC_SIZE = 0xF000
 _SC_CLOSE = 0xF060
 _VK_SPACE = 0x20
 _WM_DPICHANGED = 0x02E0
+_DWMWA_WINDOW_CORNER_PREFERENCE = 33
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
+_DWMWA_BORDER_COLOR = 34
+_DWMWA_COLOR_NONE = 0xFFFFFFFE
 _WM_NCMOUSEMOVE = 0x00A0
 _WM_NCMOUSEMOVE = 0x00A0
 _WM_NCLBUTTONDOWN = 0x00A1
@@ -114,6 +137,15 @@ class _MONITORINFO(ctypes.Structure):
     )
 
 
+def _native_point_to_logical(point, dpi_scale=1.0):
+    """Convert physical screen pixels to Qt logical coordinates for one monitor."""
+    try:
+        ratio = max(0.1, float(dpi_scale))
+    except (TypeError, ValueError):
+        ratio = 1.0
+    return QPoint(round(point.x() / ratio), round(point.y() / ratio))
+
+
 def _native_resize_hit_test(point, window_rect, border=8):
     """Return the Win32 resize hit-test code for an edge or corner."""
     if border <= 0 or not window_rect.contains(point):
@@ -141,6 +173,19 @@ def _native_resize_hit_test(point, window_rect, border=8):
     if on_bottom:
         return _HTBOTTOM
     return None
+
+
+def _native_resize_border(dpi_scale: float, logical_border: int = 8) -> int:
+    """Scale the logical resize grab band into the active window DPI space."""
+    try:
+        scale = max(1.0, float(dpi_scale))
+    except (TypeError, ValueError, OverflowError):
+        scale = 1.0
+    try:
+        logical = max(1, int(logical_border))
+    except (TypeError, ValueError, OverflowError):
+        logical = 8
+    return max(1, round(logical * scale))
 
 
 def _native_titlebar_hit_test(point, titlebar_rect, maximize_rect, other_button_rects):
@@ -185,20 +230,740 @@ def _native_main_window_style(style):
 
 def _theme_stylesheet(mode):
     """Build each QDarkStyle stylesheet once, outside the first theme interaction."""
-    cached = _THEME_STYLESHEET_CACHE.get(mode)
+    cache_key = (mode, visual_theme_key())
+    cached = _THEME_STYLESHEET_CACHE.get(cache_key)
     if cached is None:
-        palette = DarkPalette() if mode == "dark" else LightPalette()
-        cached = qdarkstyle.load_stylesheet(palette=palette)
-        _THEME_STYLESHEET_CACHE[mode] = cached
+        cached = desktop_stylesheet(mode)
+        _THEME_STYLESHEET_CACHE[cache_key] = cached
     return cached
 
 
-class UpdatesMenuButton(QToolButton):
-    """QToolButton with a theme-aware dropdown chevron."""
+class GlassIsland(QFrame):
+    """Antialiased glass capsule with one continuous, uniform perimeter."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("menuBarCorner")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAutoFillBackground(False)
+        self._top_color = QColor("#ffffff")
+        self._bottom_color = QColor("#e8edf4")
+        self._outline_color = QColor("#78869a")
+
+    def set_palette(self, top: str, bottom: str, outline: str) -> None:
+        colors = (QColor(top), QColor(bottom), QColor(outline))
+        if not all(color.isValid() for color in colors):
+            return
+        if colors != (self._top_color, self._bottom_color, self._outline_color):
+            self._top_color, self._bottom_color, self._outline_color = colors
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        del event
+        outer = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        if outer.width() <= 2 or outer.height() <= 2:
+            return
+
+        top = QColor(self._top_color)
+        top.setAlpha(247)
+        bottom = QColor(self._bottom_color)
+        bottom.setAlpha(242)
+        outline = QColor(self._outline_color)
+        outline.setAlpha(170)
+
+        gradient = QLinearGradient(outer.topLeft(), outer.bottomLeft())
+        gradient.setColorAt(0.0, top)
+        gradient.setColorAt(1.0, bottom)
+        capsule = QPainterPath()
+        radius = outer.height() / 2.0
+        capsule.addRoundedRect(outer, radius, radius)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(outline, 1.0))
+        painter.setBrush(gradient)
+        painter.drawPath(capsule)
+        painter.end()
+
+
+class TopNotificationButton(QPushButton):
+    """Notification control which can surrender its count caption at narrow widths."""
+
+    _FULL_WIDTH = 46
+    _COMPACT_SIZE = 34
+    _HEIGHT = 34
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._compact = False
+        self._count_text = "0"
+        self.setFixedSize(self._FULL_WIDTH, self._HEIGHT)
+
+    def setCount(self, count) -> None:
+        self._count_text = str(count)
+        self.setText("" if self._compact else self._count_text)
+
+    def fullWidthHint(self) -> int:
+        return self._FULL_WIDTH
+
+    def setCompact(self, compact: bool) -> None:
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        size = self._COMPACT_SIZE if compact else self._FULL_WIDTH
+        self.setFixedSize(size, self._HEIGHT)
+        self.setText("" if compact else self._count_text)
+        self.updateGeometry()
+        self.update()
+
+
+class TopMenuBar(QWidget):
+    """Keep the navigation and right-hand island responsive during live resizing."""
+
+    _NORMAL_GAP = 3
+    _HYSTERESIS = 18
+    _FULL_MARGINS = (8, 5, 8, 5)
+    _CORNER_SPACING = 7
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("topMenuBar")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(10, 5, 10, 5)
+        self._row.setSpacing(8)
+
+        self.navigation = QWidget(self)
+        self.navigation.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.navigation_layout = QHBoxLayout(self.navigation)
+        self.navigation_layout.setContentsMargins(0, 0, 0, 0)
+        self.navigation_layout.setSpacing(self._NORMAL_GAP)
+        self.navigation_layout.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self._row.addWidget(self.navigation, 1)
+
+        self._corner = None
+        self._exit_button = None
+        self._status_button = None
+        self._notification_button = None
+        self._compact_stage = 0
+        self._syncing_layout = False
+        self._layout_update_pending = False
+        self._live_resize_active = False
+        self._responsive_resize_timer = QTimer(self)
+        self._responsive_resize_timer.setSingleShot(True)
+        self._responsive_resize_timer.setInterval(180)
+        self._responsive_resize_timer.timeout.connect(
+            self._run_scheduled_layout_update
+        )
+
+    def set_corner(
+        self,
+        corner,
+        *,
+        exit_button=None,
+        status_button=None,
+        notification_button=None,
+    ):
+        self._corner = corner
+        self._exit_button = exit_button
+        self._status_button = status_button
+        self._notification_button = notification_button
+
+        layout = corner.layout()
+        if layout is not None:
+            layout.setContentsMargins(*self._FULL_MARGINS)
+            layout.setSpacing(self._CORNER_SPACING)
+
+        corner.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self._row.addWidget(
+            corner,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
+        self._schedule_responsive_layout()
+
+    def _navigation_widgets(self):
+        for index in range(self.navigation_layout.count()):
+            widget = self.navigation_layout.itemAt(index).widget()
+            if widget is not None:
+                yield widget
+
+    def _navigation_content_width(self):
+        return sum(
+            max(
+                widget.sizeHint().width(),
+                widget.minimumSizeHint().width(),
+                widget.minimumWidth(),
+            )
+            for widget in self._navigation_widgets()
+        )
+
+    def _navigation_gap_count(self):
+        return max(0, sum(1 for _ in self._navigation_widgets()) - 1)
+
+    def _corner_width(self, stage):
+        corner = self._corner
+        if corner is None or corner.layout() is None:
+            return 0
+
+        left, _, right, _ = self._FULL_MARGINS
+        widths = []
+        for index in range(corner.layout().count()):
+            widget = corner.layout().itemAt(index).widget()
+            if widget is None:
+                continue
+            if widget is self._status_button:
+                width = 34 if stage >= 1 else widget.fullWidthHint()
+            elif widget is self._exit_button:
+                width = 34 if stage >= 2 else widget.fullWidthHint()
+            elif widget is self._notification_button:
+                width = 34 if stage >= 3 else widget.fullWidthHint()
+            else:
+                width = max(
+                    widget.sizeHint().width(),
+                    widget.minimumSizeHint().width(),
+                    widget.minimumWidth(),
+                )
+            widths.append(width)
+
+        return (
+            left + right + sum(widths)
+            + self._CORNER_SPACING * max(0, len(widths) - 1)
+        )
+
+    def _required_content_width(self, stage):
+        return (
+            self._navigation_content_width()
+            + self._NORMAL_GAP * self._navigation_gap_count()
+            + self._row.spacing()
+            + self._corner_width(stage)
+        )
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        if self._corner is not None:
+            margins = self._row.contentsMargins()
+            compact_required = (
+                margins.left()
+                + margins.right()
+                + self._required_content_width(3)
+            )
+            hint.setWidth(compact_required)
+        return hint
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._live_resize_active:
+            self._apply_responsive_layout()
+        else:
+            self._responsive_resize_timer.start()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (
+            QEvent.Type.FontChange,
+            QEvent.Type.StyleChange,
+            QEvent.Type.LanguageChange,
+        ):
+            self._schedule_responsive_layout()
+
+    def _schedule_responsive_layout(self):
+        if self._corner is None:
+            return
+        self._layout_update_pending = True
+        if not self._live_resize_active:
+            self._responsive_resize_timer.start(0)
+
+    def _run_scheduled_layout_update(self):
+        if self._live_resize_active:
+            self._layout_update_pending = True
+            return
+        self._layout_update_pending = False
+        self._apply_responsive_layout()
+
+    def set_live_resize_active(self, active: bool) -> None:
+        """Keep the right-hand island adaptive for the entire native resize loop."""
+        active = bool(active)
+        if active == self._live_resize_active:
+            return
+        self._live_resize_active = active
+        if active:
+            self._responsive_resize_timer.stop()
+            self._layout_update_pending = True
+            self._apply_responsive_layout()
+            return
+        if self._corner is not None:
+            self._layout_update_pending = True
+            self._responsive_resize_timer.start(0)
+
+    def _set_compact_stage(self, stage):
+        stage = max(0, min(3, int(stage)))
+        if stage == self._compact_stage:
+            return
+
+        self._compact_stage = stage
+        corner = self._corner
+        if corner is None:
+            return
+
+        layout = corner.layout()
+        corner.setUpdatesEnabled(False)
+        if layout is not None:
+            layout.setEnabled(False)
+        try:
+            if self._status_button is not None:
+                self._status_button.setCompact(stage >= 1)
+            if self._exit_button is not None:
+                self._exit_button.setCompact(stage >= 2)
+            if self._notification_button is not None:
+                self._notification_button.setCompact(stage >= 3)
+        finally:
+            if layout is not None:
+                layout.setEnabled(True)
+            corner.setUpdatesEnabled(True)
+
+        corner.updateGeometry()
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
+        self._row.invalidate()
+        self._row.activate()
+        corner.update()
+
+    def _apply_responsive_layout(self):
+        if self._corner is None or self._syncing_layout:
+            return
+
+        self._syncing_layout = True
+        try:
+            margins = self._row.contentsMargins()
+            available = max(
+                0, self.width() - margins.left() - margins.right()
+            )
+            full_required = self._required_content_width(0)
+            status_compact_required = self._required_content_width(1)
+            exit_compact_required = self._required_content_width(2)
+            notification_compact_required = self._required_content_width(3)
+            stage = self._compact_stage
+
+            # 0 = full captions, 1 = compact status, 2 = compact status + Exit,
+            # 3 = compact status + Exit + notification count.
+            for _ in range(5):
+                if stage == 0 and available < full_required:
+                    stage = 1
+                    continue
+                if stage == 1:
+                    if available < status_compact_required:
+                        stage = 2
+                        continue
+                    if available >= full_required + self._HYSTERESIS:
+                        stage = 0
+                        continue
+                if stage == 2:
+                    if available < exit_compact_required:
+                        stage = 3
+                        continue
+                    if available >= status_compact_required + self._HYSTERESIS:
+                        stage = 1
+                        continue
+                if stage == 3 and available >= notification_compact_required + self._HYSTERESIS:
+                    stage = 2
+                    continue
+                break
+
+            self._set_compact_stage(stage)
+        finally:
+            self._syncing_layout = False
+
+    def refresh_responsive_layout(self):
+        """Refresh translated intrinsic sizes outside the interactive resize loop."""
+        if self._status_button is not None:
+            self._status_button.refresh_full_width()
+        if self._exit_button is not None:
+            self._exit_button.refresh_full_width()
+        self._schedule_responsive_layout()
+
+
+class TopStatusButton(QPushButton):
+    """Localized Tor status chip with an animated lifecycle spinner icon."""
+
+    _MIN_WIDTH = 32
+    _HEIGHT = 28
+    _ICON_SIZE = 12
+    _ICON_GAP = 6
+    _INSET = 7  # Horizontal padding plus border in the shell stylesheet.
+    _TEXT_ROOM = 22  # Extra room for Persian shaping and native style insets.
+    _COMPACT_SIZE = 34
+    _SPINNER_STATES = frozenset({"starting", "bootstrapping"})
+    _SPINNER_INTERVAL_MS = 40
+    _SPINNER_STEP_DEGREES = 18
+    _SPINNER_ARC_DEGREES = 238
+    CAPTIONS = {
+        "initializing": "Initializing",
+        "stopped": "Stopped",
+        "starting": "Starting",
+        "bootstrapping": "Bootstrapping",
+        "ready": "Ready",
+        "stopping": "Stopping",
+        "failed": "Failed",
+    }
+    _GLYPHS = {
+        "initializing": "fa6s.clock",
+        "stopped": "fa6s.circle-minus",
+        "starting": "fa6s.circle-notch",
+        "bootstrapping": "fa6s.circle-notch",
+        "ready": "fa6s.circle-check",
+        "stopping": "fa6s.circle-pause",
+        "failed": "fa6s.circle-xmark",
+    }
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("globalState")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self._status_language = "en"
+        self._status_state = str(self.property("torState") or "initializing")
+        self._compact = False
+        self._spinner_angle = 0
+        self._spinner_timer = QTimer(self)
+        self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)
+        self._spinner_timer.timeout.connect(self._advance_spinner)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Tor connection status")
+
+    def set_status_language(self, language):
+        if language != self._status_language:
+            self._status_language = language
+            self.refresh_full_width()
+
+    def set_status_state(self, state_key: str) -> None:
+        """Switch between the normal state glyph and the lifecycle spinner."""
+        state_key = str(state_key or "initializing")
+        if state_key == self._status_state:
+            return
+        self._status_state = state_key
+        self._sync_spinner_animation()
+        self.update()
+
+    def _sync_spinner_animation(self) -> None:
+        should_animate = (
+            self._status_state in self._SPINNER_STATES
+            and self.isVisible()
+            and system_animations_enabled()
+        )
+        if should_animate:
+            if not self._spinner_timer.isActive():
+                self._spinner_timer.start()
+        elif self._spinner_timer.isActive():
+            self._spinner_timer.stop()
+
+    def _advance_spinner(self) -> None:
+        self._spinner_angle = (
+            self._spinner_angle + self._SPINNER_STEP_DEGREES
+        ) % 360
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_spinner_animation()
+
+    def hideEvent(self, event):
+        self._spinner_timer.stop()
+        super().hideEvent(event)
+
+    def refresh_full_width(self):
+        if not self._compact:
+            self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
+
+    def setCompact(self, compact):
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.setProperty("compact", compact)
+        if compact:
+            self.setFixedSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        else:
+            self.setFixedSize(self.fullWidthHint(), self._HEIGHT)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.updateGeometry()
+        self.update()
+
+    def fullWidthHint(self):
+        metrics = self.fontMetrics()
+        longest = max(
+            metrics.horizontalAdvance(translate_text(caption, self._status_language))
+            for caption in self.CAPTIONS.values()
+        )
+        return longest + self._ICON_SIZE + self._ICON_GAP + 2 * self._INSET + self._TEXT_ROOM
+
+    def minimumSizeHint(self):
+        if self._compact:
+            return QSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        return QSize(self._MIN_WIDTH, self._HEIGHT)
+
+    def sizeHint(self):
+        if self._compact:
+            return QSize(self._COMPACT_SIZE, self._COMPACT_SIZE)
+        return QSize(max(self._MIN_WIDTH, self.fullWidthHint()), self._HEIGHT)
+
+    def _current_icon_size(self) -> int:
+        return self._COMPACT_SIZE // 2 if self._compact else self._ICON_SIZE
+
+    def _display_text(self, option):
+        if self._compact:
+            return ""
+        contents = self.style().subElementRect(
+            QStyle.SubElement.SE_PushButtonContents, option, self
+        )
+        available = contents.width() - self._ICON_SIZE - self._ICON_GAP
+        if available < self.fontMetrics().horizontalAdvance("…") + 4:
+            return ""
+        return self.fontMetrics().elidedText(
+            option.text, Qt.TextElideMode.ElideRight, available
+        )
+
+    def _make_spinner_icon(self, icon_size: int, foreground: QColor) -> QIcon:
+        """Render the tiny spinner into a pixmap, never into the widget backing store."""
+        icon_size = max(8, int(icon_size))
+        scale = max(1.0, float(self.devicePixelRatioF()))
+        physical_size = max(1, int(round(icon_size * scale)))
+        pixmap = QPixmap(physical_size, physical_size)
+        pixmap.setDevicePixelRatio(scale)
+        pixmap.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(pixmap)
+        if not painter.isActive():
+            return QIcon()
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            inset = max(1.0, icon_size * 0.14)
+            spinner_rect = QRectF(
+                inset,
+                inset,
+                icon_size - inset * 2.0,
+                icon_size - inset * 2.0,
+            )
+            track = QColor(foreground)
+            track.setAlpha(max(28, min(72, foreground.alpha() // 3)))
+
+            track_pen = QPen(track)
+            track_pen.setWidthF(1.35 if icon_size <= self._ICON_SIZE else 1.7)
+            track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            track_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(track_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(spinner_rect)
+
+            arc_pen = QPen(foreground)
+            arc_pen.setWidthF(1.55 if icon_size <= self._ICON_SIZE else 1.9)
+            arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            arc_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(arc_pen)
+            painter.drawArc(
+                spinner_rect,
+                int(self._spinner_angle * 16),
+                int(self._SPINNER_ARC_DEGREES * 16),
+            )
+        finally:
+            painter.end()
+
+        return QIcon(pixmap)
+
+    def paintEvent(self, event):
+        del event
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        state_key = self._status_state or self.property("torState")
+        icon_size = self._current_icon_size()
+        foreground = option.palette.buttonText().color()
+
+        if state_key in self._SPINNER_STATES:
+            option.icon = self._make_spinner_icon(icon_size, foreground)
+        else:
+            glyph = self._GLYPHS.get(state_key, self._GLYPHS["initializing"])
+            option.icon = qta.icon(glyph, color=foreground)
+
+        # Keep the actual button text in QStyleOptionButton: the style renders
+        # icon and caption together, including bidi layout and text elision.
+        option.iconSize = QSize(icon_size, icon_size)
+        option.text = self._display_text(option)
+
+        painter = QStylePainter(self)
+        try:
+            painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        finally:
+            painter.end()
+
+
+
+
+class GlassButtonSurface:
+    """Shared high-quality glass capsule renderer for navigation buttons."""
+
+    def _init_glass_surface(self):
+        self._glass_normal_top = QColor(67, 78, 96, 158)
+        self._glass_normal_bottom = QColor(38, 48, 63, 122)
+        self._glass_hover = QColor(105, 127, 154, 87)
+        self._glass_selected = QColor(124, 151, 181, 107)
+        self._glass_pressed = QColor(105, 127, 154, 125)
+        self._glass_border = QColor(190, 204, 222, 77)
+        self._glass_accent = QColor(180, 203, 231, 220)
+        self._keyboard_focus = False
+
+    def setGlassPalette(
+        self, normal_top, normal_bottom, hover, selected, pressed, border, accent
+    ):
+        self._glass_normal_top = QColor(normal_top)
+        self._glass_normal_bottom = QColor(normal_bottom)
+        self._glass_hover = QColor(hover)
+        self._glass_selected = QColor(selected)
+        self._glass_pressed = QColor(pressed)
+        self._glass_border = QColor(border)
+        self._glass_accent = QColor(accent)
+        self.update()
+
+    @staticmethod
+    def _is_keyboard_focus_reason(reason) -> bool:
+        return reason in (
+            Qt.FocusReason.TabFocusReason,
+            Qt.FocusReason.BacktabFocusReason,
+            Qt.FocusReason.ShortcutFocusReason,
+        )
+
+    def focusInEvent(self, event):
+        self._keyboard_focus = self._is_keyboard_focus_reason(event.reason())
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def _paint_glass_surface(self):
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if outer.width() <= 2 or outer.height() <= 2:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        if not self.isEnabled():
+            top = QColor(self._glass_normal_top)
+            bottom = QColor(self._glass_normal_bottom)
+            top.setAlpha(70)
+            bottom.setAlpha(55)
+            border = QColor(self._glass_border)
+            border.setAlpha(45)
+        elif self.isDown():
+            top = self._glass_pressed
+            bottom = self._glass_pressed
+            border = self._glass_accent
+        elif self.isChecked():
+            top = self._glass_selected
+            bottom = self._glass_selected
+            border = self._glass_accent
+        elif self.underMouse():
+            top = self._glass_hover
+            bottom = self._glass_hover
+            border = self._glass_accent
+        elif self._keyboard_focus:
+            top = self._glass_normal_top
+            bottom = self._glass_normal_bottom
+            border = self._glass_accent
+        else:
+            top = self._glass_normal_top
+            bottom = self._glass_normal_bottom
+            border = self._glass_border
+
+        # Use a filled border ring instead of QSS border + border-top. Both
+        # curves and straight edges are rasterized from the same rounded path.
+        outer_path = QPainterPath()
+        outer_radius = outer.height() / 2.0
+        outer_path.addRoundedRect(outer, outer_radius, outer_radius)
+        painter.fillPath(outer_path, border)
+
+        ring_width = 1.45 if self.isChecked() else 1.0
+        inner = outer.adjusted(
+            ring_width, ring_width, -ring_width, -ring_width
+        )
+        if inner.width() > 0 and inner.height() > 0:
+            gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
+            gradient.setColorAt(0.0, top)
+            gradient.setColorAt(1.0, bottom)
+            inner_path = QPainterPath()
+            inner_radius = inner.height() / 2.0
+            inner_path.addRoundedRect(inner, inner_radius, inner_radius)
+            painter.fillPath(inner_path, gradient)
+
+        painter.end()
+
+
+class GlassNavigationButton(GlassButtonSurface, QPushButton):
+    """QPushButton rendered with the shared antialiased glass capsule."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self._init_glass_surface()
+
+    def _menu_indicator_path(self):
+        """Return the custom chevron geometry in widget coordinates."""
+        center_x = self.rect().right() - 13
+        center_y = self.rect().bottom() - 8
+        path = QPainterPath()
+        if self._menu_indicator_open:
+            path.moveTo(center_x - 3, center_y + 1)
+            path.lineTo(center_x, center_y - 2)
+            path.lineTo(center_x + 3, center_y + 1)
+        else:
+            path.moveTo(center_x - 3, center_y - 1)
+            path.lineTo(center_x, center_y + 2)
+            path.lineTo(center_x + 3, center_y - 1)
+        return path
+
+    def paintEvent(self, event):
+        del event
+        self._paint_glass_surface()
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.state &= ~(
+            QStyle.StateFlag.State_HasFocus
+            | QStyle.StateFlag.State_KeyboardFocusChange
+        )
+        painter = QStylePainter(self)
+        try:
+            painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        finally:
+            painter.end()
+
+
+class UpdatesMenuButton(GlassButtonSurface, QToolButton):
+    """QToolButton with centered icon/text and a reserved dropdown chevron lane."""
+
+    _LABEL_LEFT_INSET = 16
+    _LABEL_RIGHT_INSET = 30
+    _ICON_TEXT_SPACING = 7
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._init_glass_surface()
         self._menu_indicator_color = QColor("#202832")
+        self._label_color = QColor("#202832")
         self._menu_indicator_open = False
 
     def setMenuIndicatorOpen(self, opened):
@@ -217,25 +982,72 @@ class UpdatesMenuButton(QToolButton):
             self._menu_indicator_color = resolved
             self.update()
 
-    def paintEvent(self, event):
-        # QSS disables only Qt's platform-painted indicator. Draw the same
-        # compact chevron ourselves so it follows the Updates label color.
-        super().paintEvent(event)
-        if self.menu() is None:
+    def setLabelColor(self, color):
+        """Set the manually painted label to the active theme foreground."""
+        resolved = QColor(color)
+        if not resolved.isValid():
             return
+        if resolved != self._label_color:
+            self._label_color = resolved
+            self.update()
 
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        pen = QPen(self._menu_indicator_color)
-        pen.setWidthF(1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+    def _label_geometry(self):
+        """Center the icon/text pair in the area left of the chevron lane."""
+        label_area = self.rect().adjusted(
+            self._LABEL_LEFT_INSET,
+            0,
+            -self._LABEL_RIGHT_INSET,
+            0,
+        )
+        icon = self.icon()
+        has_icon = not icon.isNull()
+        has_text = bool(self.text())
+        icon_size = self.iconSize() if has_icon else QSize(0, 0)
+        spacing = (
+            self._ICON_TEXT_SPACING
+            if has_icon and has_text
+            else 0
+        )
+        max_text_width = max(
+            0,
+            label_area.width() - icon_size.width() - spacing,
+        )
+        shown_text = (
+            self.fontMetrics().elidedText(
+                self.text(),
+                Qt.TextElideMode.ElideRight,
+                max_text_width,
+            )
+            if has_text
+            else ""
+        )
+        text_width = (
+            self.fontMetrics().horizontalAdvance(shown_text)
+            if shown_text
+            else 0
+        )
+        group_width = icon_size.width() + spacing + text_width
+        start_x = label_area.left() + max(
+            0,
+            (label_area.width() - group_width) // 2,
+        )
+        icon_rect = QRect(
+            start_x,
+            (self.height() - icon_size.height()) // 2,
+            icon_size.width(),
+            icon_size.height(),
+        )
+        text_rect = QRect(
+            start_x + icon_size.width() + spacing,
+            0,
+            text_width,
+            self.height(),
+        )
+        return label_area, icon_rect, text_rect, shown_text
 
-        # Reserve a dedicated lower-right slot. Keep the glyph inset from the
-        # rounded border and away from the label/icon content area.
-        center_x = self.rect().right() - 10
+    def _menu_indicator_path(self):
+        """Return the custom chevron geometry in widget coordinates."""
+        center_x = self.rect().right() - 13
         center_y = self.rect().bottom() - 8
         path = QPainterPath()
         if self._menu_indicator_open:
@@ -246,7 +1058,66 @@ class UpdatesMenuButton(QToolButton):
             path.moveTo(center_x - 3, center_y - 1)
             path.lineTo(center_x, center_y + 2)
             path.lineTo(center_x + 3, center_y - 1)
-        painter.drawPath(path)
+        return path
+
+    def paintEvent(self, event):
+        del event
+        self._paint_glass_surface()
+        _label_area, icon_rect, text_rect, shown_text = self._label_geometry()
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setFont(self.font())
+
+        text_color = (
+            self.palette().color(
+                QPalette.ColorGroup.Disabled,
+                QPalette.ColorRole.ButtonText,
+            )
+            if not self.isEnabled()
+            else self._label_color
+        )
+        painter.setPen(text_color)
+
+        icon = self.icon()
+        if not icon.isNull() and not icon_rect.isEmpty():
+            icon_mode = (
+                QIcon.Mode.Disabled
+                if not self.isEnabled()
+                else QIcon.Mode.Active
+                if self.underMouse()
+                else QIcon.Mode.Normal
+            )
+            icon_state = (
+                QIcon.State.On
+                if self.isChecked()
+                else QIcon.State.Off
+            )
+            icon.paint(
+                painter,
+                icon_rect,
+                Qt.AlignmentFlag.AlignCenter,
+                icon_mode,
+                icon_state,
+            )
+
+        if shown_text and not text_rect.isEmpty():
+            painter.drawText(
+                text_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                shown_text,
+            )
+
+        if self.menu() is not None:
+            pen = QPen(self._menu_indicator_color)
+            pen.setWidthF(1.8)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self._menu_indicator_path())
+
+        painter.end()
 
 
 class HoverIconButton(QPushButton):
@@ -254,11 +1125,15 @@ class HoverIconButton(QPushButton):
 
     def __init__(self, text, icon_name, icon_color, parent=None):
         super().__init__(text, parent)
+        self._full_text = str(text)
+        self._compact = False
         self._icon_name = icon_name
         self._normal_icon_color = str(icon_color)
         self._hover_icon_color = "#ffffff"
         self._hovered = False
         self._sync_icon()
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(self.fullWidthHint(), 32)
 
     def _sync_icon(self):
         color = self._hover_icon_color if self._hovered else self._normal_icon_color
@@ -267,6 +1142,94 @@ class HoverIconButton(QPushButton):
     def setNormalIconColor(self, color):
         self._normal_icon_color = str(color)
         self._sync_icon()
+
+    def setHoverIconColor(self, color):
+        self._hover_icon_color = str(color)
+        self._sync_icon()
+
+    def setThemeColors(
+        self,
+        *,
+        normal_foreground: str,
+        normal_background: str,
+        danger_color: str,
+        focus_background: str,
+    ) -> None:
+        """Apply a borderless Exit capsule with an unmistakably red hover state."""
+        self._normal_icon_color = str(normal_foreground)
+        self._hover_icon_color = "#ffffff"
+        self._sync_icon()
+        self.setStyleSheet(f"""
+            QPushButton#topNavExitButton {{
+                color: {normal_foreground};
+                background: {normal_background};
+                border: none;
+                border-radius: 16px;
+                padding: 0 11px;
+                min-height: 32px;
+                max-height: 32px;
+                font-size: 9pt;
+                font-weight: 700;
+            }}
+            QPushButton#topNavExitButton[compact="true"] {{
+                min-width: 34px;
+                max-width: 34px;
+                min-height: 34px;
+                max-height: 34px;
+                border-radius: 17px;
+                padding: 0;
+            }}
+            QPushButton#topNavExitButton:focus {{
+                background: {focus_background};
+                border: none;
+            }}
+            QPushButton#topNavExitButton:hover,
+            QPushButton#topNavExitButton:pressed {{
+                color: #ffffff;
+                background: {danger_color};
+                border: none;
+            }}
+        """)
+
+    def setCompact(self, compact):
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+
+        self._compact = compact
+        self.setProperty("compact", compact)
+        set_localized_text(self, "" if compact else self._full_text)
+        self.setAccessibleName("Exit TorProxy")
+
+        if compact:
+            self.setFixedSize(34, 34)
+            self.setIconSize(QSize(16, 16))
+        else:
+            self.setIconSize(QSize(17, 17))
+            self.setFixedSize(self.fullWidthHint(), 32)
+
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def refresh_full_width(self):
+        if not self._compact:
+            self.setFixedSize(self.fullWidthHint(), 32)
+
+    def sizeHint(self):
+        if self._compact:
+            return QSize(34, 34)
+        return QSize(self.fullWidthHint(), 32)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def fullWidthHint(self):
+        """Return the translated caption width plus the icon and capsule padding."""
+        caption = translate_text(
+            self._full_text, str(CONFIG.get("language", "en"))
+        )
+        return self.fontMetrics().horizontalAdvance(caption) + 17 + 28
 
     def _set_hovered(self, hovered):
         hovered = bool(hovered)
@@ -290,7 +1253,10 @@ class PageSpinner(QWidget):
         super().__init__(parent)
         self._phase = 0
         self._accent = QColor("#47a3f2")
-        self.setFixedSize(30, 30)
+        self.setFixedSize(38, 38)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAutoFillBackground(False)
         self._timer = QTimer(self)
         self._timer.setInterval(85)
         self._timer.timeout.connect(self._advance)
@@ -321,8 +1287,8 @@ class PageSpinner(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         center_x = self.width() / 2.0
         center_y = self.height() / 2.0
-        inner_radius = 5.0
-        outer_radius = 11.5
+        inner_radius = 7.0
+        outer_radius = 14.0
         for index in range(12):
             distance = (self._phase - index) % 12
             alpha = max(28, int(255 * (1.0 - distance / 12.0) ** 1.7))
@@ -361,15 +1327,15 @@ class DeferredPagePlaceholder(QWidget):
         self.setMinimumSize(0, 0)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addStretch(1)
 
         self.content = QWidget(self)
         self.content.setObjectName("deferredPageLoadingContent")
         content_layout = QVBoxLayout(self.content)
-        content_layout.setContentsMargins(18, 18, 18, 18)
-        content_layout.setSpacing(12)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
 
         self.title_label = QLabel(self.content)
         self.title_label.setObjectName("deferredPageLoadingTitle")
@@ -400,11 +1366,8 @@ class DeferredPagePlaceholder(QWidget):
         self.set_queued()
 
     def apply_theme(self, mode: str) -> None:
-        dark = str(mode).strip().lower() == "dark"
-        title = "#edf3fa" if dark else "#202b38"
-        detail = "#9eacbc" if dark else "#627184"
-        track = "#303b49" if dark else "#e2e8f0"
-        accent = "#47a3f2" if dark else "#1876bf"
+        p = desktop_palette(mode)
+        title, detail, track, accent = p.text, p.muted, p.surface, p.accent
         self.content.setStyleSheet("background: transparent;")
         self.title_label.setStyleSheet(
             f"background: transparent; color: {title}; font-size: 16px; font-weight: 700;"
@@ -416,33 +1379,33 @@ class DeferredPagePlaceholder(QWidget):
         self.retry_button.setStyleSheet(
             f"QPushButton#deferredPageRetry {{ color: {title}; background: {track}; "
             f"border: 1px solid {accent}; border-radius: 8px; padding: 0 16px; }}"
-            f"QPushButton#deferredPageRetry:hover {{ background: {accent}; color: #ffffff; }}"
+            f"QPushButton#deferredPageRetry:hover {{ background: {p.hover}; }}"
         )
-        self._torproxy_theme_mode = "dark" if dark else "light"
+        self._torproxy_theme_signature = (mode, visual_theme_key())
 
     def set_queued(self) -> None:
-        self.title_label.setText(f"{self._page_title} is queued")
-        self.detail_label.setText("This section will prepare automatically after Home is ready.")
+        self.title_label.hide()
+        self.detail_label.hide()
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.hide()
 
     def set_loading(self) -> None:
-        self.title_label.setText(f"Loading {self._page_title}")
-        self.detail_label.setText(
-            "Preparing this section. It will appear here automatically when it is ready."
-        )
-        self.spinner.start()
+        # Keep the transient loading surface intentionally silent: the spinner
+        # is the only visible element while a deferred page is being created.
+        self.title_label.hide()
+        self.detail_label.hide()
         self.retry_button.hide()
+        self.spinner.start()
 
     def set_error(self, error: Exception | str) -> None:
         detail = " ".join(str(error or "Unknown error").split())
         if len(detail) > 260:
             detail = detail[:257] + "..."
-        self.title_label.setText(f"{self._page_title} could not be loaded")
-        self.detail_label.setText(
-            f"{detail}\nYou can retry without restarting TorProxy."
-        )
+        set_localized_text(self.title_label, f"{self._page_title} could not be loaded")
+        set_localized_text(self.detail_label, f"{detail}\nYou can retry without restarting TorProxy.")
+        self.title_label.show()
+        self.detail_label.show()
         self.spinner.stop()
         self.spinner.hide()
         self.retry_button.show()
@@ -483,6 +1446,162 @@ class TrayPopupFrame(QFrame):
         path = QPainterPath()
         path.addRoundedRect(rounded_rect, 14.0, 14.0)
         painter.drawPath(path)
+        painter.end()
+
+
+class WindowFrameOverlay(QWidget):
+    """Transparent, non-interactive surface that paints one continuous window outline."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._border_width = 0
+        self._border_color = QColor("#66768b")
+        self._corner_radius = 8.0
+        self._square_edges = frozenset()
+        self._last_frame_style = None
+        self.setObjectName("windowFrameOverlay")
+        self.setStyleSheet("background: transparent; border: none;")
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAutoFillBackground(False)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setGeometry(parent.rect())
+        parent.installEventFilter(self)
+        self.hide()
+
+    @staticmethod
+    def _normalize_square_edges(square_edges):
+        """Preserve the exact monitor edges; do not turn one hard edge into four."""
+        valid_edges = {"left", "right", "top", "bottom"}
+        return frozenset(edge for edge in (square_edges or ()) if edge in valid_edges)
+
+    @staticmethod
+    def _corner_radii_for_edges(square_edges, radius):
+        """Only square the two corners that actually touch a hard monitor edge."""
+        edges = WindowFrameOverlay._normalize_square_edges(square_edges)
+        radius = max(0.0, float(radius))
+        corner_radius = 0.0 if edges else radius
+        return {
+            "top_left": corner_radius,
+            "top_right": corner_radius,
+            "bottom_right": corner_radius,
+            "bottom_left": corner_radius,
+        }
+
+    @staticmethod
+    def _rounded_rectangle_path(rect: QRectF, radii: dict[str, float]) -> QPainterPath:
+        """Create a closed path with an independently controlled radius at each corner."""
+        left, top = rect.left(), rect.top()
+        right, bottom = rect.right(), rect.bottom()
+        half_limit = min(rect.width(), rect.height()) / 2.0
+        tl = max(0.0, min(float(radii.get("top_left", 0.0)), half_limit))
+        tr = max(0.0, min(float(radii.get("top_right", 0.0)), half_limit))
+        br = max(0.0, min(float(radii.get("bottom_right", 0.0)), half_limit))
+        bl = max(0.0, min(float(radii.get("bottom_left", 0.0)), half_limit))
+        kappa = 0.5522847498307936
+        path = QPainterPath()
+
+        path.moveTo(left + tl, top)
+        path.lineTo(right - tr, top)
+        if tr:
+            path.cubicTo(right - tr + tr * kappa, top,
+                         right, top + tr - tr * kappa,
+                         right, top + tr)
+        path.lineTo(right, bottom - br)
+        if br:
+            path.cubicTo(right, bottom - br + br * kappa,
+                         right - br + br * kappa, bottom,
+                         right - br, bottom)
+        path.lineTo(left + bl, bottom)
+        if bl:
+            path.cubicTo(left + bl - bl * kappa, bottom,
+                         left, bottom - bl + bl * kappa,
+                         left, bottom - bl)
+        path.lineTo(left, top + tl)
+        if tl:
+            path.cubicTo(left, top + tl - tl * kappa,
+                         left + tl - tl * kappa, top,
+                         left + tl, top)
+        path.closeSubpath()
+        return path
+
+    def _sync_parent_geometry(self):
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        target = parent.rect()
+        if self.geometry() != target:
+            self.setGeometry(target)
+        self.update()
+
+    def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
+        """Update frame appearance without masking or covering the page surface."""
+        width = max(0, min(8, int(width)))
+        dark = str(mode).strip().lower() == "dark"
+        color = QColor("#66768b" if dark else "#78869a")
+        edges = self._normalize_square_edges(square_edges)
+        style = (width, color.rgba(), edges, self._corner_radius)
+        changed = style != self._last_frame_style
+        self._border_width = width
+        self._border_color = color
+        self._square_edges = edges
+        self._last_frame_style = style
+        self._sync_parent_geometry()
+
+        if width > 0:
+            if self.isHidden():
+                self.show()
+                self.raise_()
+        elif not self.isHidden():
+            self.hide()
+        if changed:
+            self.update()
+        return changed
+
+    def paintEvent(self, event):
+        del event
+        width = float(self._border_width)
+        if width <= 0.0 or self.width() <= 0 or self.height() <= 0:
+            return
+
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        inner = outer.adjusted(width, width, -width, -width)
+        if outer.width() <= 0.0 or outer.height() <= 0.0:
+            return
+
+        radius = min(
+            self._corner_radius,
+            outer.width() / 2.0,
+            outer.height() / 2.0,
+        )
+        outer_radii = self._corner_radii_for_edges(self._square_edges, radius)
+        inner_radii = {
+            corner: max(0.0, corner_radius - width)
+            for corner, corner_radius in outer_radii.items()
+        }
+
+        ring = self._rounded_rectangle_path(outer, outer_radii)
+        if inner.width() > 0.0 and inner.height() > 0.0:
+            ring.setFillRule(Qt.FillRule.OddEvenFill)
+            ring.addPath(self._rounded_rectangle_path(inner, inner_radii))
+
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.fillPath(ring, self._border_color)
+        painter.end()
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+        ):
+            self._sync_parent_geometry()
+        return super().eventFilter(watched, event)
 
 
 class Window(QMainWindow):
@@ -499,6 +1618,8 @@ class Window(QMainWindow):
     hotkey_error_signal = Signal(str)
     def __init__(self):
         super().__init__()
+        # Read Reduce Motion outside the GUI thread before the first theme change.
+        prefetch_system_animations_enabled()
         if IS_WINDOWS:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.main_widget = QWidget(self)
@@ -510,6 +1631,13 @@ class Window(QMainWindow):
         self.resize(1080, 720)
         self.setMinimumSize(780, 560)
 
+        self._window_frame_refresh_timer = QTimer(self)
+        self._window_frame_refresh_timer.setSingleShot(True)
+        self._window_frame_refresh_timer.setInterval(90)
+        self._window_frame_refresh_timer.timeout.connect(
+            self._apply_window_frame_border
+        )
+
         # Home is the only feature page required for the first frame. Lightweight
         # placeholders reserve stable indices while page imports and heavyweight
         # widget/service work are deferred until the user first opens each page.
@@ -520,11 +1648,15 @@ class Window(QMainWindow):
         self._constraining_move = False
         self._native_snap_hwnd = 0
         self._native_user32 = None
+        self._native_dwmapi = None
+        self._native_dwm_get_window_attribute = None
         self._native_map_window_points = None
+        self._native_get_window_rect = None
         self._native_dpi_scale = 1.0
         self._native_move_loop_active = False
         self._native_max_button_pressed = False
         self._native_max_button_hovered = False
+        self._native_window_corner_mode = None
         self.proxyWidget = ProxyWindow(self)
         self.stack.addWidget(self.proxyWidget)
         self._page_titles = {
@@ -543,6 +1675,7 @@ class Window(QMainWindow):
         )
         self._page_loading_index = None
         self._page_preload_started = False
+        self._pending_settings_navigation = None
         self._page_load_timer = QTimer(self)
         self._page_load_timer.setSingleShot(True)
         self._page_load_timer.timeout.connect(self._load_next_deferred_page)
@@ -580,6 +1713,10 @@ class Window(QMainWindow):
         # Pages fill the central surface directly; no extra card/frame around Home,
         # Settings, or the other stacked pages.
         self.main_layout.addWidget(self.stack, 1)
+        # The overlay sits above the title bar and every stacked page without
+        # consuming layout space or intercepting mouse/resize input.
+        self.window_frame_overlay = WindowFrameOverlay(self.main_widget)
+        self._apply_window_frame_border()
         # Select the first page after the stack has real geometry in the root layout.
         self._show_page(self.PAGE_HOME)
 
@@ -988,11 +2125,20 @@ class Window(QMainWindow):
             self._ensure_page_theme(page)
             self.stack.removeWidget(placeholder)
             self.stack.insertWidget(index, page)
+            # Reapply page-specific geometry after QStackedWidget reparents it.
+            refresh_localized_geometry = getattr(
+                page, "refresh_localized_geometry", None
+            )
+            if callable(refresh_localized_geometry):
+                refresh_localized_geometry()
+                QTimer.singleShot(0, refresh_localized_geometry)
             self._page_placeholders.pop(index, None)
             self._page_states[index] = "ready"
             placeholder.deleteLater()
             if was_current:
                 self.stack.setCurrentWidget(page)
+            if index == self.PAGE_SETTINGS:
+                self._apply_pending_settings_navigation()
             logger.debug(
                 "Deferred page %s finished loading.",
                 self._page_titles.get(index, index),
@@ -1078,8 +2224,9 @@ class Window(QMainWindow):
         )
         self.window_system_actions["minimize"].triggered.connect(self.showMinimized)
         self.window_system_actions["maximize"].triggered.connect(self.showMaximized)
-        # Match Windows Alt+F4: Close must use the explicit, confirmed app-exit path.
-        close_action.triggered.connect(self._request_exit)
+        # Windows system-menu Close dismisses the window to the tray. Full
+        # application shutdown is deliberately reserved for the Tray Exit action.
+        close_action.triggered.connect(self.hide_to_tray)
         self.window_system_menu.aboutToShow.connect(self._sync_window_system_menu_actions)
         self._window_system_menu_pending = False
 
@@ -1107,25 +2254,9 @@ class Window(QMainWindow):
         if menu is None:
             return
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        if dark:
-            surface = "#171e29"
-            border = "#303b4c"
-            text = "#e8edf6"
-            muted = "#94a2b5"
-            hover = "#29384d"
-            divider = "#303b4c"
-            danger = "#ef7777"
-            icon_color = "#edf2f9"
-        else:
-            surface = "#ffffff"
-            border = "#dfe6ef"
-            text = "#253246"
-            muted = "#7b8798"
-            hover = "#edf3fb"
-            divider = "#e7ecf2"
-            danger = "#c94343"
-            icon_color = "#344258"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        surface, border, text, muted = p.surface, p.border, p.text, p.disabled
+        hover, divider, danger, icon_color = p.selected, p.border, p.danger, p.text
 
         menu.setStyleSheet(f"""
             QMenu#windowSystemMenu {{
@@ -1258,6 +2389,23 @@ class Window(QMainWindow):
             # resizing/hovering near the frame; DLL lookup and ctypes signature
             # setup must not happen in the interactive hit-test path.
             self._native_user32 = user32
+            try:
+                self._native_dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+                self._native_dwm_get_window_attribute = (
+                    self._native_dwmapi.DwmGetWindowAttribute
+                )
+                self._native_dwm_get_window_attribute.argtypes = (
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                )
+                self._native_dwm_get_window_attribute.restype = ctypes.c_long
+            except (AttributeError, OSError):
+                self._native_dwmapi = None
+                self._native_dwm_get_window_attribute = None
+                logger.debug("DWM frame-bound queries are unavailable.", exc_info=True)
+
             map_window_points = user32.MapWindowPoints
             map_window_points.argtypes = (
                 wintypes.HWND, wintypes.HWND,
@@ -1265,6 +2413,13 @@ class Window(QMainWindow):
             )
             map_window_points.restype = ctypes.c_int
             self._native_map_window_points = map_window_points
+
+            get_window_rect = user32.GetWindowRect
+            get_window_rect.argtypes = (
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+            )
+            get_window_rect.restype = wintypes.BOOL
+            self._native_get_window_rect = get_window_rect
 
             self._native_dpi_scale = max(1.0, float(self.devicePixelRatioF()))
             get_dpi_for_window = getattr(user32, "GetDpiForWindow", None)
@@ -1388,9 +2543,10 @@ class Window(QMainWindow):
             if native_message.message == _WM_SYSCOMMAND:
                 system_command = int(native_message.wParam) & 0xFFF0
                 if system_command == _SC_CLOSE:
-                    # Alt+F4 arrives as SC_CLOSE on Windows. Keep it on the
-                    # same confirmed shutdown path as the themed menu action.
-                    self._request_exit()
+                    # Taskbar Close, the native caption close and Alt+F4 are
+                    # ordinary window-dismissal actions. Keep Tor alive in the
+                    # tray; the Tray menu's explicit Exit command owns shutdown.
+                    QTimer.singleShot(0, self.hide_to_tray)
                     return True, 0
                 if system_command == _SC_KEYMENU and int(native_message.lParam) == _VK_SPACE:
                     self._queue_window_system_menu(keyboard=True)
@@ -1400,6 +2556,13 @@ class Window(QMainWindow):
                 dpi_x = int(native_message.wParam) & 0xFFFF
                 if dpi_x > 0:
                     self._native_dpi_scale = max(1.0, dpi_x / 96.0)
+                # Let Qt process the suggested resize first, then re-apply the
+                # DWM frame attributes on the destination monitor. DWM owns the
+                # corner geometry, so it remains native rather than being
+                # manually scaled with the window's device-pixel ratio.
+                QTimer.singleShot(
+                    0, lambda: self._apply_window_frame_border(force_native=True)
+                )
                 return super().nativeEvent(event_type, message)
 
             # The OS uses HTMAXBUTTON for the native Snap Layouts dwell. These
@@ -1474,15 +2637,26 @@ class Window(QMainWindow):
 
             if native_message.message == _WM_ENTERSIZEMOVE:
                 self._native_move_loop_active = True
+                menu_bar = getattr(self, "menu_bar", None)
+                if menu_bar is not None:
+                    menu_bar.set_live_resize_active(True)
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(True)
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_EXITSIZEMOVE:
                 self._native_move_loop_active = False
+                menu_bar = getattr(self, "menu_bar", None)
+                if menu_bar is not None:
+                    menu_bar.set_live_resize_active(False)
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(False)
+                # Re-evaluate only after Windows has completed Snap/resize
+                # placement; intermediate WM_MOVING rectangles are transient.
+                QTimer.singleShot(
+                    0, lambda: self._apply_window_frame_border(force_native=True)
+                )
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_MOVING:
                 # Keep the off-screen guard for window dragging only. Windows
@@ -1569,33 +2743,62 @@ class Window(QMainWindow):
                 # thick-frame style supplies resize and Snap behavior.
                 return True, 0
             if native_message.message == _WM_NCHITTEST:
+                # WM_NCHITTEST lParam is a screen-space point. Use it with
+                # GetWindowRect's screen-space rectangle for resize hit-testing;
+                # do not mix MapWindowPoints output with Qt logical dimensions.
                 screen_point = wintypes.POINT(
                     ctypes.c_short(native_message.lParam & 0xFFFF).value,
                     ctypes.c_short((native_message.lParam >> 16) & 0xFFFF).value,
                 )
+
+                resize_bounds_available = False
+                if not self.isMaximized() and not self.isFullScreen():
+                    get_window_rect = self._native_get_window_rect
+                    if get_window_rect is not None:
+                        native_rect = wintypes.RECT()
+                        if get_window_rect(
+                            wintypes.HWND(native_message.hWnd),
+                            ctypes.byref(native_rect),
+                        ):
+                            resize_bounds_available = True
+                            native_bounds = QRect(
+                                native_rect.left,
+                                native_rect.top,
+                                native_rect.right - native_rect.left,
+                                native_rect.bottom - native_rect.top,
+                            )
+                            resize_hit = _native_resize_hit_test(
+                                QPoint(screen_point.x, screen_point.y),
+                                native_bounds,
+                                border=_native_resize_border(self._native_dpi_scale),
+                            )
+                            if resize_hit is not None:
+                                self._set_native_max_button_hovered(False)
+                                return True, resize_hit
+
                 map_window_points = self._native_map_window_points
                 if map_window_points is None:
                     return super().nativeEvent(event_type, message)
-                # WM_NCHITTEST provides physical screen coordinates. Reuse the
-                # cached desktop -> HWND mapping and the last known monitor DPI.
+
+                # Keep a separate copy for title-bar controls. This mapping is
+                # only for Qt child geometry; it is not reused for native sizing.
+                client_point = wintypes.POINT(screen_point.x, screen_point.y)
                 map_window_points(
                     wintypes.HWND(0),
                     wintypes.HWND(native_message.hWnd),
-                    ctypes.byref(screen_point),
+                    ctypes.byref(client_point),
                     1,
                 )
-
-                ratio = self._native_dpi_scale
-
-                point = QPoint(
-                    round(screen_point.x / ratio),
-                    round(screen_point.y / ratio),
+                point = _native_point_to_logical(
+                    QPoint(client_point.x, client_point.y), self._native_dpi_scale
                 )
 
-                # Keep native resize handles available around the window perimeter.
-                # Full-height caption buttons visually reach these edges, but the
-                # thin frame strip still belongs to Windows' resize interaction.
-                if not self.isMaximized() and not self.isFullScreen():
+                # Fallback only if Win32 could not provide the native frame rect.
+                if (
+                    not resize_bounds_available
+                    and not self.isMaximized()
+                    and not self.isFullScreen()
+                ):
                     resize_hit = _native_resize_hit_test(
                         point, QRect(0, 0, self.width(), self.height())
                     )
@@ -1639,6 +2842,209 @@ class Window(QMainWindow):
 
         return super().nativeEvent(event_type, message)
 
+    @staticmethod
+    def _snapped_window_edges(window_geometry, available_geometry, tolerance: int = 6):
+        """Return monitor edges touched by the current window rectangle."""
+        tolerance = max(0, int(tolerance))
+        edges = set()
+        if abs(window_geometry.left() - available_geometry.left()) <= tolerance:
+            edges.add("left")
+        if abs(window_geometry.right() - available_geometry.right()) <= tolerance:
+            edges.add("right")
+        if abs(window_geometry.top() - available_geometry.top()) <= tolerance:
+            edges.add("top")
+        if abs(window_geometry.bottom() - available_geometry.bottom()) <= tolerance:
+            edges.add("bottom")
+        return edges
+
+    def _native_window_square_edges(self):
+        """Detect real Snap edges from the visible DWM frame, not the invisible resize gutter."""
+        if not IS_WINDOWS:
+            return None
+        try:
+            user32 = self._native_user32 or ctypes.WinDLL("user32", use_last_error=True)
+            hwnd = int(self.winId())
+            if not hwnd:
+                return None
+
+            native_rect = wintypes.RECT()
+            get_window_rect = user32.GetWindowRect
+            get_window_rect.argtypes = (
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+            )
+            get_window_rect.restype = wintypes.BOOL
+            if not get_window_rect(wintypes.HWND(hwnd), ctypes.byref(native_rect)):
+                return None
+
+            monitor_from_rect = user32.MonitorFromRect
+            monitor_from_rect.argtypes = (
+                ctypes.POINTER(wintypes.RECT), wintypes.DWORD
+            )
+            monitor_from_rect.restype = wintypes.HANDLE
+            monitor = monitor_from_rect(
+                ctypes.byref(native_rect), 2  # MONITOR_DEFAULTTONEAREST
+            )
+            if not monitor:
+                return None
+
+            info = _MONITORINFO()
+            info.cbSize = ctypes.sizeof(info)
+            get_monitor_info = user32.GetMonitorInfoW
+            get_monitor_info.argtypes = (
+                wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)
+            )
+            get_monitor_info.restype = wintypes.BOOL
+            if not get_monitor_info(monitor, ctypes.byref(info)):
+                return None
+
+            work = info.rcWork
+            scale = max(1.0, float(getattr(self, "_native_dpi_scale", 1.0)))
+            fallback_tolerance = self._native_snap_edge_tolerance(scale)
+            fallback_edges = set()
+            if abs(native_rect.left - work.left) <= fallback_tolerance:
+                fallback_edges.add("left")
+            if abs(native_rect.right - work.right) <= fallback_tolerance:
+                fallback_edges.add("right")
+            if abs(native_rect.top - work.top) <= fallback_tolerance:
+                fallback_edges.add("top")
+            if abs(native_rect.bottom - work.bottom) <= fallback_tolerance:
+                fallback_edges.add("bottom")
+
+            # GetWindowRect includes the invisible resize frame. When DWM can
+            # provide visible bounds, those are authoritative: do not union
+            # them with the resize-gutter rectangle or a floating window parked
+            # near a monitor edge can be mistaken for a snapped window.
+            get_window_attribute = self._native_dwm_get_window_attribute
+            if get_window_attribute is not None:
+                try:
+                    visible_rect = wintypes.RECT()
+                    result = get_window_attribute(
+                        ctypes.c_void_p(hwnd),
+                        _DWMWA_EXTENDED_FRAME_BOUNDS,
+                        ctypes.byref(visible_rect),
+                        ctypes.sizeof(visible_rect),
+                    )
+                    if result == 0:
+                        visible_tolerance = max(3, round(4 * scale))
+                        visible_edges = set()
+                        if abs(visible_rect.left - work.left) <= visible_tolerance:
+                            visible_edges.add("left")
+                        if abs(visible_rect.right - work.right) <= visible_tolerance:
+                            visible_edges.add("right")
+                        if abs(visible_rect.top - work.top) <= visible_tolerance:
+                            visible_edges.add("top")
+                        if abs(visible_rect.bottom - work.bottom) <= visible_tolerance:
+                            visible_edges.add("bottom")
+                        return visible_edges
+                except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+                    logger.debug("Could not read the DWM visible frame bounds.", exc_info=True)
+
+            return fallback_edges
+        except (AttributeError, OSError, TypeError, ValueError):
+            logger.debug("Could not read the native snapped window rectangle.", exc_info=True)
+            return None
+
+    @staticmethod
+    def _window_frame_hard_edges(native_edges, logical_edges=()):
+        """Prefer the DWM visible frame; use Qt geometry only as a native fallback."""
+        detected_edges = (
+            native_edges if native_edges is not None else logical_edges
+        )
+        valid_edges = set(detected_edges or ()) & {
+            "left", "right", "top", "bottom"
+        }
+        # DWM's corner preference is per-window. Once a real edge contact
+        # selects square native corners, expose that as a global frame policy.
+        return (
+            {"left", "right", "top", "bottom"}
+            if valid_edges
+            else set()
+        )
+
+    @staticmethod
+    def _native_snap_edge_tolerance(dpi_scale: float) -> int:
+        """Scale the invisible Win32 resize border used when matching work-area edges."""
+        try:
+            scale = max(1.0, float(dpi_scale))
+        except (TypeError, ValueError):
+            scale = 1.0
+        return max(12, round(12 * scale))
+
+    @staticmethod
+    def _window_frame_visible_width(
+        configured_width: int, *, full_screen: bool, maximized: bool = False
+    ) -> int:
+        """Hide the decorative frame in maximized/full-screen states without changing its saved setting."""
+        if full_screen or maximized:
+            return 0
+        try:
+            return max(0, min(8, int(configured_width)))
+        except (TypeError, ValueError, OverflowError):
+            return 1
+
+    def _window_frame_square_edges(self):
+        """Return a single square-corner mode for maximized, snapped, or full-screen windows."""
+        if self.isMaximized() or self.isFullScreen():
+            return self._window_frame_hard_edges({"maximized"})
+
+        # GetWindowRect is the preferred Windows source, but it can miss some
+        # Snap placements because its invisible resize frame and monitor work
+        # area do not always line up. Always cross-check Qt's logical geometry;
+        # an empty native result must not suppress a positive Qt edge match.
+        native_edges = self._native_window_square_edges()
+        if native_edges is not None:
+            return self._window_frame_hard_edges(native_edges)
+
+        # Only use Qt's logical geometry when the native DWM query could not
+        # provide visible bounds. Never merge its estimate with DWM's answer.
+        frame = self.frameGeometry()
+        screen = self._screen_for_geometry(frame)
+        logical_edges = set()
+        if screen is not None:
+            logical_edges = self._snapped_window_edges(
+                frame, screen.availableGeometry(), tolerance=3
+            )
+        return self._window_frame_hard_edges(None, logical_edges)
+
+    def _schedule_window_frame_border_refresh(self) -> None:
+        """Coalesce snap-edge/DWM checks until interactive move/resize settles."""
+        timer = getattr(self, "_window_frame_refresh_timer", None)
+        if timer is not None:
+            timer.start()
+
+    def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
+        """Apply one coherent rounded/fixed-edge policy to DWM and the custom outline."""
+        overlay = getattr(self, "window_frame_overlay", None)
+        if overlay is None:
+            return
+        try:
+            configured_width = int(CONFIG.get("window_border_width", 1))
+        except (TypeError, ValueError):
+            configured_width = 1
+        maximized = self.isMaximized()
+        full_screen = self.isFullScreen()
+        width = self._window_frame_visible_width(
+            configured_width,
+            full_screen=full_screen,
+            maximized=maximized,
+        )
+        square_edges = self._window_frame_square_edges()
+        changed = overlay.set_border(
+            width,
+            CONFIG.get("mode", "dark"),
+            square_edges=square_edges,
+        )
+        # DWM exposes one corner policy per HWND. Keep it and the custom
+        # painter in the same two states: all-square on Snap/Maximize, all-round
+        # for a floating window.
+        native_corner_mode = 1 if (maximized or full_screen or square_edges) else 2
+        previous_native_mode = getattr(self, "_native_window_corner_mode", None)
+        if IS_WINDOWS and (
+            force_native or changed or native_corner_mode != previous_native_mode
+        ):
+            self._native_window_corner_mode = native_corner_mode
+            self._apply_native_window_corners(square_edges=square_edges)
+
     def _refresh_layout_after_restore(self):
         if self.isMinimized() or not hasattr(self, "stack"):
             return
@@ -1663,31 +3069,42 @@ class Window(QMainWindow):
         self._ensure_visible_theme_pages()
         # Recheck in case Qt recreated the native HWND after a window-flag change.
         self._enable_native_snap_support()
-        # DWM draws the subtle rounded frame itself, without changing our client area.
-        QTimer.singleShot(0, self._apply_native_window_corners)
+        self._apply_window_frame_border(force_native=True)
+        # Apply once more after the native HWND has completed its first show.
+        QTimer.singleShot(
+            0, lambda: self._apply_window_frame_border(force_native=True)
+        )
         QTimer.singleShot(0, self._refresh_layout_after_restore)
 
     def changeEvent(self, event):
         super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange:
+            # DWM can refresh the non-client frame when activation changes.
+            QTimer.singleShot(
+                0, lambda: self._apply_window_frame_border(force_native=True)
+            )
         if event.type() == QEvent.Type.WindowStateChange:
             # Keep the custom maximize/restore glyph in sync when Windows
             # maximizes the window through Snap, Win+Arrow or the taskbar.
             titlebar = getattr(self, "title_bar", None)
             if titlebar is not None:
                 titlebar._sync_maximize_button()
-            # DWM suppresses rounding while maximized; re-apply the small
-            # restored-window preference after every maximize/restore transition.
-            QTimer.singleShot(0, self._apply_native_window_corners)
+            self._apply_window_frame_border(force_native=True)
+            # Window-state transitions can complete after the first notification.
+            QTimer.singleShot(
+                0, lambda: self._apply_window_frame_border(force_native=True)
+            )
             if not self.isMinimized():
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
-    def _apply_native_window_corners(self):
-        """Request subtle native rounded corners for the restored Windows window."""
-        if not IS_WINDOWS:
+    def _apply_native_window_corners(self, *, square_edges=None):
+        """Keep DWM's whole-window corner mode aligned with the custom frame."""
+        # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
+        if not IS_WINDOWS or not self.isVisible():
             return
 
-        # Windows 11 exposes this preference through DwmSetWindowAttribute.
-        # Older Windows builds reject the attribute; that is intentionally a no-op.
+        # Windows 11 exposes both attributes through DwmSetWindowAttribute.
+        # Older Windows builds reject unsupported attributes; that is a no-op.
         try:
             hwnd = int(self.winId())
             if not hwnd:
@@ -1703,13 +3120,20 @@ class Window(QMainWindow):
             set_window_attribute.restype = ctypes.c_long
 
             # DWMWA_WINDOW_CORNER_PREFERENCE = 33
-            # DWMWCP_DONOTROUND = 1; DWMWCP_ROUNDSMALL = 3.
-            preference = ctypes.c_int(
-                1 if self.isMaximized() or self.isFullScreen() else 3
-            )
+            # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
+            # DWMWA_WINDOW_CORNER_PREFERENCE is whole-HWND, not per-corner.
+            # Use one explicit decision shared by the custom frame: square all
+            # corners for Snap/Maximize/Fullscreen, otherwise round all four.
+            if square_edges is None:
+                square_edges = self._window_frame_square_edges()
+            if self.isMaximized() or self.isFullScreen() or square_edges:
+                native_preference = 1  # DWMWCP_DONOTROUND
+            else:
+                native_preference = 2  # DWMWCP_ROUND
+            preference = ctypes.c_int(native_preference)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
-                33,
+                _DWMWA_WINDOW_CORNER_PREFERENCE,
                 ctypes.byref(preference),
                 ctypes.sizeof(preference),
             )
@@ -1718,8 +3142,24 @@ class Window(QMainWindow):
                     "Windows DWM rounded-corner preference is unavailable (HRESULT 0x%08X).",
                     result & 0xFFFFFFFF,
                 )
+
+            # The custom overlay is the only visible border. Leaving DWM's
+            # independently painted border enabled created a second line and
+            # ignored the user's border-width=0 setting.
+            border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)
+            border_result = set_window_attribute(
+                ctypes.c_void_p(hwnd),
+                _DWMWA_BORDER_COLOR,
+                ctypes.byref(border_none),
+                ctypes.sizeof(border_none),
+            )
+            if border_result != 0:
+                logger.debug(
+                    "Windows DWM border color is unavailable (HRESULT 0x%08X).",
+                    border_result & 0xFFFFFFFF,
+                )
         except (AttributeError, OSError, TypeError, ValueError):
-            logger.debug("Could not apply native rounded window corners.", exc_info=True)
+            logger.debug("Could not apply the native Windows window frame.", exc_info=True)
 
     def _screen_for_geometry(self, geometry):
         center = geometry.center()
@@ -1738,8 +3178,17 @@ class Window(QMainWindow):
 
         return min(screens, key=distance_to_screen)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # WindowFrameOverlay tracks the central widget's geometry independently.
+        # Defer snap-edge/DWM policy checks until the resize drag settles.
+        if hasattr(self, "window_frame_overlay"):
+            self._schedule_window_frame_border_refresh()
+
     def moveEvent(self, event):
         super().moveEvent(event)
+        if hasattr(self, "window_frame_overlay"):
+            self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
             or self._native_move_loop_active
@@ -1854,8 +3303,12 @@ class Window(QMainWindow):
         except Exception:
             logger.debug("Could not append hotkey warning to Event Log.", exc_info=True)
         try:
+            language = CONFIG.get("language", "en")
             self.tray_icon.showMessage(
-                "Global shortcut", message, QSystemTrayIcon.MessageIcon.Warning, 4500
+                translate_text("Global shortcut", language),
+                translate_text(message, language),
+                QSystemTrayIcon.MessageIcon.Warning,
+                4500,
             )
         except Exception:
             logger.debug("Could not show global-hotkey tray notification.", exc_info=True)
@@ -1880,7 +3333,10 @@ class Window(QMainWindow):
         self._on_tray_activated(reason)
 
     def _set_tray_system_proxy_mode(self, mode):
-        """Route tray choices through Home's existing system-proxy policy control."""
+        """Route manual tray actions through Home; automatic mode owns the OS setting."""
+        if bool(CONFIG.get("system_proxy_auto", True)):
+            self._sync_tray_system_proxy_actions()
+            return
         combo = getattr(getattr(self, "proxyWidget", None), "system_proxy_mode", None)
         if combo is None:
             logger.warning("System proxy tray action is unavailable because the Home policy control is missing.")
@@ -1905,8 +3361,13 @@ class Window(QMainWindow):
         """Keep the right-aligned tray checkmark in sync with Home's policy."""
         rows = getattr(self, "tray_system_proxy_mode_rows", {})
         current_mode = CONFIG.get("system_proxy_mode", "unchanged")
+        automatic = bool(CONFIG.get("system_proxy_auto", True))
         for mode, row in rows.items():
             # Keep the check column reserved so labels never shift on selection.
+            row["button"].setEnabled(not automatic)
+            action = self.tray_system_proxy_mode_actions.get(mode)
+            if action is not None:
+                action.setEnabled(not automatic)
             check = row["check"]
             check.setText("✓" if mode == current_mode else "")
             check.setAccessibleName(
@@ -1951,11 +3412,8 @@ class Window(QMainWindow):
     def _createMenuBar(self):
         # Use regular buttons: their icons and labels render consistently on every
         # platform, unlike native menu items whose icon/text style is OS-dependent.
-        menu_bar = QWidget(self.main_widget)
-        menu_bar.setObjectName("topMenuBar")
-        menu_layout = QHBoxLayout(menu_bar)
-        menu_layout.setContentsMargins(6, 3, 6, 3)
-        menu_layout.setSpacing(2)
+        menu_bar = TopMenuBar(self.main_widget)
+        menu_layout = menu_bar.navigation_layout
         self.menu_bar = menu_bar
         self.main_layout.addWidget(menu_bar)
 
@@ -2012,13 +3470,14 @@ class Window(QMainWindow):
             self.page_icon_names.append(icon_name)
             self.page_action_pages.append(page_index)
 
-            button = QPushButton(label, menu_bar)
+            button = GlassNavigationButton(label, menu_bar)
             button.setObjectName("topNavButton")
             button.setIcon(qta.icon(icon_name, color=icon_color))
             button.setIconSize(QSize(17, 17))
             button.setCheckable(True)
             button.setToolTip("{} ({})".format(tooltip, shortcut))
-            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.clicked.connect(callback)
             menu_layout.addWidget(button)
             self.page_nav_group.addButton(button, page_index)
@@ -2043,13 +3502,14 @@ class Window(QMainWindow):
 
         self.updates_nav_button = UpdatesMenuButton(menu_bar)
         self.updates_nav_button.setObjectName("updatesNavButton")
-        self.updates_nav_button.setText("Updates")
+        set_localized_text(self.updates_nav_button, "Updates")
         self._sync_updates_nav_icon()
         self.updates_nav_button.setIconSize(QSize(17, 17))
         self.updates_nav_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.updates_nav_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.updates_nav_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.updates_nav_button.setCheckable(True)
-        self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.updates_nav_button.setToolTip("Manage Tor bundles and the system tunnel")
         self.updates_menu = QMenu(self.updates_nav_button)
         self.updates_menu.setObjectName("updatesMenu")
@@ -2106,17 +3566,15 @@ class Window(QMainWindow):
         self.exit_nav_button.setObjectName("topNavExitButton")
         self.exit_nav_button.setIconSize(QSize(17, 17))
         self.exit_nav_button.setToolTip("Exit TorProxy (Ctrl+Q)")
-        self.exit_nav_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.exit_nav_button.setAccessibleName("Exit TorProxy")
+        self.exit_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.exit_nav_button.clicked.connect(self.ask_close)
-        menu_layout.addWidget(self.exit_nav_button)
 
-        self.global_state = QPushButton("● Checking Tor state…", self)
-        self.global_state.setObjectName("globalState")
-        self.global_state.setFlat(True)
-        self.global_state.setMinimumWidth(74)
+        self.global_state = TopStatusButton(menu_bar)
+        self.global_state.setProperty("torState", "initializing")
         self.global_state.setToolTip("Open the Home Event Log when Tor reports a failure.")
         self.global_state.clicked.connect(self._open_event_log)
-        self.global_state.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.global_state.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._notification_entries = []
         self.notifications_menu = QMenu(self)
         self.notifications_menu.setObjectName("notificationsMenu")
@@ -2159,29 +3617,42 @@ class Window(QMainWindow):
         self.notifications_menu.addAction(self.notifications_menu_header_action)
         self.notifications_menu.addSeparator()
         self._notification_menu_actions = []
-        self.notification_btn = QPushButton(self)
+        self.notification_btn = TopNotificationButton(self)
         self.notification_btn.setObjectName("notificationButton")
         self.notification_btn.setToolTip("Notifications")
-        self.notification_btn.setFixedSize(38, 30)
+        self.notification_btn.setAccessibleName(translate_text("Notifications"))
+        self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.notification_btn.clicked.connect(self._show_notifications)
 
         self.toggle_btn = QPushButton(self)
         self.toggle_btn.setObjectName("themeToggle")
         self.toggle_btn.setToolTip("Toggle light/dark appearance")
-        self.toggle_btn.setFixedSize(34, 30)
-        self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.toggle_btn.setFixedSize(34, 34)
+        self.toggle_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.toggle_btn.clicked.connect(self._toggle_theme)
 
-        corner = QWidget(menu_bar)
-        corner.setObjectName("menuBarCorner")
+        corner = GlassIsland(menu_bar)
+        initial_panel_palette = desktop_palette(CONFIG.get("mode", "light"))
+        corner.set_palette(
+            initial_panel_palette.surface,
+            initial_panel_palette.header,
+            initial_panel_palette.border,
+        )
+        self.menu_corner_widget = corner
         corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 0, 0, 0)
-        corner_layout.setSpacing(3)
-        corner_layout.addWidget(self.global_state)
+        corner_layout.setContentsMargins(8, 5, 8, 5)
+        corner_layout.setSpacing(7)
+        corner_layout.addWidget(self.global_state, alignment=Qt.AlignmentFlag.AlignVCenter)
         corner_layout.addWidget(self.notification_btn)
         corner_layout.addWidget(self.toggle_btn)
-        menu_layout.addStretch(1)
-        menu_layout.addWidget(corner)
+        corner_layout.addWidget(self.exit_nav_button)
+
+        menu_bar.set_corner(
+            corner,
+            exit_button=self.exit_nav_button,
+            status_button=self.global_state,
+            notification_button=self.notification_btn,
+        )
 
     def _show_notifications(self):
         self.notifications_menu.exec(
@@ -2197,8 +3668,8 @@ class Window(QMainWindow):
         })
         self._notification_entries = self._notification_entries[-30:]
         count = len(self._notification_entries)
-        self.notification_btn.setText(str(count if count < 100 else "99+"))
-        self.notification_btn.setToolTip("{}: {}".format(title, message))
+        self.notification_btn.setCount(count if count < 100 else "99+")
+        set_localized_tooltip(self.notification_btn, "{}: {}".format(title, message))
         self._rebuild_notifications_menu()
 
     def _rebuild_notifications_menu(self, mode=None):
@@ -2212,17 +3683,12 @@ class Window(QMainWindow):
             action.deleteLater()
         self._notification_menu_actions = []
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        text = "#e8edf6" if dark else "#253246"
-        muted = "#94a2b5" if dark else "#7b8798"
-        accent = "#5797ed" if dark else "#2878d0"
-        warning = "#e5b45b" if dark else "#b87818"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        muted, accent, warning = p.muted, p.accent, p.warning
 
         count = len(self._notification_entries)
         self.notification_count_label.setText(str(count if count < 100 else "99+"))
-        self.notification_count_label.setToolTip(
-            "{} stored notification{}".format(count, "" if count == 1 else "s")
-        )
+        set_localized_tooltip(self.notification_count_label, "{} stored notification{}".format(count, "" if count == 1 else "s"))
         self.notification_clear_button.setEnabled(count > 0)
         self.notification_clear_button.setVisible(count > 0)
 
@@ -2231,7 +3697,7 @@ class Window(QMainWindow):
                 qta.icon("fa6s.inbox", color=muted), "You're all caught up"
             )
             empty_action.setEnabled(False)
-            empty_action.setToolTip("New TorProxy activity will appear here.")
+            set_localized_tooltip(empty_action, "New TorProxy activity will appear here.")
             self._notification_menu_actions.append(empty_action)
             return
 
@@ -2242,7 +3708,7 @@ class Window(QMainWindow):
                 color=warning if is_warning else accent,
             )
             action = menu.addAction(icon, notice["title"])
-            action.setToolTip(notice["message"])
+            set_localized_tooltip(action, notice["message"])
             action.setStatusTip(notice["message"])
             action.triggered.connect(
                 lambda _checked=False, t=notice["title"], m=notice["message"], lv=notice["level"]:
@@ -2255,7 +3721,8 @@ class Window(QMainWindow):
             description_layout = QHBoxLayout(description_widget)
             description_layout.setContentsMargins(38, 0, 14, 8)
             description_layout.setSpacing(0)
-            description_label = QLabel(notice["message"], description_widget)
+            description_label = QLabel(description_widget)
+            set_localized_text(description_label, notice["message"])
             description_label.setObjectName("notificationDescription")
             description_label.setWordWrap(True)
             description_label.setMinimumWidth(260)
@@ -2278,8 +3745,8 @@ class Window(QMainWindow):
 
     def _clear_notifications(self):
         self._notification_entries.clear()
-        self.notification_btn.setText("0")
-        self.notification_btn.setToolTip("No new notifications")
+        self.notification_btn.setCount(0)
+        set_localized_tooltip(self.notification_btn, "No new notifications")
         self._rebuild_notifications_menu()
 
     def _on_updates_menu_about_to_show(self):
@@ -2294,43 +3761,92 @@ class Window(QMainWindow):
 
     def _sync_updates_nav_icon(self, mode=None):
         """Make the Updates text, cloud icon, and dropdown chevron share one state."""
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
         selected = self.stack.currentWidget() in (
             getattr(self, "updater_window", None),
             getattr(self, "tunnel_window", None),
         )
         self.updates_nav_button.setChecked(selected)
-        color = "#ffffff" if selected else ("#eff1f4" if dark else "#202832")
+        color = p.accent if selected else p.text
         self.updates_nav_button.setIcon(qta.icon("fa6s.cloud-arrow-down", color=color))
+        self.updates_nav_button.setLabelColor(color)
         self.updates_nav_button.setMenuIndicatorColor(color)
-    def _apply_shell_styles(self, mode=None):
-        dark = (mode or CONFIG["mode"]) == "dark"
-        border = "#3b4552" if dark else "#d7dee7"
-        surface = "#272c33" if dark else "#ffffff"
-        menu_surface = "#202630" if dark else "#edf1f6"
-        text = "#eff1f4" if dark else "#202832"
-        accent = "#287db5"
-        hover = "rgba(71, 163, 242, 0.15)" if dark else "rgba(24, 118, 191, 0.11)"
-        self.setStyleSheet(f"""
-            QWidget#topMenuBar, QWidget#menuBarCorner {{ background-color: {menu_surface}; }}
+
+    def _apply_shell_styles(self, mode=None, *, apply_home=True):
+        mode = mode or CONFIG["mode"]
+        dark = mode == "dark"
+        p = desktop_palette(mode)
+        border, surface, menu_surface = p.border, p.canvas, p.header
+        text, accent, hover = p.text, p.accent, p.hover
+
+        def qss_rgba(color: str, alpha: int) -> str:
+            red, green, blue, _ = QColor(color).getRgb()
+            return f"rgba({red}, {green}, {blue}, {max(0, min(255, int(alpha)))})"
+
+        # Use a true red for destructive and failed states in every theme;
+        # the violet palette's shared danger token leans pink in dark mode.
+        exit_red = "#D92D20" if not dark else "#F04438"
+        ready_surface = qss_rgba(p.success, 28)
+        starting_surface = qss_rgba(p.accent, 26)
+        stopping_surface = qss_rgba(p.warning, 28)
+        failed_surface = qss_rgba(exit_red, 28)
+        notification_surface = qss_rgba(p.accent, 22)
+        exit_surface = qss_rgba(exit_red, 24)
+
+        island = getattr(self, "menu_corner_widget", None)
+        if island is not None:
+            island.set_palette(p.surface, p.header, p.border)
+
+        def tinted(color: str, alpha: int) -> QColor:
+            value = QColor(color)
+            value.setAlpha(max(0, min(255, int(alpha))))
+            return value
+
+        glass_colors = (
+            tinted(p.surface, 232),
+            tinted(p.header, 224),
+            tinted(p.hover, 232),
+            tinted(p.selected, 242),
+            tinted(p.pressed, 242),
+            tinted(p.border, 176),
+            tinted(p.accent, 228),
+        )
+        glass_buttons = list(getattr(self, "page_nav_buttons", ()))
+        updates_button = getattr(self, "updates_nav_button", None)
+        if updates_button is not None:
+            glass_buttons.append(updates_button)
+        for nav_button in glass_buttons:
+            nav_button.setGlassPalette(*glass_colors)
+
+        # Keep the application-wide QDarkStyle base unchanged at runtime.
+        # The compact theme overrides are scoped to this main-window subtree and
+        # avoid QApplication.setStyleSheet's full-process repolish.
+        root_stylesheet_started = time.perf_counter()
+        self.setStyleSheet(desktop_theme_overrides(mode) + f"""
+            QWidget#topMenuBar {{ background-color: {menu_surface}; }}
+            QFrame#menuBarCorner {{
+                background: transparent;
+                border: none;
+                border-radius: 0;
+            }}
             QWidget#topMenuBar {{ border: none; border-bottom: 1px solid {border}; }}
             QPushButton#topNavButton, QToolButton#updatesNavButton {{
-                min-height: 32px; padding: 0 8px; margin: 0 1px; border: 1px solid transparent;
-                border-bottom: 2px solid transparent; border-radius: 7px;
-                color: {text}; background: transparent; font-size: 9pt; font-weight: 650;
-            }}
-            QPushButton#topNavButton:hover, QToolButton#updatesNavButton:hover {{
-                color: {text}; background: {hover}; border-color: {border};
+                min-height: 32px; max-height: 32px;
+                padding: 0 8px; margin: 0;
+                color: {text};
+                background: transparent;
+                border: none;
+                border-radius: 0;
+                font-size: 9pt; font-weight: 600;
             }}
             QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{
-                background: {accent}; color: #ffffff; border: 1px solid {accent};
-                border-bottom: 2px solid #9bd8ff; font-weight: 750;
+                color: {accent}; font-weight: 700;
             }}
-            QPushButton#topNavButton:checked:hover, QToolButton#updatesNavButton:checked:hover {{
-                background: {accent}; color: #ffffff; border-color: {accent};
+            QPushButton#topNavButton:disabled, QToolButton#updatesNavButton:disabled {{
+                color: {p.disabled};
             }}
             /* Reserve a clear lane for the bottom-right dropdown chevron. */
-            QToolButton#updatesNavButton {{ padding-right: 22px; }}
+            QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}
             QToolButton#updatesNavButton::menu-indicator {{
                 image: none;
                 width: 12px;
@@ -2339,16 +3855,107 @@ class Window(QMainWindow):
                 subcontrol-position: bottom right;
             }}
             QPushButton#topNavExitButton {{
-                min-height: 32px; padding: 0 9px; margin: 0 1px; border: 1px solid {border};
-                border-radius: 7px; color: {text}; background: transparent; font-size: 9pt; font-weight: 700;
+                min-height: 32px; padding: 0 9px; margin: 0 1px;
+                border: none; border-radius: 16px;
+                color: {exit_red}; background: {exit_surface};
+                font-size: 9pt; font-weight: 700;
             }}
-            QPushButton#topNavExitButton:hover {{ color: #ffffff; background: #b83336; border-color: #b83336; }}
-            QWidget#menuBarCorner {{ border-bottom: 1px solid {border}; }}
-            QWidget#menuBarCorner QLabel {{ background: transparent; color: {text}; border: none; padding: 0 4px; }}
-            QPushButton#globalState {{ background: transparent; color: {text}; border: none; border-radius: 7px; padding: 0 4px; font-size: 10px; }}
-            QPushButton#globalState:hover {{ background: {hover}; }}
-            QWidget#menuBarCorner QPushButton {{ background: transparent; color: {text}; border: none; border-radius: 7px; }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton {{
+                border: none; border-radius: 16px; padding: 0 11px;
+                color: {exit_red}; background: {exit_surface};
+            }}
+            QWidget#menuBarCorner QPushButton#topNavExitButton[compact="true"] {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                border-radius: 17px; padding: 0;
+            }}
+            QPushButton#topNavExitButton:hover,
+            QWidget#menuBarCorner QPushButton#topNavExitButton:hover,
+            QPushButton#topNavExitButton:pressed,
+            QWidget#menuBarCorner QPushButton#topNavExitButton:pressed {{
+                color: #ffffff; background: {exit_red}; border: none;
+            }}
+            QPushButton#topNavExitButton:focus,
+            QWidget#menuBarCorner QPushButton#topNavExitButton:focus {{
+                background: {qss_rgba(accent, 48)};
+                border: none;
+            }}
+            QWidget#menuBarCorner QLabel {{
+                background: transparent; color: {text}; border: none; padding: 0 4px;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState {{
+                min-height: 28px;
+                background: {p.field}; color: {p.muted};
+                border: none; border-radius: 14px;
+                padding: 0 11px; margin: 0;
+                font-size: 9pt; font-weight: 700;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[compact="true"] {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                border-radius: 17px; padding: 0;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="ready"] {{
+                background: {ready_surface}; color: {p.success};
+                border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"],
+            QWidget#menuBarCorner QPushButton#globalState[torState="starting"] {{
+                background: {starting_surface}; color: {p.accent};
+                border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="stopping"] {{
+                background: {stopping_surface}; color: {p.warning};
+                border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="failed"] {{
+                background: {failed_surface}; color: {exit_red};
+                border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="ready"]:hover {{
+                background: {qss_rgba(p.success, 46)}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="bootstrapping"]:hover,
+            QWidget#menuBarCorner QPushButton#globalState[torState="starting"]:hover {{
+                background: {qss_rgba(p.accent, 42)}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="stopping"]:hover {{
+                background: {qss_rgba(p.warning, 44)}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState[torState="failed"]:hover {{
+                background: {qss_rgba(exit_red, 44)}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#globalState:focus {{
+                background: {p.selected};
+                border: none;
+            }}
+            QWidget#menuBarCorner QPushButton {{
+                background: transparent; color: {text}; border: none; border-radius: 17px;
+            }}
             QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
+            QWidget#menuBarCorner QPushButton#notificationButton {{
+                min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
+                background: {notification_surface}; color: {accent};
+                border: none; border-radius: 17px;
+                padding: 0 7px; font-size: 9pt; font-weight: 750;
+            }}
+            QWidget#menuBarCorner QPushButton#themeToggle {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                background: {p.field}; color: {accent};
+                border: none; border-radius: 17px;
+                padding: 0;
+            }}
+            QWidget#menuBarCorner QPushButton#notificationButton:hover,
+            QWidget#menuBarCorner QPushButton#themeToggle:hover {{
+                background: {p.selected}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#notificationButton:pressed,
+            QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
+                background: {p.pressed}; border: none;
+            }}
+            QWidget#menuBarCorner QPushButton#notificationButton:focus,
+            QWidget#menuBarCorner QPushButton#themeToggle:focus {{
+                border: none;
+                background: {p.selected};
+            }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
             QWidget#titleBarWindowControls {{ background: transparent; border: none; }}
@@ -2361,39 +3968,36 @@ class Window(QMainWindow):
             QPushButton#titleBarButton:pressed {{ background: rgba(90, 105, 125, 0.24); }}
             QPushButton#titleBarCloseButton:hover {{ background: #c42b1c; }}
             QPushButton#titleBarCloseButton:pressed {{ background: #a61f16; }}
-            QPushButton#themeToggle, QPushButton#notificationButton {{ background: transparent; min-height: 28px; border: none; border-radius: 7px; padding: 0 7px; }}
-            QPushButton#themeToggle:hover, QPushButton#notificationButton:hover {{ background: {hover}; }}
-            QPushButton#notificationButton {{ font-weight: 700; }}
             QStackedWidget#pageStack {{ border: none; outline: none; background: {surface}; padding: 0; margin: 0; }}
             QMenu {{ background: {menu_surface}; color: {text}; border: 1px solid {border}; padding: 5px; }}
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
             QMenu::item:selected {{ background: {hover}; }}
             QMenu#updatesMenu, QMenu#notificationsMenu {{
-                background: {"#171e29" if dark else "#ffffff"};
-                color: {text};
-                border: 1px solid {"#303b4c" if dark else "#dfe6ef"};
-                border-radius: 13px;
-                padding: 7px;
+                background: {p.surface}; color: {text};
+                border: 1px solid {border};
+                border-radius: 11px;
+                padding: 6px;
+                margin: 0;
             }}
             QMenu#updatesMenu::item, QMenu#notificationsMenu::item {{
                 color: {text};
                 background: transparent;
-                padding: 9px 16px 9px 36px;
-                margin: 2px 4px;
+                padding: 8px 15px 8px 36px;
+                margin: 1px 3px;
                 min-height: 22px;
-                border-radius: 8px;
+                border-radius: 7px;
             }}
             QMenu#updatesMenu::item:selected, QMenu#notificationsMenu::item:selected {{
                 color: {text};
-                background: {"#29384d" if dark else "#edf3fb"};
+                background: {p.selected};
             }}
             QMenu#updatesMenu::item:disabled, QMenu#notificationsMenu::item:disabled {{
                 color: {"#94a2b5" if dark else "#7b8798"};
             }}
             QMenu#updatesMenu::separator, QMenu#notificationsMenu::separator {{
                 height: 1px;
-                background: {"#303b4c" if dark else "#e7ecf2"};
-                margin: 5px 12px;
+                background: {border};
+                margin: 5px 11px;
             }}
             QWidget#updatesMenuHeader, QWidget#notificationsMenuHeader,
             QWidget#notificationDescriptionContainer {{
@@ -2424,8 +4028,7 @@ class Window(QMainWindow):
             }}
             QLabel#notificationCountBadge {{
                 color: {accent};
-                background: {"#263c55" if dark else "#eaf2fc"};
-                border: 1px solid {"#385574" if dark else "#d8e7f8"};
+                background: {p.selected}; border: 1px solid {border};
                 border-radius: 9px;
                 min-width: 22px;
                 min-height: 19px;
@@ -2452,9 +4055,12 @@ class Window(QMainWindow):
                 padding: 0;
             }}
         """)
+        root_stylesheet_ms = (time.perf_counter() - root_stylesheet_started) * 1000.0
+        if self.isVisible() and root_stylesheet_ms >= 8.0:
+            logger.info("Theme window root stylesheet: %.1f ms.", root_stylesheet_ms)
         icon_color = text
         for index, (action, icon_name) in enumerate(zip(self.page_actions, self.page_icon_names)):
-            color = "#ffffff" if action.isChecked() else icon_color
+            color = p.accent if action.isChecked() else icon_color
             action.setIcon(qta.icon(icon_name, color=color))
             if index < len(self.page_nav_buttons):
                 self.page_nav_buttons[index].setIcon(qta.icon(icon_name, color=color))
@@ -2462,18 +4068,31 @@ class Window(QMainWindow):
         self.bundles_update_action.setIcon(qta.icon("fa6s.boxes-stacked", color=icon_color))
         self.tunnel_update_action.setIcon(qta.icon("fa6s.network-wired", color=icon_color))
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
-        self.exit_nav_button.setNormalIconColor(icon_color)
-        self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=icon_color))
-        self.notification_btn.setIcon(qta.icon("fa6s.bell", color=icon_color))
-        self.notification_btn.setText(
-            str(len(self._notification_entries) if len(self._notification_entries) < 100 else "99+")
+        self.exit_nav_button.setThemeColors(
+            normal_foreground=exit_red,
+            normal_background=exit_surface,
+            danger_color=exit_red,
+            focus_background=qss_rgba(accent, 48),
         )
-        self.notification_btn.setFixedSize(44, 30)
+        self.toggle_btn.setIcon(qta.icon("fa6s.sun" if dark else "fa6s.moon", color=accent))
+        self.notification_btn.setIcon(qta.icon("fa6s.bell", color=accent))
+        self.notification_btn.setCount(
+            len(self._notification_entries) if len(self._notification_entries) < 100 else "99+"
+        )
+        self.notification_btn.setIconSize(QSize(15, 15))
         self._rebuild_notifications_menu(mode)
         if IS_WINDOWS and hasattr(self, "title_bar"):
             self.title_bar.update_theme(icon_color)
-        if hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
+        if apply_home and hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
             self.proxyWidget._apply_home_theme()
+        if IS_WINDOWS and self.isVisible():
+            # Theme changes must use the same snap/rounding policy as the frame
+            # overlay, not the retired border-color-only DWM call.
+            self._apply_window_frame_border(force_native=True)
+
+        menu_bar = getattr(self, "menu_bar", None)
+        if menu_bar is not None:
+            menu_bar.refresh_responsive_layout()
 
     def _open_event_log(self):
         self._show_home()
@@ -2509,7 +4128,7 @@ class Window(QMainWindow):
                     self.updates_nav_button.setChecked(index in updates_pages)
                     self._sync_updates_nav_icon()
             if hasattr(self, "page_nav_buttons"):
-                neutral_icon = "#eff1f4" if CONFIG["mode"] == "dark" else "#202832"
+                p = desktop_palette(CONFIG["mode"])
                 # Updates is a separate menu destination, not one of the regular
                 # top-level pages. Temporarily disable exclusivity so the old
                 # Home/Settings button can actually become unchecked.
@@ -2520,14 +4139,59 @@ class Window(QMainWindow):
                     ):
                         selected = page_index == index
                         button.setChecked(selected)
-                        button.setIcon(qta.icon(icon_name, color="#ffffff" if selected else neutral_icon))
+                        button.setIcon(qta.icon(icon_name, color=p.accent if selected else p.text))
                 finally:
                     self.page_nav_group.setExclusive(True)
             self._update_global_state()
+
+    def _refresh_global_state_button_text(self) -> None:
+        """Keep the full localized caption; the chip elides only when painting."""
+        button = getattr(self, "global_state", None)
+        if button is None:
+            return
+        status = getattr(self, "_global_state_status", "")
+        if not status:
+            return
+        # This button has a dedicated renderer because it combines dynamic
+        # state, Persian translation, and width-based elision. Never run it
+        # through set_localized_text: the generic Paint translator would restore
+        # its unelided value and compete with this renderer.
+        manager = get_language_manager()
+        language = (
+            manager.language
+            if manager is not None
+            else ("fa" if str(CONFIG.get("language", "en")).lower() == "fa" else "en")
+        )
+        button.set_status_language(language)
+        source_text = status
+        rendered_text = translate_text(source_text, language)
+        accessible_name = translate_text("Tor status: {status}", language).format(status=rendered_text)
+        if button.accessibleName() != accessible_name:
+            button.setAccessibleName(accessible_name)
+        if language == "fa":
+            rendered_text = "\u2067" + rendered_text + "\u2069"
+        if button.text() != rendered_text:
+            button.setText(rendered_text)
+
+    def _set_global_state_display(self, status: str, state_key: str) -> None:
+        """Update the top-bar status chip and repolish it only when state changes."""
+        button = getattr(self, "global_state", None)
+        if button is None:
+            return
+        self._global_state_status = str(status)
+        self._refresh_global_state_button_text()
+        if getattr(self, "_global_state_key", None) != state_key:
+            self._global_state_key = state_key
+            button.setProperty("torState", state_key)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        button.set_status_state(state_key)
+        button.update()
+
     def _update_global_state(self):
         proxy_widget = getattr(self, "proxyWidget", None)
         if proxy_widget is None:
-            self.global_state.setText("● Initializing")
+            self._set_global_state_display(TopStatusButton.CAPTIONS["initializing"], "initializing")
             return
         self._sample_traffic_session()
         refresh_tunnel = getattr(proxy_widget, "_update_tunnel_hint", None)
@@ -2537,31 +4201,36 @@ class Window(QMainWindow):
         if tor is not None and not getattr(tor, "path_set", False):
             # The notification bell carries actionable setup warnings; keep the
             # persistent top-bar status short and visually unobtrusive.
-            status = "Stopped"
+            state_key = "stopped"
         elif getattr(proxy_widget, "failed", False) or getattr(tor, "state", "") == "FAILED":
-            status = "Failed · open Event Log"
+            state_key = "failed"
         elif getattr(tor, "state", "") == "STOPPING" or getattr(proxy_widget, "_stopping", False):
-            status = "Stopping"
+            state_key = "stopping"
         elif getattr(tor, "state", "") == "STARTING":
-            status = "Starting"
+            state_key = "starting"
         elif getattr(tor, "state", "") in {"BOOTSTRAPPING", "CONNECTING"}:
-            status = "Bootstrapping"
+            state_key = "bootstrapping"
         elif getattr(proxy_widget, "connected", False):
-            status = "Ready"
+            state_key = "ready"
         elif getattr(proxy_widget, "running", False):
-            status = "Bootstrapping"
+            state_key = "bootstrapping"
         else:
-            status = "Stopped"
-        if status == "Failed · open Event Log":
-            status = "Failed"
-        self.global_state.setText("●  {}".format(status))
-        self.global_state.setToolTip(
-            getattr(tor, "last_error", None)
-            or ("No Tor bundle is configured. Open Bundles or review the notification bell. "
-                if tor is not None and not getattr(tor, "path_set", False) else "")
-            + "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
+            state_key = "stopped"
+        status = TopStatusButton.CAPTIONS[state_key]
+        self._set_global_state_display(status, state_key)
+        last_error = str(getattr(tor, "last_error", None) or "").strip()
+        setup_hint = (
+            "No Tor bundle is configured. Open Bundles or review the notification bell. "
+            if tor is not None and not getattr(tor, "path_set", False) else ""
+        )
+        status_explanation = (
+            "State is derived from TorRunner lifecycle and bootstrap/control-port checks. "
             "A running local HTTP proxy alone is not shown as Tor-ready."
         )
+        tooltip_source = " ".join(
+            part for part in (status, last_error, setup_hint, status_explanation) if part
+        )
+        set_localized_tooltip(self.global_state, tooltip_source)
 
     def _prewarm_theme_stylesheets(self):
         """Compatibility hook: warm QSS strings without touching the widget tree."""
@@ -2573,7 +4242,8 @@ class Window(QMainWindow):
         if page is None:
             return False
         mode = mode or CONFIG.get("mode", "dark")
-        if getattr(page, "_torproxy_theme_mode", None) == mode:
+        signature = (mode, visual_theme_key())
+        if getattr(page, "_torproxy_theme_signature", None) == signature:
             return False
 
         apply_theme = getattr(page, "_apply_local_styles", None)
@@ -2583,7 +4253,7 @@ class Window(QMainWindow):
             return False
 
         apply_theme(mode)
-        page._torproxy_theme_mode = mode
+        page._torproxy_theme_signature = signature
         return True
 
     def _ensure_visible_theme_pages(self):
@@ -2631,29 +4301,105 @@ class Window(QMainWindow):
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
 
+    def _apply_local_theme_styles_async(
+        self, mode, *, generation: int, on_complete=None
+    ) -> None:
+        """Theme visible pages one event-loop turn at a time.
+
+        Synchronous repolishing of every visible page in one callback starves
+        QVariantAnimation and the Connect pulse timer. Applying one page per
+        turn keeps the UI responsive while the 300 ms transition is running.
+        """
+        pages = (
+            getattr(self, "updater_window", None),
+            getattr(self, "tunnel_window", None),
+            getattr(self, "settingWidget", None),
+            getattr(self, "block_host_window", None),
+            getattr(self, "exclude_host_window", None),
+            getattr(self, "shortcutsWidget", None),
+            getattr(self, "statisticsWidget", None),
+            getattr(self, "customTorWidget", None),
+            getattr(self, "developerTorWidget", None),
+        )
+        started_at = time.perf_counter()
+
+        def apply_next(index: int) -> None:
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+
+            if index < len(pages):
+                page = pages[index]
+                if page is not None and page.isVisible():
+                    page_started = time.perf_counter()
+                    try:
+                        self._ensure_page_theme(page, mode)
+                    except Exception:
+                        name = page.objectName() or type(page).__name__
+                        logger.exception("Could not update theme for visible page %s.", name)
+                    else:
+                        elapsed_ms = (time.perf_counter() - page_started) * 1000.0
+                        if elapsed_ms >= 8.0:
+                            name = page.objectName() or type(page).__name__
+                            logger.info(
+                                "Theme page styling: %s took %.1f ms.",
+                                name,
+                                elapsed_ms,
+                            )
+                QTimer.singleShot(0, lambda next_index=index + 1: apply_next(next_index))
+                return
+
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+
+            # Home owns the animated Connect control. Update it in its own event
+            # loop turn before the top navigation stylesheet is repolished.
+            proxy_widget = getattr(self, "proxyWidget", None)
+            apply_home = getattr(proxy_widget, "_apply_home_theme", None)
+            if callable(apply_home):
+                home_started = time.perf_counter()
+                try:
+                    apply_home()
+                except Exception:
+                    logger.exception("Could not update the Home page theme.")
+                else:
+                    home_ms = (time.perf_counter() - home_started) * 1000.0
+                    if home_ms >= 8.0:
+                        logger.info("Theme Home styling took %.1f ms.", home_ms)
+
+            def finish_shell() -> None:
+                if generation != getattr(self, "_theme_change_generation", None):
+                    return
+                shell_started = time.perf_counter()
+                self._apply_shell_styles(mode, apply_home=False)
+                if hasattr(self, "window_system_menu"):
+                    self._sync_window_system_menu_theme(mode)
+                if hasattr(self, "tray_menu"):
+                    self._sync_tray_menu_theme(mode)
+                shell_ms = (time.perf_counter() - shell_started) * 1000.0
+                if shell_ms >= 8.0:
+                    logger.info("Theme shell styling took %.1f ms.", shell_ms)
+
+                total_ms = (time.perf_counter() - started_at) * 1000.0
+                logger.info(
+                    "Theme page/style sequence completed in %.1f ms.",
+                    total_ms,
+                )
+                if callable(on_complete):
+                    on_complete()
+
+            QTimer.singleShot(0, finish_shell)
+
+        QTimer.singleShot(0, lambda: apply_next(0))
+
     def _sync_tray_menu_theme(self, mode=None):
         """Apply the current app theme to the floating system-tray menu."""
         menu = getattr(self, "tray_menu", None)
         if menu is None:
             return
 
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        if dark:
-            surface = "#171e29"
-            border = "#303b4c"
-            text = "#e8edf6"
-            muted = "#94a2b5"
-            hover = "#29384d"
-            divider = "#303b4c"
-            danger = "#ef7777"
-        else:
-            surface = "#ffffff"
-            border = "#dfe6ef"
-            text = "#253246"
-            muted = "#7b8798"
-            hover = "#edf3fb"
-            divider = "#e7ecf2"
-            danger = "#c94343"
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
+        surface, border, text, muted = p.surface, p.border, p.text, p.muted
+        hover, divider, danger = p.hover, p.border, p.danger
 
         # The root surface is painted by TrayPopupFrame; styling its background
         # here would leave transparent pixels in the frameless native popup.
@@ -2711,7 +4457,7 @@ class Window(QMainWindow):
             }}
         """)
 
-        icon_color = "#edf2f9" if dark else "#344258"
+        icon_color = p.text
         hidden = self.isHidden() or self.isMinimized()
         self.tray_toggle_action.setIcon(
             qta.icon("fa6s.eye" if hidden else "fa6s.eye-slash", color=icon_color)
@@ -2723,8 +4469,8 @@ class Window(QMainWindow):
             "clear": "fa6s.link-slash",
         }
         proxy_icon_colors = {
-            "set": "#43b982" if dark else "#168653",
-            "unchanged": "#94a2b5" if dark else "#758397",
+            "set": p.success,
+            "unchanged": p.muted,
             "clear": danger,
         }
         for proxy_mode, row in self.tray_system_proxy_mode_rows.items():
@@ -2760,97 +4506,236 @@ class Window(QMainWindow):
         if getattr(self, "_theme_reveal", None) is overlay:
             self._theme_reveal = None
 
-    def _set_theme(self, mode, *, preference=None):
+    def _set_visual_theme(self, visual_theme):
+        return self._set_theme(CONFIG.get("mode", "dark"), visual_theme=visual_theme)
+
+    def _set_theme(self, mode, *, preference=None, visual_theme=None):
         if mode not in {"dark", "light"}:
-            return
+            return False
         if preference is not None and preference not in {"system", "dark", "light"}:
-            return
+            return False
+        if visual_theme is not None and visual_theme not in VISUAL_THEMES:
+            return False
 
         theme_started = time.perf_counter()
         app = QApplication.instance()
-        should_animate = (
+        transition_requested = (
             app is not None
             and self.isVisible()
             and self.width() > 0
             and self.height() > 0
-            and CONFIG.get("mode") != mode
+            and (CONFIG.get("mode") != mode or visual_theme not in (None, visual_theme_key()))
         )
-        old_snapshot = None
-        reveal_origin = None
+        motion_check_started = time.perf_counter()
+        motion_allowed = system_animations_enabled() if transition_requested else False
+        motion_preference_ms = (time.perf_counter() - motion_check_started) * 1000.0
+        should_animate = transition_requested and motion_allowed
+
+        generation = getattr(self, "_theme_change_generation", 0) + 1
+        self._theme_change_generation = generation
         snapshot_ms = 0.0
         if should_animate:
-            # Keep one old frame only. The new theme is rendered live underneath
-            # the overlay; taking a second full-window snapshot adds a costly
-            # synchronous grab without adding useful information.
             self._cancel_theme_reveal()
             capture_started = time.perf_counter()
             old_snapshot = self.grab()
             snapshot_ms = (time.perf_counter() - capture_started) * 1000.0
-            reveal_origin = self._theme_reveal_origin()
+            if not old_snapshot.isNull():
+                # Show and start the cached old frame first. The expensive theme
+                # update is queued to the next event-loop turn, so the transition
+                # is already active before QApplication and page styles are repolished.
+                proxy_widget = getattr(self, "proxyWidget", None)
+                connect_button = getattr(proxy_widget, "connect_btn", None)
+                live_widgets = (
+                    (connect_button,)
+                    if connect_button is not None and connect_button.isVisible()
+                    else ()
+                )
+                overlay = ThemeCrossfade(
+                    self,
+                    old_snapshot,
+                    duration_ms=300,
+                    live_widgets=live_widgets,
+                )
+                overlay.setGeometry(self.rect())
+                overlay.finished.connect(
+                    lambda current=overlay: self._finish_theme_reveal(current)
+                )
+                self._theme_reveal = overlay
+                overlay.show()
+                overlay.raise_()
+                # Keep the old frame fully opaque while all visible pages and
+                # controls are restyled. Connect is repainted independently by
+                # the overlay's live-control timer during this preparation phase.
+                overlay.repaint()
+                preparation_started_ms = (time.perf_counter() - theme_started) * 1000.0
+                QTimer.singleShot(
+                    0,
+                    lambda selected_mode=mode, selected_preference=preference,
+                    selected_visual_theme=visual_theme, selected_generation=generation,
+                    selected_start=theme_started, selected_motion_ms=motion_preference_ms,
+                    selected_snapshot_ms=snapshot_ms:
+                    self._apply_theme_change(
+                        selected_mode,
+                        preference=selected_preference,
+                        visual_theme=selected_visual_theme,
+                        generation=selected_generation,
+                        theme_started=selected_start,
+                        motion_preference_ms=selected_motion_ms,
+                        snapshot_ms=selected_snapshot_ms,
+                    ),
+                )
+                logger.info(
+                    "Theme transition preparation to %s shown %.1f ms after click "
+                    "(motion preference %.1f ms, snapshot %.1f ms).",
+                    mode,
+                    preparation_started_ms,
+                    motion_preference_ms,
+                    snapshot_ms,
+                )
+                return True
 
+        self._cancel_theme_reveal()
+        return self._apply_theme_change(
+            mode,
+            preference=preference,
+            visual_theme=visual_theme,
+            generation=generation,
+            theme_started=theme_started,
+            motion_preference_ms=motion_preference_ms,
+            snapshot_ms=snapshot_ms,
+        )
+
+    def _apply_theme_change(
+        self,
+        mode,
+        *,
+        preference=None,
+        visual_theme=None,
+        generation=None,
+        theme_started=None,
+        motion_preference_ms=0.0,
+        snapshot_ms=0.0,
+    ):
+        """Apply the theme after the transition overlay is already on screen."""
+        if generation != getattr(self, "_theme_change_generation", generation):
+            return False
+
+        theme_started = theme_started or time.perf_counter()
         persist_started = time.perf_counter()
         try:
-            if preference is None:
-                if CONFIG.get("mode") != mode:
-                    CONFIG["mode"] = mode
-            else:
-                CONFIG.update_many({"mode": mode, "theme_preference": preference})
+            updates = {}
+            if CONFIG.get("mode") != mode:
+                updates["mode"] = mode
+            if preference is not None:
+                updates["theme_preference"] = preference
+            if visual_theme is not None:
+                updates["visual_theme"] = visual_theme
+            if updates:
+                CONFIG.update_many(updates)
         except (ValueError, OSError, KeyError):
             logger.exception("Could not persist the selected theme preference.")
-            return
+            self._cancel_theme_reveal()
+            return False
         persist_ms = (time.perf_counter() - persist_started) * 1000.0
 
-        app_stylesheet_ms = 0.0
-        if app is not None:
-            stylesheet = _theme_stylesheet(mode)
-            # main.py has already installed the startup theme. Skip the second
-            # QApplication-wide repolish when the requested mode is unchanged.
-            if app.styleSheet() != stylesheet:
-                stylesheet_started = time.perf_counter()
-                app.setStyleSheet(stylesheet)
-                app_stylesheet_ms = (time.perf_counter() - stylesheet_started) * 1000.0
-
+        # The large QDarkStyle application stylesheet is intentionally not
+        # replaced here. _apply_shell_styles installs the cached, compact color
+        # overrides on this window only, avoiding a global widget repolish.
         if hasattr(self, "settingWidget"):
             sync_theme = getattr(self.settingWidget, "set_theme_mode", None)
             if callable(sync_theme):
                 sync_theme(mode)
 
         local_started = time.perf_counter()
-        self._apply_local_theme_styles(mode, visible_only=True)
-        local_styles_ms = (time.perf_counter() - local_started) * 1000.0
 
-        overlay_ms = 0.0
-        if should_animate and old_snapshot is not None and not old_snapshot.isNull():
-            overlay_started = time.perf_counter()
-            overlay = CircularThemeReveal(
-                self,
-                old_snapshot,
-                reveal_origin,
-                duration_ms=300,
-            )
-            overlay.setGeometry(self.rect())
-            overlay.finished.connect(
-                lambda current=overlay: self._finish_theme_reveal(current)
-            )
-            self._theme_reveal = overlay
-            overlay.show()
-            overlay.raise_()
-            overlay.start()
-            overlay_ms = (time.perf_counter() - overlay_started) * 1000.0
+        def finish_theme_apply() -> None:
+            if generation != getattr(self, "_theme_change_generation", None):
+                return
+            self._apply_window_frame_border()
 
-        total_ms = (time.perf_counter() - theme_started) * 1000.0
-        logger.info(
-            "Theme switch to %s: %.1f ms total "
-            "(snapshot %.1f, config %.1f, application QSS %.1f, "
-            "visible-page styles %.1f, reveal setup %.1f).",
+            # All visible pages now use the same target palette. Capture that
+            # complete state behind the still-opaque old frame, then blend the
+            # two full-window images. This avoids background/input colors
+            # appearing in separate visual waves as individual QSS rules land.
+            overlay = getattr(self, "_theme_reveal", None)
+            if overlay is not None:
+                overlay.hide()
+                new_snapshot = self.grab()
+                if overlay.set_new_snapshot(new_snapshot):
+                    overlay.show()
+                    overlay.raise_()
+                    overlay.start()
+                    crossfade_started_ms = (
+                        time.perf_counter() - theme_started
+                    ) * 1000.0
+                    logger.info(
+                        "Theme cross-fade to %s started %.1f ms after click "
+                        "(style preparation %.1f ms, motion preference %.1f ms, "
+                        "old snapshot %.1f ms).",
+                        mode,
+                        crossfade_started_ms,
+                        (time.perf_counter() - local_started) * 1000.0,
+                        motion_preference_ms,
+                        snapshot_ms,
+                    )
+                else:
+                    self._cancel_theme_reveal()
+
+            local_styles_ms = (time.perf_counter() - local_started) * 1000.0
+            total_ms = (time.perf_counter() - theme_started) * 1000.0
+            logger.info(
+                "Theme styling for %s prepared in %.1f ms "
+                "(motion preference %.1f, old snapshot %.1f, config %.1f, "
+                "visible-page and shell styling %.1f).",
+                mode,
+                total_ms,
+                motion_preference_ms,
+                snapshot_ms,
+                persist_ms,
+                local_styles_ms,
+            )
+
+        self._apply_local_theme_styles_async(
             mode,
-            total_ms,
-            snapshot_ms,
-            persist_ms,
-            app_stylesheet_ms,
-            local_styles_ms,
-            overlay_ms,
+            generation=generation,
+            on_complete=finish_theme_apply,
         )
+        return True
+
+    def _set_language(self, language):
+        """Persist the UI language and refresh visible controls immediately."""
+        if language not in {"en", "fa"}:
+            return
+        try:
+            CONFIG["language"] = language
+        except (ValueError, OSError, KeyError):
+            logger.exception("Could not persist the selected language.")
+            QMessageBox.warning(
+                self, "Language", "Could not save the language preference."
+            )
+            settings = getattr(self, "settingWidget", None)
+            if settings is not None and hasattr(settings, "_sync_language_controls"):
+                settings._sync_language_controls()
+            return
+
+        set_application_language(language)
+        self._refresh_global_state_button_text()
+        menu_bar = getattr(self, "menu_bar", None)
+        if menu_bar is not None:
+            menu_bar.refresh_responsive_layout()
+        settings = getattr(self, "settingWidget", None)
+        if settings is not None and hasattr(settings, "_sync_language_controls"):
+            settings._sync_language_controls()
+
+        # Keep the application shell and every other feature page LTR. Only
+        # Settings and Help follow the selected language's reading direction.
+        for page in (settings, getattr(self, "shortcutsWidget", None)):
+            refresh_direction = getattr(page, "refresh_localized_geometry", None)
+            if callable(refresh_direction):
+                try:
+                    refresh_direction()
+                except RuntimeError:
+                    logger.debug("Could not refresh a localized page direction.", exc_info=True)
 
     def _set_theme_preference(self, preference):
         """Apply and persist one of the three supported theme preferences."""
@@ -2945,6 +4830,43 @@ class Window(QMainWindow):
     def _show_home(self):
         self._show_page(self.PAGE_HOME)
 
+    def _show_settings_subpage(
+        self, page_index: int, focus_widget_name: str | None = None
+    ) -> None:
+        """Open a Settings subsection safely, including while its page is loading."""
+        self._pending_settings_navigation = (
+            int(page_index),
+            str(focus_widget_name) if focus_widget_name else None,
+        )
+        self._show_page(self.PAGE_SETTINGS)
+        self._apply_pending_settings_navigation()
+
+    def _apply_pending_settings_navigation(self) -> bool:
+        pending = self._pending_settings_navigation
+        settings_page = getattr(self, "settingWidget", None)
+        if pending is None or settings_page is None:
+            return False
+
+        page_index, focus_widget_name = pending
+        select_page = getattr(settings_page, "_set_settings_page", None)
+        if not callable(select_page):
+            return False
+        select_page(page_index)
+
+        if focus_widget_name:
+            target = getattr(settings_page, focus_widget_name, None)
+            if target is not None:
+                QTimer.singleShot(
+                    0,
+                    lambda widget=target: (
+                        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+                        if widget is not None and widget.isVisible() and widget.isEnabled()
+                        else None
+                    ),
+                )
+        self._pending_settings_navigation = None
+        return True
+
     def _show_setting(self):
         self._show_page(self.PAGE_SETTINGS)
 
@@ -2963,7 +4885,13 @@ class Window(QMainWindow):
         self._show_page(self.PAGE_SYSTEM_TUNNEL)
 
     def _notify(self, title, message):
-        self.tray_icon.showMessage(title, message, QSystemTrayIcon.Information, 2000)
+        language = CONFIG.get("language", "en")
+        self.tray_icon.showMessage(
+            translate_text(title, language),
+            translate_text(message, language),
+            QSystemTrayIcon.Information,
+            2000,
+        )
 
     def closeEvent(self, event):
         # Ordinary window closes only hide to the tray. Explicit Exit performs

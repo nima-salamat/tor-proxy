@@ -1,34 +1,33 @@
-"""Single-snapshot circular reveal for the application's color-theme transition."""
+"""Low-cost full-window cross-fade for the application's live theme transition."""
 from __future__ import annotations
 
 import logging
-import math
 import time
 
 from PySide6.QtCore import (
-    QAbstractAnimation,
     QEvent,
     QEasingCurve,
     QPoint,
-    QPointF,
-    QRectF,
+    QRect,
     Qt,
     QVariantAnimation,
+    QTimer,
     Signal,
 )
-from PySide6.QtGui import QPainter, QPainterPath, QPixmap, QRegion
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
 
 
-class CircularThemeReveal(QWidget):
-    """Reveal the live new theme through a growing hole in one old-frame snapshot.
+class ThemeCrossfade(QWidget):
+    """Blend complete old/new window frames after all visible controls are themed.
 
-    The window is already themed when this overlay appears. It therefore needs
-    only one captured pixmap: draw that old frame outside the animated circle and
-    let the live themed widgets show through inside it. This avoids the second
-    full-window grab and halves the full-frame image blits per animation frame.
+    Qt stylesheets do not expose Telegram Android's per-widget color
+    interpolation. Capturing the fully themed target frame first lets TorProxy
+    blend every pixel on the same timeline, avoiding the visible ordering that
+    occurs when backgrounds and child controls are restyled in separate turns.
+    The live Connect artwork is drawn separately so its animation keeps running.
     """
 
     finished = Signal()
@@ -37,93 +36,101 @@ class CircularThemeReveal(QWidget):
         self,
         parent: QWidget,
         old_snapshot: QPixmap,
-        center,
         duration_ms: int = 300,
         live_widgets=(),
     ) -> None:
         super().__init__(parent)
         self._old_snapshot = old_snapshot
-        self._center = QPointF(center)
-        self._radius = 0.0
+        self._new_snapshot = None
+        self._live_widgets = tuple(
+            widget for widget in live_widgets if widget is not None
+        )
+        self._progress = 0.0
         self._duration_ms = max(1, int(duration_ms))
-        self._live_widgets = tuple(widget for widget in live_widgets if widget is not None)
         self._paint_frames = 0
         self._paint_total_ms = 0.0
         self._paint_max_ms = 0.0
 
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setStyleSheet("border: none;")
+        self.setStyleSheet("background: transparent; border: none;")
         self.setGeometry(parent.rect())
         parent.installEventFilter(self)
 
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(self._duration_ms)
         self._animation.setStartValue(0.0)
-        self._animation.setEndValue(self._maximum_radius())
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._animation.valueChanged.connect(self._set_radius)
+        self._animation.setEndValue(1.0)
+        self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._animation.valueChanged.connect(self._set_progress)
         self._animation.finished.connect(self._finish)
+        self._live_refresh_timer = QTimer(self)
+        self._live_refresh_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._live_refresh_timer.setInterval(16)
+        self._live_refresh_timer.timeout.connect(self.update)
 
     @property
-    def radius(self) -> float:
-        return self._radius
+    def progress(self) -> float:
+        return self._progress
 
-    def _maximum_radius(self) -> float:
-        width = max(0.0, float(self.width()))
-        height = max(0.0, float(self.height()))
-        x = self._center.x()
-        y = self._center.y()
-        return max(
-            math.hypot(x, y),
-            math.hypot(width - x, y),
-            math.hypot(x, height - y),
-            math.hypot(width - x, height - y),
-        ) + 2.0
+    def set_new_snapshot(self, snapshot: QPixmap) -> bool:
+        """Install the fully themed frame that the transition will blend to."""
+        if snapshot is None or snapshot.isNull():
+            return False
+        self._new_snapshot = snapshot
+        self.update()
+        return True
 
     def start(self) -> None:
-        self._animation.setEndValue(self._maximum_radius())
+        # Keep the old frame fully opaque until every visible page has the new
+        # palette. The animation then blends two complete frames together.
+        if self._new_snapshot is None:
+            return
+        if self._live_widgets and not self._live_refresh_timer.isActive():
+            self._live_refresh_timer.start()
         self._animation.start()
 
     def cancel(self) -> None:
         self._animation.stop()
+        self._live_refresh_timer.stop()
         self.hide()
         self.deleteLater()
 
-    def _set_radius(self, value) -> None:
-        self._radius = max(0.0, float(value))
+    def _set_progress(self, value) -> None:
+        self._progress = max(0.0, min(1.0, float(value)))
         self.update()
 
     def _finish(self) -> None:
-        self._radius = self._maximum_radius()
+        self._progress = 1.0
+        self._live_refresh_timer.stop()
         self.update()
         self.hide()
         if self._paint_frames:
             average_ms = self._paint_total_ms / self._paint_frames
-            if self._paint_max_ms >= 16.0:
-                logger.info(
-                    "Theme reveal rendered %d frames; average paint %.1f ms, max %.1f ms.",
-                    self._paint_frames,
-                    average_ms,
-                    self._paint_max_ms,
-                )
-            else:
-                logger.debug(
-                    "Theme reveal rendered %d frames; average paint %.1f ms, max %.1f ms.",
-                    self._paint_frames,
-                    average_ms,
-                    self._paint_max_ms,
-                )
+            log = logger.info if self._paint_max_ms >= 16.0 else logger.debug
+            log(
+                "Theme cross-fade rendered %d frames; average paint %.1f ms, max %.1f ms.",
+                self._paint_frames,
+                average_ms,
+                self._paint_max_ms,
+            )
         self.finished.emit()
         self.deleteLater()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # During style preparation the old snapshot stays opaque; repaint the
+        # live Connect artwork at its own 60 Hz cadence until the new frame lands.
+        if self._live_widgets and not self._live_refresh_timer.isActive():
+            self._live_refresh_timer.start()
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parent() and event.type() == QEvent.Type.Resize:
             self.setGeometry(self.parent().rect())
-            if self._animation.state() == QAbstractAnimation.State.Running:
-                self._animation.setEndValue(self._maximum_radius())
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event) -> None:
@@ -133,29 +140,43 @@ class CircularThemeReveal(QWidget):
         if not painter.isActive():
             return
 
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        # Odd-even fill creates a hole in the full-window clip. Only the old
-        # snapshot is painted, so the updated widgets remain live underneath.
-        old_frame_region = QPainterPath()
-        old_frame_region.setFillRule(Qt.FillRule.OddEvenFill)
-        old_frame_region.addRect(QRectF(self.rect()))
-        if self._radius > 0:
-            old_frame_region.addEllipse(self._center, self._radius, self._radius)
-        painter.setClipPath(old_frame_region)
-        painter.drawPixmap(self.rect(), self._old_snapshot)
-        painter.setClipping(False)
+        # A single cached pixmap blit is substantially cheaper than rebuilding
+        # and rasterizing a full-window odd-even clip path on every animation frame.
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Keep explicitly requested controls live above the old-frame overlay.
+        if self._new_snapshot is not None:
+            painter.setOpacity(1.0)
+            painter.drawPixmap(self.rect(), self._new_snapshot)
+            painter.setOpacity(1.0 - self._progress)
+            painter.drawPixmap(self.rect(), self._old_snapshot)
+        else:
+            # During style preparation, freeze the old frame completely while
+            # allowing the separately repainted Connect control to remain live.
+            painter.setOpacity(1.0)
+            painter.drawPixmap(self.rect(), self._old_snapshot)
+
+        # Draw live controls through their own custom painter, not QWidget.render.
+        # This preserves their current animation frame without asking Qt to paint
+        # a rectangular styled background around a circular custom widget.
+        painter.setOpacity(1.0)
         for widget in self._live_widgets:
-            if not widget.isVisible():
+            try:
+                if not widget.isVisible():
+                    continue
+                paint_live = getattr(widget, "paint_theme_transition", None)
+                if not callable(paint_live):
+                    continue
+                top_left = self.mapFromGlobal(widget.mapToGlobal(QPoint(0, 0)))
+                painter.save()
+                painter.setClipRect(
+                    QRect(top_left, widget.size()),
+                    Qt.ClipOperation.IntersectClip,
+                )
+                paint_live(painter, top_left)
+                painter.restore()
+            except RuntimeError:
+                # A page may be destroyed while the main window is closing.
                 continue
-            offset = widget.mapTo(self.parentWidget(), QPoint(0, 0))
-            widget.render(
-                painter,
-                offset,
-                QRegion(),
-                QWidget.RenderFlag.DrawWindowBackground | QWidget.RenderFlag.DrawChildren,
-            )
         painter.end()
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0

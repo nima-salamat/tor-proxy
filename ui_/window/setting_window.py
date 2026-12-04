@@ -1,10 +1,14 @@
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractButton,
+    QAbstractSpinBox,
     QLabel,
     QWidget,
     QButtonGroup,
     QVBoxLayout,
     QHBoxLayout,
+    QBoxLayout,
+    QGridLayout,
     QPushButton,
     QCheckBox,
     QComboBox,
@@ -14,20 +18,44 @@ from PySide6.QtWidgets import (
     QListWidget,
     QFrame,
     QScrollArea,
-    QProgressBar
+    QProgressBar,
+    QSpinBox
 )
 from PySide6.QtCore import Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QPalette, QTextCursor
 import qtawesome as qta
 
-import qdarkstyle
-from qdarkstyle.dark.palette import DarkPalette
-from qdarkstyle.light.palette import LightPalette
+from ui_.window.design import (
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
+)
 
 import logging
 from functools import partial
 
 logger = logging.getLogger(__name__)
+
+
+def _settings_navigation_mode(width: int, current: str | None = None) -> str:
+    """Choose a navigation layout with a dead band around each breakpoint."""
+    width = int(width)
+    if current == "rail":
+        if width < 844:
+            return "grid"
+        return "row" if width < 1164 else "rail"
+    if current == "row":
+        if width >= 1196:
+            return "rail"
+        if width < 844:
+            return "grid"
+        return "row"
+    if current == "grid":
+        if width >= 1196:
+            return "rail"
+        if width >= 876:
+            return "row"
+        return "grid"
+    return "rail" if width >= 1180 else "row" if width >= 860 else "grid"
+
 
 from config import CONFIG
 from torproxy.socks_gateway_credentials import (
@@ -46,6 +74,8 @@ from ui_.window.dialogs import QMessageBox
 from ui_.worker.worker import Worker
 from ui_.window.qrcode_widget import QrCodeFloatingWindow
 from ui_.window.theme import resolve_system_theme
+from ui_.window.i18n import set_application_language
+from ui_.window.i18n import set_localized_text, translate_text
 from ui_.emojis import WRONG, CORRECT
 
 class _BridgeTextEdit(QTextEdit):
@@ -63,9 +93,14 @@ class _BridgeTextEdit(QTextEdit):
 
 
 class SettingWindow(QWidget):
-    BLOCKED_HOSTS_PAGE_INDEX = 4
-    EXCLUDED_HOSTS_PAGE_INDEX = 5
-    ADVANCED_PAGE_INDEX = 6
+    TOR_PAGE_INDEX = 1
+    BRIDGES_PAGE_INDEX = 2
+    PROXY_PAGE_INDEX = 3
+    PRIVACY_PAGE_INDEX = 4
+    BLOCKED_HOSTS_PAGE_INDEX = PRIVACY_PAGE_INDEX
+    EXCLUDED_HOSTS_PAGE_INDEX = PRIVACY_PAGE_INDEX
+    RECOVERY_PAGE_INDEX = 5
+    ADVANCED_PAGE_INDEX = RECOVERY_PAGE_INDEX
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -79,37 +114,45 @@ class SettingWindow(QWidget):
         self._http_proxy_test_worker = None
         self._http_proxy_test_pool = QThreadPool(self)
         self._http_proxy_test_pool.setMaxThreadCount(1)
-        # The Ports page is lazy-loaded, but connection startup can sync
+        # The Proxy page is lazy-loaded, but connection startup can sync
         # resolved listener ports before that page has ever been opened.
         self._listener_port_inputs: dict[str, QLineEdit] = {}
         self._listener_port_status_labels: dict[str, QLabel] = {}
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 8, 10, 8)
-        main_layout.setSpacing(8)
+        main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        main_layout.setContentsMargins(12, 10, 12, 10)
+        main_layout.setSpacing(10)
 
-        navigation = QHBoxLayout()
-        navigation.setContentsMargins(0, 0, 0, 2)
-        navigation.setSpacing(6)
+        self._settings_navigation = QWidget(self)
+        self._settings_navigation.setObjectName("settingsNavigation")
+        navigation = QGridLayout(self._settings_navigation)
+        self._settings_navigation_layout = navigation
+        navigation.setContentsMargins(5, 5, 5, 5)
+        navigation.setSpacing(3)
+        self._settings_nav_layout_mode = None
+        self._settings_navigation_reflow_timer = QTimer(self)
+        self._settings_navigation_reflow_timer.setSingleShot(True)
+        self._settings_navigation_reflow_timer.setInterval(240)
+        self._settings_navigation_reflow_timer.timeout.connect(
+            self._reflow_settings_navigation
+        )
         self.settings_nav_group = QButtonGroup(self)
         self.settings_nav_group.setExclusive(True)
         self.settings_nav_buttons = []
         self.settings_nav_icon_names = (
             "fa6s.sliders",
+            "fa6s.circle-nodes",
             "fa6s.link",
             "fa6s.network-wired",
-            "fa6s.server",
             "fa6s.shield-halved",
-            "fa6s.route",
-            "fa6s.shield",
+            "fa6s.broom",
         )
         self.settings_nav_titles = (
             "General",
+            "Tor",
             "Bridges",
-            "Ports",
-            "Custom Tor",
-            "Blocked Hosts",
-            "Excluded Hosts",
-            "Advanced",
+            "Proxy",
+            "Privacy",
+            "Recovery",
         )
         for index, (title, icon_name) in enumerate(
             zip(self.settings_nav_titles, self.settings_nav_icon_names)
@@ -122,30 +165,35 @@ class SettingWindow(QWidget):
             button.setCheckable(True)
             button.clicked.connect(lambda _checked=False, page=index: self._set_settings_page(page))
             self.settings_nav_group.addButton(button, index)
-            navigation.addWidget(button)
             self.settings_nav_buttons.append(button)
-        navigation.addStretch(1)
-        main_layout.addLayout(navigation)
+        main_layout.addWidget(self._settings_navigation)
 
         self.page_setting = QStackedWidget(self)
         self.page_setting.setObjectName("settingsPages")
         main_layout.addWidget(self.page_setting, 1)
         self.first_page, self.first_page_layout = self._create_scroll_page()
+        self.tor_page, self.tor_page_layout = self._create_scroll_page()
         self.bridges_page, self.bridges_page_layout = self._create_scroll_page()
-        self.second_page, self.second_page_layout = self._create_scroll_page()
-        self.services_page, self.services_page_layout = self._create_scroll_page()
+        self.proxy_page, self.proxy_page_layout = self._create_scroll_page()
 
-        # Reserve the host-rule destinations without constructing their list
-        # widgets until the user opens the corresponding Settings section.
-        self._blocked_hosts_placeholder = QWidget(self.page_setting)
-        self._blocked_hosts_placeholder.setObjectName("deferredBlockedHostsPage")
-        self.page_setting.addWidget(self._blocked_hosts_placeholder)
-        self._excluded_hosts_placeholder = QWidget(self.page_setting)
-        self._excluded_hosts_placeholder.setObjectName("deferredExcludedHostsPage")
-        self.page_setting.addWidget(self._excluded_hosts_placeholder)
+        # Privacy is one destination with two focused rule views. The host
+        # widgets are still lazy-created together when Privacy is first opened.
+        self._privacy_placeholder = QWidget(self.page_setting)
+        self._privacy_placeholder.setObjectName("deferredPrivacyPage")
+        self.page_setting.addWidget(self._privacy_placeholder)
+        self.privacy_page = None
+        self.privacy_tabs = None
+        self._privacy_target = "blocked"
         self.block_hosts_page = None
         self.exclude_hosts_page = None
         self.advanced_page, self.advanced_page_layout = self._create_scroll_page()
+
+        # Preserve feature aliases while keeping Bridges physically separate
+        # from Tor runtime and pool settings.
+        self.second_page = self.proxy_page
+        self.second_page_layout = self.proxy_page_layout
+        self.services_page = self.tor_page
+        self.services_page_layout = self.tor_page_layout
         self._settings_initialized: set[int] = set()
         self.settings_nav_buttons[0].setChecked(True)
         initial_bridges = parse_bridge_text(str(CONFIG["bridges"] or ""))
@@ -171,11 +219,64 @@ class SettingWindow(QWidget):
         self._bridge_normalize_timer.setInterval(650)
         self._bridge_normalize_timer.timeout.connect(self._canonicalize_bridge_editor)
 
-        # General is the only Settings tab built on first navigation. Bridge
-        # cards, port controls, service preferences, host lists and advanced
-        # controls are created when their own tab is selected.
+        # General is the only Settings page built on first navigation. Tor
+        # controls, Proxy listeners, Privacy rule lists and Recovery actions
+        # are created when their own destination is selected.
         self._ensure_settings_page_initialized(0)
         self.apply_theme(CONFIG["mode"])
+        self.refresh_localized_geometry()
+
+    def _reflow_settings_navigation(self) -> None:
+        """Use a horizontal category row at common sizes and a rail on wide windows."""
+        width = max(0, int(self.width()))
+        mode = _settings_navigation_mode(width, self._settings_nav_layout_mode)
+        if mode == self._settings_nav_layout_mode:
+            return
+
+        self._settings_nav_layout_mode = mode
+        self.layout().setDirection(
+            QBoxLayout.Direction.LeftToRight
+            if mode == "rail"
+            else QBoxLayout.Direction.TopToBottom
+        )
+        grid = self._settings_navigation_layout
+        for button in self.settings_nav_buttons:
+            grid.removeWidget(button)
+
+        if mode == "rail":
+            columns = 1
+            self._settings_navigation.setMinimumWidth(174)
+            self._settings_navigation.setMaximumWidth(205)
+            grid.setVerticalSpacing(7)
+            grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        else:
+            columns = len(self.settings_nav_buttons) if mode == "row" else 3
+            self._settings_navigation.setMinimumWidth(0)
+            self._settings_navigation.setMaximumWidth(16777215)
+            grid.setVerticalSpacing(4)
+            grid.setAlignment(Qt.AlignmentFlag(0))
+
+        for index, button in enumerate(self.settings_nav_buttons):
+            grid.addWidget(button, index // columns, index % columns)
+        for column in range(len(self.settings_nav_buttons)):
+            grid.setColumnStretch(column, int(column < columns))
+        self._settings_navigation.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Rebuild the navigation grid only after the resize burst settles.
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None and self.isVisible():
+            timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # A hidden Settings page may have missed the window's resize debounce.
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None:
+            timer.start(0)
+        else:
+            self._reflow_settings_navigation()
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -186,10 +287,14 @@ class SettingWindow(QWidget):
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         scroll = QScrollArea(self.page_setting)
         scroll.setObjectName("settingsScrollArea")
+        # Keep the scroll-area shell LTR so its vertical scrollbar remains on
+        # the physical right edge; the page content itself follows the language.
+        scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
+        scroll.verticalScrollBar().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.page_setting.addWidget(scroll)
         return scroll, layout
 
@@ -197,117 +302,244 @@ class SettingWindow(QWidget):
         """Build each Settings destination once, immediately before its first use."""
         if index in self._settings_initialized:
             return
+
         initializers = {
             0: self.initialize_first_page,
-            1: self.initialize_bridges_page,
-            2: self.initialize_second_page,
-            3: self.initialize_tor_services_page,
-            self.ADVANCED_PAGE_INDEX: self.initialize_advanced_page,
+            self.TOR_PAGE_INDEX: self.initialize_tor_page,
+            self.BRIDGES_PAGE_INDEX: self.initialize_bridges_page,
+            self.PROXY_PAGE_INDEX: self.initialize_second_page,
+            self.RECOVERY_PAGE_INDEX: self.initialize_advanced_page,
         }
         initializer = initializers.get(index)
         if initializer is not None:
             initializer()
-        elif index == self.BLOCKED_HOSTS_PAGE_INDEX:
+        elif index == self.PRIVACY_PAGE_INDEX:
+            from PySide6.QtWidgets import QTabWidget
             from ui_.window.block_host_window import BlcokHostsWindow
-            page = BlcokHostsWindow(self)
-            page.setObjectName("settingsBlockedHostsPage")
-            # QStackedWidget does not expose replaceWidget(); keep the
-            # existing Settings index while swapping the lazy placeholder.
-            placeholder = self.page_setting.widget(index)
-            if placeholder is None:
-                raise RuntimeError(f"Missing Settings placeholder at index {index}.")
-            self.page_setting.removeWidget(placeholder)
-            self.page_setting.insertWidget(index, page)
-            self.block_hosts_page = page
-            if self._parent is not None:
-                self._parent.block_host_window = page
-            if placeholder is not None:
-                placeholder.deleteLater()
-        elif index == self.EXCLUDED_HOSTS_PAGE_INDEX:
             from ui_.window.exclude_host_window import ExcludeHostsWindow
-            page = ExcludeHostsWindow(self)
-            page.setObjectName("settingsExcludedHostsPage")
-            # QStackedWidget does not expose replaceWidget(); keep the
-            # existing Settings index while swapping the lazy placeholder.
+
+            page = QWidget(self.page_setting)
+            page.setObjectName("settingsPrivacyPage")
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(0, 0, 0, 0)
+            page_layout.setSpacing(0)
+            tabs = QTabWidget(page)
+            tabs.setObjectName("privacyRuleTabs")
+            tabs.setDocumentMode(True)
+            tabs.setMovable(False)
+            tabs.setUsesScrollButtons(False)
+
+            blocked = BlcokHostsWindow(self)
+            blocked.setObjectName("settingsBlockedHostsPage")
+            excluded = ExcludeHostsWindow(self)
+            excluded.setObjectName("settingsExcludedHostsPage")
+            language = str(CONFIG.get("language", "en"))
+            tabs.addTab(blocked, translate_text("Blocked Hosts", language))
+            tabs.addTab(excluded, translate_text("Excluded Hosts", language))
+            tabs.currentChanged.connect(
+                lambda tab: setattr(
+                    self, "_privacy_target", "excluded" if tab == 1 else "blocked"
+                )
+            )
+            page_layout.addWidget(tabs, 1)
+
             placeholder = self.page_setting.widget(index)
             if placeholder is None:
-                raise RuntimeError(f"Missing Settings placeholder at index {index}.")
+                raise RuntimeError(f"Missing Privacy placeholder at index {index}.")
             self.page_setting.removeWidget(placeholder)
             self.page_setting.insertWidget(index, page)
-            self.exclude_hosts_page = page
+            placeholder.deleteLater()
+
+            self.privacy_page = page
+            self.privacy_tabs = tabs
+            self.block_hosts_page = blocked
+            self.exclude_hosts_page = excluded
             if self._parent is not None:
-                self._parent.exclude_host_window = page
-            if placeholder is not None:
-                placeholder.deleteLater()
+                self._parent.block_host_window = blocked
+                self._parent.exclude_host_window = excluded
+            blocked.apply_theme(CONFIG["mode"])
+            excluded.apply_theme(CONFIG["mode"])
         else:
             return
 
         self._settings_initialized.add(index)
-        if index == 1:
+        if index == self.BRIDGES_PAGE_INDEX:
             self.set_bridges()
         if index != 0:
             self.apply_theme(CONFIG["mode"])
+        self.refresh_localized_geometry()
 
-    def _set_settings_page(self, index):
+    def _set_settings_page(self, index, *, privacy_target: str | None = None):
         if not 0 <= index < self.page_setting.count():
             return
+        if index == self.PRIVACY_PAGE_INDEX and privacy_target in {"blocked", "excluded"}:
+            self._privacy_target = privacy_target
+
         ensure_page = getattr(self, "_ensure_settings_page_initialized", None)
         if callable(ensure_page):
             ensure_page(index)
-        if index == self.BLOCKED_HOSTS_PAGE_INDEX:
+
+        if index == self.PRIVACY_PAGE_INDEX and self.privacy_tabs is not None:
+            privacy_index = 1 if self._privacy_target == "excluded" else 0
+            self.privacy_tabs.setCurrentIndex(privacy_index)
             ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
             if callable(ensure_theme):
-                ensure_theme(self.block_hosts_page)
-        elif index == self.EXCLUDED_HOSTS_PAGE_INDEX:
-            ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
-            if callable(ensure_theme):
-                ensure_theme(self.exclude_hosts_page)
+                ensure_theme(
+                    self.exclude_hosts_page if privacy_index else self.block_hosts_page
+                )
+
         self.page_setting.setCurrentIndex(index)
-        if index == 2 and hasattr(self, "chk_http_proxy_enabled"):
+        if index == self.PROXY_PAGE_INDEX and hasattr(self, "chk_http_proxy_enabled"):
             self._refresh_http_proxy_status()
         for page_index, button in enumerate(self.settings_nav_buttons):
             button.setChecked(page_index == index)
         self._sync_settings_nav_icons()
-        if index == 3 and hasattr(self, "tor_services_panel"):
+        self.refresh_localized_geometry()
+
+        if index == 1 and hasattr(self, "tor_services_panel"):
             refresh = getattr(self.tor_services_panel, "refresh_health", None)
             if callable(refresh):
                 refresh()
-        elif index == self.BLOCKED_HOSTS_PAGE_INDEX:
-            self.block_hosts_page._update_hosts_list()
-        elif index == self.EXCLUDED_HOSTS_PAGE_INDEX:
-            self.exclude_hosts_page._update_hosts_list()
+        elif index == self.PRIVACY_PAGE_INDEX:
+            if self._privacy_target == "excluded":
+                self.exclude_hosts_page._update_hosts_list()
+            else:
+                self.block_hosts_page._update_hosts_list()
 
     def show_blocked_hosts(self):
-        self._set_settings_page(self.BLOCKED_HOSTS_PAGE_INDEX)
+        self._set_settings_page(
+            self.PRIVACY_PAGE_INDEX,
+            privacy_target="blocked",
+        )
 
     def show_excluded_hosts(self):
-        self._set_settings_page(self.EXCLUDED_HOSTS_PAGE_INDEX)
+        self._set_settings_page(
+            self.PRIVACY_PAGE_INDEX,
+            privacy_target="excluded",
+        )
+
+    def refresh_localized_geometry(self) -> None:
+        """Apply RTL only inside Settings while keeping protocol editors LTR."""
+        direction = (
+            Qt.LayoutDirection.RightToLeft
+            if str(CONFIG.get("language", "en")).lower() == "fa"
+            else Qt.LayoutDirection.LeftToRight
+        )
+        horizontal = (
+            QBoxLayout.Direction.RightToLeft
+            if direction == Qt.LayoutDirection.RightToLeft
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.setLayoutDirection(direction)
+        self._settings_navigation.setLayoutDirection(direction)
+        self.page_setting.setLayoutDirection(direction)
+        if getattr(self, "privacy_tabs", None) is not None:
+            self.privacy_tabs.setTabText(0, translate_text("Blocked Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
+            self.privacy_tabs.setTabText(1, translate_text("Excluded Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
+
+        timer = getattr(self, "_settings_navigation_reflow_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._reflow_settings_navigation()
+        # All Settings tabs are descendants of this widget. Their horizontal
+        # rows mirror with the language, including tabs that were built lazily.
+        for layout in self.findChildren(QHBoxLayout):
+            parent_widget = layout.parentWidget()
+            if parent_widget is not None and parent_widget.isWindow():
+                continue
+            layout.setDirection(horizontal)
+
+        technical_editors = (QLineEdit, QTextEdit, QAbstractSpinBox, QComboBox)
+        for widget in self.findChildren(QWidget):
+            # Floating QR/help dialogs are separate surfaces, not Settings content.
+            if widget.isWindow():
+                continue
+            if isinstance(widget, QScrollArea):
+                # RTL belongs to the scroll content, never to the scroll-area shell.
+                widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                widget.verticalScrollBar().setLayoutDirection(
+                    Qt.LayoutDirection.LeftToRight
+                )
+                continue
+            if isinstance(widget, technical_editors + (QAbstractButton,)):
+                # Keep hostnames, bridge records, credentials, numeric values and
+                # button icon/caption placement LTR even inside an RTL Settings page.
+                widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            else:
+                widget.setLayoutDirection(direction)
+
+        # Reassert the physical scrollbar side after descendant direction updates.
+        for scroll in self.findChildren(QScrollArea):
+            scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            scroll.verticalScrollBar().setLayoutDirection(
+                Qt.LayoutDirection.LeftToRight
+            )
+
+        for label in self.findChildren(QLabel):
+            name = label.objectName()
+            if name in {"bridgeEndpoint", "bridgeRecordOptions"}:
+                label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                label.setAlignment(
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+                continue
+            alignment = label.alignment()
+            if alignment & Qt.AlignmentFlag.AlignHCenter:
+                continue
+            vertical = alignment & (
+                Qt.AlignmentFlag.AlignTop
+                | Qt.AlignmentFlag.AlignVCenter
+                | Qt.AlignmentFlag.AlignBottom
+            )
+            if not vertical:
+                vertical = Qt.AlignmentFlag.AlignVCenter
+            horizontal_alignment = (
+                Qt.AlignmentFlag.AlignRight
+                if direction == Qt.LayoutDirection.RightToLeft
+                else Qt.AlignmentFlag.AlignLeft
+            )
+            label.setAlignment(horizontal_alignment | vertical)
+
+        root_layout = self.layout()
+        if root_layout is not None:
+            root_layout.invalidate()
+            root_layout.activate()
+        self.updateGeometry()
 
     def _sync_settings_nav_icons(self, mode=None):
-        """Keep every Settings navigation icon in sync with its label state."""
-        dark = (mode or CONFIG.get("mode", "dark")) == "dark"
-        icon_color = "#f3f6fa" if dark else "#243143"
+        """Keep selected Settings destinations high-contrast in every theme."""
+        p = desktop_palette(mode or CONFIG.get("mode", "dark"))
         for button, icon_name in zip(self.settings_nav_buttons, self.settings_nav_icon_names):
-            color = "#ffffff" if button.isChecked() else icon_color
-            button.setIcon(qta.icon(icon_name, color=color))
+            icon_color = "#ffffff" if button.isChecked() else p.text
+            button.setIcon(qta.icon(icon_name, color=icon_color))
 
     def apply_theme(self, mode):
-        dark = mode == "dark"
-        border = "#3b4552" if dark else "#d9e0e8"
-        accent = "#287db5"
-        hover = "rgba(71, 163, 242, 0.14)" if dark else "rgba(24, 118, 191, 0.08)"
-        icon_color = "#f3f6fa" if dark else "#243143"
-        panel = "#202630" if dark else "#ffffff"
-        field = "#171c23" if dark else "#f8fafc"
-        text = "#f0f3f7" if dark else "#263344"
-        muted = "#aab5c4" if dark else "#667487"
-        placeholder = "#8996a8" if dark else "#7b8797"
-        disabled = "#768294" if dark else "#9aa5b2"
+        p = desktop_palette(mode)
+        border, accent, hover = p.border, p.accent, p.hover
+        icon_color, panel, field = p.text, p.surface, p.field
+        text, muted, placeholder, disabled = p.text, p.muted, p.muted, p.disabled
         self.setStyleSheet(f"""
             QWidget#settingsPageContent {{ background: transparent; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
-            QLabel#settingsSectionTitle {{ font-size: 14px; font-weight: 750; color: {text}; padding: 1px 0; }}
-            QLabel#settingsDescription {{ color: {muted}; font-size: 11px; padding: 0; }}
+            QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
+            QTabWidget#privacyRuleTabs::pane {{
+                background: transparent; border: 1px solid {border}; border-radius: 9px;
+                top: -1px;
+            }}
+            QTabWidget#privacyRuleTabs QTabBar::tab {{
+                color: {muted}; background: transparent; border: 1px solid transparent;
+                border-radius: 7px; padding: 7px 13px; margin: 0 3px 4px 0;
+                min-height: 28px; font-weight: 650;
+            }}
+            QTabWidget#privacyRuleTabs QTabBar::tab:selected {{
+                color: {accent}; background: {p.selected}; border-color: {border};
+                font-weight: 750;
+            }}
+            QTabWidget#privacyRuleTabs QTabBar::tab:hover:!selected {{
+                background: {hover}; border-color: {border};
+            }}
+            QLabel#settingsSectionTitle {{ font-size: 11pt; font-weight: 700; color: {text}; padding: 2px 0; }}
+            QLabel#settingsDescription {{ color: {muted}; font-size: 9pt; padding: 0; }}
             QLabel#settingsFieldLabel {{ color: {text}; font-weight: 650; }}
             QLabel#signatureVerificationDetails {{ color: {muted}; background: transparent; padding: 3px 0; }}
             QLabel#globalShortcutStatus {{ background: transparent; font-size: 10px; }}
@@ -319,13 +551,13 @@ class SettingWindow(QWidget):
             QFrame#torServiceCard {{ background: {panel}; border: 1px solid {border}; border-radius: 9px; }}
             QFrame#torServiceCard:hover {{ border-color: {accent}; }}
             QLabel#torServiceStatus {{ color: {muted}; background: {field}; border: 1px solid {border}; border-radius: 6px; padding: 3px 7px; font-size: 8px; font-weight: 800; }}
-            QLabel#torServiceStatus[serviceState="ready"] {{ color: #31b981; border-color: rgba(49, 185, 129, 0.35); }}
-            QLabel#torServiceStatus[serviceState="failed"] {{ color: #e36b75; border-color: rgba(227, 107, 117, 0.35); }}
+            QLabel#torServiceStatus[serviceState="ready"] {{ color: {p.success}; }}
+            QLabel#torServiceStatus[serviceState="failed"] {{ color: {p.danger}; }}
             QLabel#bridgeTransportBadge {{ color: {accent}; background: {hover}; border: 1px solid {border}; border-radius: 5px; padding: 3px 7px; font-size: 8px; font-weight: 800; }}
             QLabel#bridgeEndpoint {{ color: {text}; background: transparent; font-family: Consolas, monospace; font-size: 10pt; font-weight: 700; }}
             QLabel#bridgeRecordOptions {{ color: {muted}; background: transparent; font-family: Consolas, monospace; font-size: 8pt; }}
             QLabel#bridgeUsageStatus {{ color: {muted}; background: transparent; font-size: 9px; font-weight: 600; padding-top: 2px; }}
-            QLabel#bridgeUsageStatus[usageState="active"] {{ color: #31b981; font-weight: 800; }}
+            QLabel#bridgeUsageStatus[usageState="active"] {{ color: {p.success}; font-weight: 800; }}
             QLabel#bridgeUsageStatus[usageState="waiting"] {{ color: {accent}; }}
             QLabel#bridgeUsageStatus[usageState="inactive"] {{ color: {muted}; }}
             QPushButton#bridgeCardAction, QPushButton#bridgeCardRemove {{ min-height: 30px; min-width: 32px; padding: 0; border: 1px solid {border}; border-radius: 7px; background: transparent; }}
@@ -342,34 +574,79 @@ class SettingWindow(QWidget):
                 color: {muted}; background: transparent; border: 1px solid transparent;
                 border-radius: 7px; font-size: 9px; font-weight: 700;
             }}
-            QPushButton#themeModeOption:hover {{
-                color: {text}; background: {hover};
-            }}
-            QPushButton#themeModeOption:checked {{
-                color: #ffffff; background: {accent}; border-color: {accent};
-            }}
+            {navigation_styles(p, "QPushButton#themeModeOption")}
             QCheckBox#confirmExitPreference {{ color: {text}; background: transparent; spacing: 8px; font-weight: 650; }}
             QPushButton#settingsNavButton {{
                 min-height: 34px; padding: 0 6px; spacing: 6px; font-size: 9pt;
                 border: 1px solid transparent; border-radius: 7px;
                 background: transparent; color: {text}; font-weight: 650;
             }}
-            QPushButton#settingsNavButton:hover {{ background: {hover}; border-color: {border}; }}
+            {navigation_styles(p, "QPushButton#settingsNavButton")}
             QPushButton#settingsNavButton:checked {{
-                background: {accent}; color: #ffffff; border-color: {accent}; font-weight: 750;
+                color: #ffffff;
+                background: {p.primary};
+                border: 1px solid {p.primary};
+                font-weight: 750;
+            }}
+            QPushButton#settingsNavButton:checked:hover,
+            QPushButton#settingsNavButton:checked:pressed {{
+                color: #ffffff;
+                background: {p.primary_hover};
+                border-color: {p.primary_hover};
             }}
             QStackedWidget#settingsPages {{ border: none; background: transparent; }}
             QScrollArea#settingsScrollArea {{ background: transparent; border: none; }}
             QFrame#settingsRowCard {{
                 background: transparent; border: none; border-bottom: 1px solid {border}; border-radius: 0;
             }}
-            QLineEdit, QTextEdit {{
-                background: {field}; color: {text};
-                border: 1px solid {border}; border-radius: 7px; padding: 6px 9px;
-                selection-background-color: {accent}; selection-color: #ffffff;
+            QLineEdit, QTextEdit, QComboBox, QAbstractSpinBox {{
+                min-height: 31px; background: {field}; color: {text};
+                border: 1px solid {border}; border-left: 1px solid {border};
+                border-radius: 8px; padding: 5px 9px;
+                selection-background-color: {p.primary}; selection-color: #ffffff;
             }}
-            QLineEdit:focus, QTextEdit:focus {{ border: 1px solid {accent}; }}
-            QLineEdit:disabled, QTextEdit:disabled {{ color: {disabled}; background: {panel}; }}
+            QAbstractSpinBox, QSpinBox, QDoubleSpinBox {{
+                border-top: 1px solid {border}; border-right: 1px solid {border};
+                border-bottom: 1px solid {border}; border-left: 1px solid {border};
+                border-radius: 8px; padding-left: 9px; padding-right: 22px;
+            }}
+            QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
+                border: 1px solid {accent}; border-left: 1px solid {accent};
+            }}
+            QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
+                color: {disabled}; background: {panel}; border-color: {border};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding; subcontrol-position: right center;
+                width: 25px; border: none; border-left: 1px solid {border};
+                background: {field}; border-top-right-radius: 6px; border-bottom-right-radius: 6px;
+            }}
+            QComboBox QAbstractItemView, QAbstractItemView {{
+                background: {panel}; color: {text};
+                selection-background-color: {p.selected}; selection-color: {text};
+            }}
+            QComboBox QAbstractItemView::item, QAbstractItemView::item {{
+                min-height: 26px; padding: 5px 9px;
+            }}
+            QComboBox QAbstractItemView::item:selected, QAbstractItemView::item:selected {{
+                background: {p.selected}; color: {text};
+            }}
+            QAbstractSpinBox::up-button {{
+                subcontrol-origin: padding; subcontrol-position: top right;
+                width: 17px; margin: 2px 2px 0 0;
+                background: transparent; border: none;
+                border-top-right-radius: 4px;
+            }}
+            QAbstractSpinBox::down-button {{
+                subcontrol-origin: padding; subcontrol-position: bottom right;
+                width: 17px; margin: 0 2px 2px 0;
+                background: transparent; border: none;
+                border-bottom-right-radius: 4px;
+            }}
+            QAbstractSpinBox::up-button:hover,
+            QAbstractSpinBox::down-button:hover {{
+                background: {hover};
+            }}
             QPushButton#settingsActionButton {{
                 min-height: 32px; padding: 0 11px; border: 1px solid {border};
                 border-radius: 7px; background: transparent; color: {text}; font-weight: 650;
@@ -380,14 +657,30 @@ class SettingWindow(QWidget):
         """)
         # Qt stylesheets don't expose a portable ::placeholder selector. Set the
         # placeholder palette role explicitly so both light and dark remain legible.
-        for widget in self.findChildren(QLineEdit) + self.findChildren(QTextEdit):
+        input_widgets = (
+            self.findChildren(QLineEdit)
+            + self.findChildren(QTextEdit)
+            + self.findChildren(QComboBox)
+            + self.findChildren(QAbstractSpinBox)
+        )
+        placeholder_color = QColor(placeholder)
+        for widget in input_widgets:
+            # QSS already owns every rounded input surface, including its text,
+            # selection, disabled and popup colors. Only Qt's placeholder role
+            # needs a palette override; setting Base/Window/Button plus
+            # auto-fill creates a rectangular layer behind rounded QSS edges.
             palette = widget.palette()
-            palette.setColor(QPalette.ColorRole.Text, QColor(text))
-            palette.setColor(QPalette.ColorRole.Base, QColor(field))
-            palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(placeholder))
-            palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(disabled))
-            widget.setPalette(palette)
+            if palette.color(QPalette.ColorRole.PlaceholderText) != placeholder_color:
+                palette.setColor(QPalette.ColorRole.PlaceholderText, placeholder_color)
+                widget.setPalette(palette)
+            if widget.autoFillBackground():
+                widget.setAutoFillBackground(False)
         self._sync_settings_nav_icons(mode)
+        tor_services_panel = getattr(self, "tor_services_panel", None)
+        if tor_services_panel is not None:
+            apply_tor_theme = getattr(tor_services_panel, "apply_theme", None)
+            if callable(apply_tor_theme):
+                apply_tor_theme(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
 
@@ -417,7 +710,7 @@ class SettingWindow(QWidget):
 
         theme_copy = QVBoxLayout()
         theme_copy.setSpacing(3)
-        theme_label = QLabel("Color theme")
+        theme_label = QLabel("Light and dark mode")
         theme_label.setObjectName("settingsFieldLabel")
         theme_description = self._description("System follows your desktop setting and updates when it changes.")
         theme_copy.addWidget(theme_label)
@@ -456,6 +749,117 @@ class SettingWindow(QWidget):
         self._sync_theme_preference_controls()
         self.first_page_layout.addWidget(theme_row)
 
+        visual_row = QFrame(self)
+        visual_row.setObjectName("settingsRowCard")
+        visual_layout = QHBoxLayout(visual_row)
+        visual_layout.setContentsMargins(14, 10, 14, 10)
+        visual_layout.setSpacing(12)
+        visual_copy = QVBoxLayout()
+        visual_copy.setSpacing(3)
+        visual_label = QLabel("Visual theme", visual_row)
+        visual_label.setObjectName("settingsFieldLabel")
+        visual_copy.addWidget(visual_label)
+        visual_copy.addWidget(self._description(
+            "Choose a color palette and Connect animation. Works in light and dark mode."
+        ))
+        visual_layout.addLayout(visual_copy, 1)
+        self.visual_theme_selector = QComboBox(visual_row)
+        self.visual_theme_selector.setObjectName("visualThemeSelector")
+        self.visual_theme_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        visual_label.setBuddy(self.visual_theme_selector)
+        self.visual_theme_selector.setAccessibleName("Visual theme")
+        for key, theme in VISUAL_THEMES.items():
+            self.visual_theme_selector.addItem(theme.name, key)
+        self._sync_visual_theme_control()
+        self.visual_theme_selector.activated.connect(self.change_visual_theme)
+        visual_layout.addWidget(self.visual_theme_selector)
+        self.first_page_layout.addWidget(visual_row)
+
+        border_row = QFrame(self)
+        border_row.setObjectName("settingsRowCard")
+        border_layout = QHBoxLayout(border_row)
+        border_layout.setContentsMargins(14, 10, 14, 10)
+        border_layout.setSpacing(12)
+
+        border_copy = QVBoxLayout()
+        border_copy.setSpacing(3)
+        border_title = QLabel("Window border thickness")
+        border_title.setObjectName("settingsFieldLabel")
+        border_description = self._description(
+            "Adjust the visible outline around the entire TorProxy window. Set to 0 to hide it."
+        )
+        border_copy.addWidget(border_title)
+        border_copy.addWidget(border_description)
+        border_layout.addLayout(border_copy, 1)
+
+        self.window_border_width_input = QSpinBox(border_row)
+        self.window_border_width_input.setObjectName("windowBorderWidth")
+        self.window_border_width_input.setRange(0, 8)
+        self.window_border_width_input.setValue(
+            int(CONFIG.get("window_border_width", 1))
+        )
+        self.window_border_width_input.setSuffix(" px")
+        self.window_border_width_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.window_border_width_input.setFixedWidth(104)
+        self.window_border_width_input.setMinimumHeight(32)
+        self.window_border_width_input.setToolTip("Set to 0 to hide the window border.")
+        self.window_border_width_input.valueChanged.connect(
+            self._set_window_border_width
+        )
+        border_layout.addWidget(
+            self.window_border_width_input, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.first_page_layout.addWidget(border_row)
+
+        language_row = QFrame(self)
+        language_row.setObjectName("settingsRowCard")
+        language_layout = QHBoxLayout(language_row)
+        language_layout.setContentsMargins(14, 10, 14, 10)
+        language_layout.setSpacing(12)
+
+        language_copy = QVBoxLayout()
+        language_copy.setSpacing(3)
+        language_title = QLabel("Language")
+        language_title.setObjectName("settingsFieldLabel")
+        language_description = self._description(
+            "Choose the language used by TorProxy. Settings and Help follow the selected language's reading direction; other pages remain left-to-right."
+        )
+        language_copy.addWidget(language_title)
+        language_copy.addWidget(language_description)
+        language_layout.addLayout(language_copy, 1)
+
+        self.language_value_label = QLabel(
+            "Persian" if CONFIG.get("language", "en") == "fa" else "English"
+        )
+        self.language_value_label.setObjectName("themeModeValue")
+        language_layout.addWidget(self.language_value_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.language_selector = QWidget(language_row)
+        self.language_selector.setObjectName("themeModeSelector")
+        language_selector_layout = QHBoxLayout(self.language_selector)
+        language_selector_layout.setContentsMargins(2, 2, 2, 2)
+        language_selector_layout.setSpacing(2)
+        self.language_group = QButtonGroup(self)
+        self.language_group.setExclusive(True)
+        self.language_buttons = {}
+        for language, label in (("en", "English"), ("fa", "Persian")):
+            button = QPushButton(label, self.language_selector)
+            button.setObjectName("themeModeOption")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(
+                lambda _checked=False, selected=language: self.change_language(selected)
+            )
+            self.language_group.addButton(button)
+            self.language_buttons[language] = button
+            language_selector_layout.addWidget(button)
+        language_layout.addWidget(
+            self.language_selector, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self._sync_language_controls()
+        self.first_page_layout.addWidget(language_row)
+
+        self.first_page_layout.addWidget(self._section_title("Application behavior"))
         exit_row = QFrame(self)
         exit_row.setObjectName("settingsRowCard")
         exit_layout = QHBoxLayout(exit_row)
@@ -478,8 +882,56 @@ class SettingWindow(QWidget):
         exit_layout.addWidget(self.chk_confirm_exit, 0, Qt.AlignmentFlag.AlignVCenter)
         self.first_page_layout.addWidget(exit_row)
 
-        self.first_page_layout.addWidget(self._section_title("Circuit behavior"))
-        self.first_page_layout.addWidget(
+        self.first_page_layout.addWidget(self._section_title("Application logging"))
+        logging_row = QFrame(self)
+        logging_row.setObjectName("settingsRowCard")
+        logging_layout = QHBoxLayout(logging_row)
+        logging_layout.setContentsMargins(14, 10, 14, 10)
+        logging_layout.setSpacing(12)
+
+        logging_copy = QVBoxLayout()
+        logging_copy.setSpacing(3)
+        logging_title = QLabel("Log level")
+        logging_title.setObjectName("settingsFieldLabel")
+        logging_description = self._description(
+            "Choose how much detail TorProxy writes to its log. Debug mode adds diagnostic detail; review logs before sharing them."
+        )
+        logging_copy.addWidget(logging_title)
+        logging_copy.addWidget(logging_description)
+        logging_layout.addLayout(logging_copy, 1)
+
+        self.log_level_selector = QComboBox(logging_row)
+        self.log_level_selector.setObjectName("applicationLogLevel")
+        for label, value in (
+            ("Debug", "DEBUG"),
+            ("Info", "INFO"),
+            ("Warning", "WARNING"),
+            ("Error", "ERROR"),
+            ("Critical", "CRITICAL"),
+        ):
+            self.log_level_selector.addItem(label, value)
+        current_log_level = str(CONFIG.get("log_level", "INFO") or "INFO").upper()
+        selected_log_level = self.log_level_selector.findData(current_log_level)
+        self.log_level_selector.setCurrentIndex(
+            selected_log_level if selected_log_level >= 0 else self.log_level_selector.findData("INFO")
+        )
+        self.log_level_selector.currentIndexChanged.connect(
+            lambda _index: self._set_log_level_preference(
+                str(self.log_level_selector.currentData() or "INFO")
+            )
+        )
+        self.log_level_selector.setToolTip(
+            "DEBUG records more diagnostic information. INFO is the recommended default."
+        )
+        logging_layout.addWidget(self.log_level_selector, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.first_page_layout.addWidget(logging_row)
+
+        self.first_page_layout.addStretch(1)
+
+    def initialize_tor_circuit_settings(self):
+        """Keep circuit lifecycle controls with the other Main Tor parameters."""
+        self.tor_page_layout.addWidget(self._section_title("Circuit behavior"))
+        self.tor_page_layout.addWidget(
             self._description("These values are used when Tor starts. Changing them while connected applies them on the next connection.")
         )
 
@@ -488,7 +940,7 @@ class SettingWindow(QWidget):
         max_circuit_dirtiness_layout = QHBoxLayout(max_row)
         max_circuit_dirtiness_layout.setContentsMargins(14, 10, 14, 10)
         max_circuit_dirtiness_layout.addWidget(QLabel("Max circuit dirtiness (seconds)"))
-        self.first_page_layout.addWidget(max_row)
+        self.tor_page_layout.addWidget(max_row)
 
         # read from parent.tor if available, else from CONFIG or fallback
         try:
@@ -519,7 +971,7 @@ class SettingWindow(QWidget):
         new_period_layout.addWidget(self.inp_NewCircuitPeriod)
         self.lbl_NewCircuitPeriod = QLabel(CORRECT)
         new_period_layout.addWidget(self.lbl_NewCircuitPeriod)
-        self.first_page_layout.addWidget(new_period_row)
+        self.tor_page_layout.addWidget(new_period_row)
         self.inp_NewCircuitPeriod.textChanged.connect(self.NewCircuitPeriod_changed)
 
         # Automatic identity rotation is intentionally disabled by default.
@@ -528,7 +980,19 @@ class SettingWindow(QWidget):
         )
         identity_note.setObjectName("settingsDescription")
         identity_note.setWordWrap(True)
-        self.first_page_layout.addWidget(identity_note)
+        self.tor_page_layout.addWidget(identity_note)
+
+
+
+    def initialize_tor_page(self):
+        """Collect Tor circuit, instance-pool, concurrency and bundle-trust settings."""
+        self.tor_page_layout.addWidget(self._section_title("Main Tor settings"))
+        self.initialize_tor_circuit_settings()
+        self.tor_page_layout.addSpacing(10)
+        self.initialize_tor_services_page()
+        self.tor_page_layout.addSpacing(10)
+        self.initialize_tor_bundle_trust_settings()
+        self.tor_page_layout.addStretch(1)
 
     def initialize_bridges_page(self):
         self.bridges_page_layout.addWidget(self._section_title("Bridge configuration"))
@@ -680,9 +1144,9 @@ class SettingWindow(QWidget):
             "fails or is uncertain, nothing is deleted and the list remains intact."
         ))
         self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
-        self.bridges_page_layout.addStretch(1)
         self.qrcode_widget = QrCodeFloatingWindow(self)
         self.threadpool = QThreadPool(self)
+        self.bridges_page_layout.addStretch(1)
 
     def _refresh_bridge_cards(self, records, *, removable=True):
         """Render the saved bridge list as independent, copyable/removable cards."""
@@ -700,7 +1164,7 @@ class SettingWindow(QWidget):
 
         records = tuple(records)
         self._bridge_status_labels = {}
-        self.bridge_count_label.setText(f"{len(records)} bridge{'s' if len(records) != 1 else ''}")
+        set_localized_text(self.bridge_count_label, f"{len(records)} bridge{'s' if len(records) != 1 else ''}")
         if not records:
             empty = QLabel(
                 "No bridge addresses saved yet. Paste one or more complete bridge records above.",
@@ -816,7 +1280,7 @@ class SettingWindow(QWidget):
                 else:
                     message = "Tor is ready · active bridge not yet identified"
                     state = "waiting"
-            label.setText(message)
+            set_localized_text(label, message)
             label.setProperty("usageState", state)
             label.style().unpolish(label)
             label.style().polish(label)
@@ -824,13 +1288,13 @@ class SettingWindow(QWidget):
     def copy_bridge_record(self, record):
         QApplication.clipboard().setText(str(record))
         if hasattr(self, "bridge_status_label"):
-            self.bridge_status_label.setText("Copied one complete bridge record to the clipboard.")
+            set_localized_text(self.bridge_status_label, "Copied one complete bridge record to the clipboard.")
 
     def remove_bridge_record(self, record):
         current_text = self.inp_bridges.toPlainText()
         parsed = parse_bridge_text(current_text)
         if parsed.invalid_records:
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 "Fix the incomplete or unsupported text above before removing saved bridge cards. "
                 "Your last valid saved list is still preserved."
             )
@@ -841,9 +1305,71 @@ class SettingWindow(QWidget):
         except ValueError:
             return
         self.inp_bridges.setPlainText("\n".join(remaining))
-        self.bridge_status_label.setText(
+        set_localized_text(self.bridge_status_label, 
             f"Removed one bridge. {len(remaining)} bridge{'s' if len(remaining) != 1 else ''} remain."
         )
+
+    @staticmethod
+    def _map_bridge_cursor_position(old_text: str, new_text: str, position: int) -> int:
+        """Map a QTextCursor offset through harmless whitespace normalization."""
+        from difflib import SequenceMatcher
+
+        position = max(0, min(int(position), len(old_text)))
+        if position == len(old_text):
+            return len(new_text)
+        matcher = SequenceMatcher(None, old_text, new_text, autojunk=False)
+        for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+            if old_start <= position <= old_end:
+                if tag == "equal":
+                    return new_start + (position - old_start)
+                if tag == "insert":
+                    return new_end
+                if tag == "delete":
+                    return new_start
+                old_width = max(1, old_end - old_start)
+                new_width = new_end - new_start
+                relative = (position - old_start) / old_width
+                return new_start + round(relative * new_width)
+        return len(new_text)
+
+    @classmethod
+    def _replace_bridge_editor_text_preserving_state(
+        cls, editor: QTextEdit, old_text: str, new_text: str
+    ) -> None:
+        """Normalize the document without jumping the caret or resetting scroll."""
+        cursor = editor.textCursor()
+        old_position = cursor.position()
+        old_anchor = cursor.anchor()
+        vertical_bar = editor.verticalScrollBar()
+        horizontal_bar = editor.horizontalScrollBar()
+        old_vertical = vertical_bar.value()
+        old_horizontal = horizontal_bar.value()
+
+        new_position = cls._map_bridge_cursor_position(
+            old_text, new_text, old_position
+        )
+        new_anchor = cls._map_bridge_cursor_position(
+            old_text, new_text, old_anchor
+        )
+
+        replacement = QTextCursor(editor.document())
+        replacement.movePosition(QTextCursor.MoveOperation.Start)
+        replacement.movePosition(
+            QTextCursor.MoveOperation.End,
+            QTextCursor.MoveMode.KeepAnchor,
+        )
+        replacement.insertText(new_text)
+
+        document_end = max(0, editor.document().characterCount() - 1)
+        restored_cursor = QTextCursor(editor.document())
+        restored_cursor.setPosition(min(new_anchor, document_end))
+        restored_cursor.setPosition(
+            min(new_position, document_end),
+            QTextCursor.MoveMode.KeepAnchor,
+        )
+        editor.setTextCursor(restored_cursor)
+        vertical_bar.setValue(old_vertical)
+        horizontal_bar.setValue(old_horizontal)
 
     def _canonicalize_bridge_editor(self):
         text = self.inp_bridges.toPlainText()
@@ -854,11 +1380,54 @@ class SettingWindow(QWidget):
         if normalized != text:
             self._bridge_normalizing = True
             try:
-                self.inp_bridges.setPlainText(normalized)
+                self._replace_bridge_editor_text_preserving_state(
+                    self.inp_bridges, text, normalized
+                )
             finally:
                 self._bridge_normalizing = False
 
     def initialize_second_page(self):
+        """Collect system-proxy integration, local HTTP/SOCKS listeners and ports."""
+        self.second_page_layout.addWidget(self._section_title("System proxy integration"))
+        self.second_page_layout.addWidget(
+            self._description(
+                "Choose whether TorProxy should update the operating-system proxy when Tor connects, "
+                "or leave system proxy configuration under manual control."
+            )
+        )
+        system_proxy_auto_row = QFrame(self)
+        system_proxy_auto_row.setObjectName("settingsRowCard")
+        system_proxy_auto_layout = QHBoxLayout(system_proxy_auto_row)
+        system_proxy_auto_layout.setContentsMargins(14, 10, 14, 10)
+        system_proxy_auto_layout.setSpacing(12)
+
+        system_proxy_auto_copy = QVBoxLayout()
+        system_proxy_auto_copy.setSpacing(3)
+        system_proxy_auto_title = QLabel("Automatic system proxy")
+        system_proxy_auto_title.setObjectName("settingsFieldLabel")
+        system_proxy_auto_description = self._description(
+            "Set the system proxy when Tor connects and restore the previous settings when Tor disconnects. "
+            "Turn this off to use the manual Set and Clear controls on Home or in the tray menu. "
+            "Turning it off does not change a proxy that is already active."
+        )
+        system_proxy_auto_copy.addWidget(system_proxy_auto_title)
+        system_proxy_auto_copy.addWidget(system_proxy_auto_description)
+        system_proxy_auto_layout.addLayout(system_proxy_auto_copy, 1)
+
+        self.chk_system_proxy_auto = QCheckBox("Manage automatically", self)
+        self.chk_system_proxy_auto.setObjectName("systemProxyAutomaticPreference")
+        self.chk_system_proxy_auto.setChecked(
+            bool(CONFIG.get("system_proxy_auto", True))
+        )
+        self.chk_system_proxy_auto.toggled.connect(
+            self._set_system_proxy_auto_preference
+        )
+        system_proxy_auto_layout.addWidget(
+            self.chk_system_proxy_auto, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.second_page_layout.addWidget(system_proxy_auto_row)
+
+        self.second_page_layout.addSpacing(10)
         self.second_page_layout.addWidget(self._section_title("Local HTTP proxy"))
         self.second_page_layout.addWidget(
             self._description(
@@ -1056,6 +1625,7 @@ class SettingWindow(QWidget):
         self.second_page_layout.addWidget(self.lbl_tor_socks_security)
         self._load_tor_socks_credentials()
         self._refresh_tor_socks_status()
+        self.second_page_layout.addStretch(1)
 
     def sync_listener_ports(self, ports: dict[str, int]) -> None:
         """Refresh automatically reassigned port values without changing pin preferences."""
@@ -1070,7 +1640,7 @@ class SettingWindow(QWidget):
                 editor.blockSignals(previous)
             status = self._listener_port_status_labels.get(port)
             if status is not None:
-                status.setText("AUTO")
+                set_localized_text(status, "AUTO")
 
     def _load_tor_socks_credentials(self) -> None:
         self._socks_credentials_load_error = ""
@@ -1103,7 +1673,7 @@ class SettingWindow(QWidget):
             status = "Saved credentials could not be loaded; remote access is blocked. " + self._socks_credentials_load_error
         if detail:
             status = str(detail)
-        self.lbl_tor_socks_status.setText(status)
+        set_localized_text(self.lbl_tor_socks_status, status)
         self.socks_credentials_row.setVisible(enabled)
         self.lbl_tor_socks_security.setVisible(enabled)
 
@@ -1197,7 +1767,7 @@ class SettingWindow(QWidget):
             status = "Enabled · HTTP listener is not running; check the Event Log."
         else:
             status = "Enabled · the listener starts automatically when you connect to Tor."
-        self.lbl_http_proxy_status.setText(status)
+        set_localized_text(self.lbl_http_proxy_status, status)
         busy = self._http_proxy_toggle_pending or self._http_proxy_test_busy
         self.btn_test_http_connect.setEnabled(bool(enabled and listener_ready and tor_ready and not busy))
 
@@ -1258,7 +1828,7 @@ class SettingWindow(QWidget):
         self._http_proxy_toggle_pending = True
         self.chk_http_proxy_enabled.setEnabled(False)
         self.btn_test_http_connect.setEnabled(False)
-        self.lbl_http_proxy_status.setText(
+        set_localized_text(self.lbl_http_proxy_status, 
             "Starting the local HTTP listener…" if enabled else "Stopping the local HTTP listener…"
         )
         worker = Worker(runner.set_http_enabled, enabled)
@@ -1273,7 +1843,7 @@ class SettingWindow(QWidget):
         self.chk_http_proxy_enabled.setEnabled(True)
         self._refresh_http_proxy_status()
         if result:
-            self.lbl_http_proxy_status.setText(str(result))
+            set_localized_text(self.lbl_http_proxy_status, str(result))
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         refresh = getattr(proxy_widget, "refresh_home_endpoint_display", None)
         if callable(refresh):
@@ -1292,7 +1862,7 @@ class SettingWindow(QWidget):
         self.chk_http_proxy_enabled.blockSignals(False)
         self.chk_http_proxy_enabled.setEnabled(True)
         detail = str(error or "Unknown HTTP proxy listener error.")
-        self.lbl_http_proxy_status.setText("HTTP listener change failed · " + detail)
+        set_localized_text(self.lbl_http_proxy_status, "HTTP listener change failed · " + detail)
         logger.warning("Could not apply HTTP proxy preference: %s", detail)
         QMessageBox.warning(self, "HTTP proxy", detail)
         self._refresh_http_proxy_status()
@@ -1339,7 +1909,7 @@ class SettingWindow(QWidget):
             self._refresh_http_proxy_status()
             return
         if result:
-            self.lbl_http_proxy_status.setText(str(result))
+            set_localized_text(self.lbl_http_proxy_status, str(result))
         self._refresh_http_proxy_status()
         refresh = getattr(proxy_widget, "refresh_home_endpoint_display", None)
         if callable(refresh):
@@ -1356,12 +1926,12 @@ class SettingWindow(QWidget):
             or not bool(getattr(runner, "is_running", False))
             or not bool(getattr(proxy_widget, "connected", False))
         ):
-            self.lbl_http_proxy_status.setText("Connect to Tor and start the HTTP proxy before running this test.")
+            set_localized_text(self.lbl_http_proxy_status, "Connect to Tor and start the HTTP proxy before running this test.")
             self._refresh_http_proxy_status()
             return
 
         self._http_proxy_test_busy = True
-        self.btn_test_http_connect.setText("Testing…")
+        set_localized_text(self.btn_test_http_connect, "Testing…")
         self._refresh_http_proxy_status()
         self.btn_test_http_connect.setEnabled(False)
         proxy_url = f"http://127.0.0.1:{int(runner.port)}"
@@ -1374,7 +1944,7 @@ class SettingWindow(QWidget):
     def _finish_http_connect_test(self) -> None:
         self._http_proxy_test_busy = False
         self._http_proxy_test_worker = None
-        self.btn_test_http_connect.setText("Test HTTP CONNECT")
+        set_localized_text(self.btn_test_http_connect, "Test HTTP CONNECT")
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         runner = getattr(proxy_widget, "proxy", None)
         ready = bool(
@@ -1388,14 +1958,14 @@ class SettingWindow(QWidget):
     def _on_http_connect_test_finished(self, result: str) -> None:
         value = str(result or "").strip()
         if value and value.casefold() != "none":
-            self.lbl_http_proxy_status.setText("Verified · HTTP CONNECT reached an external HTTPS endpoint through Tor.")
+            set_localized_text(self.lbl_http_proxy_status, "Verified · HTTP CONNECT reached an external HTTPS endpoint through Tor.")
         else:
-            self.lbl_http_proxy_status.setText("Test incomplete · no Tor exit response was verified.")
+            set_localized_text(self.lbl_http_proxy_status, "Test incomplete · no Tor exit response was verified.")
         self._finish_http_connect_test()
 
     def _on_http_connect_test_failed(self, error: str) -> None:
         detail = str(error or "Unknown CONNECT test failure.")
-        self.lbl_http_proxy_status.setText("HTTP CONNECT test failed · " + detail)
+        set_localized_text(self.lbl_http_proxy_status, "HTTP CONNECT test failed · " + detail)
         logger.warning("HTTP CONNECT diagnostic failed: %s", detail)
         self._finish_http_connect_test()
 
@@ -1404,11 +1974,11 @@ class SettingWindow(QWidget):
         from ui_.window.tor_services_page import TorServicesSettingsPage
         self.tor_services_panel = TorServicesSettingsPage(self, app_window=self._parent)
         self.services_page_layout.addWidget(self.tor_services_panel)
-        self.services_page_layout.addStretch(1)
 
-    def initialize_advanced_page(self):
-        self.advanced_page_layout.addWidget(self._section_title("Optional publisher signature verification"))
-        self.advanced_page_layout.addWidget(
+    def initialize_tor_bundle_trust_settings(self):
+        """Keep Tor Expert Bundle signature policy beside the other Tor settings."""
+        self.tor_page_layout.addWidget(self._section_title("Optional publisher signature verification"))
+        self.tor_page_layout.addWidget(
             self._description("OpenPGP verification is OFF by default. Enable it only when you explicitly want the additional publisher-signature check.")
         )
         self.chk_verify_tor_signatures = QCheckBox(
@@ -1416,7 +1986,7 @@ class SettingWindow(QWidget):
         )
         self.chk_verify_tor_signatures.setChecked(bool(CONFIG["verify_tor_signatures"]))
         self.chk_verify_tor_signatures.stateChanged.connect(self.signature_verification_changed)
-        self.advanced_page_layout.addWidget(self.chk_verify_tor_signatures)
+        self.tor_page_layout.addWidget(self.chk_verify_tor_signatures)
 
         details = QLabel(
             "OFF (default): TorProxy downloads from the official HTTPS host and safely extracts the archive, "
@@ -1427,9 +1997,9 @@ class SettingWindow(QWidget):
         )
         details.setWordWrap(True)
         details.setObjectName("signatureVerificationDetails")
-        self.advanced_page_layout.addWidget(details)
+        self.tor_page_layout.addWidget(details)
 
-        self.advanced_page_layout.addSpacing(14)
+    def initialize_advanced_page(self):
         self.advanced_page_layout.addWidget(self._section_title("System tunnel recovery"))
         self.advanced_page_layout.addWidget(
             self._description(
@@ -1508,7 +2078,7 @@ class SettingWindow(QWidget):
             if callable(refresh_home):
                 refresh_home()
         self.btn_tunnel_recovery.setEnabled(False)
-        self.lbl_tunnel_recovery_status.setText("Inspecting saved process identity and TUN state…")
+        set_localized_text(self.lbl_tunnel_recovery_status, "Inspecting saved process identity and TUN state…")
         worker = Worker(manager.cleanup_previous_session)
         worker.signals.finished.connect(self._on_tunnel_recovery_finished)
         worker.signals.cancelled.connect(self._on_tunnel_recovery_cancelled)
@@ -1538,7 +2108,7 @@ class SettingWindow(QWidget):
     def _on_tunnel_recovery_finished(self, result):
         self._finish_tunnel_recovery()
         message = str(result or "No previous TorProxy tunnel state needed cleanup.")
-        self.lbl_tunnel_recovery_status.setText(message)
+        set_localized_text(self.lbl_tunnel_recovery_status, message)
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1549,7 +2119,7 @@ class SettingWindow(QWidget):
         """Restore Settings after the administrator prompt is declined."""
         self._finish_tunnel_recovery()
         message = "Recovery cancelled; no system-tunnel changes were made."
-        self.lbl_tunnel_recovery_status.setText(message)
+        set_localized_text(self.lbl_tunnel_recovery_status, message)
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1562,7 +2132,7 @@ class SettingWindow(QWidget):
     def _on_tunnel_recovery_failed(self, error):
         self._finish_tunnel_recovery()
         detail = str(error or "Unknown sing-box recovery error.")
-        self.lbl_tunnel_recovery_status.setText("Cleanup could not be verified. See Event Log.")
+        set_localized_text(self.lbl_tunnel_recovery_status, "Cleanup could not be verified. See Event Log.")
         proxy_widget = getattr(self._parent, "proxyWidget", None)
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
@@ -1698,24 +2268,6 @@ class SettingWindow(QWidget):
         finally:
             self.btn_qrcode.setEnabled(True)
         
-    def newnym_inp_changed(self):
-        text = self.newnym_inp.text().strip()
-        if text and text.isdigit() and 0 < int(text) < 2_147_483_647:
-            try:
-                interval = int(text)
-                # set to parent timer if exists
-                try:
-                    self._parent.proxyWidget.timer.setInterval(interval)
-                except Exception:
-                    pass
-                self.newnym_lbl_stat.setText(f"({interval//1000} sec)  " + CORRECT )
-                CONFIG["newnym_interval"] = interval
-            except OverflowError:
-                logger.error("newnym interval overflow: %s", text)
-                self.newnym_lbl_stat.setText(WRONG)
-        else:
-            self.newnym_lbl_stat.setText(WRONG)
-
     def MaxCircuitDirtiness_changed(self):
         text = self.inp_MaxCircuitDirtiness.text().strip()
         if not (text.isdigit() and 10 <= int(text) <= 86400):
@@ -1767,7 +2319,7 @@ class SettingWindow(QWidget):
             details = " ".join(parsed.errors[:3])
             if len(parsed.errors) > 3:
                 details += f" Plus {len(parsed.errors) - 3} more item(s)."
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"Could not use {invalid_count} bridge item(s). {details} "
                 "Copy the complete bridge line from Tor's bridge source. Fingerprints, when present, must be 40 hex characters. "
                 "A direct bridge without a transport label is accepted, and IPv6 endpoints are normalized automatically. "
@@ -1786,7 +2338,7 @@ class SettingWindow(QWidget):
                 CONFIG["bridges"] = normalized
         except (ValueError, OSError, KeyError) as exc:
             logger.warning("Could not save bridge records: %s", exc)
-            self.bridge_status_label.setText("Bridge records could not be saved. Your previous settings were preserved.")
+            set_localized_text(self.bridge_status_label, "Bridge records could not be saved. Your previous settings were preserved.")
             if not self._bridge_input_invalid:
                 self._refresh_bridge_cards(self._saved_bridge_records, removable=False)
             self._bridge_input_invalid = True
@@ -1805,13 +2357,13 @@ class SettingWindow(QWidget):
             self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
         if normalized != text and not self._bridge_normalizing:
             self._bridge_normalize_timer.start()
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"Detected {len(parsed.records)} bridge(s). Standardizing spacing and separating each record…"
             )
         elif not parsed.records:
-            self.bridge_status_label.setText("No bridge addresses saved.")
+            set_localized_text(self.bridge_status_label, "No bridge addresses saved.")
         else:
-            self.bridge_status_label.setText(
+            set_localized_text(self.bridge_status_label, 
                 f"{len(parsed.records)} bridge(s) saved in TorProxy format — one complete record per line."
             )
 
@@ -1831,14 +2383,14 @@ class SettingWindow(QWidget):
         try:
             value = normalize_sni_hostname(value)
         except (TypeError, ValueError) as exc:
-            self.webtunnel_sni_status.setText(str(exc))
+            set_localized_text(self.webtunnel_sni_status, str(exc))
             logger.warning("Rejected invalid WebTunnel SNI hostname: %s", exc)
             return False
 
         try:
             CONFIG["webtunnel_sni_imitation"] = value
         except (TypeError, ValueError, OSError, KeyError) as exc:
-            self.webtunnel_sni_status.setText("SNI setting could not be saved. The previous setting remains active.")
+            set_localized_text(self.webtunnel_sni_status, "SNI setting could not be saved. The previous setting remains active.")
             logger.exception("Could not save the WebTunnel SNI preference.")
             return False
 
@@ -1848,11 +2400,11 @@ class SettingWindow(QWidget):
             tor_runner.webtunnel_sni_imitation = value
 
         if value:
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 f"Saved SNI override: {value}. Applies to WebTunnel bridges on the next Tor start."
             )
         else:
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 "SNI override disabled. Lyrebird will use each WebTunnel bridge's url= hostname."
             )
         return True
@@ -1867,11 +2419,11 @@ class SettingWindow(QWidget):
             self.chk_webtunnel_default_tls.blockSignals(True)
             self.chk_webtunnel_default_tls.setChecked(bool(CONFIG["webtunnel_use_default_tls"]))
             self.chk_webtunnel_default_tls.blockSignals(False)
-            self.webtunnel_sni_status.setText(
+            set_localized_text(self.webtunnel_sni_status, 
                 "WebTunnel TLS preference could not be saved. The previous setting remains active."
             )
             return False
-        self.webtunnel_sni_status.setText(
+        set_localized_text(self.webtunnel_sni_status, 
             "Go-native TLS mode saved (utls=none). Applies after restarting Main Tor."
             if value else
             "Go-native TLS compatibility mode disabled. Explicit utls= Bridge options are preserved."
@@ -1902,6 +2454,34 @@ class SettingWindow(QWidget):
             self.chk_auto_prune_bridges.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
 
+    def _sync_language_controls(self):
+        language = CONFIG.get("language", "en")
+        for value, button in getattr(self, "language_buttons", {}).items():
+            button.setChecked(value == language)
+        if hasattr(self, "language_value_label"):
+            set_localized_text(
+                self.language_value_label,
+                "Persian" if language == "fa" else "English",
+            )
+
+    def change_language(self, language, *_args):
+        """Apply English or Persian without changing the app's layout direction."""
+        language = str(language).strip().lower()
+        if language not in {"en", "fa"}:
+            return
+        if self._parent is not None and hasattr(self._parent, "_set_language"):
+            self._parent._set_language(language)
+            return
+        try:
+            CONFIG["language"] = language
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the language preference.")
+            QMessageBox.warning(self, "Language", str(exc))
+            self._sync_language_controls()
+            return
+        set_application_language(language)
+        self._sync_language_controls()
+
     def _theme_mode_status_text(self):
         preference = CONFIG.get("theme_preference", "system")
         if preference == "system":
@@ -1914,13 +2494,40 @@ class SettingWindow(QWidget):
         for value, button in getattr(self, "theme_mode_buttons", {}).items():
             button.setChecked(value == preference)
         if hasattr(self, "theme_mode_label"):
-            self.theme_mode_label.setText(self._theme_mode_status_text())
+            set_localized_text(self.theme_mode_label, self._theme_mode_status_text())
+
+    def _sync_visual_theme_control(self):
+        selector = getattr(self, "visual_theme_selector", None)
+        if selector is not None:
+            selector.setCurrentIndex(selector.findData(visual_theme_key()))
+
+    def change_visual_theme(self, index):
+        theme = self.visual_theme_selector.itemData(index)
+        if theme not in VISUAL_THEMES or theme == visual_theme_key():
+            return
+        if self._parent is not None and hasattr(self._parent, "_set_visual_theme"):
+            if not self._parent._set_visual_theme(theme):
+                QMessageBox.warning(self, "Visual theme", "Settings could not be saved")
+            self._sync_visual_theme_control()
+            return
+        try:
+            CONFIG["visual_theme"] = theme
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the visual theme.")
+            QMessageBox.warning(self, "Visual theme", str(exc))
+            self._sync_visual_theme_control()
+            return
+        mode = CONFIG.get("mode", "dark")
+        QApplication.instance().setStyleSheet(desktop_stylesheet(mode))
+        self.apply_theme(mode)
+        self._sync_visual_theme_control()
 
     def set_theme_mode(self, mode):
         """Refresh the active appearance label without losing System selection."""
         if mode not in {"dark", "light"}:
             return
         self._sync_theme_preference_controls()
+        self._sync_visual_theme_control()
 
     def change_mode(self, preference, *_args):
         """Persist System, Light, or Dark as the user's theme preference."""
@@ -1944,8 +2551,7 @@ class SettingWindow(QWidget):
             self._sync_theme_preference_controls()
             return
         if app is not None:
-            palette = LightPalette() if mode == "light" else DarkPalette()
-            app.setStyleSheet(qdarkstyle.load_stylesheet(palette=palette))
+            app.setStyleSheet(desktop_stylesheet(mode))
         self.apply_theme(mode)
         self.set_theme_mode(mode)
 
@@ -1959,6 +2565,75 @@ class SettingWindow(QWidget):
             self.chk_confirm_exit.setChecked(bool(CONFIG["confirm_exit"]))
             self.chk_confirm_exit.blockSignals(False)
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
+
+    def _set_log_level_preference(self, level: str) -> None:
+        """Persist the logging threshold and apply it to the running process."""
+        level = str(level or "INFO").strip().upper()
+        allowed_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if level not in allowed_levels:
+            return
+
+        previous = str(CONFIG.get("log_level", "INFO") or "INFO").upper()
+        try:
+            CONFIG["log_level"] = level
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the application log level.")
+            selector = getattr(self, "log_level_selector", None)
+            if selector is not None:
+                selector.blockSignals(True)
+                previous_index = selector.findData(previous)
+                if previous_index >= 0:
+                    selector.setCurrentIndex(previous_index)
+                selector.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        logging.getLogger().setLevel(getattr(logging, level))
+        logger.info("Application log level changed to %s.", level)
+
+    def _set_system_proxy_auto_preference(self, enabled: bool) -> None:
+        """Save automatic/manual mode and hand the transition to Home."""
+        enabled = bool(enabled)
+        try:
+            CONFIG.update_many({
+                "system_proxy_auto": enabled,
+                # Reset the manual action selector so Set/Clear can be selected
+                # again whenever the user switches back to manual control.
+                "system_proxy_mode": "unchanged",
+            })
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save automatic system proxy preference.")
+            self.chk_system_proxy_auto.blockSignals(True)
+            self.chk_system_proxy_auto.setChecked(
+                bool(CONFIG.get("system_proxy_auto", True))
+            )
+            self.chk_system_proxy_auto.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        proxy_window = getattr(self._parent, "proxyWidget", None)
+        apply_mode = getattr(proxy_window, "set_system_proxy_automatic", None)
+        if callable(apply_mode):
+            apply_mode(enabled)
+
+    def _set_window_border_width(self, width: int) -> None:
+        """Persist the selected outline width and repaint the main window."""
+        width = max(0, min(8, int(width)))
+        try:
+            CONFIG["window_border_width"] = width
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the window border thickness.")
+            self.window_border_width_input.blockSignals(True)
+            self.window_border_width_input.setValue(
+                int(CONFIG.get("window_border_width", 1))
+            )
+            self.window_border_width_input.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        apply_border = getattr(self._parent, "_apply_window_frame_border", None)
+        if callable(apply_border):
+            apply_border()
 
     # small utility
     @staticmethod

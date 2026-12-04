@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
+from ui_.window.design import desktop_palette, host_rule_menu_styles, host_rule_styles
 from ui_.window.dialogs import QMessageBox
 from proxy import load_exclude, remove_exclude, add_to_exclude_hosts, get_exclude
 
@@ -31,22 +32,22 @@ class ExcludeHostsWindow(QWidget):
         self._rule_icon_name = "fa6s.route"
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 20, 24, 20)
-        root.setSpacing(14)
+        root.setContentsMargins(14, 10, 14, 12)
+        root.setSpacing(10)
 
         heading = QHBoxLayout()
         self.page_icon = QLabel()
         self.page_icon.setObjectName("hostPageIcon")
-        self.page_icon.setFixedSize(48, 48)
+        self.page_icon.setFixedSize(38, 38)
         self.page_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         heading.addWidget(self.page_icon)
 
         heading_text = QVBoxLayout()
         heading_text.setSpacing(3)
         title = QLabel("Excluded Hosts")
-        title.setObjectName("hostPageTitle")
+        title.setProperty("desktopRole", "title")
         subtitle = QLabel("Rules for destinations that should bypass the TorProxy routing policy.")
-        subtitle.setObjectName("hostPageSubtitle")
+        subtitle.setProperty("desktopRole", "subtitle")
         subtitle.setWordWrap(True)
         heading_text.addWidget(title)
         heading_text.addWidget(subtitle)
@@ -98,7 +99,7 @@ class ExcludeHostsWindow(QWidget):
         add_title = QLabel("Add an exclusion")
         add_title.setObjectName("hostAddTitle")
         add_desc = QLabel("Direct bypass (outside Tor). Patterns: *.ir, *.x.com, *-api.example.com; =host is exact.")
-        add_desc.setObjectName("hostPageSubtitle")
+        add_desc.setProperty("desktopRole", "subtitle")
         add_desc.setWordWrap(True)
         add_copy.addWidget(add_title)
         add_copy.addWidget(add_desc)
@@ -125,47 +126,20 @@ class ExcludeHostsWindow(QWidget):
         self._update_hosts_list()
 
     def apply_theme(self, mode):
-        dark = mode == "dark"
-        accent = "#287db5"
-        border = "#3b4552" if dark else "#d7dee7"
-        panel = "#252c36" if dark else "#ffffff"
-        soft = "#202630" if dark else "#f4f7fb"
-        text = "#e8edf3" if dark else "#253041"
-        muted = "#9ba7b5" if dark else "#657386"
-        self.setStyleSheet(f"""
-            QLabel#hostPageTitle {{ color: {text}; font-size: 22px; font-weight: 750; background: transparent; }}
-            QLabel#hostPageSubtitle, QLabel#hostStatusLabel {{ color: {muted}; font-size: 11px; background: transparent; }}
-            QLabel#hostPageIcon {{ background: rgba(40, 125, 181, 0.16); border: 1px solid {border}; border-radius: 13px; }}
-            QLabel#hostRuleCount {{ background: {soft}; color: {text}; border: 1px solid {border}; border-radius: 12px; padding: 7px 11px; font-weight: 700; }}
-            QLineEdit#hostSearchBox, QLineEdit#hostEntry {{ background: {panel}; color: {text}; border: 1px solid {border}; border-radius: 8px; min-height: 36px; padding: 0 11px; }}
-            QLineEdit#hostSearchBox:focus, QLineEdit#hostEntry:focus {{ border-color: {accent}; }}
-            QFrame#hostListPanel, QFrame#hostAddPanel {{ background: {panel}; border: 1px solid {border}; border-radius: 12px; }}
-            QListWidget#hostRulesList {{ background: transparent; color: {text}; border: none; outline: none; }}
-            QListWidget#hostRulesList::item {{ min-height: 34px; padding: 5px 8px; border-radius: 7px; }}
-            QListWidget#hostRulesList::item:hover {{ background: rgba(40, 125, 181, 0.10); }}
-            QListWidget#hostRulesList::item:selected {{ background: {accent}; color: #ffffff; }}
-            QLabel#hostEmptyHint {{ background: transparent; color: {muted}; padding: 12px; }}
-            QLabel#hostAddTitle {{ background: transparent; color: {text}; font-weight: 700; }}
-            QPushButton#hostPrimaryButton {{ background: {accent}; color: #ffffff; border: none; border-radius: 8px; min-height: 38px; padding: 0 14px; font-weight: 700; }}
-            QPushButton#hostPrimaryButton:hover {{ background: #236b9b; }}
-            QMenu {{ background: {panel}; color: {text}; border: 1px solid {border}; padding: 5px; }}
-            QMenu::item {{ padding: 7px 18px 7px 8px; border-radius: 5px; }}
-            QMenu::item:selected {{ background: rgba(40, 125, 181, 0.18); }}
-        """)
-        self.page_icon.setPixmap(
-            qta.icon(self._rule_icon_name, color="#56a8e0" if dark else accent).pixmap(25, 25)
-        )
+        p = desktop_palette(mode)
+        self.setStyleSheet(host_rule_styles(p))
+        self.page_icon.setPixmap(qta.icon(self._rule_icon_name, color=p.accent).pixmap(19, 19))
         self.btn_add.setIcon(qta.icon("fa6s.plus", color="#ffffff"))
         self._update_hosts_list_icons()
 
     def _update_hosts_list_icons(self):
-        color = "#8dc8f0" if CONFIG["mode"] == "dark" else "#287db5"
+        color = desktop_palette(CONFIG["mode"]).accent
         for index in range(self.hosts_list.count()):
             self.hosts_list.item(index).setIcon(qta.icon(self._rule_icon_name, color=color))
 
     def _update_hosts_list(self):
         self.hosts_list.clear()
-        color = "#8dc8f0" if CONFIG["mode"] == "dark" else "#287db5"
+        color = desktop_palette(CONFIG["mode"]).accent
         for host in get_exclude():
             self.hosts_list.addItem(QListWidgetItem(qta.icon(self._rule_icon_name, color=color), host))
         self._filter_rules(self.search_box.text() if hasattr(self, "search_box") else "")
@@ -193,8 +167,10 @@ class ExcludeHostsWindow(QWidget):
         item = self.hosts_list.itemAt(pos)
         if item is None:
             return
+        p = desktop_palette(CONFIG["mode"])
         menu = QMenu(self)
-        remove_action = menu.addAction(qta.icon("fa6s.trash", color="#d95d67"), "Remove rule")
+        menu.setStyleSheet(host_rule_menu_styles(p))
+        remove_action = menu.addAction(qta.icon("fa6s.trash", color=p.danger), "Remove rule")
         chosen = menu.exec(self.hosts_list.mapToGlobal(pos))
         if chosen == remove_action:
             self._confirm_remove(item.text())

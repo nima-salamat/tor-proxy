@@ -1,9 +1,19 @@
+import time
+from math import cos, pi, sin
+
+from config import CONFIG
+from ui_.window.button_focus import has_keyboard_focus
+from ui_.window.design import VISUAL_THEMES, desktop_palette, visual_theme_key
+from ui_.window.i18n import (
+    get_language_manager, set_localized_text, set_localized_tooltip, translate_text,
+)
+from ui_.window.theme import system_animations_enabled
 from PySide6.QtWidgets import QPushButton, QWidget, QSizePolicy
 from PySide6.QtCore import (
-    Qt, QPoint, QEasingCurve, QAbstractAnimation,
+    Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
-from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QRadialGradient
+from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
 
 
 class PulseButtonHost(QWidget):
@@ -33,12 +43,18 @@ class PulseButtonHost(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync_button_geometry()
+        if self.button is not None:
+            self.button.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_button_geometry()
+        if self.button is not None:
+            self.button.update()
 
     def _sync_button_geometry(self):
+        if not self.isVisible():
+            return
         available = self.contentsRect()
         diameter = self.diameter_for_size(available.width(), available.height())
         if diameter is None:
@@ -54,40 +70,173 @@ class PulseButtonHost(QWidget):
 
 
 class PulseButton(QPushButton):
-    """Circular, animated Connect button synchronized with Tor's actual lifecycle."""
+    """Themed circular Connect button synchronized with Tor's lifecycle."""
+
+    _STATE_TIMING = {
+        "disconnected": (1800, 2600),
+        "connecting": (760, 1280),
+        "connected": (1350, 2100),
+        "disconnect": (2050, 2900),
+        "stopping": (980, 1550),
+    }
+    _MOTION_TEMPO = {"ripple": 1.0, "orbit": 1.25, "sparks": 0.85, "breathe": 1.65}
+    _THEME_STATE_COLORS = {
+        "violet": {
+            "connecting": ("#8655b4", "#9b69ca", "#d8b7ff"),
+            "connected": ("#24694f", "#2d7b5d", "#83dfb3"),
+            "disconnect": ("#8d354e", "#a4445d", "#ff9aaa"),
+            "stopping": ("#76501f", "#91652b", "#f0c077"),
+        },
+        "lagoon": {
+            "connecting": ("#08766f", "#0b8b82", "#91eee0"),
+            "connected": ("#276b55", "#328267", "#8ce2b9"),
+            "disconnect": ("#854151", "#9d5262", "#ffabb5"),
+            "stopping": ("#6b5b2c", "#82703a", "#e4ce83"),
+        },
+        "ember": {
+            "connecting": ("#a94e25", "#c45b29", "#ffc28f"),
+            "connected": ("#4e6b38", "#618448", "#bbdf91"),
+            "disconnect": ("#963b32", "#b0483d", "#ffaaa0"),
+            "stopping": ("#a15e1e", "#bd7025", "#ffd08d"),
+        },
+        "glacier": {
+            "connecting": ("#2868a8", "#347dc1", "#b9dcff"),
+            "connected": ("#286b61", "#348278", "#9ce4d0"),
+            "disconnect": ("#873f59", "#9f506a", "#ffadbf"),
+            "stopping": ("#655b42", "#7d704f", "#dfcd9a"),
+        },
+    }
 
     def __init__(self, text="CONNECT"):
         super().__init__(text)
+        self.setObjectName("connectPulseButton")
+        # PulseButton paints its own circular geometry. Prevent QSS from
+        # painting the palette's rectangular button background behind it.
+        self.setStyleSheet(
+            "QPushButton#connectPulseButton { background: transparent; border: none; padding: 0; margin: 0; }"
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
         self._diameter = 264
-        self.setFixedSize(self._diameter, self._diameter)
+        # The host positions this child manually. Keep a stable legal size range
+        # and resize it without publishing a changing sizeHint on every WM_SIZE.
+        self.setMinimumSize(96, 96)
+        self.setMaximumSize(420, 420)
+        self.resize(self._diameter, self._diameter)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setProperty("buttonOwnsFocusRing", True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._state = "disconnected"
         self.connected = False
         self.hovered = False
         self._pulse_radius = 103.0
         self._halo_radius = 115.0
+        self._phase_started_at = time.monotonic()
+        self._pulse_phase_started_at = self._phase_started_at
+        self._halo_phase_started_at = self._phase_started_at
+        self._live_resize_active = False
+        self._frame_timer = QTimer(self)
+        self._frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._frame_timer.setInterval(16)
+        self._frame_timer.timeout.connect(self.update)
 
         self.outer_anim = QPropertyAnimation(self, b"pulseRadius", self)
         self.outer_anim.setStartValue(101)
         self.outer_anim.setEndValue(124)
-        self.outer_anim.setDuration(1800)
         self.outer_anim.setLoopCount(-1)
-        self.outer_anim.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.outer_anim.setEasingCurve(QEasingCurve.Type.Linear)
 
         self.halo_anim = QPropertyAnimation(self, b"haloRadius", self)
         self.halo_anim.setStartValue(108)
         self.halo_anim.setEndValue(127)
-        self.halo_anim.setDuration(2600)
         self.halo_anim.setLoopCount(-1)
-        self.halo_anim.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.halo_anim.setEasingCurve(QEasingCurve.Type.Linear)
 
         self._connected_feedback_timer = QTimer(self)
         self._connected_feedback_timer.setSingleShot(True)
         self._connected_feedback_timer.timeout.connect(self._finish_connected_feedback)
-        self._resize_paused_animations = ()
-        self.outer_anim.start()
-        self.halo_anim.start()
+        self._connecting_dots = 0
+        self._connecting_dots_timer = QTimer(self)
+        self._connecting_dots_timer.setInterval(700)
+        self._connecting_dots_timer.timeout.connect(self._advance_connecting_dots)
+        self.set_appearance(CONFIG.get("mode", "dark"))
+
+    @property
+    def motion(self):
+        return self._motion
+
+    def set_appearance(self, mode):
+        """Update colors without restarting the live Connect animation phase."""
+        theme = visual_theme_key()
+        next_motion = VISUAL_THEMES[theme].motion
+        now = time.monotonic()
+        if hasattr(self, "_motion") and next_motion != self._motion:
+            duration, halo_duration = self._STATE_TIMING[self._state]
+            old_tempo = self._MOTION_TEMPO[self._motion]
+            pulse_progress = (
+                ((now - self._pulse_phase_started_at) * 1000.0)
+                % max(1.0, duration * old_tempo)
+            ) / max(1.0, duration * old_tempo)
+            halo_progress = (
+                ((now - self._halo_phase_started_at) * 1000.0)
+                % max(1.0, halo_duration * old_tempo)
+            ) / max(1.0, halo_duration * old_tempo)
+            next_tempo = self._MOTION_TEMPO[next_motion]
+            self._pulse_phase_started_at = (
+                now - pulse_progress * duration * next_tempo / 1000.0
+            )
+            self._halo_phase_started_at = (
+                now - halo_progress * halo_duration * next_tempo / 1000.0
+            )
+        self._motion = next_motion
+        self._palette = desktop_palette(mode, theme)
+        self._animations_enabled = system_animations_enabled()
+        # A theme repaint is not a Tor lifecycle transition. Keep the existing
+        # animation clocks and connecting-dot cadence instead of resetting them.
+        if self._state == "connecting":
+            if not self._connecting_dots_timer.isActive():
+                self._connecting_dots_timer.start()
+        else:
+            self._connecting_dots_timer.stop()
+        self._apply_motion_timing()
+        self._sync_animations()
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_animations()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_animations()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and hasattr(self, "_animations_enabled"):
+            self._sync_animations()
+
+    def _sync_animations(self):
+        """Run continuously while visible and enabled, including live window resizing."""
+        animate = self.isVisible() and self.isEnabled() and self._animations_enabled
+        resize_frame_updates = animate and self._live_resize_active
+        if resize_frame_updates:
+            if not self._frame_timer.isActive():
+                self._frame_timer.start()
+        elif self._frame_timer.isActive():
+            self._frame_timer.stop()
+
+        for animation in (self.outer_anim, self.halo_anim):
+            should_run = animate and (
+                animation is not self.halo_anim or self._motion == "ripple"
+            )
+            if not should_run:
+                if animation.state() != QAbstractAnimation.State.Stopped:
+                    animation.stop()
+            elif animation.state() != QAbstractAnimation.State.Running:
+                # A resize is not a lifecycle or visibility change. Keep the
+                # running animation and its phase untouched while the window
+                # changes geometry; never pause/restart it for WM_SIZE.
+                animation.start()
 
     @property
     def state(self):
@@ -103,79 +252,101 @@ class PulseButton(QPushButton):
         if diameter == self._diameter:
             return
         self._diameter = diameter
-        # Only update the layout constraint when the computed target changes.
-        self.setFixedSize(diameter, diameter)
-        # PulseButtonHost positions this child directly; it is not a layout item.
-        # Avoid a parent layout negotiation every time the circle changes size.
+        # PulseButton is manually positioned inside PulseButtonHost, not managed
+        # by a layout. Change its geometry without changing layout constraints.
+        self.resize(diameter, diameter)
         self.update()
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Pause decorative pulses during live resizing without resetting their phase."""
-        if active:
-            if self._resize_paused_animations:
-                return
-            paused = []
-            for animation in (self.outer_anim, self.halo_anim):
-                if animation.state() == QAbstractAnimation.State.Running:
-                    animation.pause()
-                    paused.append(animation)
-            self._resize_paused_animations = tuple(paused)
-            return
-
-        paused, self._resize_paused_animations = self._resize_paused_animations, ()
-        for animation in paused:
-            if animation.state() == QAbstractAnimation.State.Paused:
-                animation.resume()
+        """Keep Connect's animation clock active throughout the native resize loop."""
+        self._live_resize_active = bool(active)
+        self._sync_animations()
         self.update()
+
+    def _refresh_animation_phase(self) -> None:
+        """Derive visual phase from monotonic time, independent of Qt animation ticks."""
+        if not self._animations_enabled:
+            return
+        duration, halo_duration = self._STATE_TIMING[self._state]
+        tempo = self._MOTION_TEMPO[self._motion]
+        now = time.monotonic()
+        pulse_period = max(1.0, duration * tempo)
+        halo_period = max(1.0, halo_duration * tempo)
+        pulse_elapsed = max(
+            0.0, (now - self._pulse_phase_started_at) * 1000.0
+        )
+        halo_elapsed = max(
+            0.0, (now - self._halo_phase_started_at) * 1000.0
+        )
+        self._pulse_radius = 101.0 + 23.0 * (
+            (pulse_elapsed % pulse_period) / pulse_period
+        )
+        self._halo_radius = 108.0 + 19.0 * (
+            (halo_elapsed % halo_period) / halo_period
+        )
+
+    def _apply_motion_timing(self):
+        # Bootstrap stays more energetic than idle, at each theme's own tempo.
+        duration, halo_duration = self._STATE_TIMING[self._state]
+        tempo = self._MOTION_TEMPO[self._motion]
+        for animation, base in ((self.outer_anim, duration), (self.halo_anim, halo_duration)):
+            target = round(base * tempo)
+            if animation.duration() != target:
+                animation.setDuration(target)
 
     def _set_state(self, state, text):
         self._connected_feedback_timer.stop()
+        self._connecting_dots_timer.stop()
         self._state = state
         self.connected = state in {"connected", "disconnect", "stopping"}
-        # Give startup a quicker, more noticeable pulse while keeping the
-        # connected/disconnected idle animation calm.
-        animation_speeds = {
-            "disconnected": (1800, 2600),
-            "connecting": (760, 1280),
-            "connected": (1350, 2100),
-            "disconnect": (2050, 2900),
-            "stopping": (980, 1550),
-        }
-        outer_duration, halo_duration = animation_speeds.get(state, (1800, 2600))
-        self.outer_anim.setDuration(outer_duration)
-        self.halo_anim.setDuration(halo_duration)
-        self.setText(text)
+        self._phase_started_at = time.monotonic()
+        self._pulse_phase_started_at = self._phase_started_at
+        self._halo_phase_started_at = self._phase_started_at
+        self._apply_motion_timing()
+        set_localized_text(self, text)
         self.update()
 
     def set_connecting(self):
-        self._set_state("connecting", "CONNECTING…")
-        self.setToolTip("Starting Tor and waiting for bootstrap to complete.")
+        self._connecting_dots = 0
+        self._set_state("connecting", "CONNECTING")
+        self._render_connecting_label()
+        self._connecting_dots_timer.start()
+        set_localized_tooltip(self, "Starting Tor and waiting for bootstrap to complete.")
+
+    def _advance_connecting_dots(self):
+        if self._state != "connecting":
+            self._connecting_dots_timer.stop()
+            return
+        self._connecting_dots = (self._connecting_dots + 1) % 4
+        self.update()
+
+    def _render_connecting_label(self):
+        # Keep the accessible button label stable. The changing dots are
+        # painted separately in a reserved slot beside the fixed caption.
+        set_localized_text(self, "CONNECTING")
 
     def set_connected(self, connected):
         """Show a brief success acknowledgement, then leave a red Disconnect button."""
         if not connected:
             self._set_state("disconnected", "CONNECT")
-            self.setToolTip("Connect to Tor.")
+            set_localized_tooltip(self, "Connect to Tor.")
             return
         self._set_state("connected", "CONNECTED")
-        self.setToolTip("Tor is connected. Disconnect from Tor.")
+        set_localized_tooltip(self, "Tor is connected. Disconnect from Tor.")
         self._connected_feedback_timer.start(1000)
 
     def _finish_connected_feedback(self):
         if self._state == "connected":
-            self._state = "disconnect"
-            self.connected = True
-            self.setText("DISCONNECT")
-            self.update()
+            self._set_state("disconnect", "DISCONNECT")
 
     def set_disconnect_available(self):
         """Keep a retryable Disconnect action visible after a partial shutdown."""
         self._set_state("disconnect", "DISCONNECT")
-        self.setToolTip("A TorProxy service is still active. Click to retry disconnecting it.")
+        set_localized_tooltip(self, "A TorProxy service is still active. Click to retry disconnecting it.")
 
     def set_disconnecting(self):
         self._set_state("stopping", "DISCONNECTING…")
-        self.setToolTip("Stopping Tor and the local proxy.")
+        set_localized_tooltip(self, "Stopping Tor and the local proxy.")
 
     def enterEvent(self, event):
         self.hovered = True
@@ -187,64 +358,173 @@ class PulseButton(QPushButton):
         super().leaveEvent(event)
         self.update()
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        center = self.rect().center()
-        colors = {
-            "disconnected": ("#258b5b", "#69d49a", "#13573b"),
-            "connecting": ("#317cb8", "#82bce8", "#1b4d78"),
-            "connected": ("#21966c", "#70d8ad", "#145b47"),
-            "disconnect": ("#cf455c", "#f08b99", "#752638"),
-            "stopping": ("#c7793d", "#e5b17f", "#71401f"),
-        }
-        base, highlight, edge = colors.get(self._state, colors["disconnected"])
-        base_color = QColor(base)
-        highlight_color = QColor(highlight)
-        if self.hovered:
-            highlight_color = highlight_color.lighter(108)
+    def _paint_decoration(self, painter, center, scale, color, activity):
+        phase = (self._pulse_radius - 101) / 23 if self._animations_enabled else 0.25
+        intensity = 1.0 if activity else 0.58
 
-        # During startup the outer rings move faster and use a cool blue color.
-        scale = min(self.width(), self.height()) / 264.0
-        for radius, alpha, width, low, high in (
-            (self._halo_radius, 20, 1.5, 108.0, 127.0),
-            (self._pulse_radius, 44, 1.8, 101.0, 124.0),
-        ):
-            ring_color = QColor(base_color)
-            progress = min(1.0, max(0.0, (radius - low) / (high - low)))
-            ring_color.setAlpha(int(alpha * (1.0 - 0.78 * progress)))
+        def ring(radius, alpha, width=1.5):
+            ink = QColor(color)
+            ink.setAlpha(round(alpha * intensity))
+            painter.setPen(QPen(ink, width))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(ring_color, width * scale))
-            painter.drawEllipse(center, int(radius * scale), int(radius * scale))
+            painter.drawEllipse(center, radius * scale, radius * scale)
 
-        main_radius = 100 * scale
-        gradient = QRadialGradient(
-            center.x() - 30 * scale,
-            center.y() - 37 * scale,
-            main_radius * 2.0,
+        if self._motion == "orbit":
+            # Keep the orbit just outside the shared circular button silhouette.
+            track_rect = QRectF(center.x() - 102 * scale, center.y() - 102 * scale,
+                                204 * scale, 204 * scale)
+            track = QPainterPath()
+            track.addEllipse(track_rect)
+            ink = QColor(color)
+            ink.setAlpha(round(55 * intensity))
+            painter.setPen(QPen(ink, max(1.0, 1.2 * scale)))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(track)
+            ink = QColor(color)
+            for index in range(6):
+                point = track.pointAtPercent((phase - index * 0.018) % 1.0)
+                ink.setAlpha(round((215 - index * 29) * intensity))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(ink)
+                size = max(1.5, (3.6 - index * 0.35) * scale)
+                painter.drawEllipse(point, size, size)
+            painter.setPen(Qt.PenStyle.NoPen)
+            ink.setAlpha(round(245 * intensity))
+            painter.setBrush(ink)
+            painter.drawEllipse(track.pointAtPercent(phase), 4 * scale, 4 * scale)
+        elif self._motion == "sparks":
+            # Sixteen simultaneous rays keep a complete sunburst visible at every phase.
+            ring(101, 28)
+            for index in range(16):
+                progress = phase
+                angle = index * (2 * pi / 16)
+                length = 3 + 4 * (1 - progress)
+                ray = QPointF(cos(angle) * scale, sin(angle) * scale)
+                radius = 102 + 12 * progress
+                ink = QColor(color)
+                ink.setAlpha(round((155 + 75 * sin(pi * progress)) * intensity))
+                width = max(1.0, (3.3 - 2 * progress) * scale)
+                painter.setPen(QPen(ink, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawLine(center + ray * radius, center + ray * (radius + length))
+        elif self._motion == "breathe":
+            # A continuous frosted halo opens outward, then gently draws back in.
+            breath = (1 - cos(phase * 2 * pi)) / 2
+            radius = 106 + 12 * breath
+            ring(radius, 24 + 25 * breath, (8 + 6 * breath) * scale)
+            ring(radius, 86 + 65 * breath, max(1.0, 2 * scale))
+            ring(radius + 5 * breath, 55 * breath, max(1.0, scale))
+        else:
+            # Two outward waves ease out and fade, with a steady inner edge.
+            halo = (self._halo_radius - 108) / 19 if self._animations_enabled else 0.54
+            ring(100, 34)
+            ring(101 + 16 * (1 - (1 - phase) ** 2), 175 * sin(pi * phase), max(1.0, 2 * scale))
+            ring(104 + 17 * (1 - (1 - halo) ** 2), 115 * sin(pi * halo))
+
+    def paintEvent(self, event):
+        del event
+        self._refresh_animation_phase()
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        self._paint_button_contents(painter)
+        painter.end()
+
+    def paint_theme_transition(self, painter, offset):
+        """Draw only the live circular artwork over a theme-transition snapshot.
+
+        Do not call QWidget.render here: its default window-background pass can
+        turn a transparent circular button into a square palette-colored tile.
+        Reuse the exact custom paint routine, translated into the overlay.
+        """
+        self._refresh_animation_phase()
+        painter.save()
+        painter.translate(offset)
+        self._paint_button_contents(painter)
+        painter.restore()
+
+    def _paint_button_contents(self, painter):
+        painter.setFont(self.font())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        center = QRectF(self.rect()).center()
+        p = self._palette
+        # Ready, stopping and disconnect retain semantic colors in each theme.
+        theme_colors = self._THEME_STATE_COLORS.get(visual_theme_key(), self._THEME_STATE_COLORS["violet"])
+        colors = {
+            "disconnected": (p.primary, p.primary_hover, p.accent),
+            "connecting": theme_colors["connecting"],
+            "connected": theme_colors["connected"],
+            "disconnect": theme_colors["disconnect"],
+            "stopping": theme_colors["stopping"],
+        }
+        base, hover, decoration = colors[self._state]
+        fill = QColor(hover if self.hovered else base)
+        if self.isDown():
+            fill = fill.darker(116)
+        if not self.isEnabled():
+            fill = QColor(p.border)
+
+        scale = min(self.width(), self.height()) / 264.0
+        if self.isEnabled():
+            self._paint_decoration(
+                painter, center, scale, decoration,
+                activity=self._state in {"connecting", "stopping"},
+            )
+
+        main_radius = int(96 * scale)
+        shape_rect = QRectF(
+            center.x() - main_radius, center.y() - main_radius,
+            main_radius * 2, main_radius * 2,
         )
-        gradient.setColorAt(0.0, highlight_color)
-        gradient.setColorAt(0.62, base_color)
-        gradient.setColorAt(1.0, QColor(edge))
-        painter.setPen(QPen(base_color.lighter(128), 1.4 * scale))
-        painter.setBrush(QBrush(gradient))
-        painter.drawEllipse(center, int(main_radius), int(main_radius))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawEllipse(shape_rect)
+        if has_keyboard_focus(self):
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(p.accent), 2))
+            focus_rect = shape_rect.adjusted(-2.5, -2.5, 2.5, 2.5)
+            painter.drawEllipse(focus_rect)
 
-        outline = QColor("#ffffff")
-        outline.setAlpha(34)
-        painter.setPen(QPen(outline, 1.2 * scale))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        inner_radius = 74 * scale
-        painter.drawEllipse(center, int(inner_radius), int(inner_radius))
-
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor("#ffffff" if self.isEnabled() else p.disabled))
         font = painter.font()
         font.setBold(True)
         base_font_size = 13 if self._state in {"connecting", "stopping"} else 14
         font.setPointSize(max(10, int(round(base_font_size * min(1.0, scale * 1.25)))))
         painter.setFont(font)
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
-        painter.end()
+        if self._state == "connecting":
+            manager = get_language_manager()
+            language = manager.language if manager is not None else "en"
+            caption = translate_text("CONNECTING", language)
+            metrics = painter.fontMetrics()
+            caption_width = metrics.horizontalAdvance(caption)
+            dots_width = metrics.horizontalAdvance("...")
+            gap = max(2, round(2 * scale))
+            total_width = caption_width + dots_width + gap
+            left = (self.width() - total_width) / 2
+            dots = "." * self._connecting_dots
+            if language == "fa":
+                painter.drawText(
+                    QRectF(left, 0, dots_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    dots,
+                )
+                painter.drawText(
+                    QRectF(left + dots_width + gap, 0, caption_width, self.height()),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    "\u2067" + caption + "\u2069",
+                )
+            else:
+                painter.drawText(
+                    QRectF(left, 0, caption_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    caption,
+                )
+                painter.drawText(
+                    QRectF(left + caption_width + gap, 0, dots_width, self.height()),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    dots,
+                )
+        else:
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
     def getPulseRadius(self):
         return float(self._pulse_radius)

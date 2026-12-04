@@ -33,7 +33,10 @@ from torproxy.browsers import (
     BrowserLauncher,
 )
 from ui_.worker.browser_discovery import BrowserDiscoveryWorker
+from config import CONFIG
+from ui_.window.design import desktop_palette
 from ui_.window.dialogs import _FramelessDialog
+from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +104,7 @@ class _BrowserScanSpinner(QWidget):
             painter.rotate(self._angle + index * 30)
             painter.drawLine(0, -3, 0, -7)
             painter.restore()
+        painter.end()
 
 
 class _BrowserEngineDialog(_FramelessDialog):
@@ -111,7 +115,7 @@ class _BrowserEngineDialog(_FramelessDialog):
             parent,
             "Add a browser",
             "fa6s.plus",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=420,
         )
         prompt = QLabel(
@@ -162,7 +166,7 @@ class OpenBrowserDialog(_FramelessDialog):
             parent,
             "Open Browser",
             "fa6s.globe",
-            "#287db5",
+            desktop_palette(CONFIG["mode"]).accent,
             width=620,
         )
         self.setMinimumSize(560, 460)
@@ -305,17 +309,14 @@ class OpenBrowserDialog(_FramelessDialog):
         QTimer.singleShot(0, self._start_scan)
 
     def _extra_styles(self) -> str:
-        # Keep the primary action vivid in dark mode, but avoid a white label
-        # on the pale surface used by the light theme.
-        open_button_background = self._accent if self._dark else "#eaf3fc"
-        open_button_foreground = "#ffffff" if self._dark else self._accent
-        open_button_hover = "#236b9b" if self._dark else "#dcecfb"
-        open_button_border = self._accent if self._dark else "#c7def3"
+        p = desktop_palette("dark" if self._dark else "light")
+        open_button_background, open_button_foreground = p.selected, p.accent
+        open_button_hover, open_button_border = p.pressed, p.border
         return f"""
             QLabel#browserReadyBadge {{
-                color: #1f9d68;
-                background: rgba(31, 157, 104, 0.12);
-                border: 1px solid rgba(31, 157, 104, 0.28);
+                color: {p.success};
+                background: {p.field};
+                border: 1px solid {p.border};
                 border-radius: 8px;
                 padding: 3px 7px;
                 font-size: 7.5pt;
@@ -338,7 +339,7 @@ class OpenBrowserDialog(_FramelessDialog):
                 border-radius: 8px;
                 padding: 5px 8px;
                 min-height: 25px;
-                selection-background-color: {self._accent};
+                selection-background-color: {p.primary}; selection-color: #ffffff;
             }}
             QLineEdit#browserSearch:focus, QLineEdit#browserStartPage:focus {{
                 border-color: {self._accent};
@@ -472,7 +473,8 @@ class OpenBrowserDialog(_FramelessDialog):
             matches = [browser for browser in self.browsers if browser.family == family]
             if not matches:
                 continue
-            heading = QLabel(heading_text, self.content)
+            heading = QLabel(self.content)
+            set_localized_text(heading, heading_text)
             heading.setObjectName("browserGroupHeading")
             self.content_layout.addWidget(heading)
             for browser in matches:
@@ -486,7 +488,8 @@ class OpenBrowserDialog(_FramelessDialog):
                 if self._scan_running or self._scan_pending
                 else "No supported browser was detected. Use “Add custom browser” to select an executable."
             )
-            empty = QLabel(empty_text, self.content)
+            empty = QLabel(self.content)
+            set_localized_text(empty, empty_text)
             empty.setObjectName("browserEmptyState")
             empty.setWordWrap(True)
             self.content_layout.addWidget(empty)
@@ -517,14 +520,16 @@ class OpenBrowserDialog(_FramelessDialog):
         text_column.setSpacing(1)
         name = QLabel(browser.name, card)
         name.setObjectName("browserName")
-        source = QLabel(self._source_label(browser), card)
+        source = QLabel(card)
+        set_localized_text(source, self._source_label(browser))
         source.setObjectName("browserSource")
         source.setWordWrap(False)
         text_column.addWidget(name)
         text_column.addWidget(source)
         row.addLayout(text_column, 1)
 
-        open_button = QPushButton("Open", card)
+        open_button = QPushButton(card)
+        set_localized_text(open_button, "Open")
         open_button.setObjectName("browserOpenButton")
         open_button.setCursor(Qt.CursorShape.PointingHandCursor)
         open_button.clicked.connect(lambda _checked=False, selected=browser: self._launch(selected))
@@ -551,7 +556,7 @@ class OpenBrowserDialog(_FramelessDialog):
         visible = sum(not card.isHidden() for card, _name, _family, _browser in self._cards)
         total = len(self._cards)
         suffix = " cached" if self._scan_running or self._scan_pending else " installed"
-        self.count_label.setText(f"{visible} of {total}{suffix}")
+        set_localized_text(self.count_label, f"{visible} of {total}{suffix}")
 
     def _filter_cards(self, query: str) -> None:
         needle = str(query or "").strip().casefold()
@@ -567,7 +572,7 @@ class OpenBrowserDialog(_FramelessDialog):
         self._scan_pending = False
         self._scan_running = True
         self.scan_spinner.start()
-        self.scan_status.setText("Scanning…")
+        set_localized_text(self.scan_status, "Scanning…")
         self.refresh_button.setEnabled(False)
         if not self.browsers:
             self._build_cards()
@@ -586,12 +591,8 @@ class OpenBrowserDialog(_FramelessDialog):
         self.scan_spinner.stop()
         self.refresh_button.setEnabled(True)
         count = len(self.browsers)
-        self.scan_status.setText(
-            f"{count} browser{'s' if count != 1 else ''} found"
-        )
-        self.notice.setText(
-            "Regular browsers do not include Tor Browser's anti-fingerprinting protections."
-        )
+        set_localized_text(self.scan_status, f"{count} browser{'s' if count != 1 else ''} found")
+        set_localized_text(self.notice, "Regular browsers do not include Tor Browser's anti-fingerprinting protections.")
         self.notice.setWordWrap(False)
         self.notice.setObjectName("dialogHint")
         self.notice.style().unpolish(self.notice)
@@ -606,7 +607,7 @@ class OpenBrowserDialog(_FramelessDialog):
         self._scan_worker = None
         self.scan_spinner.stop()
         self.refresh_button.setEnabled(True)
-        self.scan_status.setText("Scan failed · using saved list")
+        set_localized_text(self.scan_status, "Scan failed · using saved list")
         self._show_error(
             "Could not refresh the installed browser list. The last saved list is still available. "
             f"Details: {message}"
@@ -648,7 +649,7 @@ class OpenBrowserDialog(_FramelessDialog):
         super().closeEvent(event)
 
     def _show_error(self, message: str) -> None:
-        self.notice.setText(message)
+        set_localized_text(self.notice, message)
         self.notice.setWordWrap(True)
         self.notice.setObjectName("browserErrorNotice")
         self.notice.style().unpolish(self.notice)
@@ -723,7 +724,7 @@ class OpenBrowserDialog(_FramelessDialog):
             item for item in self.browsers
             if item.id != browser.id
         ] + [browser]
-        self.notice.setText("Custom browser saved to this list.")
+        set_localized_text(self.notice, "Custom browser saved to this list.")
         self.notice.setWordWrap(False)
         self.notice.setObjectName("dialogHint")
         self.notice.style().unpolish(self.notice)

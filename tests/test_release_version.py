@@ -6,7 +6,7 @@ from pathlib import Path
 
 def test_release_version_is_consistent_across_python_and_native_launchers():
     repository = Path(__file__).resolve().parents[1]
-    expected = "1.6.0"
+    expected = "1.7.0"
 
     pyproject = (repository / "pyproject.toml").read_text(encoding="utf-8")
     package_init = (repository / "src/torproxy/__init__.py").read_text(encoding="utf-8")
@@ -46,12 +46,18 @@ def test_release_workflow_builds_and_preserves_complete_windows_installer():
     assert 'Copy-Item -Path "release-sing-box/*" -Destination $singBoxDestination' in workflow
     assert 'cp -a release-sing-box/. "$stage_root/TorProxy/bundles/sing-box/"' in workflow
 
-    # The follow-up release upload must not replace any previously published
-    # ZIP, the lightweight installer, or the original checksum manifest.
+    # Release both editions as portable archives on each OS, plus both
+    # Windows installers and a single checksum manifest for every artifact.
     asset_block = workflow.split("          files: |", 1)[1].split("          generate_release_notes:", 1)[0]
-    assert "TorProxy-Full-Setup-windows-x64.exe" in asset_block
-    assert "SHA256-TorProxy-Full-Setup.txt" in asset_block
-    assert "cat SHA256-TorProxy-Full-Setup.txt" in workflow
-    assert "TorProxy-windows-x64.zip" not in asset_block
-    assert "TorProxy-Setup-windows-x64.exe" not in asset_block
-    assert "SHA256SUMS.txt" not in asset_block
+    for asset in (
+        "TorProxy-windows-x64.zip",
+        "TorProxy-windows-x64-with-tor-bundle.zip",
+        "TorProxy-linux-x64.tar.gz",
+        "TorProxy-linux-x64-with-tor-bundle.tar.gz",
+        "TorProxy-Setup-windows-x64.exe",
+        "TorProxy-Full-Setup-windows-x64.exe",
+        "SHA256SUMS.txt",
+    ):
+        assert asset in asset_block
+    assert "sha256sum" in workflow
+    assert "cat SHA256SUMS.txt" in workflow

@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui_.window.design import desktop_palette
+from ui_.window.i18n import set_localized_text
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from torproxy.network import tor_socks_proxy_url
@@ -153,6 +155,38 @@ class TunnelManagerWindow(QWidget):
         self.description.setWordWrap(True)
         details_layout.addWidget(self.description)
 
+        readiness_card = QFrame(details_panel)
+        readiness_card.setObjectName("tunnelReadinessCard")
+        readiness_layout = QVBoxLayout(readiness_card)
+        readiness_layout.setContentsMargins(11, 8, 11, 8)
+        readiness_layout.setSpacing(6)
+        readiness_title = QLabel("STARTUP READINESS", readiness_card)
+        readiness_title.setObjectName("readinessHeading")
+        readiness_layout.addWidget(readiness_title)
+        readiness_rows = QHBoxLayout()
+        readiness_rows.setSpacing(12)
+        self.readiness_tor_value = QLabel("Checking…", readiness_card)
+        self.readiness_engine_value = QLabel("Checking…", readiness_card)
+        self.readiness_platform_value = QLabel(
+            "Supported" if self._platform_supported else "Checking…",
+            readiness_card,
+        )
+        for caption, value in (
+            ("TOR CONNECTION", self.readiness_tor_value),
+            ("ENGINE INTEGRITY", self.readiness_engine_value),
+            ("PLATFORM", self.readiness_platform_value),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(2)
+            label = QLabel(caption, readiness_card)
+            label.setObjectName("readinessLabel")
+            value.setObjectName("readinessValue")
+            column.addWidget(label)
+            column.addWidget(value)
+            readiness_rows.addLayout(column, 1)
+        readiness_layout.addLayout(readiness_rows)
+        details_layout.addWidget(readiness_card)
+
         route_card = QFrame(details_panel)
         route_card.setObjectName("infoCard")
         route_layout = QVBoxLayout(route_card)
@@ -239,7 +273,7 @@ class TunnelManagerWindow(QWidget):
 
     def _populate_versions(self) -> None:
         if self.manager is None:
-            self.status.setText("The system tunnel manager is unavailable.")
+            set_localized_text(self.status, "The system tunnel manager is unavailable.")
             return
         installed = self.manager.installed_version
         installed_asset = getattr(self.manager, "installed_release_asset", None)
@@ -322,7 +356,7 @@ class TunnelManagerWindow(QWidget):
                 self.manager.select_version(version)
                 self._selected_release_asset = None
         except SystemTunnelError as exc:
-            self.status.setText(str(exc))
+            set_localized_text(self.status, str(exc))
             return
 
         if version in self.manager.supported_versions():
@@ -341,26 +375,57 @@ class TunnelManagerWindow(QWidget):
                 "GitHub API SHA-256" if asset.get("sha256")
                 else "HTTPS only · no publisher digest"
             ) if version not in self.manager.supported_versions() else "TorProxy-pinned SHA-256"
-            self.version_meta.setText(
+            set_localized_text(self.version_meta, 
                 f"{self._format_date(metadata.get('published_at', ''))}  ·  {platform_name}  ·  "
                 f"{size / (1024 * 1024):.1f} MiB  ·  {trust}"
             )
             self._platform_supported = True
         except SystemTunnelError as exc:
-            self.version_meta.setText(str(exc))
+            set_localized_text(self.version_meta, str(exc))
             self._platform_supported = False
         self._refresh_state()
 
+    def _set_readiness_value(self, label: QLabel, value: str, state: str = "pending") -> None:
+        set_localized_text(label, value)
+        label.setProperty("readinessState", state)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
     def _refresh_state(self) -> None:
+        proxy_busy = bool(
+            self.proxy
+            and (
+                getattr(self.proxy, "_system_tunnel_busy", False)
+                or getattr(self.proxy, "_stopping", False)
+                or getattr(self.proxy, "_connect_operation_busy", False)
+            )
+        )
+        tor_ready = bool(
+            self.proxy and self.proxy.running and self.proxy.connected and not proxy_busy
+        )
+        tor_text = "Connected and verified" if tor_ready else (
+            "TorProxy is busy" if proxy_busy else "Waiting for Tor"
+        )
+        self._set_readiness_value(
+            self.readiness_tor_value, tor_text, "ready" if tor_ready else "pending"
+        )
+        self._set_readiness_value(
+            self.readiness_platform_value,
+            "Supported" if self._platform_supported else "Unsupported",
+            "ready" if self._platform_supported else "failed",
+        )
         if self.manager is None:
+            self._set_readiness_value(
+                self.readiness_engine_value, "Tunnel manager unavailable", "failed"
+            )
             return
         try:
             status = self.manager.status()
             installed_version = self.manager.installed_version
         except Exception as exc:
             logger.debug("Could not refresh system tunnel state: %s", exc)
-            self.installed_state.setText("Tunnel state is unavailable · inspect the event log")
-            self.btn_start_stop.setText("Status unavailable")
+            set_localized_text(self.installed_state, "Tunnel state is unavailable · inspect the event log")
+            set_localized_text(self.btn_start_stop, "Status unavailable")
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
             self.btn_start_stop.setIcon(qta.icon("fa6s.triangle-exclamation"))
@@ -371,7 +436,13 @@ class TunnelManagerWindow(QWidget):
             self._integrity_check_version = selected_version
             self._integrity_check_result = None
         if self._integrity_check_result is None:
-            self.installed_state.setText("Verifying the local sing-box archive and engine files…")
+            self._set_readiness_value(self.readiness_engine_value, "Checking integrity…", "pending")
+        elif self._integrity_check_result:
+            self._set_readiness_value(self.readiness_engine_value, "Verified", "ready")
+        else:
+            self._set_readiness_value(self.readiness_engine_value, "Not installed or not verified", "failed")
+        if self._integrity_check_result is None:
+            set_localized_text(self.installed_state, "Verifying the local sing-box archive and engine files…")
             self.btn_install.setEnabled(False)
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
@@ -390,37 +461,26 @@ class TunnelManagerWindow(QWidget):
         selected_installed = bool(self._integrity_check_result)
 
         if status.get("active"):
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Tunnel active · sing-box v{installed_version or selected_version} · {status.get('detail', '')}"
             )
         elif not status.get("verified", True):
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Tunnel state needs reconciliation · {status.get('detail', '')}"
             )
         elif selected_installed:
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Installed and verified · sing-box v{selected_version}"
             )
         elif installed_version:
-            self.installed_state.setText(
+            set_localized_text(self.installed_state, 
                 f"Installed v{installed_version} · v{selected_version} is selected and ready to install"
             )
         else:
-            self.installed_state.setText("Not installed · Download the selected engine to enable the tunnel.")
+            set_localized_text(self.installed_state, "Not installed · Download the selected engine to enable the tunnel.")
 
-        proxy_busy = bool(
-            self.proxy
-            and (
-                getattr(self.proxy, "_system_tunnel_busy", False)
-                or getattr(self.proxy, "_stopping", False)
-                or getattr(self.proxy, "_connect_operation_busy", False)
-            )
-        )
         self.versions_list.setEnabled(
             not self._busy and not proxy_busy and not status.get("active")
-        )
-        tor_ready = bool(
-            self.proxy and self.proxy.running and self.proxy.connected and not proxy_busy
         )
         self.btn_test_connection.setEnabled(
             not self._busy and not proxy_busy and bool(status.get("active")) and tor_ready
@@ -429,28 +489,28 @@ class TunnelManagerWindow(QWidget):
             self._platform_supported and not self._busy and not proxy_busy
             and not status.get("active") and not selected_installed
         )
-        self.btn_install.setText(
+        set_localized_text(self.btn_install, 
             "Update selected version" if installed_version and selected_version != installed_version
             else "Install selected version"
         )
 
         if status.get("active") or not status.get("verified", True):
-            self.btn_start_stop.setText("Stop / reconcile tunnel")
+            set_localized_text(self.btn_start_stop, "Stop / reconcile tunnel")
             self.btn_start_stop.setEnabled(not self._busy and not proxy_busy)
         elif not self._platform_supported:
-            self.btn_start_stop.setText("Unsupported platform")
+            set_localized_text(self.btn_start_stop, "Unsupported platform")
             self.btn_start_stop.setEnabled(False)
         elif not selected_installed:
-            self.btn_start_stop.setText("Install engine first")
+            set_localized_text(self.btn_start_stop, "Install engine first")
             self.btn_start_stop.setEnabled(False)
         elif proxy_busy:
-            self.btn_start_stop.setText("TorProxy is busy")
+            set_localized_text(self.btn_start_stop, "TorProxy is busy")
             self.btn_start_stop.setEnabled(False)
         elif not tor_ready:
-            self.btn_start_stop.setText("Waiting for Tor")
+            set_localized_text(self.btn_start_stop, "Waiting for Tor")
             self.btn_start_stop.setEnabled(False)
         else:
-            self.btn_start_stop.setText("Start system tunnel")
+            set_localized_text(self.btn_start_stop, "Start system tunnel")
             self.btn_start_stop.setEnabled(not self._busy and not proxy_busy)
 
         if status.get("active"):
@@ -473,7 +533,7 @@ class TunnelManagerWindow(QWidget):
         self._integrity_check_in_progress = False
         self._integrity_check_worker = None
         self._integrity_check_result = False
-        self.status.setText(f"Could not verify the local sing-box installation: {error}")
+        set_localized_text(self.status, f"Could not verify the local sing-box installation: {error}")
         logger.warning("Background sing-box integrity check failed: %s", error)
         if self.isVisible():
             self._refresh_state()
@@ -603,7 +663,7 @@ class TunnelManagerWindow(QWidget):
             or getattr(self.proxy, "_stopping", False)
             or getattr(self.proxy, "_connect_operation_busy", False)
         ):
-            self.status.setText("Wait for the current Tor or tunnel recovery operation to finish.")
+            set_localized_text(self.status, "Wait for the current Tor or tunnel recovery operation to finish.")
             self._refresh_state()
             return
         state = self.manager.status()
@@ -669,7 +729,7 @@ class TunnelManagerWindow(QWidget):
         self.progress.show()
         self.progress.setRange(0, 0)
         self.progress.setFormat("Working…")
-        self.status.setText({
+        set_localized_text(self.status, {
             "install": "Downloading and verifying the selected sing-box release…",
             "start": "Requesting permission and creating the TUN interface…",
             "stop": "Stopping sing-box and verifying route cleanup…",
@@ -686,7 +746,7 @@ class TunnelManagerWindow(QWidget):
     def _on_progress(self, stage: str, current: int, total: int, message: str) -> None:
         if not self._busy or self._operation != "install":
             return
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if total > 0:
             self.progress.setRange(0, 100)
             self.progress.setValue(min(100, int(current * 100 / total)))
@@ -704,7 +764,7 @@ class TunnelManagerWindow(QWidget):
             self._apply_latest_result(result)
             return
         message = str(result or "Operation completed.")
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation}: {message}", level="success")
         self._populate_versions()
@@ -723,7 +783,7 @@ class TunnelManagerWindow(QWidget):
             "install": "Installation cancelled.",
         }
         message = messages.get(operation, f"{operation.title()} cancelled.")
-        self.status.setText(message)
+        set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(
                 f"System tunnel {operation} cancelled: {reason}",
@@ -738,7 +798,7 @@ class TunnelManagerWindow(QWidget):
             self._integrity_check_result = None
         self._finish_operation()
         detail = str(error or "Unknown system tunnel error.")
-        self.status.setText(f"{operation.title()} failed: {detail}")
+        set_localized_text(self.status, f"{operation.title()} failed: {detail}")
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation} failed: {detail}", level="error")
         QMessageBox.warning(self, "System tunnel", detail)
@@ -764,7 +824,7 @@ class TunnelManagerWindow(QWidget):
             return
         proxy_url, allow_direct = route
         self.btn_check_latest.setEnabled(False)
-        self.latest_label.setText("Checking the official sing-box stable release…")
+        set_localized_text(self.latest_label, "Checking the official sing-box stable release…")
         worker = Worker(
             self.manager.check_latest_release,
             proxy_url,
@@ -783,10 +843,10 @@ class TunnelManagerWindow(QWidget):
     def _on_latest_check_failed(self, error: str) -> None:
         self._latest_worker = None
         self.btn_check_latest.setEnabled(True)
-        self.latest_label.setText(
+        set_localized_text(self.latest_label, 
             "Could not refresh the upstream release information. Installed and pinned versions remain available."
         )
-        self.status.setText(str(error))
+        set_localized_text(self.status, str(error))
 
     def _apply_latest_result(self, result) -> None:
         # Worker normalizes its result signal to text; decode the literal safely.
@@ -796,7 +856,7 @@ class TunnelManagerWindow(QWidget):
             except (ValueError, SyntaxError):
                 result = None
         if not isinstance(result, dict):
-            self.latest_label.setText("The upstream release response was not valid.")
+            set_localized_text(self.latest_label, "The upstream release response was not valid.")
             return
         latest = str(result.get("version", "unknown"))
         published = self._format_date(str(result.get("published_at", "")))
@@ -832,7 +892,7 @@ class TunnelManagerWindow(QWidget):
                 f"New upstream stable v{latest} found ({published}), but GitHub does not publish a "
                 "matching Windows/Linux x64 asset for this device."
             )
-        self.latest_label.setText(message)
+        set_localized_text(self.latest_label, message)
         self._latest_info = result
 
     def open_release_page(self) -> None:
@@ -840,19 +900,20 @@ class TunnelManagerWindow(QWidget):
 
     def _apply_local_styles(self, mode: str = "dark") -> None:
         """Use the compact surfaces and visual language of the Tor bundle manager."""
-        dark = mode == "dark"
-        accent = "#3daee9" if dark else "#287db5"
-        border = "#414a56" if dark else "#d5dbe2"
-        surface = "#20252b" if dark else "#ffffff"
-        field = "#171c23" if dark else "#f8fafc"
-        text = "#eff1f4" if dark else "#202832"
-        muted = "#a6afb9" if dark else "#647080"
-        icon_color = "#dce8f4" if dark else "#334155"
+        p = desktop_palette(mode)
+        accent, border, surface, field = p.accent, p.border, p.surface, p.field
+        text, muted, icon_color = p.text, p.muted, p.text
         self._style_icon_color = icon_color
         self.setStyleSheet(f"""
             QLabel#pageTitle {{ color: {text}; font-size: 20px; font-weight: 750; background: transparent; }}
             QLabel#bundlePageIcon {{ background: transparent; border: none; }}
             QLabel#sectionTitle {{ color: {text}; font-size: 13px; font-weight: 700; background: transparent; }}
+            QLabel#readinessHeading {{ color: {muted}; font-size: 9px; font-weight: 850; letter-spacing: 0.7px; }}
+            QLabel#readinessLabel {{ color: {muted}; font-size: 8px; font-weight: 800; }}
+            QLabel#readinessValue {{ color: {muted}; font-size: 10px; font-weight: 700; }}
+            QLabel#readinessValue[readinessState="ready"] {{ color: {p.success}; }}
+            QLabel#readinessValue[readinessState="failed"] {{ color: {p.danger}; }}
+            QFrame#tunnelReadinessCard {{ background: {field}; border: 1px solid {border}; border-radius: 8px; }}
             QLabel#metadataLabel, QLabel#stateLabel {{ color: {muted}; font-size: 11px; background: transparent; }}
             QLabel#mutedText {{ color: {muted}; font-size: 10px; background: transparent; }}
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}
@@ -860,8 +921,8 @@ class TunnelManagerWindow(QWidget):
             QFrame#infoCard, QFrame#contentCard {{ background: {surface}; border: 1px solid {border}; border-radius: 9px; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; outline: none; }}
             QListWidget#releaseList::item {{ min-height: 34px; padding: 6px 8px; border-radius: 5px; }}
-            QListWidget#releaseList::item:hover {{ background: rgba(61, 174, 233, 0.10); }}
-            QListWidget#releaseList::item:selected {{ background: {accent}; color: #ffffff; }}
+            QListWidget#releaseList::item:hover {{ background: {p.hover}; }}
+            QListWidget#releaseList::item:selected {{ background: {p.selected}; color: {text}; }}
             QPushButton {{ min-height: 28px; padding: 0 9px; border-radius: 6px; }}
             QPushButton#primaryButton {{ font-weight: 650; color: {text}; }}
             QPushButton#quietButton {{ min-height: 25px; }}
