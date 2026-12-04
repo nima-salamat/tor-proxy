@@ -1332,6 +1332,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     bool selfTest = false;
     std::wstring expectedTheme;
+    std::wstring expectedVisualTheme;
     std::wstring expectedLanguage;
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -1341,6 +1342,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (argument == L"--self-test") selfTest = true;
             else if (argument.compare(0, 15, L"--expect-theme=") == 0)
                 expectedTheme = argument.substr(15);
+            else if (argument.compare(0, std::wstring(L"--expect-visual-theme=").size(), L"--expect-visual-theme=") == 0)
+                expectedVisualTheme = argument.substr(std::wstring(L"--expect-visual-theme=").size());
             else if (argument.compare(0, 18, L"--expect-language=") == 0)
                 expectedLanguage = argument.substr(18);
         }
@@ -1348,6 +1351,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     if (selfTest) {
         state.darkTheme = resolveConfiguredDarkTheme();
+        state.visualTheme = resolveConfiguredVisualTheme();
         state.language = resolveConfiguredLanguage();
         if (!loadSplashLogo(state)) {
             Gdiplus::GdiplusShutdown(gdiplusToken);
@@ -1383,6 +1387,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             (expectedTheme == L"light" && !state.darkTheme) ||
             (expectedTheme == L"system" &&
              state.darkTheme == windowsUsesDarkTheme());
+        const bool visualThemeMatches = expectedVisualTheme.empty() ||
+            state.visualTheme == expectedVisualTheme;
         const bool languageMatches = expectedLanguage.empty() ||
             (expectedLanguage == L"fa" && state.language == L"fa") ||
             (expectedLanguage == L"en" && state.language == L"en");
@@ -1395,13 +1401,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         state.staticFrame.reset();
         Gdiplus::GdiplusShutdown(gdiplusToken);
         return (frameless && sizeValid && iconLoaded && logoLoaded &&
-                bufferedPaintReady && themeMatches && languageMatches) ? 0 : 4;
+                bufferedPaintReady && themeMatches && visualThemeMatches && languageMatches) ? 0 : 4;
     }
 
     // UpdateWindow() has already shown a complete lightweight splash frame.
     // Start Python before optional image decoding and config parsing.
     startApp(state);
     state.darkTheme = resolveConfiguredDarkTheme();
+    state.visualTheme = resolveConfiguredVisualTheme();
     state.language = resolveConfiguredLanguage();
     loadSplashLogo(state); // A decorative asset must not block the app from running.
     state.staticFrameDirty = true;
