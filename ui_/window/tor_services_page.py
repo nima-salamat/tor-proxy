@@ -1506,6 +1506,17 @@ class TorServicesPage(QWidget):
 
     def remove_service(self, profile: dict) -> None:
         service_id = profile["id"]
+        if (
+            self._busy_all
+            or service_id in self._busy_services
+            or service_id in self._pending_stops
+            or service_id in self._pending_force_stops
+        ):
+            set_localized_text(
+                self.lbl_runtime_status,
+                f"Wait for the current operation on '{service_id}' to finish before removing it.",
+            )
+            return
         answer = QMessageBox.question(
             self,
             "Remove Tor service",
@@ -1540,17 +1551,20 @@ class TorServicesPage(QWidget):
         set_localized_text(self.lbl_runtime_status, f"Removed profile '{service_id}'. Its DataDirectory and logs were preserved.")
         self.refresh_services()
 
-    def _run_operation(self, operation_key: str, function, *args) -> None:
+    def _run_operation(self, operation_key: str, function, *args, **kwargs) -> None:
         if operation_key in self._workers or self._busy_all or (
             operation_key == "__all__" and self._workers
         ):
             return
-        worker = Worker(function, *args)
+        worker = Worker(function, *args, **kwargs)
         worker.signals.finished.connect(
             lambda result, key=operation_key: self._on_operation_finished(key, result)
         )
         worker.signals.error.connect(
             lambda error, key=operation_key: self._on_operation_failed(key, error)
+        )
+        worker.signals.cancelled.connect(
+            lambda reason, key=operation_key: self._on_operation_cancelled(key, reason)
         )
         self._workers[operation_key] = worker
         if operation_key == "__all__":
@@ -1569,6 +1583,19 @@ class TorServicesPage(QWidget):
             self._busy_services.discard(operation_key)
         if result:
             set_localized_text(self.lbl_runtime_status, result[:500])
+        self.refresh_services()
+
+    def _on_operation_cancelled(self, operation_key: str, reason: str) -> None:
+        """Release the UI's busy state when Stop cancels a Tor startup."""
+        self._workers.pop(operation_key, None)
+        if operation_key == "__all__":
+            self._busy_all = False
+            message = "The Custom Tor start operation was cancelled."
+        else:
+            self._busy_services.discard(operation_key)
+            message = f"Start cancelled for '{operation_key}'."
+        logger.info("Custom Tor operation '%s' cancelled: %s", operation_key, reason)
+        set_localized_text(self.lbl_runtime_status, message)
         self.refresh_services()
 
     def _on_operation_failed(self, operation_key: str, error: str) -> None:
@@ -1602,13 +1629,22 @@ class TorServicesPage(QWidget):
             )
             return
         try:
+            if service_id in self._pending_stops or service_id in self._pending_force_stops:
+                return
             profile = next((item for item in self._profiles() if item.get("id") == service_id), None)
             if profile is None:
                 raise TorServicePoolError(f"Unknown saved Tor service '{service_id}'.")
             self._register_profile(profile, pool)
-            if service_id in self._pending_stops:
-                return
-            self._run_operation(service_id, pool.start_service, service_id)
+            # Capture before queuing the worker. A Stop increments this
+            # generation immediately, so a delayed worker cannot relaunch Tor
+            # after that Stop has already completed.
+            generation = pool.start_request_generation(service_id)
+            self._run_operation(
+                service_id,
+                pool.start_service,
+                service_id,
+                expected_generation=generation,
+            )
         except Exception as exc:
             set_localized_text(self.lbl_runtime_status, str(exc))
             QMessageBox.warning(self, "Tor service", str(exc))
@@ -1698,13 +1734,26 @@ class TorServicesPage(QWidget):
 
         def start_registered():
             results = pool.start_all()
-            failures = {key: value for key, value in results.items() if value}
+            failures = {
+                key: value for key, value in results.items()
+                if value and not value.startswith("Cancelled:")
+            }
             if failures:
                 raise RuntimeError(
                     "Some services could not start: "
                     + "; ".join(f"{key}: {value}" for key, value in failures.items())
                 )
-            return f"Started {len(results)} isolated Tor service(s)."
+            started = sum(value is None for value in results.values())
+            cancelled = sum(
+                bool(value and value.startswith("Cancelled:"))
+                for value in results.values()
+            )
+            if cancelled:
+                return (
+                    f"Started {started} isolated Tor service(s); "
+                    f"{cancelled} start request(s) cancelled by Stop."
+                )
+            return f"Started {started} isolated Tor service(s)."
 
         self._run_operation("__all__", start_registered)
 
@@ -1872,21 +1921,27 @@ class TorServicesPage(QWidget):
                 continue
             manager_state = str(status.get("state") or "unknown").lower()
             health_state = str(status.get("network_health") or "unchecked").lower()
-            is_busy = self._busy_all or service_id in self._busy_services
+            pending_stop = service_id in self._pending_stops
+            pending_force = service_id in self._pending_force_stops
+            start_in_flight = self._busy_all or service_id in self._busy_services
+            is_busy = start_in_flight or pending_stop or pending_force
             start_button = self._service_start_buttons.get(service_id)
             stop_button = self._service_stop_buttons.get(service_id)
             if start_button is not None:
-                start_button.setEnabled(bool(pool) and manager_state == "stopped" and not is_busy)
-            can_stop = manager_state not in {
+                start_button.setEnabled(
+                    bool(pool) and manager_state == "stopped" and not is_busy
+                    and not pending_stop and not pending_force
+                )
+            can_stop = start_in_flight or manager_state not in {
                 "stopped", "bundle unavailable", "not registered", "process-identity-unverified",
             }
-            pending_stop = service_id in self._pending_stops
-            pending_force = service_id in self._pending_force_stops
             if stop_button is not None:
                 stop_button.setEnabled(bool(pool) and can_stop and not pending_stop and not pending_force)
             force_button = self._service_force_stop_buttons.get(service_id)
             if force_button is not None:
-                force_button.setEnabled(bool(pool) and can_stop and not pending_force)
+                force_button.setEnabled(
+                    bool(pool) and (can_stop or pending_stop) and not pending_force
+                )
             if manager_state == "ready" and health_state == "healthy":
                 set_localized_text(state_label, "TOR VERIFIED")
                 service_state = "ready"
@@ -2001,11 +2056,14 @@ class TorServicesPage(QWidget):
                 self._copy_service_endpoint(endpoint, button)
         )
         actions.addWidget(copy_button)
-        is_busy = self._busy_all or service_id in self._busy_services
+        start_in_flight = self._busy_all or service_id in self._busy_services
+        pending_stop = service_id in self._pending_stops
+        pending_force = service_id in self._pending_force_stops
+        is_busy = start_in_flight or pending_stop or pending_force
         # A failed service must be explicitly stopped/reconciled before restart.
         # This avoids retrying against a child that may still own its ports or data lock.
         can_start = state in {"stopped", "not registered", "needs attention"}
-        can_stop = state not in {
+        can_stop = start_in_flight or state not in {
             "stopped", "bundle unavailable", "not registered", "needs attention",
             "process-identity-unverified",
         }
@@ -2033,7 +2091,7 @@ class TorServicesPage(QWidget):
         force_button.setObjectName("settingsActionButton")
         self._set_theme_icon(force_button, "fa6s.bolt")
         force_button.setToolTip("Immediately terminate the managed Tor process. Use if normal Stop does not complete.")
-        force_button.setEnabled(bool(pool) and can_stop and service_id not in self._pending_force_stops)
+        force_button.setEnabled(bool(pool) and (can_stop or pending_stop) and not pending_force)
         self._service_force_stop_buttons[service_id] = force_button
         force_button.clicked.connect(lambda _checked=False, key=service_id: self._service_operation(key, "force_stop"))
         actions.addWidget(force_button)
