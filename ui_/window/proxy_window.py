@@ -723,13 +723,8 @@ class ProxyWindow(QWidget):
         QTimer.singleShot(0, self._update_home_responsive_layout)
 
     def _logs_drawer_width(self) -> int:
-        """Size the drawer proportionally while preserving a useful Home area."""
-        window_width = max(0, int(self.width()))
-        proportional_width = max(220, int(window_width * 0.28))
-        # The drawer overlays Home on narrow windows, so its width must not be
-        # reduced to preserve arbitrary Home content beside it. Use the same
-        # preferred width in docked and floating modes.
-        return min(360, proportional_width)
+        """Keep the Event Log drawer at a stable width regardless of Home resizing."""
+        return 360
 
     def _logs_home_available_width(self) -> int:
         """Return Home's actual width in the current drawer mode.
