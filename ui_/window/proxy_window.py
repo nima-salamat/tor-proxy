@@ -91,6 +91,25 @@ def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
     return total
 
 
+def _system_proxy_auto_hint_stylesheet(palette) -> str:
+    """Build the Home automatic-proxy hint from the active visual palette."""
+    return (
+        "QFrame#systemProxyAutomaticHintPopup {"
+        f"background: {palette.surface}; color: {palette.text}; "
+        f"border: 1px solid {palette.border}; "
+        "border-radius: 9px;}"
+        "QLabel#systemProxyAutomaticHintText {"
+        f"color: {palette.text}; background: transparent; border: none; "
+        "font-size: 11px; font-weight: 650;}"
+        "QPushButton#systemProxySettingsLink {"
+        f"color: {palette.accent}; background: transparent; border: none; "
+        "padding: 2px 0; font-size: 10px; font-weight: 750; "
+        "text-align: left; text-decoration: underline;}"
+        "QPushButton#systemProxySettingsLink:hover {"
+        f"color: {palette.text}; background: transparent; border: none; }}"
+    )
+
+
 class SystemProxyModeComboBox(QComboBox):
     """Show an explanatory popup instead of a dead disabled control in auto mode."""
 
@@ -2124,26 +2143,8 @@ class ProxyWindow(QWidget):
             self._system_proxy_auto_hint_message = message
             self._system_proxy_auto_hint_link = settings_link
 
-        dark = CONFIG.get("mode", "dark") == "dark"
-        border = "#3b4552" if dark else "#d7dee7"
-        surface = "#202630" if dark else "#ffffff"
-        text = "#e8edf3" if dark else "#253041"
-        muted = "#aab4c1" if dark else "#667386"
-        accent = "#47a3f2" if dark else "#1876bf"
-        popup.setStyleSheet(
-            "QFrame#systemProxyAutomaticHintPopup {"
-            f"background: {surface}; color: {text}; border: 1px solid {border};"
-            "border-radius: 9px;}"
-            "QLabel#systemProxyAutomaticHintText {"
-            f"color: {text}; background: transparent; border: none;"
-            "font-size: 11px; font-weight: 650;}"
-            "QPushButton#systemProxySettingsLink {"
-            f"color: {accent}; background: transparent; border: none;"
-            "padding: 2px 0; font-size: 10px; font-weight: 750;"
-            "text-align: left; text-decoration: underline;}"
-            "QPushButton#systemProxySettingsLink:hover {"
-            f"color: {text}; background: transparent; border: none; }}"
-        )
+        palette = desktop_palette(CONFIG.get("mode", "dark"))
+        popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))
         set_localized_text(
             self._system_proxy_auto_hint_message,
             "Automatic mode is on."
