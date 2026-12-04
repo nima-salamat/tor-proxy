@@ -1772,7 +1772,6 @@ class ProxyWindow(QWidget):
                 raise ValueError("The local HTTP proxy port is invalid.")
             proxy_url = f"http://127.0.0.1:{proxy_port}"
             self._exit_ip_check_busy = True
-            self.btn_whatismyip.setEnabled(False)
             set_localized_text(self.tor_ip_label, "Checking via Tor proxy…")
             worker = Worker(self._perform_exit_ip_check, proxy_url)
             worker.signals.finished.connect(self._on_exit_ip_checked)
@@ -1794,10 +1793,6 @@ class ProxyWindow(QWidget):
     def _finish_exit_ip_check(self):
         self._exit_ip_check_busy = False
         self._exit_ip_worker = None
-        try:
-            self.btn_whatismyip.setEnabled(True)
-        except RuntimeError:
-            logger.debug("Exit-IP button was destroyed before its worker completed.")
 
     def _on_exit_ip_checked(self, result):
         try:

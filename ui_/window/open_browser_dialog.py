@@ -104,6 +104,7 @@ class _BrowserScanSpinner(QWidget):
             painter.rotate(self._angle + index * 30)
             painter.drawLine(0, -3, 0, -7)
             painter.restore()
+        painter.end()
 
 
 class _BrowserEngineDialog(_FramelessDialog):

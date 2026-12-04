@@ -1475,12 +1475,22 @@ def test_exit_ip_check_is_guarded_logged_and_never_uses_direct_fallback():
     assert "worker.signals.error.connect(self._on_exit_ip_failed)" in home_source
     assert "def _finish_exit_ip_check(self):" in home_source
     assert "finally:\n            self._finish_exit_ip_check()" in home_source
+    handler_start = home_source.index("def whatismyip_clicked(self):")
+    handler_end = home_source.index("@staticmethod", handler_start)
+    exit_ip_handler = home_source[handler_start:handler_end]
+    finish_start = home_source.index("def _finish_exit_ip_check(self):")
+    finish_end = home_source.index("def _on_exit_ip_checked", finish_start)
+    finish_handler = home_source[finish_start:finish_end]
+    assert "self.btn_whatismyip.setEnabled(False)" not in exit_ip_handler
+    assert "self.btn_whatismyip.setEnabled(True)" not in finish_handler
     assert "logger.warning(\"Background task failed (%s): %s\", task_name, exc)" in worker_source
     assert "logger.exception(\"Unexpected background task failure (%s).\", task_name)" in worker_source
     assert "direct requests are disabled" in ip_source
     assert "session.trust_env = False" in ip_source
     assert "faulthandler.enable(file=handle, all_threads=True)" in main_source
     assert '"torproxy-crash.log"' in main_source
+
+
 
 
 def test_webtunnel_sni_setting_defaults_to_url_host_and_supports_custom_presets():
@@ -5707,5 +5717,87 @@ def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(q
         button.close()
         button.deleteLater()
         qt_app.processEvents()
+
+def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, monkeypatch):
+    from PySide6.QtCore import Qt, qInstallMessageHandler
+    from PySide6.QtGui import QImage
+    import ui as ui_module
+    from ui import TopStatusButton
+
+    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    messages = []
+
+    def capture_qt_message(_mode, _context, message):
+        messages.append(str(message))
+
+    previous_handler = qInstallMessageHandler(capture_qt_message)
+    button = TopStatusButton(None)
+    try:
+        button.setText("Bootstrapping")
+        button.resize(button.fullWidthHint(), button._HEIGHT)
+        button.show()
+        qt_app.processEvents()
+        button.set_status_state("bootstrapping")
+
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        assert button._display_text(option) == "Bootstrapping"
+        spinner_icon = button._make_spinner_icon(
+            button._ICON_SIZE, option.palette.buttonText().color()
+        )
+        assert not spinner_icon.isNull()
+
+        image = QImage(
+            button.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        button.render(image)
+        qt_app.processEvents()
+
+        button.setCompact(True)
+        compact_option = QStyleOptionButton()
+        button.initStyleOption(compact_option)
+        compact_icon = button._make_spinner_icon(
+            button._current_icon_size(),
+            compact_option.palette.buttonText().color(),
+        )
+        assert not compact_icon.isNull()
+        button.render(image)
+        qt_app.processEvents()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+        qInstallMessageHandler(previous_handler)
+
+    painter_warnings = [
+        message for message in messages
+        if "QBackingStore::endPaint()" in message
+        or "active painter" in message
+    ]
+    assert not painter_warnings
+
+def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui.py").read_text(encoding="utf-8")
+    glass = source[
+        source.index("class GlassButtonSurface"):
+        source.index("class GlassNavigationButton")
+    ]
+
+    assert "elif self._keyboard_focus:" in glass
+    assert "def _is_keyboard_focus_reason(reason) -> bool:" in glass
+    assert "Qt.FocusReason.TabFocusReason" in glass
+    assert "Qt.FocusReason.BacktabFocusReason" in glass
+    assert "Qt.FocusReason.ShortcutFocusReason" in glass
+    assert "elif self.hasFocus():" not in glass
+    navigation = source[
+        source.index("class GlassNavigationButton"):
+        source.index("class UpdatesMenuButton")
+    ]
+    assert "State_HasFocus" in navigation
+    assert "State_KeyboardFocusChange" in navigation
+    assert "painter.end()" in navigation
 
 
