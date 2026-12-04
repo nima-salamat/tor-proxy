@@ -109,6 +109,13 @@ class PulseButton(QPushButton):
 
     def __init__(self, text="CONNECT"):
         super().__init__(text)
+        # PulseButton paints its own circular geometry. Prevent QSS from
+        # painting the palette's rectangular button background behind it.
+        self.setStyleSheet(
+            "QPushButton#connectPulseButton { background: transparent; border: none; padding: 0; margin: 0; }"
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
         self._diameter = 264
         # The host positions this child manually. Keep a stable legal size range
         # and resize it without publishing a changing sizeHint on every WM_SIZE.
@@ -413,10 +420,28 @@ class PulseButton(QPushButton):
             ring(104 + 17 * (1 - (1 - halo) ** 2), 115 * sin(pi * halo))
 
     def paintEvent(self, event):
-        # A resize paint can arrive even when the native sizing loop delays
-        # Qt's animation timer. Wall-clock phase keeps the visual motion current.
+        del event
         self._refresh_animation_phase()
         painter = QPainter(self)
+        if not painter.isActive():
+            return
+        self._paint_button_contents(painter)
+        painter.end()
+
+    def paint_theme_transition(self, painter, offset):
+        """Draw only the live circular artwork over a theme-transition snapshot.
+
+        Do not call QWidget.render here: its default window-background pass can
+        turn a transparent circular button into a square palette-colored tile.
+        Reuse the exact custom paint routine, translated into the overlay.
+        """
+        self._refresh_animation_phase()
+        painter.save()
+        painter.translate(offset)
+        self._paint_button_contents(painter)
+        painter.restore()
+
+    def _paint_button_contents(self, painter):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         center = QRectF(self.rect()).center()
         p = self._palette
@@ -498,7 +523,6 @@ class PulseButton(QPushButton):
                 )
         else:
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
-        painter.end()
 
     def getPulseRadius(self):
         return float(self._pulse_radius)
