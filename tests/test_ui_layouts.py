@@ -6168,11 +6168,21 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
         source.index("def _apply_home_theme"):
         source.index("def _sync_system_proxy_control_state")
     ]
+    toggle = source[
+        source.index("def _toggle_system_proxy_auto_hint"):
+        source.index("def _hide_system_proxy_auto_hint")
+    ]
+    hide = source[
+        source.index("def _hide_system_proxy_auto_hint"):
+        source.index("def _show_system_proxy_auto_hint")
+    ]
     hint = source[
         source.index("def _show_system_proxy_auto_hint"):
         source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
     ]
 
+    assert "self.system_proxy_mode.automatic_mode_requested.connect(" in source
+    assert "self._toggle_system_proxy_auto_hint" in source
     assert "QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}" in home_theme
     assert "self._indicator.set_expanded(opened)" in combo
     assert "self.set_popup_open(True)" in combo
@@ -6190,7 +6200,9 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "popup_rect.contains(cursor_pos)" in hint
     assert "self.visibility_changed.emit(True)" in popup
     assert "self.visibility_changed.emit(False)" in popup
-    assert "popup.hide()" in hint
+    assert "self._hide_system_proxy_auto_hint()" in toggle
+    assert "popup.hide()" in hide
+    assert "self._hide_system_proxy_auto_hint()" in hint
 
 
 def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
@@ -6229,6 +6241,12 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     host._show_system_proxy_auto_hint = MethodType(
         proxy_window.ProxyWindow._show_system_proxy_auto_hint, host
     )
+    host._hide_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._hide_system_proxy_auto_hint, host
+    )
+    host._toggle_system_proxy_auto_hint = MethodType(
+        proxy_window.ProxyWindow._toggle_system_proxy_auto_hint, host
+    )
     host._dismiss_system_proxy_auto_hint_if_unhovered = MethodType(
         proxy_window.ProxyWindow._dismiss_system_proxy_auto_hint_if_unhovered,
         host,
@@ -6236,7 +6254,7 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     host._system_proxy_auto_hint_timer.timeout.connect(
         host._dismiss_system_proxy_auto_hint_if_unhovered
     )
-    combo.automatic_mode_requested.connect(host._show_system_proxy_auto_hint)
+    combo.automatic_mode_requested.connect(host._toggle_system_proxy_auto_hint)
 
     try:
         host.show()
