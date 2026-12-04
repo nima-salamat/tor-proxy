@@ -1,5 +1,5 @@
-from math import cos, pi, sin
 import time
+from math import cos, pi, sin
 
 from config import CONFIG
 from ui_.window.button_focus import has_keyboard_focus
