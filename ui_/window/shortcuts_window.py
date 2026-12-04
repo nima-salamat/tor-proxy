@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QFrame,
     QHBoxLayout,
+    QGridLayout,
     QLabel,
     QScrollArea,
     QPushButton,
@@ -287,6 +288,22 @@ class ShortcutsWindow(QWidget):
             root_layout.activate()
         for row, _key_caps in self._shortcut_rows:
             row_layout = row.layout()
+            content_widget = row.findChild(QWidget, "shortcutsRowContent")
+            actions_widget = row.findChild(QWidget, "shortcutsRowActions")
+            if (
+                isinstance(row_layout, QGridLayout)
+                and content_widget is not None
+                and actions_widget is not None
+            ):
+                while row_layout.count():
+                    row_layout.takeAt(0)
+                content_column = 1 if is_rtl else 0
+                actions_column = 0 if is_rtl else 1
+                row_layout.setColumnStretch(0, 0)
+                row_layout.setColumnStretch(1, 0)
+                row_layout.addWidget(content_widget, 0, content_column)
+                row_layout.addWidget(actions_widget, 0, actions_column)
+                row_layout.setColumnStretch(content_column, 1)
             if row_layout is not None:
                 row_layout.invalidate()
                 row_layout.activate()
@@ -299,13 +316,14 @@ class ShortcutsWindow(QWidget):
         for title, description, keys, icon_name in entries:
             row = QFrame(self)
             row.setObjectName("shortcutsRow")
-            # Keep the container LTR; the row layout itself is mirrored once for Persian.
+            # Keep the container physically LTR. The two grid columns are
+            # assigned explicitly so Persian never depends on Qt's implicit
+            # QBoxLayout mirroring rules.
             row.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-            layout = QHBoxLayout(row)
+            layout = QGridLayout(row)
             layout.setObjectName("shortcutsRowLayout")
-            layout.setDirection(self._horizontal_layout_direction())
             layout.setContentsMargins(8, 9, 8, 9)
-            layout.setSpacing(12)
+            layout.setHorizontalSpacing(12)
 
             # The icon and copy form one group; its direction follows the UI
             # language so Persian puts the icon at the far right of the text.
@@ -393,11 +411,11 @@ class ShortcutsWindow(QWidget):
                 actions_layout.addWidget(
                     self.change_shortcut_button, 0, Qt.AlignmentFlag.AlignVCenter
                 )
-            # Preserve the same logical order in every language. The row's
-            # direction moves the content group to the right for Persian,
-            # while the actions widget and shortcut keycaps remain LTR.
-            layout.addWidget(content_widget, 1)
-            layout.addWidget(actions_widget, 0)
+            content_column = 1 if self._is_persian_language() else 0
+            actions_column = 0 if self._is_persian_language() else 1
+            layout.addWidget(content_widget, 0, content_column)
+            layout.addWidget(actions_widget, 0, actions_column)
+            layout.setColumnStretch(content_column, 1)
             self.content_layout.addWidget(row)
             self._shortcut_rows.append((row, key_caps))
 
