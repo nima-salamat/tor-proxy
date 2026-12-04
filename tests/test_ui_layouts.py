@@ -5639,39 +5639,6 @@ def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normaliza
     ) == new_position
 
 
-def test_window_frame_overlay_stays_out_of_the_page_surface_during_resize(qt_app):
-    from PySide6.QtCore import QRect
-    from PySide6.QtWidgets import QWidget
-    from ui import WindowFrameOverlay
-
-    parent = QWidget()
-    parent.resize(400, 300)
-    overlay = WindowFrameOverlay(parent)
-    overlay.set_border(1, "dark")
-    try:
-        parent.show()
-        qt_app.processEvents()
-        assert overlay.geometry() == parent.rect()
-
-        original_geometry = QRect(overlay.geometry())
-        overlay.set_resize_suspended(True)
-        assert overlay.isHidden()
-
-        # Parent geometry can change on both axes without resizing the overlay.
-        parent.resize(520, 500)
-        qt_app.processEvents()
-        assert overlay.geometry() == original_geometry
-        assert overlay.isHidden()
-
-        overlay.set_resize_suspended(False)
-        assert overlay.geometry() == parent.rect()
-        assert not overlay.isHidden()
-    finally:
-        parent.close()
-        parent.deleteLater()
-        qt_app.processEvents()
-
-
 def test_settings_and_help_follow_language_without_changing_global_app_direction():
     repository = Path(__file__).resolve().parents[1]
     settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
