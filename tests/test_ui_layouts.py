@@ -634,6 +634,13 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     assert "QPushButton#topNavButton:checked, QToolButton#updatesNavButton:checked {{" in shell
     assert "color: {accent};" in shell
     assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in shell
+    assert "_LABEL_LEFT_INSET = 16" in updates
+    assert "_LABEL_RIGHT_INSET = 30" in updates
+    assert "group_rect" not in updates
+    assert "def _label_geometry(self):" in updates
+    assert "def _menu_indicator_path(self):" in updates
+    assert "painter.drawText(" in updates
+    assert "style_painter.drawControl(" not in updates
     assert "QToolButton#updatesNavButton::menu-indicator {{" in shell
     assert "image: none;" in shell
     updates = source[
@@ -732,7 +739,6 @@ def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypat
 
 def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_app):
     import ui
-    from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QMenu
 
     button = ui.UpdatesMenuButton()
@@ -747,10 +753,12 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
         label_area, icon_rect, text_rect, shown_text = button._label_geometry()
         group_rect = icon_rect.united(text_rect)
         assert shown_text == "Updates"
+        assert button._LABEL_LEFT_INSET == 16
+        assert button._LABEL_RIGHT_INSET == 30
         assert group_rect.width() > 0
         assert abs(group_rect.center().x() - label_area.center().x()) <= 1
-        assert icon_rect.left() >= button._LABEL_LEFT_INSET
-        assert text_rect.right() <= button.width() - button._LABEL_RIGHT_INSET - 1
+        assert icon_rect.left() >= 16
+        assert text_rect.right() <= button.width() - 31
         assert text_rect.left() - icon_rect.right() - 1 == button._ICON_TEXT_SPACING
 
         button.setMenuIndicatorOpen(False)
