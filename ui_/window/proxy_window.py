@@ -92,17 +92,49 @@ def _monthly_traffic_bytes(history_store, now: datetime | None = None) -> int:
 
 
 def _system_proxy_auto_hint_stylesheet(palette) -> str:
-    """Build the Home automatic-proxy hint from the active visual palette."""
+    """Style the text inside the custom-painted, single-surface popup."""
     return (
-        "QFrame#systemProxyAutomaticHintPopup {"
-        f"background: {palette.surface}; color: {palette.text}; "
-        f"border: 1px solid {palette.border}; "
-        "border-radius: 9px;}"
         "QLabel#systemProxyAutomaticHintText {"
         f"color: {palette.text}; background: transparent; border: none; "
         "font-size: 11px; font-weight: 650;}"
-        
     )
+
+
+class SystemProxyAutoHintPopup(QFrame):
+    """Frameless popup that paints one rounded surface into a transparent window."""
+
+    def __init__(self, parent=None):
+        super().__init__(
+            parent,
+            Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint,
+        )
+        self.setObjectName("systemProxyAutomaticHintPopup")
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setLineWidth(0)
+        self.setMidLineWidth(0)
+        self._surface_color = QColor("#ffffff")
+        self._border_color = QColor("#dcd7e3")
+
+    def set_palette(self, palette) -> None:
+        self._surface_color = QColor(palette.surface)
+        self._border_color = QColor(palette.border)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.65, 0.65, -0.65, -0.65)
+        if rect.width() > 0 and rect.height() > 0:
+            painter.setPen(QPen(self._border_color, 1.0))
+            painter.setBrush(self._surface_color)
+            painter.drawRoundedRect(rect, 9.0, 9.0)
+        painter.end()
 
 
 def _system_proxy_settings_link_stylesheet(palette) -> str:
@@ -2138,19 +2170,7 @@ class ProxyWindow(QWidget):
 
         popup = self._system_proxy_auto_hint_popup
         if popup is None:
-            popup = QFrame(
-                self,
-                Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint,
-            )
-            popup.setObjectName("systemProxyAutomaticHintPopup")
-            # This is a frameless top-level popup: keep its window surface
-            # transparent so only the single rounded QSS panel is visible.
-            popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-            popup.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-            popup.setAutoFillBackground(False)
-            popup.setFrameShape(QFrame.Shape.NoFrame)
-            popup.setLineWidth(0)
-            popup.setMidLineWidth(0)
+            popup = SystemProxyAutoHintPopup(self)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
             popup_layout = QVBoxLayout(popup)
             popup_layout.setContentsMargins(13, 10, 13, 10)
@@ -2177,6 +2197,7 @@ class ProxyWindow(QWidget):
             self._system_proxy_auto_hint_link = settings_link
 
         palette = desktop_palette(CONFIG.get("mode", "dark"))
+        popup.set_palette(palette)
         popup.setStyleSheet(_system_proxy_auto_hint_stylesheet(palette))
         self._system_proxy_auto_hint_link.setStyleSheet(
             _system_proxy_settings_link_stylesheet(palette)
