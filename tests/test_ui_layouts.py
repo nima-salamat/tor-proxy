@@ -643,7 +643,7 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     assert "option.features = type(option.features)(0)" in updates
     assert "SC_ToolButtonMenu" in updates
     assert "setMenuIndicatorColor" in updates
-    assert "center_x = self.rect().right() - 10" in updates
+    assert "center_x = self.rect().right() - 13" in updates
     assert "center_y = self.rect().bottom() - 8" in updates
 
 def test_updates_nav_icon_and_text_follow_only_the_active_updates_page(monkeypatch):
@@ -1020,9 +1020,11 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
         assert scroll.widget().layoutDirection() == Qt.LayoutDirection.RightToLeft
 
         for row, _key_caps in page._shortcut_rows:
-            # Keep the physical layout LTR; Persian reverses the order of its
-            # two content groups so the text/icon group remains to the right.
-            assert row.layout().direction() == QBoxLayout.Direction.LeftToRight
+            # Native RTL row flow places the content group on the right,
+            # while the actions group and keycaps retain their LTR direction.
+            assert row.layout().direction() == QBoxLayout.Direction.RightToLeft
+            assert content.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            assert actions.layoutDirection() == Qt.LayoutDirection.LeftToRight
             content = row.findChild(QWidget, "shortcutsRowContent")
             actions = row.findChild(QWidget, "shortcutsRowActions")
             icon = content.findChild(QLabel, "shortcutsRowIcon")
