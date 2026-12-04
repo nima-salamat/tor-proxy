@@ -285,6 +285,7 @@ class SystemProxyModeComboBox(QComboBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._popup_open = False
+        self._auto_click_armed = False
         self._indicator = SystemProxyDropdownIndicator(self)
         self._sync_indicator_geometry()
         self._indicator.raise_()
@@ -794,7 +795,7 @@ class ProxyWindow(QWidget):
         self.system_proxy_mode.setObjectName("systemProxyMode")
         self.system_proxy_mode.setIconSize(QSize(15, 15))
         self.system_proxy_mode.automatic_mode_requested.connect(
-            self._show_system_proxy_auto_hint
+            self._toggle_system_proxy_auto_hint
         )
         self.system_proxy_mode.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
@@ -2322,7 +2323,7 @@ class ProxyWindow(QWidget):
 
         hint_popup = getattr(self, "_system_proxy_auto_hint_popup", None)
         if hint_popup is not None and hint_popup.isVisible():
-            self._show_system_proxy_auto_hint(toggle_if_visible=False)
+            self._show_system_proxy_auto_hint()
 
         self.logs_widget.apply_theme(CONFIG["mode"])
         icon_color = "#eff1f4" if dark else "#202832"
@@ -2358,16 +2359,31 @@ class ProxyWindow(QWidget):
         if callable(sync_tray):
             sync_tray()
 
-    def _show_system_proxy_auto_hint(self, *, toggle_if_visible: bool = True) -> None:
-        """Display or refresh the temporary menu-style Auto explanation."""
+    def _toggle_system_proxy_auto_hint(self) -> None:
+        """Toggle the Auto explanation only in response to an explicit user action."""
         if not bool(CONFIG.get("system_proxy_auto", True)):
             return
-
         popup = self._system_proxy_auto_hint_popup
-        if popup is not None and popup.isVisible() and toggle_if_visible:
-            self._system_proxy_auto_hint_timer.stop()
-            popup.hide()
+        if popup is not None and popup.isVisible():
+            self._hide_system_proxy_auto_hint()
             return
+        self._show_system_proxy_auto_hint()
+
+    def _hide_system_proxy_auto_hint(self) -> None:
+        """Hide the Auto explanation and synchronize the indicator/timer."""
+        self._system_proxy_auto_hint_timer.stop()
+        popup = self._system_proxy_auto_hint_popup
+        if popup is not None and popup.isVisible():
+            popup.hide()
+        else:
+            self.system_proxy_mode.set_popup_open(False)
+
+    def _show_system_proxy_auto_hint(self) -> None:
+        """Display or refresh the temporary menu-style Auto explanation."""
+        if not bool(CONFIG.get("system_proxy_auto", True)):
+            self._hide_system_proxy_auto_hint()
+            return
+        popup = self._system_proxy_auto_hint_popup
         if popup is None:
             popup = SystemProxyAutoHintPopup(self.system_proxy_mode)
             popup.visibility_changed.connect(self.system_proxy_mode.set_popup_open)
@@ -2452,13 +2468,10 @@ class ProxyWindow(QWidget):
         if popup_rect.contains(cursor_pos) or combo_rect.contains(cursor_pos):
             self._system_proxy_auto_hint_timer.start(250)
             return
-        popup.hide()
+        self._hide_system_proxy_auto_hint()
 
     def _open_system_proxy_automatic_settings(self) -> None:
-        self._system_proxy_auto_hint_timer.stop()
-        popup = self._system_proxy_auto_hint_popup
-        if popup is not None:
-            popup.hide()
+        self._hide_system_proxy_auto_hint()
         if self._parent is None:
             return
 
