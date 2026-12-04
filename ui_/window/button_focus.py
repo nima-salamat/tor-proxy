@@ -65,6 +65,16 @@ class ButtonFocusPolicy(QObject):
         elif kind == QEvent.Type.FocusOut:
             self._show_ring(button, False)
         elif kind == QEvent.Type.KeyPress and button.hasFocus():
+            # Modifier-only presses (especially Ctrl) do not mean the user
+            # has started keyboard navigation. Showing a focus ring here
+            # adds a second, rectangular outline around custom glass buttons.
+            if event.key() in (
+                Qt.Key.Key_Control,
+                Qt.Key.Key_Shift,
+                Qt.Key.Key_Alt,
+                Qt.Key.Key_Meta,
+            ):
+                return False
             if not has_keyboard_focus(button):
                 self._set_keyboard_focus(button, True)
         elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):

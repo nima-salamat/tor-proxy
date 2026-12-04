@@ -822,6 +822,9 @@ class GlassButtonSurface:
         self._glass_pressed = QColor(105, 127, 154, 125)
         self._glass_border = QColor(190, 204, 222, 77)
         self._glass_accent = QColor(180, 203, 231, 220)
+        # Glass buttons paint their own capsule-shaped focus state. Prevent
+        # the application-wide policy from adding a second rectangular ring.
+        self.setProperty("buttonOwnsFocusRing", True)
         self._keyboard_focus = False
 
     def setGlassPalette(
