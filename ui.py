@@ -42,7 +42,8 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from ui_.window.design import (
-    VISUAL_THEMES, desktop_palette, desktop_stylesheet, visual_theme_key,
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
+    visual_theme_key,
 )
 from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
@@ -3686,7 +3687,10 @@ class Window(QMainWindow):
         for nav_button in glass_buttons:
             nav_button.setGlassPalette(*glass_colors)
 
-        self.setStyleSheet(f"""
+        # Keep the application-wide QDarkStyle base unchanged at runtime.
+        # The compact theme overrides are scoped to this main-window subtree and
+        # avoid QApplication.setStyleSheet's full-process repolish.
+        self.setStyleSheet(desktop_theme_overrides(mode) + f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QFrame#menuBarCorner {{
                 background: transparent;
@@ -4409,17 +4413,9 @@ class Window(QMainWindow):
             return False
         persist_ms = (time.perf_counter() - persist_started) * 1000.0
 
-        app_stylesheet_ms = 0.0
-        app = QApplication.instance()
-        if app is not None:
-            stylesheet = _theme_stylesheet(mode)
-            # main.py has already installed the startup theme. Skip the second
-            # QApplication-wide repolish when the requested mode is unchanged.
-            if app.styleSheet() != stylesheet:
-                stylesheet_started = time.perf_counter()
-                app.setStyleSheet(stylesheet)
-                app_stylesheet_ms = (time.perf_counter() - stylesheet_started) * 1000.0
-
+        # The large QDarkStyle application stylesheet is intentionally not
+        # replaced here. _apply_shell_styles installs the cached, compact color
+        # overrides on this window only, avoiding a global widget repolish.
         if hasattr(self, "settingWidget"):
             sync_theme = getattr(self.settingWidget, "set_theme_mode", None)
             if callable(sync_theme):
@@ -4434,13 +4430,12 @@ class Window(QMainWindow):
         logger.info(
             "Theme switch to %s: %.1f ms total "
             "(motion preference %.1f, snapshot %.1f, config %.1f, "
-            "application QSS %.1f, visible-page and shell styles %.1f).",
+            "window-scoped and visible-page styles %.1f).",
             mode,
             total_ms,
             motion_preference_ms,
             snapshot_ms,
             persist_ms,
-            app_stylesheet_ms,
             local_styles_ms,
         )
         return True
