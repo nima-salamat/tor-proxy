@@ -5837,9 +5837,8 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     shell = source[shell_start:shell_end]
 
     assert "def set_palette(self, top: str, bottom: str, outline: str)" in island
-    assert "self._top_color = QColor(top)" in island
-    assert "self._bottom_color = QColor(bottom)" in island
-    assert "self._outline_color = QColor(outline)" in island
+    assert "colors = (QColor(top), QColor(bottom), QColor(outline))" in island
+    assert "self._top_color, self._bottom_color, self._outline_color = colors" in island
     assert "island.set_palette(p.surface, p.header, p.border)" in shell
     assert "tinted(p.surface, 232)" in shell
     assert "tinted(p.header, 224)" in shell
