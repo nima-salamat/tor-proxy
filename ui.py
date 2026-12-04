@@ -287,7 +287,38 @@ class GlassIsland(QFrame):
         painter.end()
 
 
-class TopNotificationButton(QPushButton):
+class _ReleaseSafeButton(QPushButton):
+    """Clear transient pressed feedback if Qt loses the mouse grab mid-click.
+
+    A release outside the application can arrive as UngrabMouse instead of a
+    normal MouseButtonRelease. QPushButton otherwise may retain its down state,
+    leaving :pressed styles visibly stuck until another interaction.
+    """
+
+    _RESET_PRESS_EVENTS = frozenset({
+        QEvent.Type.UngrabMouse,
+        QEvent.Type.WindowDeactivate,
+        QEvent.Type.ApplicationDeactivate,
+        QEvent.Type.Hide,
+        QEvent.Type.EnabledChange,
+    })
+
+    def event(self, event):
+        result = super().event(event)
+        kind = event.type()
+        released_left = (
+            kind == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        )
+        if (kind in self._RESET_PRESS_EVENTS or released_left) and self.isDown():
+            # setDown(False) only clears transient press feedback; it does not
+            # clear a checkable button's independent checked/toggled state.
+            self.setDown(False)
+            self.update()
+        return result
+
+
+class TopNotificationButton(_ReleaseSafeButton):
     """Notification control which can surrender its count caption at narrow widths."""
 
     _FULL_WIDTH = 46
@@ -594,7 +625,7 @@ class TopMenuBar(QWidget):
         self._schedule_responsive_layout()
 
 
-class TopStatusButton(QPushButton):
+class TopStatusButton(_ReleaseSafeButton):
     """Localized Tor status chip with an animated lifecycle spinner icon."""
 
     _MIN_WIDTH = 32
@@ -1123,7 +1154,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         painter.end()
 
 
-class HoverIconButton(QPushButton):
+class HoverIconButton(_ReleaseSafeButton):
     """Push button whose icon follows its normal and hover foreground colors."""
 
     def __init__(self, text, icon_name, icon_color, parent=None):
@@ -3645,7 +3676,7 @@ class Window(QMainWindow):
         self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.notification_btn.clicked.connect(self._show_notifications)
 
-        self.toggle_btn = QPushButton(self)
+        self.toggle_btn = _ReleaseSafeButton(self)
         self.toggle_btn.setObjectName("themeToggle")
         self.toggle_btn.setToolTip("Toggle light/dark appearance")
         self.toggle_btn.setFixedSize(34, 34)

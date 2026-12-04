@@ -2251,10 +2251,30 @@ class ProxyWindow(QWidget):
 
     def _on_exit_ip_failed(self, error):
         message = str(error or "Unknown exit-IP verification failure.")
-        logger.warning("Proxied exit-IP check failed: %s", message)
+        timed_out = message.startswith("ProxyCheckTimeout:")
+        detail = message.partition(":")[2].strip() if timed_out else message
         try:
-            set_localized_text(self.tor_ip_label, "Check failed · no direct fallback used")
-            self.logs_widget.update_log(f"Exit-IP verification failed: {message}", level="error")
+            if timed_out:
+                logger.warning(
+                    "Proxied exit-IP check timed out after its automatic retry: %s",
+                    detail,
+                )
+                set_localized_text(
+                    self.tor_ip_label, "Timed out · Retry the exit-IP check"
+                )
+                self.logs_widget.update_log(
+                    "Exit-IP check timed out after one retry through the Tor proxy. "
+                    "No direct fallback was attempted. " + detail,
+                    level="warning",
+                )
+            else:
+                logger.warning("Proxied exit-IP check failed: %s", message)
+                set_localized_text(
+                    self.tor_ip_label, "Check failed · no direct fallback used"
+                )
+                self.logs_widget.update_log(
+                    f"Exit-IP verification failed: {message}", level="error"
+                )
         except (RuntimeError, AttributeError):
             logger.exception("Could not display the exit-IP verification failure.")
         finally:
