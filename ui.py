@@ -1996,6 +1996,8 @@ class Window(QMainWindow):
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
         self.setWindowTitle("TorProxy")
+        self._activity_statuses = {}
+        self._activity_status_sequence = 0
         self.resize(1080, 720)
         self.setMinimumSize(780, 560)
 
@@ -2075,6 +2077,7 @@ class Window(QMainWindow):
         if IS_WINDOWS:
             self.title_bar = CustomTitleBar(self)
             self.main_layout.addWidget(self.title_bar)
+        self.set_activity_status("startup", "Preparing TorProxy…", priority=5)
         self._createMenuBar()
         self._create_window_system_menu()
 
@@ -2245,6 +2248,44 @@ class Window(QMainWindow):
         # capabilities before the first frame is shown to Windows.
         self._enable_native_snap_support()
 
+    def set_activity_status(self, key: str, message: str, *, priority: int = 0) -> None:
+        """Publish one named activity without erasing other concurrent work."""
+        normalized_key = str(key or "").strip()
+        normalized_message = str(message or "").strip()
+        if not normalized_key:
+            return
+        if not normalized_message:
+            self.clear_activity_status(normalized_key)
+            return
+        self._activity_status_sequence += 1
+        self._activity_statuses[normalized_key] = (
+            int(priority),
+            self._activity_status_sequence,
+            normalized_message,
+        )
+        self._refresh_activity_status()
+
+    def clear_activity_status(self, key: str) -> None:
+        """Remove only the activity owned by the completing operation."""
+        normalized_key = str(key or "").strip()
+        if normalized_key and normalized_key in self._activity_statuses:
+            self._activity_statuses.pop(normalized_key, None)
+            self._refresh_activity_status()
+
+    def _refresh_activity_status(self) -> None:
+        """Render the highest-priority live task in the native/custom title bar."""
+        current = max(
+            self._activity_statuses.values(),
+            key=lambda entry: (entry[0], entry[1]),
+            default=None,
+        )
+        source = current[2] if current is not None else ""
+        language = str(CONFIG.get("language", "en") or "en")
+        rendered = translate_text(source, language) if source else ""
+        if IS_WINDOWS and hasattr(self, "title_bar"):
+            self.title_bar.set_activity_text(rendered)
+        self.setWindowTitle(f"TorProxy — {rendered}" if rendered else "TorProxy")
+
     def start_deferred_startup(self) -> None:
         """Start optional desktop services after the first Home frame is painted."""
         if self._deferred_startup_started:
@@ -2276,6 +2317,9 @@ class Window(QMainWindow):
         """Initialize the global-hotkey backend away from the GUI thread."""
         if self._hotkey_start_worker is not None or getattr(self, "_closing", False):
             return
+        self.set_activity_status(
+            "startup.hotkeys", "Initializing keyboard shortcuts…", priority=10
+        )
         manager = self._ensure_hotkey_manager()
         worker = Worker(manager.start)
         worker.signals.finished.connect(self._on_hotkey_manager_started)
@@ -2285,6 +2329,7 @@ class Window(QMainWindow):
 
     def _on_hotkey_manager_started(self, _result: str) -> None:
         self._hotkey_start_worker = None
+        self.clear_activity_status("startup.hotkeys")
         # A close can race with the queued startup task. Stop again after the
         # backend confirms startup so no global shortcut survives application exit.
         manager = getattr(self, "hotkey_manager", None)
@@ -2293,6 +2338,7 @@ class Window(QMainWindow):
 
     def _on_hotkey_manager_start_failed(self, error: str) -> None:
         self._hotkey_start_worker = None
+        self.clear_activity_status("startup.hotkeys")
         logger.warning("Global hotkey initialization failed: %s", error)
         if not getattr(self, "_closing", False):
             self.hotkey_error_signal.emit(str(error))
@@ -2407,6 +2453,11 @@ class Window(QMainWindow):
             except ValueError:
                 pass
             self._page_load_queue.appendleft(index)
+            self.set_activity_status(
+                "page.load",
+                f"Loading {self._page_titles.get(index, 'page')}…",
+                priority=100,
+            )
         elif index not in self._page_load_queue:
             self._page_load_queue.append(index)
         self._schedule_deferred_page_load(90)
@@ -2450,6 +2501,11 @@ class Window(QMainWindow):
         except ValueError:
             pass
         self._page_load_queue.appendleft(index)
+        self.set_activity_status(
+            "page.load",
+            f"Loading {self._page_titles.get(index, 'page')}…",
+            priority=100,
+        )
         self._schedule_deferred_page_load(90)
 
     def _load_next_deferred_page(self):
@@ -2468,6 +2524,11 @@ class Window(QMainWindow):
             self._page_loading_index = index
             self._page_states[index] = "loading"
             self._page_placeholders[index].set_loading()
+            self.set_activity_status(
+                "page.load",
+                f"Loading {self._page_titles.get(index, 'page')}…",
+                priority=100,
+            )
             # Give Qt one event-loop turn to paint the progress indicator before
             # entering a page constructor. Constructors stay on the GUI thread,
             # as required by QWidget; they are never run in a worker thread.
@@ -2496,6 +2557,11 @@ class Window(QMainWindow):
             self._schedule_deferred_page_load(0)
             return
 
+        self.set_activity_status(
+            "page.load",
+            f"Loading {self._page_titles.get(index, 'page')}…",
+            priority=100,
+        )
         was_current = self.stack.currentWidget() is placeholder
         page = None
         page_load_started = time.perf_counter()
@@ -2574,6 +2640,23 @@ class Window(QMainWindow):
                 )
         finally:
             self._page_loading_index = None
+            next_queued_page = next(
+                (
+                    queued_index
+                    for queued_index in self._page_load_queue
+                    if queued_index in self._page_placeholders
+                    and self._page_states.get(queued_index) == "queued"
+                ),
+                None,
+            )
+            if next_queued_page is None:
+                self.clear_activity_status("page.load")
+            else:
+                self.set_activity_status(
+                    "page.load",
+                    f"Loading {self._page_titles.get(next_queued_page, 'page')}…",
+                    priority=100,
+                )
             self._update_global_state()
             self._schedule_deferred_page_load(220)
 
@@ -4370,6 +4453,10 @@ class Window(QMainWindow):
             }}
             QWidget#customTitleBar {{ background: {menu_surface}; border-bottom: 1px solid {border}; }}
             QLabel#windowTitle {{ color: {text}; font-size: 13px; font-weight: 700; }}
+            QLabel#windowTitleActivity {{
+                color: {p.muted}; font-size: 11px; font-weight: 550;
+                padding-left: 9px; border-left: 1px solid {border};
+            }}
             QWidget#titleBarWindowControls {{ background: transparent; border: none; }}
             QPushButton#titleBarButton, QPushButton#titleBarCloseButton {{
                 min-width: 46px; max-width: 46px; min-height: 40px; max-height: 40px;
@@ -5131,6 +5218,7 @@ class Window(QMainWindow):
             return
 
         set_application_language(language)
+        self._refresh_activity_status()
         self._refresh_global_state_button_text()
         menu_bar = getattr(self, "menu_bar", None)
         if menu_bar is not None:
