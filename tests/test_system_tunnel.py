@@ -1175,7 +1175,7 @@ def test_windows_stop_recovers_dead_process_record_with_orphaned_tun_adapter(tmp
     assert not state_path.exists()
 
 
-def test_windows_stop_never_removes_adapter_when_saved_pid_is_reused(tmp_path, monkeypatch):
+def test_windows_stop_refuses_live_pid_when_creation_time_still_matches(tmp_path, monkeypatch):
     state_path = tmp_path / "sing-box-process.json"
     state_path.write_text(
         json.dumps({
@@ -1190,8 +1190,13 @@ def test_windows_stop_never_removes_adapter_when_saved_pid_is_reused(tmp_path, m
     )
     cleanup_calls = []
     monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    class SameProcess:
+        def create_time(self):
+            return 100.0
+
     monkeypatch.setattr(system_tunnel, "_process_matches", lambda _state: None)
     monkeypatch.setattr(system_tunnel.psutil, "pid_exists", lambda _pid: True)
+    monkeypatch.setattr(system_tunnel.psutil, "Process", lambda _pid: SameProcess())
     monkeypatch.setattr(system_tunnel, "_interface_exists", lambda _name: True)
     monkeypatch.setattr(
         system_tunnel,
@@ -1199,11 +1204,54 @@ def test_windows_stop_never_removes_adapter_when_saved_pid_is_reused(tmp_path, m
         lambda *_args: cleanup_calls.append("must-not-run"),
     )
 
-    with pytest.raises(SystemTunnelError, match="still identifies another process"):
+    with pytest.raises(SystemTunnelError, match="original identity cannot be disproved"):
         system_tunnel._helper_stop(state_path, system_tunnel.TUN_INTERFACE_WINDOWS)
 
     assert cleanup_calls == []
     assert state_path.exists()
+
+
+def test_windows_stop_cleans_orphaned_adapter_when_saved_pid_was_reused(tmp_path, monkeypatch):
+    state_path = tmp_path / "sing-box-process.json"
+    state_path.write_text(
+        json.dumps({
+            "pid": 321,
+            "create_time": 100.0,
+            "engine": r"C:\TorProxy\system-tunnel\engine\sing-box.exe",
+            "config": r"C:\TorProxy\state\system-tunnel\sing-box.json",
+            "interface": system_tunnel.TUN_INTERFACE_WINDOWS,
+            "sha256": "a" * 64,
+        }),
+        encoding="utf-8",
+    )
+    adapter_present = {"value": True}
+    cleanup_calls = []
+
+    class ReusedProcess:
+        def create_time(self):
+            return 200.0
+
+    def remove_adapter(state, interface_name):
+        cleanup_calls.append((state, interface_name))
+        adapter_present["value"] = False
+
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(system_tunnel, "_process_matches", lambda _state: None)
+    monkeypatch.setattr(system_tunnel.psutil, "pid_exists", lambda _pid: True)
+    monkeypatch.setattr(system_tunnel.psutil, "Process", lambda _pid: ReusedProcess())
+    monkeypatch.setattr(
+        system_tunnel,
+        "_interface_exists",
+        lambda _name: adapter_present["value"],
+    )
+    monkeypatch.setattr(system_tunnel, "_remove_stale_windows_tun_adapter", remove_adapter)
+
+    result = system_tunnel._helper_stop(state_path, system_tunnel.TUN_INTERFACE_WINDOWS)
+
+    assert result["ok"] is True
+    assert "after confirming Windows had reused its former sing-box PID" in result["detail"]
+    assert len(cleanup_calls) == 1
+    assert not state_path.exists()
 
 
 def test_windows_tunnel_stop_uses_short_graceful_ctrl_break_window(monkeypatch):
