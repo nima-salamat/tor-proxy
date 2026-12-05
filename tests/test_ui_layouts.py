@@ -395,14 +395,20 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     source = (repository / "ui.py").read_text(encoding="utf-8")
     main_source = (repository / "main.py").read_text(encoding="utf-8")
 
-    # Secondary pages must remain cold until explicit navigation; only a
-    # page requested during Home preparation may resume afterward.
+    # Keep launch fast and pages as placeholders until Home is ready. After
+    # core startup, only one page may warm at a time during idle periods.
     assert "self._page_load_queue = deque()" in source
+    assert "self._page_preload_queue = deque()" in source
     assert 'self._page_states[page_index] = "unloaded"' in source
-    assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" not in source
     assert "def _resume_deferred_page_loading(self)" in source
-    assert 'self._page_states[index] = "queued"' in source
-    assert "self._page_build_timer.start(90)" in source
+    assert "def _start_deferred_page_preloading(self)" in source
+    assert "def _can_preload_deferred_page(self)" in source
+    assert "self._page_build_timer.start(90 if not is_preload else 35)" in source
+    assert "self._PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in source
+    assert "self._PAGE_PRELOAD_GAP_MS = 1800" in source
+    assert "while self._page_load_queue" in source
+    assert "self._page_preload_queue.popleft()" in source
+    assert "temporary_background_thread_priority(\"deferred-page-preload\")" in source
     assert "class PageSpinner(QWidget)" in source
     assert "self._timer.setInterval(85)" in source
     assert "placeholder.set_loading()" in source
