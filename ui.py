@@ -288,17 +288,17 @@ class GlassIsland(QFrame):
 
 
 class _ReleaseSafeButton(QPushButton):
-    """Clear transient pressed feedback if Qt loses the mouse grab mid-click.
-
-    A release outside the application can arrive as UngrabMouse instead of a
-    normal MouseButtonRelease. QPushButton otherwise may retain its down state,
-    leaving :pressed styles visibly stuck until another interaction.
-    """
+    """Shared mouse-safe button with keyboard-only focus coloring."""
 
     _RESET_PRESS_EVENTS = frozenset({
         QEvent.Type.Hide,
         QEvent.Type.EnabledChange,
     })
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._keyboard_focus = False
+        self.setProperty("keyboardFocus", False)
 
     def event(self, event):
         result = super().event(event)
@@ -1122,6 +1122,11 @@ class TopStatusButton(_ReleaseSafeButton):
         del event
         option = QStyleOptionButton()
         self.initStyleOption(option)
+        if not self.property("keyboardFocus"):
+            option.state &= ~(
+                QStyle.StateFlag.State_HasFocus
+                | QStyle.StateFlag.State_KeyboardFocusChange
+            )
         state_key = self._status_state or self.property("torState")
         icon_size = self._current_icon_size()
         foreground = option.palette.buttonText().color()
@@ -1469,8 +1474,6 @@ class HoverIconButton(_ReleaseSafeButton):
         self._normal_icon_color = str(icon_color)
         self._hover_icon_color = "#ffffff"
         self._hovered = False
-        self._keyboard_focus = False
-        self.setProperty("keyboardFocus", False)
         self._sync_icon()
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setFixedSize(self.fullWidthHint(), 32)
@@ -4327,7 +4330,7 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#globalState[torState="failed"]:hover {{
                 background: {qss_rgba(exit_red, 44)}; border: none;
             }}
-            QWidget#menuBarCorner QPushButton#globalState:focus {{
+            QWidget#menuBarCorner QPushButton#globalState[keyboardFocus="true"] {{
                 background: {p.selected};
                 border: none;
             }}
@@ -4355,8 +4358,8 @@ class Window(QMainWindow):
             QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
                 background: {p.pressed}; border: none;
             }}
-            QWidget#menuBarCorner QPushButton#notificationButton:focus,
-            QWidget#menuBarCorner QPushButton#themeToggle:focus {{
+            QWidget#menuBarCorner QPushButton#notificationButton[keyboardFocus="true"],
+            QWidget#menuBarCorner QPushButton#themeToggle[keyboardFocus="true"] {{
                 border: none;
                 background: {p.selected};
             }}
