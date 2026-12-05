@@ -300,6 +300,30 @@ class _ReleaseSafeButton(QPushButton):
         self._keyboard_focus = False
         self.setProperty("keyboardFocus", False)
 
+    def _set_keyboard_focus(self, focused):
+        focused = bool(focused)
+        if focused == self._keyboard_focus:
+            return
+        self._keyboard_focus = focused
+        self.setProperty("keyboardFocus", focused)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def focusInEvent(self, event):
+        self._set_keyboard_focus(
+            event.reason() in (
+                Qt.FocusReason.TabFocusReason,
+                Qt.FocusReason.BacktabFocusReason,
+                Qt.FocusReason.ShortcutFocusReason,
+            )
+        )
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self._set_keyboard_focus(False)
+        super().focusOutEvent(event)
+
     def event(self, event):
         result = super().event(event)
         kind = event.type()
@@ -1579,30 +1603,6 @@ class HoverIconButton(_ReleaseSafeButton):
         if hovered != self._hovered:
             self._hovered = hovered
             self._sync_icon()
-
-    def _set_keyboard_focus(self, focused):
-        focused = bool(focused)
-        if focused == self._keyboard_focus:
-            return
-        self._keyboard_focus = focused
-        self.setProperty("keyboardFocus", focused)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.update()
-
-    def focusInEvent(self, event):
-        self._set_keyboard_focus(
-            event.reason() in (
-                Qt.FocusReason.TabFocusReason,
-                Qt.FocusReason.BacktabFocusReason,
-                Qt.FocusReason.ShortcutFocusReason,
-            )
-        )
-        super().focusInEvent(event)
-
-    def focusOutEvent(self, event):
-        self._set_keyboard_focus(False)
-        super().focusOutEvent(event)
 
     def enterEvent(self, event):
         self._set_hovered(True)
