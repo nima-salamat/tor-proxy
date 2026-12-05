@@ -403,7 +403,11 @@ def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle
     assert "_resume_deferred_page_loading" in proxy
     assert "Deferred page %s loaded on demand in %.1f ms." in ui
     assert 'temporary_interactive_thread_priority("deferred-page-load")' in ui
-    assert 'temporary_background_thread_priority("deferred-page-preload")' in ui
+    assert "self._page_import_pool.setMaxThreadCount(1)" in ui
+    assert "QThread.Priority.LowPriority" in ui
+    assert "def _import_deferred_page_module(self, index)" in ui
+    assert "Worker(self._import_deferred_page_module, index)" in ui
+    assert "module = importlib.import_module(module_name)" in ui
     assert "def temporary_background_thread_priority" in performance
 
     request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
