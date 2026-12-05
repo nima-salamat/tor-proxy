@@ -29,12 +29,13 @@ def test_custom_titlebar_branding_is_left_aligned_and_controls_are_right_aligned
     titlebar = CustomTitleBar(parent)
     layout = titlebar.layout()
 
-    # Logo and title occupy the first two slots; the flexible spacer separates
-    # them from the window controls on the right.
+    # Branding and live activity remain left-aligned; the flexible spacer
+    # keeps the native window controls pinned to the right edge.
     assert layout.indexOf(titlebar.app_icon) == 0
     assert layout.indexOf(titlebar.title) == 1
-    assert layout.itemAt(2).spacerItem() is not None
-    assert layout.indexOf(titlebar.window_controls) == 3
+    assert layout.indexOf(titlebar.activity_label) == 2
+    assert layout.itemAt(3).spacerItem() is not None
+    assert layout.indexOf(titlebar.window_controls) == 4
     controls_layout = titlebar.window_controls.layout()
     assert controls_layout.indexOf(titlebar.btn_min) == 0
     assert controls_layout.indexOf(titlebar.btn_max) == 1
