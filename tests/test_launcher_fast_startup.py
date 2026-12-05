@@ -380,3 +380,45 @@ def test_core_startup_updates_home_ports_before_optional_network_and_history_dat
     optional = finished.index("self._start_optional_home_info_async()")
     assert refresh < complete < optional
     assert "resolve_lan_ip=False" in finished
+
+
+
+def test_secondary_pages_are_loaded_only_when_first_requested():
+    ui = (ROOT / "ui.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+
+    assert "self._page_load_queue = deque()" in ui
+    assert 'self._page_states[page_index] = "unloaded"' in ui
+    assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" not in ui
+    request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
+    assert 'self._page_states[index] = "queued"' in request
+    assert "self._resume_deferred_page_loading" in proxy
+    assert "Deferred page %s loaded on demand in %.1f ms." in ui
+
+
+def test_optional_process_monitoring_does_not_import_psutil_with_the_home_module_graph():
+    proxy = (ROOT / "proxy.py").read_text(encoding="utf-8")
+    manager = (ROOT / "src" / "torproxy" / "tor_manager.py").read_text(encoding="utf-8")
+
+    proxy_header = proxy[:proxy.index("def get_traffic_direction_snapshot")]
+    manager_header = manager[:manager.index("LOGGER = logging.getLogger(__name__)")]
+    assert "import psutil" not in proxy_header
+    assert "import psutil" not in manager_header
+    assert "class _LazyPsutil" in manager
+
+
+def test_windows_launcher_uses_a_temporary_startup_qos_hint_and_restores_defaults():
+    source = (ROOT / "launcher" / "src" / "bootstrap.cpp").read_text(encoding="utf-8")
+    start = source[source.index("void startApp(State &s)") : source.index("void readStartupStatus(State &s)")]
+    ready = source[source.index('} else if (status == L"ready") {') : source.index('} else if (status == L"failed") {')]
+
+    assert "CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED" in start
+    assert "applyStartupSchedulingHint(s.process)" in start
+    assert "ResumeThread(s.thread)" in start
+    assert start.index("applyStartupSchedulingHint(s.process)") < start.index("ResumeThread(s.thread)")
+    assert "ABOVE_NORMAL_PRIORITY_CLASS" in source
+    assert "PROCESS_POWER_THROTTLING_EXECUTION_SPEED" in source
+    assert "ProcessPowerThrottling" in source
+    assert "releaseStartupSchedulingHint(s.process)" in ready
+    assert "NORMAL_PRIORITY_CLASS" in source
+    assert "ControlMask = 0" in source

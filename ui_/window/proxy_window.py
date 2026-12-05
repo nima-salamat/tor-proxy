@@ -4301,9 +4301,9 @@ class ProxyWindow(QWidget):
         if callable(update_global_state):
             update_global_state()
         owner = self._parent
-        preload_pages = getattr(owner, "_start_deferred_page_preloading", None)
-        if callable(preload_pages):
-            preload_pages()
+        resume_pages = getattr(owner, "_resume_deferred_page_loading", None)
+        if callable(resume_pages):
+            resume_pages()
         else:
             schedule_pages = getattr(owner, "_schedule_deferred_page_load", None)
             if callable(schedule_pages):
@@ -4337,9 +4337,9 @@ class ProxyWindow(QWidget):
         logger.error("Core startup preparation failed: %s", error)
         self.logs_widget.update_log(self._startup_block_reason, level="error")
         owner = self._parent
-        preload_pages = getattr(owner, "_start_deferred_page_preloading", None)
-        if callable(preload_pages):
-            preload_pages()
+        resume_pages = getattr(owner, "_resume_deferred_page_loading", None)
+        if callable(resume_pages):
+            resume_pages()
         else:
             schedule_pages = getattr(owner, "_schedule_deferred_page_load", None)
             if callable(schedule_pages):

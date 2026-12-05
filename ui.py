@@ -2037,11 +2037,11 @@ class Window(QMainWindow):
         }
         self._page_placeholders = {}
         self._page_states = {}
-        self._page_load_queue = deque(
-            range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1)
-        )
+        # Secondary pages stay as lightweight placeholders until first use.
+        # Do not build every page after Home appears: that merely moves the
+        # startup cost into the user's first minutes of interaction.
+        self._page_load_queue = deque()
         self._page_loading_index = None
-        self._page_preload_started = False
         self._pending_settings_navigation = None
         self._page_load_timer = QTimer(self)
         self._page_load_timer.setSingleShot(True)
@@ -2058,7 +2058,7 @@ class Window(QMainWindow):
             )
             self.stack.addWidget(placeholder)
             self._page_placeholders[page_index] = placeholder
-            self._page_states[page_index] = "queued"
+            self._page_states[page_index] = "unloaded"
 
         self.settingWidget = None
         self.block_host_window = None
@@ -2255,10 +2255,8 @@ class Window(QMainWindow):
                 start_proxy_deferred()
             except Exception:
                 logger.exception("Could not schedule the deferred system-tunnel status check.")
-        # Optional hotkeys and secondary pages are queued by the Home core-
-        # preparation completion callback. The first worker gets priority over
-        # nonessential global registrations and QWidget page construction.
-        QTimer.singleShot(650, self._start_deferred_page_preloading)
+        # Secondary pages are not preloaded in the background. Their module
+        # imports and QWidget construction start only after explicit navigation.
 
     def _ensure_hotkey_manager(self):
         """Import and configure the optional global-hotkey backend on demand."""
@@ -2401,6 +2399,7 @@ class Window(QMainWindow):
         placeholder = self._page_placeholders.get(index)
         if placeholder is not None:
             placeholder.set_loading()
+        self._page_states[index] = "queued"
         if prioritize:
             try:
                 self._page_load_queue.remove(index)
@@ -2428,14 +2427,13 @@ class Window(QMainWindow):
         if self._page_load_queue:
             self._page_load_timer.start(max(0, int(delay_ms)))
 
-    def _start_deferred_page_preloading(self):
-        """Queue secondary pages after Home core preparation has completed."""
+    def _resume_deferred_page_loading(self):
+        """Resume only pages the user requested while Home was preparing."""
         if getattr(self, "_closing", False):
             return
         proxy_widget = getattr(self, "proxyWidget", None)
         if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
             return
-        self._page_preload_started = True
         self._schedule_deferred_page_load(0)
 
     def _retry_deferred_page(self, index):
@@ -2499,6 +2497,7 @@ class Window(QMainWindow):
 
         was_current = self.stack.currentWidget() is placeholder
         page = None
+        page_load_started = time.perf_counter()
         try:
             page = self._build_deferred_page(index)
             if not isinstance(page, QWidget):
@@ -2524,9 +2523,10 @@ class Window(QMainWindow):
                 self.stack.setCurrentWidget(page)
             if index == self.PAGE_SETTINGS:
                 self._apply_pending_settings_navigation()
-            logger.debug(
-                "Deferred page %s finished loading.",
+            logger.info(
+                "Deferred page %s loaded on demand in %.1f ms.",
                 self._page_titles.get(index, index),
+                (time.perf_counter() - page_load_started) * 1000.0,
             )
         except Exception as exc:
             # Constructors and theme hooks may fail after allocating a QWidget.

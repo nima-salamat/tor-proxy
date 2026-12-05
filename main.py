@@ -129,19 +129,43 @@ def main() -> int:
     from torproxy.launcher_ipc import notify_launcher
 
     notify_launcher("starting", "Loading Python and desktop components…")
+    startup_import_timings: list[tuple[str, float]] = []
+    import_phase_started = time.perf_counter()
     import portalocker
+    startup_import_timings.append(
+        ("portalocker", (time.perf_counter() - import_phase_started) * 1000.0)
+    )
+
+    import_phase_started = time.perf_counter()
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
+    startup_import_timings.append(
+        ("PySide6 bootstrap modules", (time.perf_counter() - import_phase_started) * 1000.0)
+    )
 
+    import_phase_started = time.perf_counter()
     from config import CONFIG
     from torproxy.paths import user_directories
+    startup_import_timings.append(
+        ("configuration and user paths", (time.perf_counter() - import_phase_started) * 1000.0)
+    )
+
+    import_phase_started = time.perf_counter()
     from ui import Window, _theme_stylesheet
+    startup_import_timings.append(
+        ("Home UI module and its import graph", (time.perf_counter() - import_phase_started) * 1000.0)
+    )
+
+    import_phase_started = time.perf_counter()
     from ui_.window.button_focus import install_button_focus_policy
     from ui_.window.dialogs import QMessageBox
     from ui_.window.theme import resolve_system_theme
     from ui_.window.i18n import install_language_support
     from utils import resource_path
+    startup_import_timings.append(
+        ("remaining startup UI helpers", (time.perf_counter() - import_phase_started) * 1000.0)
+    )
 
     imports_finished = time.perf_counter()
     enable_crash_reporting()
@@ -183,6 +207,8 @@ def main() -> int:
         "Startup phase: Python, Qt and application modules imported in %.1f ms.",
         (imports_finished - startup_started) * 1000.0,
     )
+    for import_group, elapsed_ms in startup_import_timings:
+        LOGGER.info("Startup import group: %s %.1f ms.", import_group, elapsed_ms)
     LOGGER.info(
         "Startup phase: configuration load and validation %.1f ms.",
         (config_finished - config_started) * 1000.0,
