@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
-from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
+from PySide6.QtGui import QPainter, QColor, QPen
 
 
 class PulseButtonHost(QWidget):
@@ -373,6 +373,15 @@ class PulseButton(QPushButton):
         super().leaveEvent(event)
         self.update()
 
+    @staticmethod
+    def _orbit_point(center: QPointF, radius: float, phase: float) -> QPointF:
+        """Map a normalized phase to a constant-angular-speed circular orbit."""
+        angle = 2.0 * pi * (float(phase) % 1.0)
+        return QPointF(
+            center.x() + cos(angle) * radius,
+            center.y() + sin(angle) * radius,
+        )
+
     def _paint_decoration(self, painter, center, scale, color, activity):
         phase = (self._pulse_radius - 101) / 23 if self._animations_enabled else 0.25
         intensity = 1.0 if activity else 0.58
@@ -385,28 +394,41 @@ class PulseButton(QPushButton):
             painter.drawEllipse(center, radius * scale, radius * scale)
 
         if self._motion == "orbit":
-            # Keep the orbit just outside the shared circular button silhouette.
-            track_rect = QRectF(center.x() - 102 * scale, center.y() - 102 * scale,
-                                204 * scale, 204 * scale)
-            track = QPainterPath()
-            track.addEllipse(track_rect)
+            # Keep the track and moving beads on the same analytic circle.
+            # Direct trigonometry gives each revolution constant angular speed
+            # and avoids rebuilding a curve and resolving its points per frame.
+            orbit_radius = 102.0 * scale
+            track_rect = QRectF(
+                center.x() - orbit_radius,
+                center.y() - orbit_radius,
+                orbit_radius * 2.0,
+                orbit_radius * 2.0,
+            )
             ink = QColor(color)
             ink.setAlpha(round(55 * intensity))
             painter.setPen(QPen(ink, max(1.0, 1.2 * scale)))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPath(track)
+            painter.drawEllipse(track_rect)
+
             ink = QColor(color)
             for index in range(6):
-                point = track.pointAtPercent((phase - index * 0.018) % 1.0)
+                point = self._orbit_point(
+                    center, orbit_radius, phase - index * 0.018
+                )
                 ink.setAlpha(round((215 - index * 29) * intensity))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(ink)
                 size = max(1.5, (3.6 - index * 0.35) * scale)
                 painter.drawEllipse(point, size, size)
+
             painter.setPen(Qt.PenStyle.NoPen)
             ink.setAlpha(round(245 * intensity))
             painter.setBrush(ink)
-            painter.drawEllipse(track.pointAtPercent(phase), 4 * scale, 4 * scale)
+            painter.drawEllipse(
+                self._orbit_point(center, orbit_radius, phase),
+                4 * scale,
+                4 * scale,
+            )
         elif self._motion == "sparks":
             # Sixteen simultaneous rays keep a complete sunburst visible at every phase.
             ring(101, 28)
