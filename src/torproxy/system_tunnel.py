@@ -321,6 +321,25 @@ def _interface_exists(name: str) -> bool:
         return False
 
 
+def _saved_sing_box_pid_was_reused(state: dict[str, Any]) -> bool:
+    """Return true only when the saved PID now belongs to a newer process."""
+    try:
+        pid = int(state["pid"])
+        expected_created = float(state["create_time"])
+        if pid <= 0 or not math.isfinite(expected_created) or expected_created <= 0:
+            return False
+        current = psutil.Process(pid)
+        actual_created = float(current.create_time())
+    except (KeyError, TypeError, ValueError, OSError, psutil.Error):
+        return False
+
+    # Use the same tolerance as _process_matches. A different creation time
+    # proves the old sing-box process exited and Windows reused its PID. Never
+    # signal the replacement process; this proof is used only to release the
+    # adapter owned by the old, fully identified session.
+    return math.isfinite(actual_created) and abs(actual_created - expected_created) > 0.01
+
+
 def _process_matches(state: dict[str, Any]) -> psutil.Process | None:
     """Return a process only when PID, image, start time and config all match."""
     try:
@@ -2319,12 +2338,15 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
         except (TypeError, ValueError):
             saved_pid = 0
 
+        pid_is_alive = saved_pid > 0 and psutil.pid_exists(saved_pid)
+        pid_was_reused = bool(pid_is_alive and _saved_sing_box_pid_was_reused(state))
+        if pid_is_alive and not pid_was_reused:
+            raise SystemTunnelError(
+                "The saved tunnel PID still belongs to a live process whose original identity cannot be disproved; "
+                "refusing to terminate it or remove the adapter."
+            )
+
         if _interface_exists(interface_name):
-            # A reused/live PID is never grounds to delete a network device.
-            if saved_pid > 0 and psutil.pid_exists(saved_pid):
-                raise SystemTunnelError(
-                    "The saved tunnel PID still identifies another process; refusing to terminate it or remove the adapter."
-                )
             if saved_pid > 0 and os.name == "nt":
                 _remove_stale_windows_tun_adapter(state, interface_name)
                 orphan_adapter_removed = True
@@ -2342,13 +2364,17 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
             raise SystemTunnelError(
                 "The saved sing-box process identity record has no valid PID; refusing to delete it or assume no child is running."
             )
-        if psutil.pid_exists(saved_pid):
+        if psutil.pid_exists(saved_pid) and not pid_was_reused:
             raise SystemTunnelError("The saved tunnel PID still identifies another process; refusing to terminate it.")
         state_path.unlink(missing_ok=True)
         detail = (
             "Removed an orphaned TorProxy Wintun adapter and verified that its interface routes were removed."
             if orphan_adapter_removed
-            else "Removed a stale tunnel record; its process has already exited."
+            else (
+                "Removed a stale tunnel record after confirming Windows had reused its former sing-box PID."
+                if pid_was_reused
+                else "Removed a stale tunnel record; its process has already exited."
+            )
         )
         return {"ok": True, "active": False, "detail": detail}
 
