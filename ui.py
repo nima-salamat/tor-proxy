@@ -2085,6 +2085,7 @@ class Window(QMainWindow):
         self._page_loading_is_preload = False
         self._page_preload_next_allowed_at = 0.0
         self._deferred_page_preloading_started = False
+        self._page_preloading_paused = False
         self._last_user_activity_at = time.monotonic()
         self._page_activity_filter = _DeferredPageActivityFilter(self)
         application = QApplication.instance()
@@ -2564,6 +2565,7 @@ class Window(QMainWindow):
             return
         if (
             getattr(self, "_closing", False)
+            or getattr(self, "_page_preloading_paused", False)
             or self._page_loading_index is not None
             or self._page_load_timer.isActive()
             or self._page_build_timer.isActive()
@@ -2593,6 +2595,7 @@ class Window(QMainWindow):
         """Arm automatic page warm-up once core startup has completed."""
         if (
             getattr(self, "_closing", False)
+            or getattr(self, "_page_preloading_paused", False)
             or self._deferred_page_preloading_started
             or self._page_preload_start_timer.isActive()
         ):
@@ -2637,6 +2640,7 @@ class Window(QMainWindow):
         """Return true only when startup is settled and the user has been idle."""
         if (
             getattr(self, "_closing", False)
+            or getattr(self, "_page_preloading_paused", False)
             or not self._deferred_page_preloading_started
             or not self.isVisible()
             or self.isMinimized()
@@ -3999,6 +4003,38 @@ class Window(QMainWindow):
             0, lambda: self._apply_window_frame_border(force_native=True)
         )
         QTimer.singleShot(0, self._refresh_layout_after_restore)
+        self._resume_deferred_page_loading()
+
+    def hideEvent(self, event):
+        self._pause_deferred_page_loading()
+        super().hideEvent(event)
+
+    def _pause_deferred_page_loading(self):
+        """Pause background imports and construction while the window is unavailable."""
+        self._page_preloading_paused = True
+        for timer_name in (
+            "_page_load_timer",
+            "_page_build_timer",
+            "_page_construct_timer",
+            "_page_preload_start_timer",
+        ):
+            timer = getattr(self, timer_name, None)
+            if timer is not None:
+                timer.stop()
+
+        index = self._page_loading_index
+        if index is None:
+            return
+        if self._page_loading_is_preload:
+            self._page_states[index] = "unloaded"
+            if index not in self._page_preload_queue:
+                self._page_preload_queue.appendleft(index)
+        else:
+            self._page_states[index] = "queued"
+            if index not in self._page_load_queue:
+                self._page_load_queue.appendleft(index)
+        self._page_loading_index = None
+        self._page_loading_is_preload = False
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -4018,7 +4054,11 @@ class Window(QMainWindow):
             QTimer.singleShot(
                 0, lambda: self._apply_window_frame_border(force_native=True)
             )
-            if not self.isMinimized():
+            if self.isMinimized():
+                self._pause_deferred_page_loading()
+            else:
+                self._page_preloading_paused = False
+                self._resume_deferred_page_loading()
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
     def _apply_native_window_corners(self, *, square_edges=None):
@@ -5855,6 +5895,7 @@ class Window(QMainWindow):
 
         self._shutdown_in_progress = True
         self._closing = True
+        self._pause_deferred_page_loading()
         if hasattr(self, "_state_timer"):
             self._state_timer.stop()
         hotkey_manager = getattr(self, "hotkey_manager", None)
