@@ -1249,7 +1249,7 @@ def test_windows_stop_cleans_orphaned_adapter_when_saved_pid_was_reused(tmp_path
     result = system_tunnel._helper_stop(state_path, system_tunnel.TUN_INTERFACE_WINDOWS)
 
     assert result["ok"] is True
-    assert "after confirming Windows had reused its former sing-box PID" in result["detail"]
+    assert "after confirming Windows had reused the former sing-box PID" in result["detail"]
     assert len(cleanup_calls) == 1
     assert not state_path.exists()
 
