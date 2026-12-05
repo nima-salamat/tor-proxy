@@ -36,12 +36,6 @@ from PySide6.QtCore import (
 from datetime import datetime
 from pathlib import Path
 
-from torproxy.ports import PortAllocationError, resolve_listener_ports
-from torproxy.traffic_history import TrafficHistoryStore
-from set_proxy import has_proxy_snapshot, manage_proxy
-from tor import TorRunner, Runner, inspect_tor_installation
-from proxy import get_traffic_direction_snapshot, load_blocked, load_exclude
-
 from ui_.window.design import desktop_palette
 from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
@@ -50,7 +44,6 @@ from ui_.worker.utils import Data
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
-from torproxy.paths import user_directories
 import ipaddress
 import json
 import logging
@@ -631,12 +624,15 @@ class ProxyWindow(QWidget):
         self.tor_socks_port = self.listener_ports["tor_port"]
         self.tor_control_port = self.listener_ports["control_port"]
         self.tor_dns_port = self.listener_ports["dns_port"]
-        self.tor = TorRunner(
-            self.tor_socks_port,
-            self.tor_control_port,
-            self.tor_dns_port,
-            defer_path_discovery=True,
-        )
+        # The Tor/proxy backend graph is imported only after Home's first frame.
+        # TorRunner is a QObject, so its instance is still created later on the
+        # GUI thread after the import worker has populated Python's module cache.
+        self.tor = None
+        self.proxy = None
+        self._runtime_controllers_ready = False
+        self._runtime_initialization_started = False
+        self._runtime_import_worker = None
+        self._runtime_import_started_at = 0.0
         self.system_tunnel_manager = None
         self._system_tunnel_busy = False
         self._system_tunnel_worker = None
@@ -652,10 +648,7 @@ class ProxyWindow(QWidget):
                 "detail": "System tunnel status has not been checked yet.",
             },
         }
-        self.tor.bridge = CONFIG["bridge"]
-        self.tor.bridges = CONFIG["bridges"]
-        self.tor.app_window = self
-        self.proxy = Runner(self.proxy_port, self.tor_socks_port,self)
+        # The TorRunner and HTTP Runner are created after Home is first painted.
         # The pool belongs to the long-lived Home controller, not the Settings
         # widget. Closing Settings must never detach or forget isolated Tor processes.
         self.tor_service_pool: TorServicePool | None = None
@@ -1032,10 +1025,6 @@ class ProxyWindow(QWidget):
         self._core_preparation_watchdog.timeout.connect(
             self._tick_core_preparation_watchdog
         )
-        self.tor.log_message.connect(self.logs_widget.update_log)
-        self.tor.service_failed.connect(self._on_tor_failed)
-        self.tor.bridge_usage_changed.connect(self._on_tor_pool_health_changed)
-        self.tor.bridges_updated.connect(self._sync_bridge_editor)
         self.logs_widget.apply_theme(CONFIG["mode"])
         self._apply_home_theme()
         self._refresh_home_endpoint_display(resolve_lan_ip=False)
@@ -1845,6 +1834,13 @@ class ProxyWindow(QWidget):
         button.setIcon(qta.icon("fa6s.copy", color=muted))
         button.setToolTip("Copy the complete host:port endpoint")
 
+    @staticmethod
+    def _user_directories():
+        """Resolve per-user paths only when a secondary action needs them."""
+        from torproxy.paths import user_directories
+
+        return user_directories()
+
     def _tor_service_reserved_ports(self) -> tuple[int, ...]:
         """Return configured and dynamically allocated primary Tor listener ports."""
         values = {self.tor_socks_port, self.tor_control_port, self.tor_dns_port, self.proxy_port}
@@ -1861,7 +1857,7 @@ class ProxyWindow(QWidget):
 
     def _tor_service_reserved_paths(self) -> tuple[Path, ...]:
         """Keep independent profiles away from every primary Tor worker's state and logs."""
-        directories = user_directories()
+        directories = self._user_directories()
         return (
             directories.data / "tor",
             directories.data / "tor-workers",
@@ -2001,7 +1997,7 @@ class ProxyWindow(QWidget):
         from ui_.window.tor_log_dialog import TorLogDialog
 
         manager = getattr(self.tor, "manager", None)
-        path = getattr(manager, "log_path", None) or (user_directories().logs / "tor.log")
+        path = getattr(manager, "log_path", None) or (self._user_directories().logs / "tor.log")
         dialog = TorLogDialog(self, path, manager=manager)
         dialog.exec()
 
@@ -2018,6 +2014,8 @@ class ProxyWindow(QWidget):
     @staticmethod
     def _read_monthly_traffic_worker() -> str:
         """Open and close the read-only traffic store on the worker's own thread."""
+        from torproxy.traffic_history import TrafficHistoryStore
+
         history_store = TrafficHistoryStore(initialize=False)
         try:
             return str(_monthly_traffic_bytes(history_store))
@@ -2046,7 +2044,11 @@ class ProxyWindow(QWidget):
 
     def traffic_direction_snapshot(self) -> dict[str, int]:
         """Return cumulative TorProxy traffic counters for the app-level sampler."""
+        if not self._runtime_controllers_ready:
+            return {"upload": 0, "download": 0}
         try:
+            from proxy import get_traffic_direction_snapshot
+
             snapshot = get_traffic_direction_snapshot()
         except Exception:
             logger.debug("Could not read cumulative traffic counters.", exc_info=True)
@@ -3562,6 +3564,8 @@ class ProxyWindow(QWidget):
                 ],
             ])
 
+        from torproxy.ports import PortAllocationError, resolve_listener_ports
+
         try:
             ports, port_messages = resolve_listener_ports(CONFIG, strict_manual=True)
         except PortAllocationError as exc:
@@ -3638,7 +3642,7 @@ class ProxyWindow(QWidget):
         )
         if self.proxy_set and should_restore_proxy:
             try:
-                restored = manage_proxy("127.0.0.1", self.proxy.port, "clear")
+                restored = self._manage_system_proxy("127.0.0.1", self.proxy.port, "clear")
                 if restored:
                     self.proxy_set = False
                     self._system_proxy_is_cleared = False
@@ -3812,6 +3816,13 @@ class ProxyWindow(QWidget):
         if callable(callback):
             callback(False, reason)
 
+    @staticmethod
+    def _manage_system_proxy(host: str, port: int, mode: str) -> bool:
+        """Import the OS proxy adapter only when a proxy change is requested."""
+        from set_proxy import manage_proxy
+
+        return bool(manage_proxy(host, port, mode))
+
     def set_proxy_clicked(self, *, automatic: bool = False):
         """Set the operating-system proxy now, either for auto mode or a manual action."""
         automatic = bool(automatic)
@@ -3845,7 +3856,7 @@ class ProxyWindow(QWidget):
         self._system_proxy_set_automatic = automatic
         self._system_proxy_action_busy = True
         self._sync_system_proxy_control_state()
-        worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "set"))
+        worker = Worker(lambda: self._manage_system_proxy("127.0.0.1", self.proxy.port, "set"))
         worker.signals.finished.connect(self._on_set_proxy_finished)
         worker.signals.error.connect(self._on_set_proxy_error)
         self.thread_pool.start(worker)
@@ -3913,7 +3924,7 @@ class ProxyWindow(QWidget):
         self._sync_system_proxy_control_state()
         if automatic:
             set_localized_text(self.proxy_status_label, "Restoring the previous system proxy settings…")
-        worker = Worker(lambda: manage_proxy("127.0.0.1", self.proxy.port, "clear"))
+        worker = Worker(lambda: self._manage_system_proxy("127.0.0.1", self.proxy.port, "clear"))
         worker.signals.finished.connect(self._on_clear_proxy_finished)
         worker.signals.error.connect(self._on_clear_proxy_error)
         self.thread_pool.start(worker)
@@ -3995,15 +4006,93 @@ class ProxyWindow(QWidget):
 
 
     def start_deferred_startup(self) -> None:
-        """Prepare connection-critical local state only after Home has painted."""
+        """Start the backend import phase only after Home has painted."""
         if self._deferred_startup_enabled:
             return
         self._deferred_startup_enabled = True
-        self._start_core_preparation_async()
+        self._start_runtime_controller_import_async()
         self._update_tunnel_hint()
+
+    @staticmethod
+    def _load_runtime_controller_modules() -> str:
+        """Import the optional Tor/process stack away from the GUI thread."""
+        import tor  # noqa: F401
+        import proxy  # noqa: F401
+
+        return "loaded"
+
+    def _start_runtime_controller_import_async(self) -> None:
+        if (
+            self._runtime_controllers_ready
+            or self._runtime_initialization_started
+            or self._stopping
+            or bool(getattr(self._parent, "_closing", False))
+        ):
+            return
+        self._runtime_initialization_started = True
+        self._runtime_import_started_at = time.perf_counter()
+        worker = Worker(self._load_runtime_controller_modules)
+        worker.signals.finished.connect(self._on_runtime_controller_modules_loaded)
+        worker.signals.error.connect(self._on_runtime_controller_modules_failed)
+        self._runtime_import_worker = worker
+        self._core_startup_pool.start(worker)
+
+    def _on_runtime_controller_modules_loaded(self, _result: str) -> None:
+        self._runtime_import_worker = None
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            self._runtime_initialization_started = False
+            return
+        try:
+            from tor import Runner, TorRunner
+
+            construction_started = time.perf_counter()
+            self.tor = TorRunner(
+                self.tor_socks_port,
+                self.tor_control_port,
+                self.tor_dns_port,
+                defer_path_discovery=True,
+            )
+            self.tor.bridge = CONFIG["bridge"]
+            self.tor.bridges = CONFIG["bridges"]
+            self.tor.app_window = self
+            self.proxy = Runner(self.proxy_port, self.tor_socks_port, self)
+            self.tor.log_message.connect(self.logs_widget.update_log)
+            self.tor.service_failed.connect(self._on_tor_failed)
+            self.tor.bridge_usage_changed.connect(self._on_tor_pool_health_changed)
+            self.tor.bridges_updated.connect(self._sync_bridge_editor)
+            self._runtime_controllers_ready = True
+            import_ms = max(
+                0.0, (construction_started - self._runtime_import_started_at) * 1000.0
+            )
+            construction_ms = (time.perf_counter() - construction_started) * 1000.0
+            logger.info(
+                "Deferred runtime startup: Tor/proxy import worker %.1f ms; "
+                "GUI-thread controller construction %.1f ms.",
+                import_ms,
+                construction_ms,
+            )
+        except Exception as exc:
+            self._runtime_initialization_started = False
+            self._on_core_preparation_failed(
+                f"Tor runtime initialization failed: {type(exc).__name__}: {exc}"
+            )
+            return
+        self._start_core_preparation_async()
+
+    def _on_runtime_controller_modules_failed(self, error: str) -> None:
+        self._runtime_import_worker = None
+        self._runtime_initialization_started = False
+        if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            return
+        self._on_core_preparation_failed(
+            f"Tor runtime modules could not be loaded: {error}"
+        )
 
     def _start_core_preparation_async(self) -> None:
         """Run disk, socket, bundle-discovery and local-state checks off the GUI thread."""
+        if not self._runtime_controllers_ready:
+            self._start_runtime_controller_import_async()
+            return
         if self._core_preparation_busy or self._stopping or getattr(self._parent, "_closing", False):
             return
         self._core_preparation_busy = True
@@ -4089,6 +4178,11 @@ class ProxyWindow(QWidget):
 
     def _prepare_core_startup(self) -> str:
         """Load only connection-critical local state; never touch Qt widgets here."""
+        from proxy import load_blocked, load_exclude
+        from set_proxy import has_proxy_snapshot
+        from tor import inspect_tor_installation
+        from torproxy.ports import PortAllocationError, resolve_listener_ports
+
         started = time.perf_counter()
         diagnostics: dict[str, float] = {}
         errors: list[str] = []
@@ -4367,6 +4461,8 @@ class ProxyWindow(QWidget):
         """Resolve display-only information on a worker-owned SQLite/socket context."""
         started = time.perf_counter()
         monthly_bytes = 0
+        from torproxy.traffic_history import TrafficHistoryStore
+
         history_store = TrafficHistoryStore(initialize=False)
         try:
             monthly_bytes = _monthly_traffic_bytes(history_store)
