@@ -319,19 +319,17 @@ class _ReleaseSafeButton(QPushButton):
 
 
 class _HomeIslandMouseReleaseGuard(QObject):
-    """Observe application-wide mouse releases and repair Home island press state.
+    """Repair only a Home control whose own mouse press was left unfinished.
 
-    A release outside the rounded corner panel can be delivered to another
-    widget, while UngrabMouse can be delivered to the widget that lost capture.
-    Watching only each QPushButton therefore misses some real pointer sequences.
+    Qt normally routes a mouse release back to the widget that received the
+    press. That path must remain untouched so QPushButton can emit clicked().
+    The guard is only a fallback for releases delivered to another widget or
+    for a genuine loss of the top-level native mouse capture.
     """
 
-    _CAPTURE_LOSS_EVENTS = frozenset({
-        QEvent.Type.UngrabMouse,
+    _WINDOW_LOSS_EVENTS = frozenset({
         QEvent.Type.WindowDeactivate,
         QEvent.Type.ApplicationDeactivate,
-        QEvent.Type.Hide,
-        QEvent.Type.EnabledChange,
         QEvent.Type.WindowStateChange,
         QEvent.Type.Close,
     })
@@ -339,37 +337,104 @@ class _HomeIslandMouseReleaseGuard(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._buttons = ()
+        self._pressed_button = None
+        self._pending_release_button = None
         self._release_timer = QTimer(self)
         self._release_timer.setSingleShot(True)
-        self._release_timer.timeout.connect(self.release_pressed_buttons)
+        self._release_timer.timeout.connect(self._finish_pending_release)
 
     def set_buttons(self, buttons):
         self._buttons = tuple(button for button in buttons if button is not None)
 
-    def release_pressed_buttons(self):
-        """Clear only transient down state; preserve checkable/toggled state."""
-        for button in self._buttons:
-            try:
-                if button.isDown():
-                    button.setDown(False)
-                    button.update()
-            except RuntimeError:
-                # A deferred page/window teardown may already have deleted a button.
-                continue
+    @staticmethod
+    def _reset_button(button):
+        if button is None:
+            return
+        try:
+            if button.isDown():
+                button.setDown(False)
+                button.update()
+        except RuntimeError:
+            # The window may have destroyed the button during shutdown.
+            return
+
+    def _cancel_pending_release(self, button=None):
+        pending = self._pending_release_button
+        if pending is None or (button is not None and pending is not button):
+            return
+        self._pending_release_button = None
+        self._release_timer.stop()
+
+    def _schedule_release(self, button):
+        if button is None:
+            return
+        self._pending_release_button = button
+        if not self._release_timer.isActive():
+            self._release_timer.start(0)
+
+    def _finish_pending_release(self):
+        button = self._pending_release_button
+        self._pending_release_button = None
+        if button is not None and button is not self._pressed_button:
+            self._reset_button(button)
+
+    def native_capture_lost(self):
+        """Reset the active press only when the main HWND really loses capture."""
+        button = self._pressed_button
+        self._pressed_button = None
+        self._cancel_pending_release()
+        self._reset_button(button)
 
     def eventFilter(self, watched, event):
         kind = event.type()
+
         if (
+            kind == QEvent.Type.MouseButtonPress
+            and event.button() == Qt.MouseButton.LeftButton
+            and any(watched is button for button in self._buttons)
+        ):
+            previous = self._pressed_button
+            if previous is not None and previous is not watched:
+                self._schedule_release(previous)
+            self._pressed_button = watched
+            self._cancel_pending_release(watched)
+
+        elif (
             kind == QEvent.Type.MouseButtonRelease
             and event.button() == Qt.MouseButton.LeftButton
         ):
-            # QApplication filters run before the receiving widget. Defer cleanup
-            # one event-loop turn so an ordinary in-button release can still emit
-            # clicked(); if the release went elsewhere, stale down states are reset.
-            if not self._release_timer.isActive():
-                self._release_timer.start(0)
-        elif kind in self._CAPTURE_LOSS_EVENTS:
-            self.release_pressed_buttons()
+            pressed = self._pressed_button
+            if pressed is not None:
+                self._pressed_button = None
+                if watched is pressed:
+                    # Normal path: QPushButton receives and completes its own
+                    # release. Never call setDown(False) before clicked() runs.
+                    self._cancel_pending_release(pressed)
+                else:
+                    # Release was delivered elsewhere, so only the original
+                    # press owner needs deferred cleanup after event dispatch.
+                    self._schedule_release(pressed)
+
+        elif kind == QEvent.Type.UngrabMouse:
+            if watched is self._pressed_button:
+                # _ReleaseSafeButton handles its own UngrabMouse after Qt has
+                # processed the event. An unrelated widget's ungrab is ignored.
+                self._pressed_button = None
+
+        elif kind in self._WINDOW_LOSS_EVENTS:
+            pressed = self._pressed_button
+            if pressed is not None and (
+                kind == QEvent.Type.ApplicationDeactivate
+                or watched is pressed.window()
+            ):
+                self._pressed_button = None
+                self._schedule_release(pressed)
+
+        elif kind in (QEvent.Type.Hide, QEvent.Type.EnabledChange):
+            if watched is self._pressed_button:
+                # The button subclass clears its own transient state.
+                self._pressed_button = None
+
         return super().eventFilter(watched, event)
 
 
@@ -2736,12 +2801,12 @@ class Window(QMainWindow):
                 return True, 0
 
             if native_message.message == _WM_CAPTURECHANGED:
-                # Capture can be stolen by another HWND while one of the Home
-                # island controls is held. This native notification is broader
-                # than the individual QPushButton's Qt event stream.
+                # Qt's normal button release clears the tracked press before
+                # releasing capture. If Windows reports capture loss while a
+                # press is still active, recover only that one control.
                 guard = getattr(self, "_home_island_mouse_guard", None)
                 if guard is not None:
-                    guard.release_pressed_buttons()
+                    guard.native_capture_lost()
                 if self._native_max_button_pressed:
                     self._native_max_button_pressed = False
                     if max_button is not None:
