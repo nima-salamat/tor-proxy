@@ -2951,9 +2951,9 @@ class Window(QMainWindow):
             self._page_loading_is_preload = False
             return
 
-        # Re-check immediately before a synchronous QWidget constructor. A click
-        # or key press during the short paint-yield window cancels this warm-up
-        # attempt and returns it to the low-priority queue.
+        # Re-check immediately before a synchronous QWidget constructor. User
+        # activity during the background import cancels this warm-up attempt and
+        # returns it to the quiet queue before any GUI-thread work begins.
         if is_preload and not self._can_preload_deferred_page():
             self._page_states[index] = "unloaded"
             self._page_preload_queue.appendleft(index)
