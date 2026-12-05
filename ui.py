@@ -1,5 +1,6 @@
 from collections import deque
 import importlib
+import json
 from contextlib import contextmanager, nullcontext
 import ctypes
 import math
@@ -2106,7 +2107,7 @@ class Window(QMainWindow):
         )
         self._page_import_pool = QThreadPool(self)
         self._page_import_pool.setMaxThreadCount(1)
-        self._page_import_pool.setExpiryTimeout(1500)
+        self._page_import_pool.setExpiryTimeout(10000)
         # Import page modules on a dedicated low-priority worker. It does not
         # borrow capacity from Tor/network workers or occupy the Qt GUI thread.
         try:
@@ -2792,13 +2793,27 @@ class Window(QMainWindow):
     def _import_deferred_page_module(self, index):
         """Import one page module off the GUI thread; never instantiate a QWidget."""
         module_name, class_name = self._deferred_page_module_spec(index)
-        module = importlib.import_module(module_name)
-        page_type = getattr(module, class_name, None)
-        if not isinstance(page_type, type):
-            raise ImportError(
-                f"Deferred page module {module_name!r} has no {class_name} widget class."
+        try:
+            module = importlib.import_module(module_name)
+            page_type = getattr(module, class_name, None)
+            if not isinstance(page_type, type):
+                raise ImportError(
+                    f"Deferred page module {module_name!r} has no {class_name} widget class."
+                )
+            return json.dumps({"index": int(index), "ok": True})
+        except Exception as exc:
+            # Expected preload failures remain quiet until that page is actually
+            # opened. The placeholder will expose a retry action on navigation.
+            logger.debug(
+                "Could not import deferred page %s in the background: %s",
+                self._page_titles.get(index, index),
+                exc,
             )
-        return str(index)
+            return json.dumps({
+                "index": int(index),
+                "ok": False,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
 
     def _prepare_active_deferred_page_module(self):
         """Start or reuse one low-priority page-module import."""
@@ -2833,13 +2848,25 @@ class Window(QMainWindow):
         importing_index = self._page_importing_index
         self._page_importing_index = None
         try:
-            completed_index = int(str(result))
-        except (TypeError, ValueError):
+            payload = json.loads(str(result))
+            if not isinstance(payload, dict):
+                raise ValueError("Malformed deferred page import result.")
+            completed_index = int(payload.get("index", importing_index))
+        except (TypeError, ValueError, json.JSONDecodeError):
             completed_index = importing_index
+            payload = {
+                "ok": False,
+                "error": "The background page import returned an invalid result.",
+            }
         if completed_index is None:
             return
-        self._page_imported_indices.add(completed_index)
-        self._page_import_errors.pop(completed_index, None)
+        if payload.get("ok"):
+            self._page_imported_indices.add(completed_index)
+            self._page_import_errors.pop(completed_index, None)
+        else:
+            self._page_import_errors[completed_index] = str(
+                payload.get("error") or "Page module import failed."
+            )
 
         if getattr(self, "_closing", False):
             return
