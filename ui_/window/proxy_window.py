@@ -4120,14 +4120,30 @@ class ProxyWindow(QWidget):
         if owner is not None:
             page_load_timer = getattr(owner, "_page_load_timer", None)
             page_build_timer = getattr(owner, "_page_build_timer", None)
+            preload_start_timer = getattr(owner, "_page_preload_start_timer", None)
             if page_load_timer is not None:
                 page_load_timer.stop()
             if page_build_timer is not None:
                 page_build_timer.stop()
+            if preload_start_timer is not None:
+                preload_start_timer.stop()
             loading_index = getattr(owner, "_page_loading_index", None)
             if loading_index is not None:
-                owner._page_states[loading_index] = "queued"
+                if getattr(owner, "_page_loading_is_preload", False):
+                    # Core retry pauses quiet warm-up without converting it into
+                    # visible demand. Put the page back at the front of its
+                    # background queue and let startup settle before resuming.
+                    owner._page_states[loading_index] = "unloaded"
+                    preload_queue = getattr(owner, "_page_preload_queue", None)
+                    if preload_queue is not None and loading_index not in preload_queue:
+                        preload_queue.appendleft(loading_index)
+                else:
+                    owner._page_states[loading_index] = "queued"
+                    demand_queue = getattr(owner, "_page_load_queue", None)
+                    if demand_queue is not None and loading_index not in demand_queue:
+                        demand_queue.appendleft(loading_index)
                 owner._page_loading_index = None
+                owner._page_loading_is_preload = False
         self._startup_block_reason = ""
         self._core_preparation_started_at = time.monotonic()
         self._core_preparation_last_progress_at = self._core_preparation_started_at
