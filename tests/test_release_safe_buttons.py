@@ -128,6 +128,33 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
         qt_app.processEvents()
 
 
+def test_cursor_boundary_matches_the_glass_island_capsule(qt_app, monkeypatch):
+    import ui
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QWidget
+
+    panel = QWidget()
+    panel.resize(240, 70)
+    panel.show()
+    qt_app.processEvents()
+
+    guard = ui._HomeIslandMouseReleaseGuard(panel)
+    guard.set_panel(panel)
+    try:
+        # This point is inside the widget rectangle but outside the capsule's
+        # painted rounded corner.
+        corner = panel.mapToGlobal(QPoint(1, 1))
+        monkeypatch.setattr(ui.QCursor, "pos", staticmethod(lambda: corner))
+        assert guard._cursor_outside_panel()
+
+        center = panel.mapToGlobal(QPoint(120, 35))
+        monkeypatch.setattr(ui.QCursor, "pos", staticmethod(lambda: center))
+        assert not guard._cursor_outside_panel()
+    finally:
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
 def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, monkeypatch):
     import ui
     from PySide6.QtWidgets import QApplication, QWidget
