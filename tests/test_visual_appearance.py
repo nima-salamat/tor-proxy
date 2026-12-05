@@ -232,6 +232,58 @@ def test_connection_button_renders_four_distinct_motions_and_respects_reduced_mo
         button.deleteLater()
 
 
+def test_connect_animation_runs_while_button_is_disabled_during_startup(
+    qt_app, monkeypatch,
+):
+    from PySide6.QtCore import QAbstractAnimation
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
+    clock = [1000.0]
+    monkeypatch.setattr(pulse_button.time, "monotonic", lambda: clock[0])
+
+    button = pulse_button.PulseButton()
+    button.setEnabled(False)  # Core preparation keeps Connect non-interactive.
+    button.show()
+    qt_app.processEvents()
+    try:
+        assert not button.isEnabled()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        first_frame = button.grab().toImage()
+        first_radius = button._pulse_radius
+        clock[0] += 550.0 / 1000.0
+        button.update()
+        qt_app.processEvents()
+        second_frame = button.grab().toImage()
+
+        assert second_frame != first_frame
+        assert button._pulse_radius != first_radius
+        assert not button.isEnabled()
+
+        # The same rule must keep the live connecting animation running when
+        # Connect is disabled to prevent duplicate connection requests.
+        button.set_connecting()
+        button.setEnabled(False)
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        current_time = button.outer_anim.currentTime()
+        from PySide6.QtTest import QTest
+        QTest.qWait(55)
+        qt_app.processEvents()
+        assert button.outer_anim.currentTime() > current_time
+        assert not button.isEnabled()
+
+        button.hide()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Stopped
+        assert button.halo_anim.state() == QAbstractAnimation.State.Stopped
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
     qt_app, monkeypatch,
 ):
