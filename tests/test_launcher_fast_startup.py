@@ -384,19 +384,43 @@ def test_core_startup_updates_home_ports_before_optional_network_and_history_dat
 
 
 
-def test_secondary_pages_are_loaded_only_when_first_requested():
+def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle():
     ui = (ROOT / "ui.py").read_text(encoding="utf-8")
     proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    performance = (ROOT / "src" / "torproxy" / "windows_performance.py").read_text(encoding="utf-8")
 
     assert "self._page_load_queue = deque()" in ui
+    assert "self._page_preload_queue = deque()" in ui
     assert 'self._page_states[page_index] = "unloaded"' in ui
-    assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" not in ui
-    request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
-    assert 'self._page_states[index] = "queued"' in request
+    assert "self._PAGE_PRELOAD_START_DELAY_MS = 5000" in ui
+    assert "self._PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in ui
+    assert "def _start_deferred_page_preloading" in ui
+    assert "def _can_preload_deferred_page" in ui
+    assert "application.applicationState() != Qt.ApplicationState.ApplicationActive" in ui
+    assert "application.activeModalWidget() is not None" in ui
+    assert "_last_user_activity_at" in ui
+    assert "_schedule_deferred_page_preloading(" in ui
     assert "_resume_deferred_page_loading" in proxy
     assert "Deferred page %s loaded on demand in %.1f ms." in ui
-    assert "with temporary_interactive_thread_priority(\"deferred-page-load\")" in ui
+    assert 'temporary_interactive_thread_priority("deferred-page-load")' in ui
+    assert 'temporary_background_thread_priority("deferred-page-preload")' in ui
+    assert "def temporary_background_thread_priority" in performance
 
+    request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
+    assert 'self._page_states[index] = "queued"' in request
+    assert "self._page_preload_queue.remove(index)" in request
+    assert "self._page_load_queue.appendleft(index)" in request
+
+    loader = ui[ui.index("def _load_next_deferred_page") : ui.index("def _construct_active_deferred_page")]
+    assert "while self._page_load_queue" in loader
+    assert "if not self._can_preload_deferred_page()" in loader
+    assert "self._page_preload_queue.popleft()" in loader
+    assert loader.index("while self._page_load_queue") < loader.index("self._page_preload_queue.popleft()")
+
+    retry = proxy[proxy.index("def _start_core_preparation_async") : proxy.index("def _on_core_preparation_progress")]
+    assert 'getattr(owner, "_page_preload_start_timer", None)' in retry
+    assert 'getattr(owner, "_page_loading_is_preload", False)' in retry
+    assert "preload_queue.appendleft(loading_index)" in retry
 
 def test_optional_process_monitoring_does_not_import_psutil_with_the_home_module_graph():
     proxy = (ROOT / "proxy.py").read_text(encoding="utf-8")
