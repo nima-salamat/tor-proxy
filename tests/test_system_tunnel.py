@@ -973,6 +973,156 @@ def test_tunnel_process_uses_graceful_termination_on_linux(monkeypatch):
     assert fake.killed is False
 
 
+def test_windows_shutdown_console_is_created_hidden_for_sing_box(monkeypatch):
+    calls = []
+
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    class FakeLibrary:
+        pass
+
+    kernel32 = FakeLibrary()
+    kernel32.FreeConsole = FakeFunction(lambda: calls.append(("free_console",)) or True)
+    kernel32.AllocConsole = FakeFunction(lambda: calls.append(("alloc_console",)) or True)
+    kernel32.GetConsoleWindow = FakeFunction(lambda: 1234)
+    user32 = FakeLibrary()
+    user32.ShowWindow = FakeFunction(lambda hwnd, command: calls.append(("show_window", hwnd, command)) or True)
+
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(
+        system_tunnel.ctypes,
+        "WinDLL",
+        lambda name, use_last_error=True: kernel32 if name == "kernel32" else user32,
+        raising=False,
+    )
+
+    system_tunnel._prepare_windows_sing_box_console()
+
+    assert calls == [
+        ("free_console",),
+        ("alloc_console",),
+        ("show_window", 1234, 0),
+    ]
+
+
+def test_windows_ctrl_break_targets_only_the_sing_box_process_group(monkeypatch):
+    calls = []
+
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    class FakeLibrary:
+        pass
+
+    kernel32 = FakeLibrary()
+    kernel32.FreeConsole = FakeFunction(lambda: calls.append(("free_console",)) or True)
+    kernel32.AttachConsole = FakeFunction(lambda pid: calls.append(("attach", pid)) or True)
+    kernel32.GenerateConsoleCtrlEvent = FakeFunction(
+        lambda event, group: calls.append(("ctrl_event", event, group)) or True
+    )
+    kernel32.SetConsoleCtrlHandler = FakeFunction(
+        lambda handler, enabled: calls.append(("ctrl_handler", handler, enabled)) or True
+    )
+
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(
+        system_tunnel.ctypes,
+        "WinDLL",
+        lambda *_args, **_kwargs: kernel32,
+        raising=False,
+    )
+
+    assert system_tunnel._send_windows_ctrl_break(6543) is True
+    assert ("attach", 6543) in calls
+    assert ("ctrl_event", 1, 6543) in calls
+    assert ("ctrl_event", 1, 0) not in calls
+    assert calls.count(("free_console",)) == 2
+
+
+def test_windows_stop_recovers_dead_process_record_with_orphaned_tun_adapter(tmp_path, monkeypatch):
+    state_path = tmp_path / "sing-box-process.json"
+    state_path.write_text(
+        json.dumps({
+            "pid": 2_000_000_000,
+            "create_time": 100.0,
+            "engine": r"C:\TorProxy\system-tunnel\engine\sing-box.exe",
+            "config": r"C:\TorProxy\state\system-tunnel\sing-box.json",
+            "interface": system_tunnel.TUN_INTERFACE_WINDOWS,
+            "sha256": "a" * 64,
+        }),
+        encoding="utf-8",
+    )
+    adapter_present = {"value": True}
+    cleanup_calls = []
+
+    def remove_adapter(state, interface_name):
+        cleanup_calls.append((state, interface_name))
+        adapter_present["value"] = False
+
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(system_tunnel, "_process_matches", lambda _state: None)
+    monkeypatch.setattr(system_tunnel.psutil, "pid_exists", lambda _pid: False)
+    monkeypatch.setattr(
+        system_tunnel,
+        "_interface_exists",
+        lambda _name: adapter_present["value"],
+    )
+    monkeypatch.setattr(system_tunnel, "_remove_stale_windows_tun_adapter", remove_adapter)
+
+    result = system_tunnel._helper_stop(state_path, system_tunnel.TUN_INTERFACE_WINDOWS)
+
+    assert result["ok"] is True
+    assert result["active"] is False
+    assert "orphaned TorProxy Wintun adapter" in result["detail"]
+    assert len(cleanup_calls) == 1
+    assert cleanup_calls[0][1] == system_tunnel.TUN_INTERFACE_WINDOWS
+    assert not state_path.exists()
+
+
+def test_windows_stop_never_removes_adapter_when_saved_pid_is_reused(tmp_path, monkeypatch):
+    state_path = tmp_path / "sing-box-process.json"
+    state_path.write_text(
+        json.dumps({
+            "pid": 321,
+            "create_time": 100.0,
+            "engine": r"C:\TorProxy\system-tunnel\engine\sing-box.exe",
+            "config": r"C:\TorProxy\state\system-tunnel\sing-box.json",
+            "interface": system_tunnel.TUN_INTERFACE_WINDOWS,
+            "sha256": "a" * 64,
+        }),
+        encoding="utf-8",
+    )
+    cleanup_calls = []
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(system_tunnel, "_process_matches", lambda _state: None)
+    monkeypatch.setattr(system_tunnel.psutil, "pid_exists", lambda _pid: True)
+    monkeypatch.setattr(system_tunnel, "_interface_exists", lambda _name: True)
+    monkeypatch.setattr(
+        system_tunnel,
+        "_remove_stale_windows_tun_adapter",
+        lambda *_args: cleanup_calls.append("must-not-run"),
+    )
+
+    with pytest.raises(SystemTunnelError, match="still identifies another process"):
+        system_tunnel._helper_stop(state_path, system_tunnel.TUN_INTERFACE_WINDOWS)
+
+    assert cleanup_calls == []
+    assert state_path.exists()
+
+
 def test_windows_tunnel_stop_uses_short_graceful_ctrl_break_window(monkeypatch):
     class FakeProcess:
         pid = 6543
