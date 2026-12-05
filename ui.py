@@ -340,6 +340,7 @@ class _HomeIslandMouseReleaseGuard(QObject):
         self._pressed_button = None
         self._pending_release_button = None
         self._native_release_candidate = False
+        self._pending_clear_panel_hover = False
         self._user32 = None
         self._get_async_key_state = None
 
@@ -390,6 +391,37 @@ class _HomeIslandMouseReleaseGuard(QObject):
     def _cursor_position(self):
         return QCursor.pos()
 
+    def _cursor_outside_button(self, button):
+        try:
+            if button is None or not button.isVisible():
+                return True
+            return not button.rect().contains(
+                button.mapFromGlobal(self._cursor_position())
+            )
+        except RuntimeError:
+            return True
+
+    def _clear_button_hover(self, button):
+        """Clear Qt's stale mouse-over state and custom hover painting."""
+        if button is None:
+            return
+        try:
+            button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+            set_hovered = getattr(button, "_set_hovered", None)
+            if callable(set_hovered):
+                set_hovered(False)
+            # Some native capture-loss sequences omit Leave entirely. Deliver
+            # the equivalent event only after the pointer is known to be out.
+            QApplication.sendEvent(button, QEvent(QEvent.Type.Leave))
+            button.update()
+        except RuntimeError:
+            return
+
+    def _clear_panel_hover_state(self):
+        """The cursor is outside the complete glass island; none of its controls hover."""
+        for button in self._buttons:
+            self._clear_button_hover(button)
+
     def _cursor_outside_panel(self):
         panel = self._panel
         if panel is None:
@@ -428,21 +460,34 @@ class _HomeIslandMouseReleaseGuard(QObject):
             return
         self._pending_release_button = None
         self._native_release_candidate = False
+        self._pending_clear_panel_hover = False
         self._release_timer.stop()
 
-    def _schedule_release(self, button, *, delay_ms=0, native_candidate=False):
+    def _schedule_release(
+        self,
+        button,
+        *,
+        delay_ms=0,
+        native_candidate=False,
+        clear_panel_hover=False,
+    ):
         if button is None:
             return
         self._pending_release_button = button
         self._native_release_candidate = bool(native_candidate)
+        self._pending_clear_panel_hover = (
+            self._pending_clear_panel_hover or bool(clear_panel_hover)
+        )
         if not self._release_timer.isActive():
             self._release_timer.start(max(0, int(delay_ms)))
 
     def _finish_pending_release(self):
         button = self._pending_release_button
         native_candidate = self._native_release_candidate
+        clear_panel_hover = self._pending_clear_panel_hover
         self._pending_release_button = None
         self._native_release_candidate = False
+        self._pending_clear_panel_hover = False
 
         if button is None:
             return
@@ -456,6 +501,10 @@ class _HomeIslandMouseReleaseGuard(QObject):
             self._native_poll_timer.stop()
 
         self._reset_button(button)
+        if clear_panel_hover:
+            self._clear_panel_hover_state()
+        else:
+            self._clear_button_hover(button)
 
     def _poll_native_release_state(self):
         button = self._pressed_button
@@ -474,6 +523,7 @@ class _HomeIslandMouseReleaseGuard(QObject):
                     button,
                     delay_ms=self._NATIVE_RELEASE_GRACE_MS,
                     native_candidate=True,
+                    clear_panel_hover=True,
                 )
         elif self._native_release_candidate and self._left_button_is_down():
             # The user resumed holding the same press; cancel the candidate.
@@ -492,6 +542,7 @@ class _HomeIslandMouseReleaseGuard(QObject):
         self._pressed_button = None
         self._pending_release_button = None
         self._native_release_candidate = False
+        self._pending_clear_panel_hover = False
         self._native_poll_timer.stop()
         self._release_timer.stop()
         for button in buttons:
@@ -523,11 +574,23 @@ class _HomeIslandMouseReleaseGuard(QObject):
                 self._native_poll_timer.stop()
                 if watched is pressed:
                     # Normal path: QPushButton receives and completes its own
-                    # release. Never call setDown(False) before clicked() runs.
+                    # release. Never clear down-state before clicked() runs.
                     self._cancel_pending_release(pressed)
+                    if self._cursor_outside_panel():
+                        # Qt may route the release to the pressed widget while
+                        # omitting Leave. Restore all four visual hover states
+                        # after QPushButton has finished processing the click.
+                        self._schedule_release(
+                            pressed, clear_panel_hover=True
+                        )
+                    elif self._cursor_outside_button(pressed):
+                        self._schedule_release(pressed)
                 else:
                     # Release reached another widget inside this application.
-                    self._schedule_release(pressed)
+                    self._schedule_release(
+                        pressed,
+                        clear_panel_hover=self._cursor_outside_panel(),
+                    )
 
         elif kind == QEvent.Type.UngrabMouse:
             if watched is self._pressed_button and IS_WINDOWS:
