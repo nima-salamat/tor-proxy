@@ -155,6 +155,67 @@ def test_cursor_boundary_matches_the_glass_island_capsule(qt_app, monkeypatch):
         qt_app.processEvents()
 
 
+def test_release_outside_panel_clears_pressed_and_hover_colors(qt_app, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QWidget
+    import ui
+
+    panel = QWidget()
+    panel.resize(420, 90)
+    buttons = [
+        ui.HoverIconButton("Exit", "fa6s.right-from-bracket", "#ffffff", panel),
+        ui.TopNotificationButton(panel),
+        ui._ReleaseSafeButton(panel),
+        ui.TopStatusButton(panel),
+    ]
+    for index, button in enumerate(buttons):
+        button.setGeometry(10 + index * 100, 20, 80, 34)
+
+    guard = ui._HomeIslandMouseReleaseGuard(panel)
+    guard.set_buttons(buttons)
+    guard.set_panel(panel)
+    app = QApplication.instance()
+    app.installEventFilter(guard)
+    panel.show()
+    qt_app.processEvents()
+
+    try:
+        # Simulate Qt having missed Leave for every control in the glass island.
+        for button in buttons:
+            button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+        buttons[0]._set_hovered(True)
+        assert buttons[0]._hovered
+
+        pressed = buttons[0]
+        pressed.setDown(True)
+        guard._pressed_button = pressed
+        monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: True)
+
+        release = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            pressed.rect().center(),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        guard.eventFilter(pressed, release)
+        qt_app.processEvents()
+
+        assert not pressed.isDown()
+        assert not buttons[0]._hovered
+        assert all(
+            not button.testAttribute(Qt.WidgetAttribute.WA_UnderMouse)
+            for button in buttons
+        )
+    finally:
+        app.removeEventFilter(guard)
+        guard._native_poll_timer.stop()
+        guard._release_timer.stop()
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
 def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, monkeypatch):
     import ui
     from PySide6.QtWidgets import QApplication, QWidget
@@ -277,6 +338,8 @@ def test_window_installs_the_guard_as_an_application_event_filter():
     assert "guard.native_capture_lost()" in source
     assert "self._home_island_mouse_guard.set_panel(corner)" in source
     assert "GetAsyncKeyState" in source
+    assert "button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)" in source
+    assert "self._clear_panel_hover_state()" in source
 
 
 def test_exit_ip_timeout_is_presented_as_retryable_and_never_as_a_direct_fallback(qt_app, monkeypatch):
