@@ -4005,6 +4005,19 @@ class ProxyWindow(QWidget):
             refresh_tunnel_page()
 
 
+    def _set_titlebar_activity(self, key: str, message: str, priority: int) -> None:
+        """Forward a worker phase to the owning Window without coupling to its UI."""
+        owner = self._parent
+        callback = getattr(owner, "set_activity_status", None)
+        if callable(callback):
+            callback(key, message, priority=priority)
+
+    def _clear_titlebar_activity(self, key: str) -> None:
+        owner = self._parent
+        callback = getattr(owner, "clear_activity_status", None)
+        if callable(callback):
+            callback(key)
+
     def start_deferred_startup(self) -> None:
         """Start the backend import phase only after Home has painted."""
         if self._deferred_startup_enabled:
@@ -4031,6 +4044,9 @@ class ProxyWindow(QWidget):
             return
         self._runtime_initialization_started = True
         self._runtime_import_started_at = time.perf_counter()
+        self._set_titlebar_activity(
+            "startup.runtime", "Loading Tor and proxy components…", 40
+        )
         worker = Worker(self._load_runtime_controller_modules)
         worker.signals.finished.connect(self._on_runtime_controller_modules_loaded)
         worker.signals.error.connect(self._on_runtime_controller_modules_failed)
@@ -4078,10 +4094,12 @@ class ProxyWindow(QWidget):
             )
             return
         self._start_core_preparation_async()
+        self._clear_titlebar_activity("startup.runtime")
 
     def _on_runtime_controller_modules_failed(self, error: str) -> None:
         self._runtime_import_worker = None
         self._runtime_initialization_started = False
+        self._clear_titlebar_activity("startup.runtime")
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             return
         self._on_core_preparation_failed(
@@ -4116,6 +4134,9 @@ class ProxyWindow(QWidget):
         self._core_preparation_current_stage = "Starting startup checks"
         self._core_preparation_stall_logged = False
         self._core_preparation_watchdog.start()
+        self._set_titlebar_activity(
+            "startup.core", "Preparing connection services…", 55
+        )
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
@@ -4134,6 +4155,7 @@ class ProxyWindow(QWidget):
         if stage != self._core_preparation_current_stage:
             self._core_preparation_stall_logged = False
         self._core_preparation_current_stage = stage
+        self._set_titlebar_activity("startup.core", stage, 55)
         self._core_preparation_last_progress_at = time.monotonic()
         if self._core_preparation_stall_logged:
             self._set_home_status_text("PREPARING CORE SERVICES")
@@ -4292,6 +4314,7 @@ class ProxyWindow(QWidget):
         self._core_preparation_worker = None
         self._core_preparation_busy = False
         self._stop_core_preparation_watchdog()
+        self._clear_titlebar_activity("startup.core")
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             while True:
                 try:
@@ -4412,6 +4435,8 @@ class ProxyWindow(QWidget):
         self._core_preparation_worker = None
         self._core_preparation_busy = False
         self._stop_core_preparation_watchdog()
+        self._clear_titlebar_activity("startup.runtime")
+        self._clear_titlebar_activity("startup.core")
         while True:
             try:
                 self._startup_prepared_objects.get_nowait()
@@ -4451,6 +4476,9 @@ class ProxyWindow(QWidget):
         """Load display-only LAN and monthly traffic data without delaying Connect."""
         if self._home_info_worker is not None or self._stopping or getattr(self._parent, "_closing", False):
             return
+        self._set_titlebar_activity(
+            "home.optional-info", "Loading monthly traffic…", 20
+        )
         worker = Worker(self._read_optional_home_info_worker)
         worker.signals.finished.connect(self._on_optional_home_info_finished)
         worker.signals.error.connect(self._on_optional_home_info_failed)
@@ -4485,6 +4513,7 @@ class ProxyWindow(QWidget):
 
     def _on_optional_home_info_finished(self, result: str) -> None:
         self._home_info_worker = None
+        self._clear_titlebar_activity("home.optional-info")
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             return
         try:
@@ -4506,6 +4535,7 @@ class ProxyWindow(QWidget):
 
     def _on_optional_home_info_failed(self, error: str) -> None:
         self._home_info_worker = None
+        self._clear_titlebar_activity("home.optional-info")
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             return
         logger.debug("Optional Home information could not be loaded: %s", error)
