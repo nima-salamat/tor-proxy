@@ -218,7 +218,11 @@ class PulseButton(QPushButton):
 
     def _sync_animations(self):
         """Run continuously while visible and enabled, including live window resizing."""
-        animate = self.isVisible() and self.isEnabled() and self._animations_enabled
+        # A temporarily disabled Connect button still needs to show its
+        # idle/connecting motion while core services are being prepared.
+        # Enabled controls interaction; visibility and Reduce Motion control
+        # whether decorative animation runs.
+        animate = self.isVisible() and self._animations_enabled
         resize_frame_updates = animate and self._live_resize_active
         if resize_frame_updates:
             if not self._frame_timer.isActive():
@@ -476,10 +480,20 @@ class PulseButton(QPushButton):
             fill = QColor(p.border)
 
         scale = min(self.width(), self.height()) / 264.0
-        if self.isEnabled():
+        if self._animations_enabled:
+            # Keep the animation visible while Connect is intentionally
+            # disabled during startup/preflight. Use the muted theme color so
+            # the button remains clearly unavailable without looking frozen.
+            decoration_color = decoration if self.isEnabled() else p.muted
             self._paint_decoration(
-                painter, center, scale, decoration,
-                activity=self._state in {"connecting", "reconnecting", "stopping"},
+                painter,
+                center,
+                scale,
+                decoration_color,
+                activity=(
+                    self.isEnabled()
+                    and self._state in {"connecting", "reconnecting", "stopping"}
+                ),
             )
 
         main_radius = int(96 * scale)
