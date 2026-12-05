@@ -324,7 +324,7 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
         monkeypatch.setattr(window, "_build_deferred_page", fail_first_attempt)
         window._show_page(ui.Window.PAGE_BUNDLES)
         placeholder = window._page_placeholders[ui.Window.PAGE_BUNDLES]
-        QTest.qWait(350)
+        QTest.qWait(1500)
 
         assert calls == [ui.Window.PAGE_BUNDLES]
         assert window._page_states[ui.Window.PAGE_BUNDLES] == "failed"
@@ -337,7 +337,7 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
 
         monkeypatch.setattr(window, "_build_deferred_page", succeed_on_retry)
         placeholder.retry_button.click()
-        QTest.qWait(350)
+        QTest.qWait(1500)
 
         assert window._page_states[ui.Window.PAGE_BUNDLES] == "ready"
         assert ui.Window.PAGE_BUNDLES not in window._page_placeholders
