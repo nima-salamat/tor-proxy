@@ -4003,6 +4003,7 @@ class Window(QMainWindow):
             0, lambda: self._apply_window_frame_border(force_native=True)
         )
         QTimer.singleShot(0, self._refresh_layout_after_restore)
+        self._page_preloading_paused = False
         self._resume_deferred_page_loading()
 
     def hideEvent(self, event):
