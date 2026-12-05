@@ -1052,6 +1052,89 @@ def test_windows_ctrl_break_targets_only_the_sing_box_process_group(monkeypatch)
     assert calls.count(("free_console",)) == 2
 
 
+def test_windows_adapter_identity_accepts_wintun_pnp_guid_instance(monkeypatch):
+    instance_id = r"SWD\WINTUN\{01234567-89AB-CDEF-0123-456789ABCDEF}"
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(
+        system_tunnel,
+        "_run_windows_powershell",
+        lambda _script: json.dumps({
+            "instance_id": instance_id,
+            "interface_index": 42,
+            "interface_guid": "01234567-89ab-cdef-0123-456789abcdef",
+        }),
+    )
+
+    identity = system_tunnel._windows_tun_adapter_identity(
+        system_tunnel.TUN_INTERFACE_WINDOWS
+    )
+
+    assert identity["instance_id"] == instance_id
+    assert identity["interface_index"] == 42
+    assert identity["interface_guid"] == "01234567-89ab-cdef-0123-456789abcdef"
+
+
+def test_windows_orphan_cleanup_removes_only_matching_wintun_device_and_checks_routes(monkeypatch):
+    instance_id = r"SWD\WINTUN\{01234567-89AB-CDEF-0123-456789ABCDEF}"
+    adapter_guid = "01234567-89ab-cdef-0123-456789abcdef"
+    state = {
+        "engine": r"C:\TorProxy\system-tunnel\engine\sing-box.exe",
+        "config": r"C:\TorProxy\state\system-tunnel\sing-box.json",
+        "interface": system_tunnel.TUN_INTERFACE_WINDOWS,
+        "sha256": "a" * 64,
+        "pnp_device_id": instance_id,
+        "interface_guid": adapter_guid,
+    }
+    adapter_present = {"value": True}
+    command_calls = []
+    route_checks = []
+
+    def run_command(command, **_kwargs):
+        command_calls.append(command)
+        adapter_present["value"] = False
+
+        class Completed:
+            returncode = 0
+            stdout = "Device removed"
+            stderr = ""
+
+        return Completed()
+
+    def verify_routes(script, *, timeout=12.0):
+        route_checks.append((script, timeout))
+        return ""
+
+    monkeypatch.setattr(system_tunnel.os, "name", "nt")
+    monkeypatch.setattr(system_tunnel, "hidden_subprocess_kwargs", lambda: {})
+    monkeypatch.setattr(system_tunnel.shutil, "which", lambda _name: r"C:\Windows\System32\pnputil.exe")
+    monkeypatch.setattr(system_tunnel.subprocess, "run", run_command)
+    monkeypatch.setattr(
+        system_tunnel,
+        "_windows_tun_adapter_identity",
+        lambda _name: {
+            "instance_id": instance_id,
+            "interface_index": 42,
+            "interface_guid": adapter_guid,
+        },
+    )
+    monkeypatch.setattr(
+        system_tunnel,
+        "_interface_exists",
+        lambda _name: adapter_present["value"],
+    )
+    monkeypatch.setattr(system_tunnel, "_run_windows_powershell", verify_routes)
+
+    system_tunnel._remove_stale_windows_tun_adapter(
+        state,
+        system_tunnel.TUN_INTERFACE_WINDOWS,
+    )
+
+    assert command_calls == [[r"C:\Windows\System32\pnputil.exe", "/remove-device", instance_id]]
+    assert len(route_checks) == 1
+    assert "InterfaceIndex -eq 42" in route_checks[0][0]
+    assert "Get-NetRoute |" in route_checks[0][0]
+
+
 def test_windows_stop_recovers_dead_process_record_with_orphaned_tun_adapter(tmp_path, monkeypatch):
     state_path = tmp_path / "sing-box-process.json"
     state_path.write_text(
