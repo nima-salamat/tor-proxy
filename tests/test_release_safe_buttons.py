@@ -56,7 +56,7 @@ def test_ungrab_mouse_does_not_fake_a_physical_release(qt_app):
         qt_app.processEvents()
 
 
-def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
+def test_home_island_guard_repairs_only_the_original_press_owner(qt_app, monkeypatch):
     from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
