@@ -408,7 +408,11 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "self._PAGE_PRELOAD_GAP_MS = 1800" in source
     assert "while self._page_load_queue" in source
     assert "self._page_preload_queue.popleft()" in source
-    assert "temporary_background_thread_priority(\"deferred-page-preload\")" in source
+    assert "self._page_import_pool.setMaxThreadCount(1)" in source
+    assert "QThread.Priority.LowPriority" in source
+    assert "Worker(self._import_deferred_page_module, index)" in source
+    assert "def _import_deferred_page_module(self, index)" in source
+    assert "module = importlib.import_module(module_name)" in source
     assert "class PageSpinner(QWidget)" in source
     assert "self._timer.setInterval(85)" in source
     assert "placeholder.set_loading()" in source
