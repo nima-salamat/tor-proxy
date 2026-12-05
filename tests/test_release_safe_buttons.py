@@ -144,11 +144,11 @@ def test_cursor_boundary_matches_the_glass_island_capsule(qt_app, monkeypatch):
         # This point is inside the widget rectangle but outside the capsule's
         # painted rounded corner.
         corner = panel.mapToGlobal(QPoint(1, 1))
-        monkeypatch.setattr(ui.QCursor, "pos", staticmethod(lambda: corner))
+        monkeypatch.setattr(guard, "_cursor_position", lambda: corner)
         assert guard._cursor_outside_panel()
 
         center = panel.mapToGlobal(QPoint(120, 35))
-        monkeypatch.setattr(ui.QCursor, "pos", staticmethod(lambda: center))
+        monkeypatch.setattr(guard, "_cursor_position", lambda: center)
         assert not guard._cursor_outside_panel()
     finally:
         panel.deleteLater()
