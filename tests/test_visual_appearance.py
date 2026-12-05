@@ -284,6 +284,47 @@ def test_connect_animation_runs_while_button_is_disabled_during_startup(
         qt_app.processEvents()
 
 
+def test_lagoon_orbit_has_uniform_angular_speed_across_the_first_revolution():
+    from math import hypot
+    from PySide6.QtCore import QPointF
+    from ui_.btn.pulse_button import PulseButton
+
+    center = QPointF(120.0, 120.0)
+    radius = 102.0
+    steps = 256
+    points = [
+        PulseButton._orbit_point(center, radius, index / steps)
+        for index in range(steps + 1)
+    ]
+    segment_lengths = [
+        hypot(
+            points[index + 1].x() - points[index].x(),
+            points[index + 1].y() - points[index].y(),
+        )
+        for index in range(steps)
+    ]
+
+    # Equal elapsed-time intervals must cover equal angular distances,
+    # including the intervals around all four former curve segment joins.
+    assert max(segment_lengths) - min(segment_lengths) < 1e-8
+    assert points[0] == points[-1]
+
+    # The orbit helper must also preserve the requested radius at every phase.
+    for point in points[::16]:
+        assert abs(hypot(point.x() - center.x(), point.y() - center.y()) - radius) < 1e-9
+
+
+def test_lagoon_orbit_rendering_does_not_use_segmented_curve_percentages():
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1] / "ui_" / "btn" / "pulse_button.py"
+    ).read_text(encoding="utf-8")
+    assert "pointAtPercent" not in source
+    assert "QPainterPath" not in source
+    assert "self._orbit_point(center, orbit_radius, phase)" in source
+
+
 def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
     qt_app, monkeypatch,
 ):
