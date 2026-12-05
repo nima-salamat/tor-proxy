@@ -1,5 +1,6 @@
 from collections import deque
-from contextlib import contextmanager
+import importlib
+from contextlib import contextmanager, nullcontext
 import ctypes
 import math
 import time
@@ -46,7 +47,7 @@ from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
     visual_theme_key,
 )
-from PySide6.QtCore import QEvent, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
+from PySide6.QtCore import QEvent, QThread, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import ThemeCrossfade
 from ui_.window.theme import (
@@ -64,10 +65,7 @@ from ui_.window.i18n import (
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
-from torproxy.windows_performance import (
-    temporary_background_thread_priority,
-    temporary_interactive_thread_priority,
-)
+from torproxy.windows_performance import temporary_interactive_thread_priority
 from ui_.worker.worker import Worker
 from ui_.window.proxy_window import ProxyWindow
 from ui_.window.custom_titlebar import CustomTitleBar
@@ -2097,12 +2095,31 @@ class Window(QMainWindow):
         self._page_load_timer.timeout.connect(self._load_next_deferred_page)
         self._page_build_timer = QTimer(self)
         self._page_build_timer.setSingleShot(True)
-        self._page_build_timer.timeout.connect(self._construct_active_deferred_page)
+        self._page_build_timer.timeout.connect(self._prepare_active_deferred_page_module)
+        self._page_construct_timer = QTimer(self)
+        self._page_construct_timer.setSingleShot(True)
+        self._page_construct_timer.timeout.connect(self._construct_active_deferred_page)
         self._page_preload_start_timer = QTimer(self)
         self._page_preload_start_timer.setSingleShot(True)
         self._page_preload_start_timer.timeout.connect(
             self._start_deferred_page_preloading
         )
+        self._page_import_pool = QThreadPool(self)
+        self._page_import_pool.setMaxThreadCount(1)
+        self._page_import_pool.setExpiryTimeout(1500)
+        # Import page modules on a dedicated low-priority worker. It does not
+        # borrow capacity from Tor/network workers or occupy the Qt GUI thread.
+        try:
+            self._page_import_pool.setThreadPriority(QThread.Priority.LowPriority)
+        except (AttributeError, RuntimeError, TypeError):
+            logger.debug(
+                "Could not lower deferred page import thread priority.",
+                exc_info=True,
+            )
+        self._page_import_worker = None
+        self._page_importing_index = None
+        self._page_imported_indices = set()
+        self._page_import_errors = {}
         for page_index in range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1):
             placeholder = DeferredPagePlaceholder(
                 self._page_titles[page_index], self.stack
@@ -2751,9 +2768,123 @@ class Window(QMainWindow):
                 priority=100,
             )
 
-        # A demand load paints its progress state; a quiet preload only yields
-        # one event-loop turn and never changes the Home title/status surface.
+        # Importing page modules is ordinary Python work, so it runs on the
+        # dedicated low-priority pool. QWidget constructors stay on the GUI
+        # thread and are scheduled only after the module is ready.
         self._page_build_timer.start(90 if not is_preload else 35)
+
+    def _deferred_page_module_spec(self, index):
+        """Return the import target for a deferred page without constructing UI."""
+        specs = {
+            self.PAGE_SETTINGS: ("ui_.window.setting_window", "SettingWindow"),
+            self.PAGE_BUNDLES: ("ui_.window.updater_window", "UpdaterWindow"),
+            self.PAGE_SYSTEM_TUNNEL: ("ui_.window.tunnel_window", "TunnelManagerWindow"),
+            self.PAGE_HELP: ("ui_.window.shortcuts_window", "ShortcutsWindow"),
+            self.PAGE_STATISTICS: ("ui_.window.statistics_window", "StatisticsWindow"),
+            self.PAGE_CUSTOM_TOR: ("ui_.window.tor_services_page", "TorServicesPage"),
+            self.PAGE_DEVELOPER_TOR: ("ui_.window.onion_hosting_page", "OnionHostingPage"),
+        }
+        try:
+            return specs[index]
+        except KeyError as exc:
+            raise ValueError(f"Unsupported deferred page index: {index}") from exc
+
+    def _import_deferred_page_module(self, index):
+        """Import one page module off the GUI thread; never instantiate a QWidget."""
+        module_name, class_name = self._deferred_page_module_spec(index)
+        module = importlib.import_module(module_name)
+        page_type = getattr(module, class_name, None)
+        if not isinstance(page_type, type):
+            raise ImportError(
+                f"Deferred page module {module_name!r} has no {class_name} widget class."
+            )
+        return str(index)
+
+    def _prepare_active_deferred_page_module(self):
+        """Start or reuse one low-priority page-module import."""
+        index = self._page_loading_index
+        if index is None or getattr(self, "_closing", False):
+            return
+        if self._page_import_worker is not None:
+            return
+
+        if index in self._page_import_errors:
+            self._page_construct_timer.start(0)
+            return
+
+        if index in self._page_imported_indices:
+            if self._page_loading_is_preload and not self._can_preload_deferred_page():
+                self._requeue_active_deferred_preload()
+                return
+            self._page_construct_timer.start(
+                35 if self._page_loading_is_preload else 0
+            )
+            return
+
+        worker = Worker(self._import_deferred_page_module, index)
+        worker.signals.finished.connect(self._on_deferred_page_module_imported)
+        worker.signals.error.connect(self._on_deferred_page_module_import_failed)
+        self._page_import_worker = worker
+        self._page_importing_index = index
+        self._page_import_pool.start(worker, QThread.Priority.LowPriority)
+
+    def _on_deferred_page_module_imported(self, result):
+        self._page_import_worker = None
+        importing_index = self._page_importing_index
+        self._page_importing_index = None
+        try:
+            completed_index = int(str(result))
+        except (TypeError, ValueError):
+            completed_index = importing_index
+        if completed_index is None:
+            return
+        self._page_imported_indices.add(completed_index)
+        self._page_import_errors.pop(completed_index, None)
+
+        if getattr(self, "_closing", False):
+            return
+        if self._page_loading_index != completed_index:
+            self._schedule_deferred_page_load(0)
+            return
+        if (
+            self._page_loading_is_preload
+            and not self._can_preload_deferred_page()
+        ):
+            self._requeue_active_deferred_preload()
+            return
+        self._page_construct_timer.start(
+            35 if self._page_loading_is_preload else 0
+        )
+
+    def _on_deferred_page_module_import_failed(self, error):
+        self._page_import_worker = None
+        failed_index = self._page_importing_index
+        self._page_importing_index = None
+        if failed_index is None:
+            return
+        self._page_import_errors[failed_index] = str(
+            error or "Page module import failed."
+        )
+        if getattr(self, "_closing", False):
+            return
+        if self._page_loading_index != failed_index:
+            self._schedule_deferred_page_load(0)
+            return
+        self._page_construct_timer.start(0)
+
+    def _requeue_active_deferred_preload(self):
+        """Return a warm-up page to its quiet queue when user activity resumes."""
+        index = self._page_loading_index
+        if index is None:
+            return
+        self._page_states[index] = "unloaded"
+        self._page_preload_queue.appendleft(index)
+        self._page_loading_index = None
+        self._page_loading_is_preload = False
+        if self._page_load_queue:
+            self._schedule_deferred_page_load(0)
+        elif not self._page_load_timer.isActive():
+            self._page_load_timer.start(self._PAGE_PRELOAD_RETRY_MS)
 
     def _construct_active_deferred_page(self):
         index = self._page_loading_index
@@ -2812,15 +2943,17 @@ class Window(QMainWindow):
         page = None
         page_load_started = time.perf_counter()
         try:
-            # QWidget construction must stay on the GUI thread. Explicit page
-            # requests receive the short interactive hint; silent warm-up gets
-            # a reversible background-priority hint instead.
-            priority_scope = (
-                temporary_background_thread_priority("deferred-page-preload")
-                if is_preload
-                else temporary_interactive_thread_priority("deferred-page-load")
-            )
-            with priority_scope:
+            module_error = self._page_import_errors.pop(index, None)
+            if module_error:
+                raise ImportError(module_error)
+
+            # Imports are now cached by the worker. Only QWidget construction,
+            # styling and stack insertion run synchronously on the GUI thread.
+            with (
+                temporary_interactive_thread_priority("deferred-page-load")
+                if not is_preload
+                else nullcontext()
+            ):
                 page = self._build_deferred_page(index)
                 if not isinstance(page, QWidget):
                     raise TypeError(
