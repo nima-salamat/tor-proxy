@@ -1936,9 +1936,10 @@ def _helper_start(args: Any) -> dict[str, Any]:
             "close_fds": True,
         }
         if os.name == "nt":
-            # Keep the console/process relationship so the elevated helper can
-            # send a shutdown control event later. Hide the console instead of
-            # detaching the process from it; DETACHED_PROCESS breaks TUN cleanup.
+            # A frozen/GUI TorProxy helper has no console by default. Give
+            # sing-box a dedicated hidden console so the next elevated helper
+            # can attach to it and send a graceful CTRL_BREAK to its own group.
+            _prepare_windows_sing_box_console()
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startupinfo.wShowWindow = 0  # SW_HIDE
@@ -2012,8 +2013,39 @@ def _helper_start(args: Any) -> dict[str, Any]:
     )
 
 
+def _prepare_windows_sing_box_console() -> None:
+    """Create a dedicated hidden console inherited only by the sing-box child."""
+    if os.name != "nt":
+        return
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32.FreeConsole.argtypes = []
+    kernel32.FreeConsole.restype = wintypes.BOOL
+    kernel32.AllocConsole.argtypes = []
+    kernel32.AllocConsole.restype = wintypes.BOOL
+    kernel32.GetConsoleWindow.argtypes = []
+    kernel32.GetConsoleWindow.restype = wintypes.HWND
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.restype = wintypes.BOOL
+
+    # ShellExecuteEx launches the elevated helper as a separate process. When
+    # TorProxy itself is a Windows GUI executable, the helper has no console;
+    # CREATE_NEW_PROCESS_GROUP alone does not create one for sing-box.
+    kernel32.FreeConsole()
+    if not kernel32.AllocConsole():
+        error = ctypes.get_last_error()
+        raise SystemTunnelError(
+            f"Could not create a private console for graceful sing-box shutdown (Windows error {error})."
+        )
+    window = kernel32.GetConsoleWindow()
+    if window:
+        user32.ShowWindow(window, 0)  # SW_HIDE
+
+
 def _send_windows_ctrl_break(pid: int) -> bool:
-    """Ask a console-attached sing-box process to shut down and release Wintun cleanly."""
+    """Attach to sing-box's private console and signal only its process group."""
     if os.name != "nt":
         return False
     from ctypes import wintypes
@@ -2028,6 +2060,10 @@ def _send_windows_ctrl_break(pid: int) -> bool:
     kernel32.FreeConsole.argtypes = []
     kernel32.FreeConsole.restype = wintypes.BOOL
 
+    # A helper launched by ShellExecuteEx may itself have a console.
+    # Windows refuses AttachConsole when the caller is already attached, so
+    # detach first; the helper does not use its original console for IPC.
+    kernel32.FreeConsole()
     if not kernel32.AttachConsole(pid):
         return False
     ignored = False
@@ -2259,6 +2295,7 @@ def _stop_verified_process(process: psutil.Process, state: dict[str, Any]) -> No
 
 def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
     state = _read_json(state_path)
+    orphan_adapter_removed = False
     if not state:
         if _interface_exists(interface_name):
             raise SystemTunnelError(
@@ -2285,6 +2322,7 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
                 )
             if saved_pid > 0 and os.name == "nt":
                 _remove_stale_windows_tun_adapter(state, interface_name)
+                orphan_adapter_removed = True
                 if _interface_exists(interface_name):
                     raise SystemTunnelError(
                         f"The {interface_name} adapter remains after orphan cleanup; the ownership record was retained."
@@ -2304,7 +2342,7 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
         state_path.unlink(missing_ok=True)
         detail = (
             "Removed an orphaned TorProxy Wintun adapter and verified that its interface routes were removed."
-            if os.name == "nt" and saved_pid > 0 and _interface_exists(interface_name) is False
+            if orphan_adapter_removed
             else "Removed a stale tunnel record; its process has already exited."
         )
         return {"ok": True, "active": False, "detail": detail}
@@ -2319,13 +2357,19 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
     if _interface_exists(interface_name):
         if os.name == "nt":
             _remove_stale_windows_tun_adapter(state, interface_name)
+            orphan_adapter_removed = True
         if _interface_exists(interface_name):
             raise SystemTunnelError(
                 f"sing-box stopped, but the {interface_name} adapter is still present. "
                 "TorProxy retained the process record because route removal could not be verified."
             )
     state_path.unlink(missing_ok=True)
-    return {"ok": True, "active": False, "detail": "System tunnel stopped; sing-box released its TUN routes."}
+    detail = (
+        "System tunnel stopped; the orphaned TorProxy Wintun adapter and its routes were removed."
+        if orphan_adapter_removed
+        else "System tunnel stopped; sing-box released its TUN routes."
+    )
+    return {"ok": True, "active": False, "detail": detail}
 
 
 def _helper_user_uid(args: Any) -> int | None:
