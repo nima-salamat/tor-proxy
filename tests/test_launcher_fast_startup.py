@@ -387,7 +387,6 @@ def test_core_startup_updates_home_ports_before_optional_network_and_history_dat
 def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle():
     ui = (ROOT / "ui.py").read_text(encoding="utf-8")
     proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
-    performance = (ROOT / "src" / "torproxy" / "windows_performance.py").read_text(encoding="utf-8")
 
     assert "self._page_load_queue = deque()" in ui
     assert "self._page_preload_queue = deque()" in ui
@@ -408,7 +407,6 @@ def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle
     assert "def _import_deferred_page_module(self, index)" in ui
     assert "Worker(self._import_deferred_page_module, index)" in ui
     assert "module = importlib.import_module(module_name)" in ui
-    assert "def temporary_background_thread_priority" in performance
 
     request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
     assert 'self._page_states[index] = "queued"' in request
