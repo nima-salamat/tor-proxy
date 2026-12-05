@@ -1130,9 +1130,11 @@ def test_windows_orphan_cleanup_removes_only_matching_wintun_device_and_checks_r
     )
 
     assert command_calls == [[r"C:\Windows\System32\pnputil.exe", "/remove-device", instance_id]]
-    assert len(route_checks) == 1
+    assert len(route_checks) == 2
     assert "InterfaceIndex -eq 42" in route_checks[0][0]
-    assert "Get-NetRoute |" in route_checks[0][0]
+    assert "Remove-NetRoute -Confirm:$false" in route_checks[0][0]
+    assert "InterfaceIndex -eq 42" in route_checks[1][0]
+    assert "Get-NetRoute |" in route_checks[1][0]
 
 
 def test_windows_stop_recovers_dead_process_record_with_orphaned_tun_adapter(tmp_path, monkeypatch):
