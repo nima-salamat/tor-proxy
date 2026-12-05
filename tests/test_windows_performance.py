@@ -178,3 +178,29 @@ def test_non_windows_platform_uses_a_no_op_scope(monkeypatch):
         entered = True
 
     assert entered
+
+
+
+def test_failed_priority_request_is_non_fatal(monkeypatch):
+    api = _FakeKernel32()
+    api.SetThreadPriority = _NativeFunction(lambda _thread_handle, _priority: 0)
+    _use_fake_kernel32(monkeypatch, api)
+
+    with performance.temporary_interactive_thread_priority("priority-denied"):
+        assert api.priority == 0
+
+    assert api.priority_calls == []
+    assert _state_tuple(api.power_state) == (
+        performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    )
+
+
+@pytest.mark.skipif(not performance.IS_WINDOWS, reason="Windows native API smoke test")
+def test_windows_kernel32_thread_api_bindings_are_available():
+    kernel32 = performance._load_kernel32()
+
+    assert kernel32.GetCurrentThread is not None
+    assert kernel32.GetThreadPriority is not None
+    assert kernel32.SetThreadPriority is not None
