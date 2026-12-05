@@ -2653,7 +2653,7 @@ class Window(QMainWindow):
             or getattr(proxy_widget, "_runtime_import_worker", None) is not None
             or getattr(proxy_widget, "_home_info_worker", None) is not None
             or getattr(proxy_widget, "_system_tunnel_status_worker", None) is not None
-            or getattr(proxy_widget, "_hotkey_start_worker", None) is not None
+            or getattr(self, "_hotkey_start_worker", None) is not None
             or getattr(proxy_widget, "_connect_operation_busy", False)
             or getattr(proxy_widget, "_stopping", False)
             or getattr(proxy_widget, "_disconnect_worker", None) is not None
@@ -2798,6 +2798,7 @@ class Window(QMainWindow):
         placeholder = self._page_placeholders.get(index)
         if placeholder is None:
             self._page_loading_index = None
+            self._page_loading_is_preload = False
             self._schedule_deferred_page_load(0)
             return
 
@@ -2811,9 +2812,9 @@ class Window(QMainWindow):
         page = None
         page_load_started = time.perf_counter()
         try:
-            # QWidget construction must stay on the GUI thread. Give that thread
-            # a short, reversible Windows scheduling hint for the complete
-            # synchronous build/style/insert phase of this page only.
+            # QWidget construction must stay on the GUI thread. Explicit page
+            # requests receive the short interactive hint; silent warm-up gets
+            # a reversible background-priority hint instead.
             priority_scope = (
                 temporary_background_thread_priority("deferred-page-preload")
                 if is_preload
