@@ -2236,7 +2236,7 @@ def _remove_stale_windows_tun_adapter(state: dict[str, Any], interface_name: str
     # left on the former interface index.
     route_check = (
         "$ErrorActionPreference = 'Stop'; "
-        f"$routes = @(Get-NetRoute -ErrorAction SilentlyContinue | Where-Object {{ $_.InterfaceIndex -eq {adapter['interface_index']} }}); "
+        f"$routes = @(Get-NetRoute | Where-Object {{ $_.InterfaceIndex -eq {adapter['interface_index']} }}); "
         "if ($routes.Count -gt 0) { throw 'Routes still reference the removed TorProxy interface.' }"
     )
     _run_windows_powershell(route_check, timeout=12.0)
