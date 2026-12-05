@@ -64,6 +64,7 @@ from ui_.window.i18n import (
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
+from torproxy.windows_performance import temporary_interactive_thread_priority
 from ui_.worker.worker import Worker
 from ui_.window.proxy_window import ProxyWindow
 from ui_.window.custom_titlebar import CustomTitleBar
@@ -2499,7 +2500,10 @@ class Window(QMainWindow):
         page = None
         page_load_started = time.perf_counter()
         try:
-            page = self._build_deferred_page(index)
+            # QWidget construction must stay on the GUI thread. Give that thread
+            # a short, reversible Windows scheduling hint for this page only.
+            with temporary_interactive_thread_priority("deferred-page-load"):
+                page = self._build_deferred_page(index)
             if not isinstance(page, QWidget):
                 raise TypeError(
                     f"{self._page_titles.get(index, 'Page')} did not create a QWidget."
