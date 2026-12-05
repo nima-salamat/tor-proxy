@@ -395,6 +395,7 @@ def test_secondary_pages_are_loaded_only_when_first_requested():
     assert 'self._page_states[index] = "queued"' in request
     assert "_resume_deferred_page_loading" in proxy
     assert "Deferred page %s loaded on demand in %.1f ms." in ui
+    assert "with temporary_interactive_thread_priority(\"deferred-page-load\")" in ui
 
 
 def test_optional_process_monitoring_does_not_import_psutil_with_the_home_module_graph():
