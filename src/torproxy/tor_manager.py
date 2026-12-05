@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-import psutil
 
 from .paths import user_directories
 from .process import hidden_subprocess_kwargs
@@ -28,6 +27,22 @@ from .bridges import SUPPORTED_BRIDGE_TRANSPORTS, normalize_sni_hostname, parse_
 _ACTIVE_DATA_DIRECTORIES: set[str] = set()
 _ACTIVE_DATA_DIRECTORIES_LOCK = threading.Lock()
 
+class _LazyPsutil:
+    """Import psutil only when Tor process supervision actually needs it."""
+
+    def __init__(self) -> None:
+        self._module = None
+
+    def __getattr__(self, name: str):
+        module = self._module
+        if module is None:
+            import psutil as module
+
+            self._module = module
+        return getattr(module, name)
+
+
+psutil = _LazyPsutil()
 LOGGER = logging.getLogger(__name__)
 BootstrapCallback = Callable[["TorState", int | None, str], None]
 

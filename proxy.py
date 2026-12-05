@@ -20,7 +20,6 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlsplit
 
 import socks
-import psutil
 
 from config import CONFIG
 from torproxy.host_rules import HostRuleError, HostRules, normalize_hostname
@@ -68,6 +67,12 @@ def _read_system_tun_io_counters() -> tuple[int, int] | None:
     This is sampled by the background accounting worker, never from a relay
     socket callback, so interface polling cannot add latency to user traffic.
     """
+    try:
+        import psutil
+    except ImportError:
+        logger.debug("psutil is unavailable; TUN interface counters are disabled.")
+        return None
+
     try:
         counters = psutil.net_io_counters(pernic=True) or {}
     except (OSError, RuntimeError, AttributeError, TypeError, psutil.Error):

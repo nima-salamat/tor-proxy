@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <processthreadsapi.h>
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -436,8 +437,40 @@ std::wstring logTail(const std::wstring &path) {
     if (out.size() > 1500) out = L"…" + out.substr(out.size() - 1500);
     return out;
 }
+void applyStartupSchedulingHint(HANDLE process) {
+    if (!process) return;
+
+    // Startup is foreground work even while the native splash is the visible
+    // window. Use a mild scheduler boost and opt out of EcoQoS for this phase.
+    // Energy Saver, thermal and system-wide power policies remain in force.
+    SetPriorityClass(process, ABOVE_NORMAL_PRIORITY_CLASS);
+
+    PROCESS_POWER_THROTTLING_STATE power{};
+    power.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    power.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    power.StateMask = 0; // Request HighQoS rather than EcoQoS during startup.
+    SetProcessInformation(
+        process, ProcessPowerThrottling, &power, sizeof(power)
+    );
+}
+
+void releaseStartupSchedulingHint(HANDLE process) {
+    if (!process) return;
+
+    SetPriorityClass(process, NORMAL_PRIORITY_CLASS);
+
+    PROCESS_POWER_THROTTLING_STATE power{};
+    power.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    power.ControlMask = 0; // Return QoS decisions to Windows heuristics.
+    power.StateMask = 0;
+    SetProcessInformation(
+        process, ProcessPowerThrottling, &power, sizeof(power)
+    );
+}
+
 void showError(State &s, const std::wstring &message) {
     if (s.ready || s.failed) return;
+    releaseStartupSchedulingHint(s.process);
     s.failed = true; s.status = L"Startup needs attention"; s.error = message;
     const auto tail = logTail(s.logPath);
     if (!tail.empty()) s.error += L"\r\n\r\n" + tail;
@@ -494,12 +527,21 @@ void startApp(State &s) {
     startup.dwFlags = STARTF_USESHOWWINDOW; startup.wShowWindow = SW_SHOWNORMAL;
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(s.executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-                        CREATE_UNICODE_ENVIRONMENT, nullptr, s.root.c_str(), &startup, &process)) {
+                        CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                        nullptr, s.root.c_str(), &startup, &process)) {
         showError(s, L"Windows could not start TorProxy (error " +
                   std::to_wstring(GetLastError()) + L").");
         return;
     }
     s.process = process.hProcess; s.thread = process.hThread;
+    applyStartupSchedulingHint(s.process);
+    if (ResumeThread(s.thread) == static_cast<DWORD>(-1)) {
+        const DWORD resumeError = GetLastError();
+        stopChild(s);
+        showError(s, L"Windows could not resume TorProxy (error " +
+                  std::to_wstring(resumeError) + L").");
+        return;
+    }
     InvalidateRect(s.window, nullptr, FALSE);
 }
 void readStartupStatus(State &s) {
@@ -520,6 +562,7 @@ void readStartupStatus(State &s) {
         if (s.status.empty()) s.status = L"Preparing TorProxy…";
         s.lastProgress = GetTickCount64(); InvalidateRect(s.window, nullptr, FALSE);
     } else if (status == L"ready") {
+        releaseStartupSchedulingHint(s.process);
         s.ready = true; DeleteFileW(s.statusPath.c_str());
         if (s.thread) { CloseHandle(s.thread); s.thread = nullptr; }
         if (s.process) { CloseHandle(s.process); s.process = nullptr; }
