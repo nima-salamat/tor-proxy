@@ -387,6 +387,9 @@ class _HomeIslandMouseReleaseGuard(QObject):
             logger.debug("Could not query the physical left mouse button state.", exc_info=True)
             return True
 
+    def _cursor_position(self):
+        return QCursor.pos()
+
     def _cursor_outside_panel(self):
         panel = self._panel
         if panel is None:
@@ -395,7 +398,7 @@ class _HomeIslandMouseReleaseGuard(QObject):
             if not panel.isVisible():
                 return True
 
-            local_position = panel.mapFromGlobal(QCursor.pos())
+            local_position = panel.mapFromGlobal(self._cursor_position())
             outer = QRectF(panel.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
             if not outer.contains(QPointF(local_position)):
                 return True
