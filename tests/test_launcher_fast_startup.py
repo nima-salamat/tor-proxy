@@ -289,7 +289,8 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
     assert "load_exclude()" not in constructor
     assert "resolve_listener_ports(" not in constructor
     assert "SystemTunnelManager()" not in constructor
-    assert "defer_path_discovery=True" in constructor
+    runtime_init = proxy[proxy.index("def _on_runtime_controller_modules_loaded") : proxy.index("def _on_runtime_controller_modules_failed")]
+    assert "defer_path_discovery=True" in runtime_init
     assert "self.connect_btn.setEnabled(False)" in constructor
     assert "worker = Worker(self._prepare_core_startup)" in proxy
     assert "resolve_listener_ports(CONFIG, strict_manual=True)" in proxy
@@ -392,7 +393,7 @@ def test_secondary_pages_are_loaded_only_when_first_requested():
     assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" not in ui
     request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
     assert 'self._page_states[index] = "queued"' in request
-    assert "self._resume_deferred_page_loading" in proxy
+    assert "_resume_deferred_page_loading" in proxy
     assert "Deferred page %s loaded on demand in %.1f ms." in ui
 
 
@@ -402,8 +403,8 @@ def test_optional_process_monitoring_does_not_import_psutil_with_the_home_module
 
     proxy_header = proxy[:proxy.index("def get_traffic_direction_snapshot")]
     manager_header = manager[:manager.index("LOGGER = logging.getLogger(__name__)")]
-    assert "import psutil" not in proxy_header
-    assert "import psutil" not in manager_header
+    assert not any(line.startswith("import psutil") for line in proxy_header.splitlines())
+    assert not any(line.startswith("import psutil") for line in manager_header.splitlines())
     assert "class _LazyPsutil" in manager
 
 

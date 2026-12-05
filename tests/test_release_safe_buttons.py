@@ -124,7 +124,7 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app, monkeyp
         monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: True)
         monkeypatch.setattr(guard, "_left_button_is_down", lambda: False)
         guard.native_capture_lost()
-        qt_app.wait(guard._NATIVE_RELEASE_GRACE_MS + 10)
+        QTest.qWait(guard._NATIVE_RELEASE_GRACE_MS + 10)
         qt_app.processEvents()
         assert not active.isDown()
 
