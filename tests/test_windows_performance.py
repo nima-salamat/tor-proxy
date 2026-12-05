@@ -37,7 +37,6 @@ class _FakeKernel32:
         self.SetThreadPriority = _NativeFunction(self._set_priority)
 
         if power_api:
-            self.GetThreadInformation = _NativeFunction(self._get_power_state)
             self.SetThreadInformation = _NativeFunction(self._set_power_state)
 
     def _get_priority(self, thread_handle):
@@ -48,19 +47,6 @@ class _FakeKernel32:
         assert thread_handle == 0x1234
         self.priority_calls.append(new_priority)
         self.priority = new_priority
-        return 1
-
-    def _get_power_state(self, thread_handle, information_class, output, size):
-        assert thread_handle == 0x1234
-        assert information_class == performance._THREAD_POWER_THROTTLING_CLASS
-        assert size == ctypes.sizeof(performance._ThreadPowerThrottlingState)
-        target = ctypes.cast(
-            output,
-            ctypes.POINTER(performance._ThreadPowerThrottlingState),
-        ).contents
-        target.Version = self.power_state.Version
-        target.ControlMask = self.power_state.ControlMask
-        target.StateMask = self.power_state.StateMask
         return 1
 
     def _set_power_state(self, thread_handle, information_class, value, size):
@@ -90,18 +76,17 @@ def _use_fake_kernel32(monkeypatch, api):
     monkeypatch.setattr(performance, "_load_kernel32", lambda: api)
 
 
-def test_thread_hint_restores_exact_prior_settings_when_page_build_raises(monkeypatch):
+def test_thread_hint_releases_qos_to_windows_and_restores_priority_when_page_build_raises(monkeypatch):
     api = _FakeKernel32()
     _use_fake_kernel32(monkeypatch, api)
-    original_power_state = _state_tuple(api.power_state)
-
     with pytest.raises(RuntimeError, match="page constructor failed"):
         with performance.temporary_interactive_thread_priority("test-page"):
             assert api.priority == performance._THREAD_PRIORITY_ABOVE_NORMAL
-            assert (
-                api.power_state.StateMask
-                & performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED
-            ) == 0
+            assert _state_tuple(api.power_state) == (
+                performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+                performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+                0,
+            )
             raise RuntimeError("page constructor failed")
 
     assert api.priority == 0
@@ -110,7 +95,16 @@ def test_thread_hint_restores_exact_prior_settings_when_page_build_raises(monkey
         0,
     ]
     assert len(api.power_calls) == 2
-    assert _state_tuple(api.power_state) == original_power_state
+    assert _state_tuple(api.power_calls[0]) == (
+        performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        0,
+    )
+    assert _state_tuple(api.power_state) == (
+        performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        0,
+        0,
+    )
 
 
 def test_nested_thread_hints_restore_only_after_the_outer_scope(monkeypatch):
@@ -122,8 +116,19 @@ def test_nested_thread_hints_restore_only_after_the_outer_scope(monkeypatch):
         with performance.temporary_interactive_thread_priority("inner"):
             assert api.priority == performance._THREAD_PRIORITY_ABOVE_NORMAL
         assert api.priority == performance._THREAD_PRIORITY_ABOVE_NORMAL
+        assert _state_tuple(api.power_state) == (
+            performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            0,
+        )
 
     assert api.priority == 0
+    assert len(api.power_calls) == 2
+    assert _state_tuple(api.power_state) == (
+        performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        0,
+        0,
+    )
     assert api.priority_calls == [
         performance._THREAD_PRIORITY_ABOVE_NORMAL,
         0,
@@ -190,10 +195,11 @@ def test_failed_priority_request_is_non_fatal(monkeypatch):
         assert api.priority == 0
 
     assert api.priority_calls == []
+    assert len(api.power_calls) == 2
     assert _state_tuple(api.power_state) == (
         performance._THREAD_POWER_THROTTLING_CURRENT_VERSION,
-        performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        performance._THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        0,
+        0,
     )
 
 
