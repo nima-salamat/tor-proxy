@@ -2657,6 +2657,15 @@ class Window(QMainWindow):
                 return False
             if application.activeModalWidget() is not None:
                 return False
+            if application.activePopupWidget() is not None:
+                return False
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                return False
+            if (
+                QApplication.keyboardModifiers()
+                != Qt.KeyboardModifier.NoModifier
+            ):
+                return False
         except RuntimeError:
             return False
 
