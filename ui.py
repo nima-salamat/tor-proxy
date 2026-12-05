@@ -1469,6 +1469,8 @@ class HoverIconButton(_ReleaseSafeButton):
         self._normal_icon_color = str(icon_color)
         self._hover_icon_color = "#ffffff"
         self._hovered = False
+        self._keyboard_focus = False
+        self.setProperty("keyboardFocus", False)
         self._sync_icon()
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setFixedSize(self.fullWidthHint(), 32)
@@ -1517,7 +1519,7 @@ class HoverIconButton(_ReleaseSafeButton):
                 border-radius: 17px;
                 padding: 0;
             }}
-            QPushButton#topNavExitButton:focus {{
+            QPushButton#topNavExitButton[keyboardFocus="true"] {{
                 background: {focus_background};
                 border: none;
             }}
@@ -1574,6 +1576,30 @@ class HoverIconButton(_ReleaseSafeButton):
         if hovered != self._hovered:
             self._hovered = hovered
             self._sync_icon()
+
+    def _set_keyboard_focus(self, focused):
+        focused = bool(focused)
+        if focused == self._keyboard_focus:
+            return
+        self._keyboard_focus = focused
+        self.setProperty("keyboardFocus", focused)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def focusInEvent(self, event):
+        self._set_keyboard_focus(
+            event.reason() in (
+                Qt.FocusReason.TabFocusReason,
+                Qt.FocusReason.BacktabFocusReason,
+                Qt.FocusReason.ShortcutFocusReason,
+            )
+        )
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self._set_keyboard_focus(False)
+        super().focusOutEvent(event)
 
     def enterEvent(self, event):
         self._set_hovered(True)
