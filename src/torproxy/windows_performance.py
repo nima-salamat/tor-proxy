@@ -7,13 +7,13 @@ returned to its normal state even when the guarded operation raises.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 import ctypes
 import logging
 import os
 from ctypes import wintypes
 from threading import local
-from typing import Iterator
 
 LOGGER = logging.getLogger(__name__)
 IS_WINDOWS = os.name == "nt"
