@@ -30,7 +30,15 @@ class _ActivityTitleLabel(QLabel):
     def set_full_text(self, text: str) -> None:
         self._full_text = str(text or "").strip()
         self.setVisible(bool(self._full_text))
+        self.updateGeometry()
         self._render_text()
+
+    def sizeHint(self):
+        full_width = QFontMetrics(self.font()).horizontalAdvance(self._full_text)
+        return QSize(min(520, max(0, full_width + 14)), max(20, super().sizeHint().height()))
+
+    def minimumSizeHint(self):
+        return QSize(0, max(20, super().minimumSizeHint().height()))
 
     def _render_text(self) -> None:
         if not self._full_text:
