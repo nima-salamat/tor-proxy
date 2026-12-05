@@ -2078,7 +2078,7 @@ class Window(QMainWindow):
         self._page_states = {}
         # Keep user-requested loads and quiet page warm-up in separate queues.
         # Demand always wins; automatic warm-up is paced and allowed only after
-        # a sustained idle interval, with the GUI thread temporarily de-prioritized.
+        # a sustained idle interval. Module imports use a separate low-priority worker.
         self._page_load_queue = deque()
         self._page_preload_queue = deque()
         self._page_loading_index = None
@@ -2871,7 +2871,12 @@ class Window(QMainWindow):
         if getattr(self, "_closing", False):
             return
         if self._page_loading_index != completed_index:
-            self._schedule_deferred_page_load(0)
+            if self._page_loading_index is not None:
+                # A demand page may have taken the active slot while an older
+                # import worker was finishing after a startup retry.
+                self._page_build_timer.start(0)
+            else:
+                self._schedule_deferred_page_load(0)
             return
         if (
             self._page_loading_is_preload
@@ -2895,7 +2900,10 @@ class Window(QMainWindow):
         if getattr(self, "_closing", False):
             return
         if self._page_loading_index != failed_index:
-            self._schedule_deferred_page_load(0)
+            if self._page_loading_index is not None:
+                self._page_build_timer.start(0)
+            else:
+                self._schedule_deferred_page_load(0)
             return
         self._page_construct_timer.start(0)
 
@@ -3061,10 +3069,18 @@ class Window(QMainWindow):
                     self.developerTorWidget = None
                 self._page_states[index] = "failed"
                 placeholder.set_error(f"{type(exc).__name__}: {exc}")
-                logger.exception(
-                    "Could not load deferred page %s.",
-                    self._page_titles.get(index, index),
-                )
+                if is_preload:
+                    self._page_preload_next_allowed_at = time.monotonic() + 5.0
+                    logger.debug(
+                        "Could not quietly preload deferred page %s.",
+                        self._page_titles.get(index, index),
+                        exc_info=True,
+                    )
+                else:
+                    logger.exception(
+                        "Could not load deferred page %s.",
+                        self._page_titles.get(index, index),
+                    )
         finally:
             self._page_loading_index = None
             self._page_loading_is_preload = False
