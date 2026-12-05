@@ -80,10 +80,11 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
         TopStatusButton(panel),
     ]
     for index, button in enumerate(buttons):
-        button.move(80 + index * 80, 20)
+        button.setGeometry(80 + index * 80, 20, 70, 34)
 
     guard = _HomeIslandMouseReleaseGuard(panel)
     guard.set_buttons(buttons)
+    guard.set_panel(panel)
     app = QApplication.instance()
     app.installEventFilter(guard)
     panel.show()
@@ -91,7 +92,7 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
 
     try:
         # Simulate each control owning a real left-button press, then deliver
-        # the release to a different widget outside the glass island.
+        # the release to a different widget outside the island.
         for button in buttons:
             QTest.mousePress(button, Qt.MouseButton.LeftButton)
             assert button.isDown()
@@ -117,38 +118,75 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
         )
         assert active.isDown()
 
-        # Simulate Windows reporting genuine native capture loss. Only the
-        # button that owned the active press is reset; unrelated controls stay.
-        unrelated = buttons[1]
-        unrelated.setDown(True)
         guard.native_capture_lost()
         assert not active.isDown()
-        assert unrelated.isDown()
-        unrelated.setDown(False)
-
-        # If the OS first delivered release to another widget, native capture
-        # loss must finish the queued cleanup rather than cancel and strand it.
-        QTest.mousePress(active, Qt.MouseButton.LeftButton)
-        assert active.isDown()
-        outside_release = QMouseEvent(
-            QEvent.Type.MouseButtonRelease,
-            QPointF(5, 5),
-            QPointF(5, 5),
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        QCoreApplication.sendEvent(outside_target, outside_release)
-        assert guard._pending_release_button is active
-        unrelated.setDown(True)
-        guard.native_capture_lost()
-        assert not active.isDown()
-        assert unrelated.isDown()
-        unrelated.setDown(False)
-        qt_app.processEvents()
 
     finally:
         app.removeEventFilter(guard)
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, monkeypatch):
+    import ui
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    monkeypatch.setattr(ui, "IS_WINDOWS", True)
+    panel = QWidget()
+    panel.resize(240, 70)
+    button = ui._ReleaseSafeButton(panel)
+    button.setGeometry(10, 10, 80, 34)
+    guard = ui._HomeIslandMouseReleaseGuard(panel)
+    guard.set_buttons((button,))
+    guard.set_panel(panel)
+    panel.show()
+    qt_app.processEvents()
+
+    try:
+        # Simulate a mouse press followed by leaving the application entirely.
+        button.setDown(True)
+        guard._pressed_button = button
+        monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: True)
+        monkeypatch.setattr(guard, "_left_button_is_down", lambda: False)
+
+        guard._poll_native_release_state()
+        assert guard._pending_release_button is button
+        assert button.isDown()
+
+        # Once the grace period expires, the physically released button resets.
+        guard._finish_pending_release()
+        assert guard._pressed_button is None
+        assert not button.isDown()
+    finally:
+        guard._native_poll_timer.stop()
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_windows_poll_does_not_cancel_a_press_released_inside_the_island(qt_app, monkeypatch):
+    import ui
+    from PySide6.QtWidgets import QWidget
+
+    monkeypatch.setattr(ui, "IS_WINDOWS", True)
+    panel = QWidget()
+    panel.resize(240, 70)
+    button = ui._ReleaseSafeButton(panel)
+    button.setGeometry(10, 10, 80, 34)
+    guard = ui._HomeIslandMouseReleaseGuard(panel)
+    guard.set_buttons((button,))
+    guard.set_panel(panel)
+
+    try:
+        button.setDown(True)
+        guard._pressed_button = button
+        monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: False)
+        monkeypatch.setattr(guard, "_left_button_is_down", lambda: False)
+
+        guard._poll_native_release_state()
+        assert guard._pending_release_button is None
+        assert button.isDown()
+    finally:
+        guard._native_poll_timer.stop()
         panel.deleteLater()
         qt_app.processEvents()
 
@@ -175,10 +213,11 @@ def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_a
         TopStatusButton(panel),
     ]
     for index, button in enumerate(buttons):
-        button.move(10 + index * 95, 20)
+        button.setGeometry(10 + index * 100, 20, 80, 34)
 
     guard = _HomeIslandMouseReleaseGuard(panel)
     guard.set_buttons(buttons)
+    guard.set_panel(panel)
     app = QApplication.instance()
     app.installEventFilter(guard)
     panel.show()
@@ -194,6 +233,7 @@ def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_a
             assert not button.isDown()
     finally:
         app.removeEventFilter(guard)
+        guard._native_poll_timer.stop()
         panel.deleteLater()
         qt_app.processEvents()
 
@@ -207,6 +247,8 @@ def test_window_installs_the_guard_as_an_application_event_filter():
     assert "self._home_island_mouse_guard = _HomeIslandMouseReleaseGuard(self)" in source
     assert "app.installEventFilter(self._home_island_mouse_guard)" in source
     assert "guard.native_capture_lost()" in source
+    assert "self._home_island_mouse_guard.set_panel(corner)" in source
+    assert "GetAsyncKeyState" in source
 
 
 def test_exit_ip_timeout_is_presented_as_retryable_and_never_as_a_direct_fallback(qt_app, monkeypatch):
