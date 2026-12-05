@@ -19,6 +19,7 @@ LOGGER = logging.getLogger(__name__)
 IS_WINDOWS = os.name == "nt"
 
 _THREAD_PRIORITY_ABOVE_NORMAL = 1
+_THREAD_PRIORITY_BELOW_NORMAL = -1
 _THREAD_PRIORITY_ERROR_RETURN = 0x7FFFFFFF
 _THREAD_POWER_THROTTLING_CLASS = 3  # ThreadPowerThrottling
 _THREAD_POWER_THROTTLING_CURRENT_VERSION = 1
@@ -235,3 +236,111 @@ def temporary_interactive_thread_priority(
                     del _THREAD_SCOPE.scope
                 except AttributeError:
                     pass
+
+
+
+@contextmanager
+def temporary_background_thread_priority(
+    operation: str = "background-preload",
+) -> Iterator[None]:
+    """Temporarily yield CPU scheduling to interactive work during quiet preloads.
+
+    This helper is intended for short GUI-thread tasks which cannot be moved to a
+    worker because they create or mutate QWidget instances. It lowers only the
+    calling thread on Windows, opts that thread into the OS execution-speed
+    throttling policy where available, and restores the inherited policy before
+    returning to the event loop. It is deliberately fail-open on unsupported
+    Windows versions and on non-Windows platforms.
+    """
+    if not IS_WINDOWS or getattr(_THREAD_SCOPE, "scope", None) is not None:
+        yield
+        return
+
+    kernel32 = None
+    thread_handle = None
+    previous_priority = None
+    priority_changed = False
+    power_state_changed = False
+
+    try:
+        kernel32 = _load_kernel32()
+        thread_handle = kernel32.GetCurrentThread()
+        current_priority = int(kernel32.GetThreadPriority(thread_handle))
+        if (
+            current_priority != _THREAD_PRIORITY_ERROR_RETURN
+            and current_priority > _THREAD_PRIORITY_BELOW_NORMAL
+            and kernel32.SetThreadPriority(
+                thread_handle, _THREAD_PRIORITY_BELOW_NORMAL
+            )
+        ):
+            previous_priority = current_priority
+            priority_changed = True
+
+        set_thread_information = getattr(
+            kernel32, "SetThreadInformation", None
+        )
+        if set_thread_information is not None:
+            background_state = _ThreadPowerThrottlingState(
+                _THREAD_POWER_THROTTLING_CURRENT_VERSION,
+                _THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+                _THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            )
+            power_state_changed = bool(
+                set_thread_information(
+                    thread_handle,
+                    _THREAD_POWER_THROTTLING_CLASS,
+                    ctypes.byref(background_state),
+                    ctypes.sizeof(background_state),
+                )
+            )
+    except Exception:
+        LOGGER.debug(
+            "Could not apply the background scheduling hint for %s; "
+            "continuing with the platform defaults.",
+            operation,
+            exc_info=True,
+        )
+
+    try:
+        yield
+    finally:
+        if power_state_changed and kernel32 is not None and thread_handle is not None:
+            try:
+                # ControlMask=0 relinquishes the override to Windows.
+                normal_power_state = _ThreadPowerThrottlingState(
+                    _THREAD_POWER_THROTTLING_CURRENT_VERSION, 0, 0
+                )
+                if not kernel32.SetThreadInformation(
+                    thread_handle,
+                    _THREAD_POWER_THROTTLING_CLASS,
+                    ctypes.byref(normal_power_state),
+                    ctypes.sizeof(normal_power_state),
+                ):
+                    LOGGER.debug(
+                        "Could not restore Windows-managed thread QoS after %s "
+                        "(Windows error %s).",
+                        operation,
+                        ctypes.get_last_error(),
+                    )
+            except Exception:
+                LOGGER.debug(
+                    "Could not restore Windows-managed thread QoS after %s.",
+                    operation,
+                    exc_info=True,
+                )
+
+        if priority_changed and kernel32 is not None and thread_handle is not None:
+            try:
+                if not kernel32.SetThreadPriority(thread_handle, previous_priority):
+                    LOGGER.debug(
+                        "Could not restore the previous thread priority after %s "
+                        "(Windows error %s).",
+                        operation,
+                        ctypes.get_last_error(),
+                    )
+            except Exception:
+                LOGGER.debug(
+                    "Could not restore the previous thread priority after %s.",
+                    operation,
+                    exc_info=True,
+                )
