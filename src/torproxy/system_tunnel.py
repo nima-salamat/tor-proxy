@@ -2367,15 +2367,17 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
         if psutil.pid_exists(saved_pid) and not pid_was_reused:
             raise SystemTunnelError("The saved tunnel PID still identifies another process; refusing to terminate it.")
         state_path.unlink(missing_ok=True)
-        detail = (
-            "Removed an orphaned TorProxy Wintun adapter and verified that its interface routes were removed."
-            if orphan_adapter_removed
-            else (
-                "Removed a stale tunnel record after confirming Windows had reused its former sing-box PID."
-                if pid_was_reused
-                else "Removed a stale tunnel record; its process has already exited."
+        if orphan_adapter_removed and pid_was_reused:
+            detail = (
+                "Removed the orphaned TorProxy Wintun adapter and verified its routes were removed "
+                "after confirming Windows had reused the former sing-box PID."
             )
-        )
+        elif orphan_adapter_removed:
+            detail = "Removed an orphaned TorProxy Wintun adapter and verified that its interface routes were removed."
+        elif pid_was_reused:
+            detail = "Removed a stale tunnel record after confirming Windows had reused its former sing-box PID."
+        else:
+            detail = "Removed a stale tunnel record; its process has already exited."
         return {"ok": True, "active": False, "detail": detail}
 
     try:
