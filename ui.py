@@ -64,7 +64,10 @@ from ui_.window.i18n import (
 from utils import resource_path
 import logging
 from config import CONFIG, IS_WINDOWS
-from torproxy.windows_performance import temporary_interactive_thread_priority
+from torproxy.windows_performance import (
+    temporary_background_thread_priority,
+    temporary_interactive_thread_priority,
+)
 from ui_.worker.worker import Worker
 from ui_.window.proxy_window import ProxyWindow
 from ui_.window.custom_titlebar import CustomTitleBar
@@ -1972,6 +1975,35 @@ class WindowFrameOverlay(QWidget):
         return super().eventFilter(watched, event)
 
 
+class _DeferredPageActivityFilter(QObject):
+    """Record real user input so optional page warm-up runs only while idle."""
+
+    _USER_ACTIVITY_EVENTS = frozenset({
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.MouseButtonDblClick,
+        QEvent.Type.MouseButtonRelease,
+        QEvent.Type.MouseMove,
+        QEvent.Type.Wheel,
+        QEvent.Type.KeyPress,
+        QEvent.Type.KeyRelease,
+        QEvent.Type.InputMethod,
+        QEvent.Type.TouchBegin,
+        QEvent.Type.TouchUpdate,
+        QEvent.Type.TouchEnd,
+        QEvent.Type.TabletPress,
+        QEvent.Type.TabletMove,
+        QEvent.Type.TabletRelease,
+    })
+
+    def eventFilter(self, watched, event):
+        del watched
+        if event.type() in self._USER_ACTIVITY_EVENTS:
+            window = self.parent()
+            if window is not None:
+                window._last_user_activity_at = time.monotonic()
+        return False
+
+
 class Window(QMainWindow):
     PAGE_HOME = 0
     PAGE_SETTINGS = 1
@@ -1981,6 +2013,11 @@ class Window(QMainWindow):
     PAGE_STATISTICS = 5
     PAGE_CUSTOM_TOR = 6
     PAGE_DEVELOPER_TOR = 7
+
+    _PAGE_PRELOAD_START_DELAY_MS = 5000
+    _PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5
+    _PAGE_PRELOAD_RETRY_MS = 850
+    _PAGE_PRELOAD_GAP_MS = 1800
 
     toggle_visibility_signal = Signal()
     hotkey_error_signal = Signal(str)
@@ -2040,11 +2077,20 @@ class Window(QMainWindow):
         }
         self._page_placeholders = {}
         self._page_states = {}
-        # Secondary pages stay as lightweight placeholders until first use.
-        # Do not build every page after Home appears: that merely moves the
-        # startup cost into the user's first minutes of interaction.
+        # Keep user-requested loads and quiet page warm-up in separate queues.
+        # Demand always wins; automatic warm-up is paced and allowed only after
+        # a sustained idle interval, with the GUI thread temporarily de-prioritized.
         self._page_load_queue = deque()
+        self._page_preload_queue = deque()
         self._page_loading_index = None
+        self._page_loading_is_preload = False
+        self._page_preload_next_allowed_at = 0.0
+        self._deferred_page_preloading_started = False
+        self._last_user_activity_at = time.monotonic()
+        self._page_activity_filter = _DeferredPageActivityFilter(self)
+        application = QApplication.instance()
+        if application is not None:
+            application.installEventFilter(self._page_activity_filter)
         self._pending_settings_navigation = None
         self._page_load_timer = QTimer(self)
         self._page_load_timer.setSingleShot(True)
@@ -2052,6 +2098,11 @@ class Window(QMainWindow):
         self._page_build_timer = QTimer(self)
         self._page_build_timer.setSingleShot(True)
         self._page_build_timer.timeout.connect(self._construct_active_deferred_page)
+        self._page_preload_start_timer = QTimer(self)
+        self._page_preload_start_timer.setSingleShot(True)
+        self._page_preload_start_timer.timeout.connect(
+            self._start_deferred_page_preloading
+        )
         for page_index in range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1):
             placeholder = DeferredPagePlaceholder(
                 self._page_titles[page_index], self.stack
@@ -2297,8 +2348,9 @@ class Window(QMainWindow):
                 start_proxy_deferred()
             except Exception:
                 logger.exception("Could not schedule the deferred system-tunnel status check.")
-        # Secondary pages are not preloaded in the background. Their module
-        # imports and QWidget construction start only after explicit navigation.
+        # Secondary pages are warmed only after Home core preparation and the
+        # optional startup workers finish. The preload queue remains idle-aware
+        # and deliberately does not publish progress into the title bar.
 
     def _ensure_hotkey_manager(self):
         """Import and configure the optional global-hotkey backend on demand."""
@@ -2441,12 +2493,31 @@ class Window(QMainWindow):
         if index not in self._page_placeholders:
             return
         state = self._page_states.get(index)
-        if state in {"ready", "loading", "failed"}:
+        if state == "ready" or state == "failed":
             return
+        if state == "loading":
+            # A user can navigate to a page while its quiet warm-up constructor
+            # is waiting for its turn. Promote that exact job to a visible load.
+            if index == self._page_loading_index and self._page_loading_is_preload:
+                self._page_loading_is_preload = False
+                placeholder = self._page_placeholders.get(index)
+                if placeholder is not None:
+                    placeholder.set_loading()
+                self.set_activity_status(
+                    "page.load",
+                    f"Loading {self._page_titles.get(index, 'page')}…",
+                    priority=100,
+                )
+            return
+
         placeholder = self._page_placeholders.get(index)
         if placeholder is not None:
             placeholder.set_loading()
         self._page_states[index] = "queued"
+        try:
+            self._page_preload_queue.remove(index)
+        except ValueError:
+            pass
         if prioritize:
             try:
                 self._page_load_queue.remove(index)
@@ -2458,16 +2529,20 @@ class Window(QMainWindow):
                 f"Loading {self._page_titles.get(index, 'page')}…",
                 priority=100,
             )
+            # A quiet preload timer must not delay an explicit navigation.
+            if self._page_load_timer.isActive():
+                self._page_load_timer.stop()
         elif index not in self._page_load_queue:
             self._page_load_queue.append(index)
         self._schedule_deferred_page_load(90)
 
     def _schedule_deferred_page_load(self, delay_ms=180):
-        # Secondary pages may depend on the resolved ports, Tor installation,
-        # host rules and tunnel manager. Keep them as placeholders until the
-        # Home core-preparation worker has published its result.
+        """Schedule demand immediately, or warm one page only during idle time."""
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
             return
         if (
             getattr(self, "_closing", False)
@@ -2478,15 +2553,122 @@ class Window(QMainWindow):
             return
         if self._page_load_queue:
             self._page_load_timer.start(max(0, int(delay_ms)))
+        elif self._deferred_page_preloading_started and self._page_preload_queue:
+            self._page_load_timer.start(max(500, int(delay_ms)))
 
     def _resume_deferred_page_loading(self):
-        """Resume only pages the user requested while Home was preparing."""
+        """Resume queued navigation and arm quiet warm-up after Home is ready."""
         if getattr(self, "_closing", False):
             return
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
             return
         self._schedule_deferred_page_load(0)
+        self._schedule_deferred_page_preloading(
+            self._PAGE_PRELOAD_START_DELAY_MS
+        )
+
+    def _schedule_deferred_page_preloading(self, delay_ms=None):
+        """Arm automatic page warm-up once core startup has completed."""
+        if (
+            getattr(self, "_closing", False)
+            or self._deferred_page_preloading_started
+            or self._page_preload_start_timer.isActive()
+        ):
+            return
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
+            return
+        delay = (
+            self._PAGE_PRELOAD_START_DELAY_MS
+            if delay_ms is None
+            else max(0, int(delay_ms))
+        )
+        self._page_preload_start_timer.start(delay)
+
+    def _start_deferred_page_preloading(self):
+        """Queue untouched pages without changing their visible placeholder state."""
+        if getattr(self, "_closing", False):
+            return
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
+            return
+        self._deferred_page_preloading_started = True
+        queued = set(self._page_preload_queue)
+        demanded = set(self._page_load_queue)
+        for index in range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1):
+            if (
+                index in self._page_placeholders
+                and self._page_states.get(index) == "unloaded"
+                and index not in queued
+                and index not in demanded
+            ):
+                self._page_preload_queue.append(index)
+        self._schedule_deferred_page_load(0)
+
+    def _can_preload_deferred_page(self):
+        """Return true only when startup is settled and the user has been idle."""
+        if (
+            getattr(self, "_closing", False)
+            or not self._deferred_page_preloading_started
+            or not self.isVisible()
+            or self.isMinimized()
+            or time.monotonic() - self._last_user_activity_at
+            < self._PAGE_PRELOAD_IDLE_GRACE_SECONDS
+        ):
+            return False
+
+        application = QApplication.instance()
+        if application is None:
+            return False
+        try:
+            if application.applicationState() != Qt.ApplicationState.ApplicationActive:
+                return False
+            if application.activeModalWidget() is not None:
+                return False
+        except RuntimeError:
+            return False
+
+        if getattr(self, "_native_move_loop_active", False):
+            return False
+        menu_bar = getattr(self, "menu_bar", None)
+        if getattr(menu_bar, "_live_resize_active", False):
+            return False
+
+        proxy_widget = getattr(self, "proxyWidget", None)
+        if proxy_widget is None:
+            return False
+        if (
+            not getattr(proxy_widget, "_core_preparation_complete", True)
+            or getattr(proxy_widget, "_core_preparation_busy", False)
+            or getattr(proxy_widget, "_runtime_import_worker", None) is not None
+            or getattr(proxy_widget, "_home_info_worker", None) is not None
+            or getattr(proxy_widget, "_system_tunnel_status_worker", None) is not None
+            or getattr(proxy_widget, "_hotkey_start_worker", None) is not None
+            or getattr(proxy_widget, "_connect_operation_busy", False)
+            or getattr(proxy_widget, "_stopping", False)
+            or getattr(proxy_widget, "_disconnect_worker", None) is not None
+            or getattr(proxy_widget, "_system_tunnel_busy", False)
+        ):
+            return False
+
+        # Do not compete with the CPU-heavy Tor bootstrap transition. A stable,
+        # already-connected session remains eligible after the normal idle gate.
+        if getattr(proxy_widget, "running", False) and not getattr(
+            proxy_widget, "connected", False
+        ):
+            return False
+
+        return True
 
     def _retry_deferred_page(self, index):
         if index not in self._page_placeholders:
@@ -2497,6 +2679,10 @@ class Window(QMainWindow):
         placeholder.set_loading()
         self._page_states[index] = "queued"
         try:
+            self._page_preload_queue.remove(index)
+        except ValueError:
+            pass
+        try:
             self._page_load_queue.remove(index)
         except ValueError:
             pass
@@ -2506,49 +2692,107 @@ class Window(QMainWindow):
             f"Loading {self._page_titles.get(index, 'page')}…",
             priority=100,
         )
+        if self._page_load_timer.isActive():
+            self._page_load_timer.stop()
         self._schedule_deferred_page_load(90)
 
     def _load_next_deferred_page(self):
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
             return
         if getattr(self, "_closing", False) or self._page_loading_index is not None:
             return
+
+        is_preload = False
+        index = None
         while self._page_load_queue:
-            index = self._page_load_queue.popleft()
+            candidate = self._page_load_queue.popleft()
             if (
-                index not in self._page_placeholders
-                or self._page_states.get(index) != "queued"
+                candidate in self._page_placeholders
+                and self._page_states.get(candidate) == "queued"
             ):
-                continue
-            self._page_loading_index = index
-            self._page_states[index] = "loading"
+                index = candidate
+                break
+
+        if index is None and self._deferred_page_preloading_started:
+            if not self._page_preload_queue:
+                return
+            if not self._can_preload_deferred_page():
+                self._page_load_timer.start(self._PAGE_PRELOAD_RETRY_MS)
+                return
+            remaining = self._page_preload_next_allowed_at - time.monotonic()
+            if remaining > 0:
+                self._page_load_timer.start(max(200, int(remaining * 1000)))
+                return
+            while self._page_preload_queue:
+                candidate = self._page_preload_queue.popleft()
+                if (
+                    candidate in self._page_placeholders
+                    and self._page_states.get(candidate) == "unloaded"
+                ):
+                    index = candidate
+                    is_preload = True
+                    break
+
+        if index is None:
+            return
+
+        self._page_loading_index = index
+        self._page_loading_is_preload = is_preload
+        self._page_states[index] = "loading"
+        if not is_preload:
             self._page_placeholders[index].set_loading()
             self.set_activity_status(
                 "page.load",
                 f"Loading {self._page_titles.get(index, 'page')}…",
                 priority=100,
             )
-            # Give Qt one event-loop turn to paint the progress indicator before
-            # entering a page constructor. Constructors stay on the GUI thread,
-            # as required by QWidget; they are never run in a worker thread.
-            self._page_build_timer.start(90)
-            return
+
+        # A demand load paints its progress state; a quiet preload only yields
+        # one event-loop turn and never changes the Home title/status surface.
+        self._page_build_timer.start(90 if not is_preload else 35)
 
     def _construct_active_deferred_page(self):
         index = self._page_loading_index
+        is_preload = bool(self._page_loading_is_preload)
         proxy_widget = getattr(self, "proxyWidget", None)
-        if proxy_widget is not None and not getattr(proxy_widget, "_core_preparation_complete", True):
+        if (
+            proxy_widget is not None
+            and not getattr(proxy_widget, "_core_preparation_complete", True)
+        ):
             if index is not None:
-                self._page_states[index] = "queued"
+                if is_preload:
+                    self._page_states[index] = "unloaded"
+                    self._page_preload_queue.appendleft(index)
+                else:
+                    self._page_states[index] = "queued"
+                    self._page_load_queue.appendleft(index)
                 self._page_loading_index = None
+                self._page_loading_is_preload = False
             return
         if index is None:
             self._schedule_deferred_page_load(0)
             return
         if getattr(self, "_closing", False):
-            self._page_states[index] = "queued"
             self._page_loading_index = None
+            self._page_loading_is_preload = False
+            return
+
+        # Re-check immediately before a synchronous QWidget constructor. A click
+        # or key press during the short paint-yield window cancels this warm-up
+        # attempt and returns it to the low-priority queue.
+        if is_preload and not self._can_preload_deferred_page():
+            self._page_states[index] = "unloaded"
+            self._page_preload_queue.appendleft(index)
+            self._page_loading_index = None
+            self._page_loading_is_preload = False
+            if self._page_load_queue:
+                self._schedule_deferred_page_load(0)
+            else:
+                self._page_load_timer.start(self._PAGE_PRELOAD_RETRY_MS)
             return
 
         placeholder = self._page_placeholders.get(index)
@@ -2557,11 +2801,12 @@ class Window(QMainWindow):
             self._schedule_deferred_page_load(0)
             return
 
-        self.set_activity_status(
-            "page.load",
-            f"Loading {self._page_titles.get(index, 'page')}…",
-            priority=100,
-        )
+        if not is_preload:
+            self.set_activity_status(
+                "page.load",
+                f"Loading {self._page_titles.get(index, 'page')}…",
+                priority=100,
+            )
         was_current = self.stack.currentWidget() is placeholder
         page = None
         page_load_started = time.perf_counter()
@@ -2569,7 +2814,12 @@ class Window(QMainWindow):
             # QWidget construction must stay on the GUI thread. Give that thread
             # a short, reversible Windows scheduling hint for the complete
             # synchronous build/style/insert phase of this page only.
-            with temporary_interactive_thread_priority("deferred-page-load"):
+            priority_scope = (
+                temporary_background_thread_priority("deferred-page-preload")
+                if is_preload
+                else temporary_interactive_thread_priority("deferred-page-load")
+            )
+            with priority_scope:
                 page = self._build_deferred_page(index)
                 if not isinstance(page, QWidget):
                     raise TypeError(
@@ -2594,11 +2844,27 @@ class Window(QMainWindow):
                     self.stack.setCurrentWidget(page)
                 if index == self.PAGE_SETTINGS:
                     self._apply_pending_settings_navigation()
-            logger.info(
-                "Deferred page %s loaded on demand in %.1f ms.",
-                self._page_titles.get(index, index),
-                (time.perf_counter() - page_load_started) * 1000.0,
-            )
+            elapsed_ms = (time.perf_counter() - page_load_started) * 1000.0
+            if is_preload:
+                logger.debug(
+                    "Deferred page %s quietly preloaded in %.1f ms.",
+                    self._page_titles.get(index, index),
+                    elapsed_ms,
+                )
+                cooldown_ms = (
+                    5000 if elapsed_ms >= 180.0
+                    else 3000 if elapsed_ms >= 80.0
+                    else self._PAGE_PRELOAD_GAP_MS
+                )
+                self._page_preload_next_allowed_at = (
+                    time.monotonic() + cooldown_ms / 1000.0
+                )
+            else:
+                logger.info(
+                    "Deferred page %s loaded on demand in %.1f ms.",
+                    self._page_titles.get(index, index),
+                    elapsed_ms,
+                )
         except Exception as exc:
             # Constructors and theme hooks may fail after allocating a QWidget.
             # Dispose of any unattached instance and clear its public references
@@ -2640,6 +2906,7 @@ class Window(QMainWindow):
                 )
         finally:
             self._page_loading_index = None
+            self._page_loading_is_preload = False
             next_queued_page = next(
                 (
                     queued_index
@@ -2658,7 +2925,7 @@ class Window(QMainWindow):
                     priority=100,
                 )
             self._update_global_state()
-            self._schedule_deferred_page_load(220)
+            self._schedule_deferred_page_load(220 if self._page_load_queue else 500)
 
 
     def _create_window_system_menu(self):
