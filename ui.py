@@ -393,11 +393,31 @@ class _HomeIslandMouseReleaseGuard(QObject):
             return False
         try:
             if not panel.isVisible():
-                return False
+                return True
+
             local_position = panel.mapFromGlobal(QCursor.pos())
-            return not panel.rect().contains(local_position)
-        except RuntimeError:
+            outer = QRectF(panel.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+            if not outer.contains(QPointF(local_position)):
+                return True
+
+            # GlassIsland is painted as a capsule, not as a rectangular box.
+            # Treat its transparent rounded corners as outside the clickable panel.
+            radius = min(outer.width() / 2.0, outer.height() / 2.0)
+            center_y = outer.center().y()
+            left_center_x = outer.left() + radius
+            right_center_x = outer.right() - radius
+
+            if local_position.x() < left_center_x:
+                dx = left_center_x - local_position.x()
+                dy = center_y - local_position.y()
+                return dx * dx + dy * dy > radius * radius
+            if local_position.x() > right_center_x:
+                dx = local_position.x() - right_center_x
+                dy = center_y - local_position.y()
+                return dx * dx + dy * dy > radius * radius
             return False
+        except RuntimeError:
+            return True
 
     def _cancel_pending_release(self, button=None):
         pending = self._pending_release_button
