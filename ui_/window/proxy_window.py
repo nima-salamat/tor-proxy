@@ -4120,11 +4120,14 @@ class ProxyWindow(QWidget):
         if owner is not None:
             page_load_timer = getattr(owner, "_page_load_timer", None)
             page_build_timer = getattr(owner, "_page_build_timer", None)
+            page_construct_timer = getattr(owner, "_page_construct_timer", None)
             preload_start_timer = getattr(owner, "_page_preload_start_timer", None)
             if page_load_timer is not None:
                 page_load_timer.stop()
             if page_build_timer is not None:
                 page_build_timer.stop()
+            if page_construct_timer is not None:
+                page_construct_timer.stop()
             if preload_start_timer is not None:
                 preload_start_timer.stop()
             loading_index = getattr(owner, "_page_loading_index", None)
