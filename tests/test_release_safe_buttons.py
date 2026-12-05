@@ -280,6 +280,36 @@ def test_windows_poll_does_not_cancel_a_press_released_inside_the_island(qt_app,
         qt_app.processEvents()
 
 
+def test_exit_focus_color_is_reserved_for_keyboard_navigation(qt_app):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QFocusEvent
+    from PySide6.QtWidgets import QWidget
+    from ui import HoverIconButton
+
+    parent = QWidget()
+    button = HoverIconButton(
+        "Exit", "fa6s.right-from-bracket", "#ff5555", parent
+    )
+    try:
+        button.focusInEvent(
+            QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.MouseFocusReason)
+        )
+        assert not button.property("keyboardFocus")
+
+        button.focusInEvent(
+            QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.TabFocusReason)
+        )
+        assert button.property("keyboardFocus")
+
+        button.focusOutEvent(
+            QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.OtherFocusReason)
+        )
+        assert not button.property("keyboardFocus")
+    finally:
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
 def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -316,7 +346,11 @@ def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_a
         for button in buttons:
             clicked = []
             button.clicked.connect(lambda clicked=clicked: clicked.append(True))
-            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(
+                button,
+                Qt.MouseButton.LeftButton,
+                pos=button.rect().center(),
+            )
             qt_app.processEvents()
             assert clicked == [True]
             assert not button.isDown()
