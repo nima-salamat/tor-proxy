@@ -395,7 +395,13 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     source = (repository / "ui.py").read_text(encoding="utf-8")
     main_source = (repository / "main.py").read_text(encoding="utf-8")
 
-    assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" in source
+    # Secondary pages must remain cold until explicit navigation; only a
+    # page requested during Home preparation may resume afterward.
+    assert "self._page_load_queue = deque()" in source
+    assert 'self._page_states[page_index] = "unloaded"' in source
+    assert "QTimer.singleShot(650, self._start_deferred_page_preloading)" not in source
+    assert "def _resume_deferred_page_loading(self)" in source
+    assert 'self._page_states[index] = "queued"' in source
     assert "self._page_build_timer.start(90)" in source
     assert "class PageSpinner(QWidget)" in source
     assert "self._timer.setInterval(85)" in source
