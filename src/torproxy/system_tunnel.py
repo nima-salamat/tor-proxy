@@ -2226,6 +2226,18 @@ def _remove_stale_windows_tun_adapter(state: dict[str, Any], interface_name: str
     if saved_instance and saved_instance.casefold() != adapter["instance_id"].casefold():
         raise SystemTunnelError("The TorProxy PnP device identity changed; refusing to remove a different network device.")
 
+    # Remove routes while the validated TorProxy adapter and its interface
+    # index are still present. The interface is dedicated to this tunnel, so
+    # every route bound to this index belongs to the sing-box session.
+    route_cleanup = (
+        "$ErrorActionPreference = 'Stop'; "
+        f"$routes = @(Get-NetRoute | Where-Object {{ $_.InterfaceIndex -eq {adapter['interface_index']} }}); "
+        "if ($routes.Count -gt 0) { $routes | Remove-NetRoute -Confirm:$false -ErrorAction Stop }; "
+        f"$remaining = @(Get-NetRoute | Where-Object {{ $_.InterfaceIndex -eq {adapter['interface_index']} }}); "
+        "if ($remaining.Count -gt 0) { throw 'TorProxy interface routes could not be removed.' }"
+    )
+    _run_windows_powershell(route_cleanup, timeout=15.0)
+
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
     pnputil = shutil.which("pnputil.exe") or os.path.join(system_root, "System32", "pnputil.exe")
     try:
