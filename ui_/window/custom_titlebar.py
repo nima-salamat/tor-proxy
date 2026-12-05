@@ -1,5 +1,5 @@
 """Compact Windows title bar with native multi-monitor window dragging."""
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import QEvent, Qt, QSize
 from PySide6.QtGui import QFontMetrics, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget, QHBoxLayout, QPushButton, QSizePolicy
 import qtawesome as qta
@@ -57,7 +57,7 @@ class _ActivityTitleLabel(QLabel):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == event.Type.FontChange:
+        if event.type() == QEvent.Type.FontChange:
             self._render_text()
 
 
