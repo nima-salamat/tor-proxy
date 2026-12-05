@@ -2501,32 +2501,33 @@ class Window(QMainWindow):
         page_load_started = time.perf_counter()
         try:
             # QWidget construction must stay on the GUI thread. Give that thread
-            # a short, reversible Windows scheduling hint for this page only.
+            # a short, reversible Windows scheduling hint for the complete
+            # synchronous build/style/insert phase of this page only.
             with temporary_interactive_thread_priority("deferred-page-load"):
                 page = self._build_deferred_page(index)
-            if not isinstance(page, QWidget):
-                raise TypeError(
-                    f"{self._page_titles.get(index, 'Page')} did not create a QWidget."
+                if not isinstance(page, QWidget):
+                    raise TypeError(
+                        f"{self._page_titles.get(index, 'Page')} did not create a QWidget."
+                    )
+                # Style before inserting so a theme error cannot leave a partially
+                # replaced stack entry or a stale page reference behind.
+                self._ensure_page_theme(page)
+                self.stack.removeWidget(placeholder)
+                self.stack.insertWidget(index, page)
+                # Reapply page-specific geometry after QStackedWidget reparents it.
+                refresh_localized_geometry = getattr(
+                    page, "refresh_localized_geometry", None
                 )
-            # Style before inserting so a theme error cannot leave a partially
-            # replaced stack entry or a stale page reference behind.
-            self._ensure_page_theme(page)
-            self.stack.removeWidget(placeholder)
-            self.stack.insertWidget(index, page)
-            # Reapply page-specific geometry after QStackedWidget reparents it.
-            refresh_localized_geometry = getattr(
-                page, "refresh_localized_geometry", None
-            )
-            if callable(refresh_localized_geometry):
-                refresh_localized_geometry()
-                QTimer.singleShot(0, refresh_localized_geometry)
-            self._page_placeholders.pop(index, None)
-            self._page_states[index] = "ready"
-            placeholder.deleteLater()
-            if was_current:
-                self.stack.setCurrentWidget(page)
-            if index == self.PAGE_SETTINGS:
-                self._apply_pending_settings_navigation()
+                if callable(refresh_localized_geometry):
+                    refresh_localized_geometry()
+                    QTimer.singleShot(0, refresh_localized_geometry)
+                self._page_placeholders.pop(index, None)
+                self._page_states[index] = "ready"
+                placeholder.deleteLater()
+                if was_current:
+                    self.stack.setCurrentWidget(page)
+                if index == self.PAGE_SETTINGS:
+                    self._apply_pending_settings_navigation()
             logger.info(
                 "Deferred page %s loaded on demand in %.1f ms.",
                 self._page_titles.get(index, index),
