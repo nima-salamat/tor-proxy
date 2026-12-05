@@ -4314,6 +4314,7 @@ class ProxyWindow(QWidget):
         self._core_preparation_worker = None
         self._core_preparation_busy = False
         self._stop_core_preparation_watchdog()
+        self._clear_titlebar_activity("startup")
         self._clear_titlebar_activity("startup.core")
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             while True:
@@ -4435,6 +4436,7 @@ class ProxyWindow(QWidget):
         self._core_preparation_worker = None
         self._core_preparation_busy = False
         self._stop_core_preparation_watchdog()
+        self._clear_titlebar_activity("startup")
         self._clear_titlebar_activity("startup.runtime")
         self._clear_titlebar_activity("startup.core")
         while True:
