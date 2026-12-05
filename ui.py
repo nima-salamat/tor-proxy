@@ -296,9 +296,6 @@ class _ReleaseSafeButton(QPushButton):
     """
 
     _RESET_PRESS_EVENTS = frozenset({
-        QEvent.Type.UngrabMouse,
-        QEvent.Type.WindowDeactivate,
-        QEvent.Type.ApplicationDeactivate,
         QEvent.Type.Hide,
         QEvent.Type.EnabledChange,
     })
@@ -460,7 +457,14 @@ class _HomeIslandMouseReleaseGuard(QObject):
             self._cancel_pending_release(button)
 
     def native_capture_lost(self):
-        """Reset only the current or deferred owner after real native capture loss."""
+        """Keep tracking a held press after capture loss; release only on real button-up."""
+        if self._pressed_button is not None and IS_WINDOWS:
+            # WM_CAPTURECHANGED does not mean the user released the physical
+            # mouse button. Continue polling instead of cancelling a live click.
+            self._native_poll_timer.start()
+            self._poll_native_release_state()
+            return
+
         buttons = (self._pressed_button, self._pending_release_button)
         self._pressed_button = None
         self._pending_release_button = None
@@ -503,9 +507,11 @@ class _HomeIslandMouseReleaseGuard(QObject):
                     self._schedule_release(pressed)
 
         elif kind == QEvent.Type.UngrabMouse:
-            if watched is self._pressed_button:
-                self._pressed_button = None
-                self._native_poll_timer.stop()
+            if watched is self._pressed_button and IS_WINDOWS:
+                # The grab can be lost while the physical left button is still
+                # held. Keep ownership until MouseButtonRelease or OS polling
+                # confirms an actual release outside the panel.
+                self._native_poll_timer.start()
 
         elif kind in self._WINDOW_LOSS_EVENTS:
             pressed = self._pressed_button
@@ -513,9 +519,14 @@ class _HomeIslandMouseReleaseGuard(QObject):
                 kind == QEvent.Type.ApplicationDeactivate
                 or watched is pressed.window()
             ):
-                self._pressed_button = None
-                self._native_poll_timer.stop()
-                self._schedule_release(pressed)
+                if IS_WINDOWS:
+                    # Do not infer button-up from focus loss. The cursor and
+                    # physical button state are checked independently.
+                    self._native_poll_timer.start()
+                else:
+                    self._pressed_button = None
+                    self._native_poll_timer.stop()
+                    self._schedule_release(pressed)
 
         elif kind in (QEvent.Type.Hide, QEvent.Type.EnabledChange):
             if watched is self._pressed_button:
