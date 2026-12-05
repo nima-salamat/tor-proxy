@@ -126,6 +126,27 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
         assert unrelated.isDown()
         unrelated.setDown(False)
 
+        # If the OS first delivered release to another widget, native capture
+        # loss must finish the queued cleanup rather than cancel and strand it.
+        QTest.mousePress(active, Qt.MouseButton.LeftButton)
+        assert active.isDown()
+        outside_release = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(5, 5),
+            QPointF(5, 5),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QCoreApplication.sendEvent(outside_target, outside_release)
+        assert guard._pending_release_button is active
+        unrelated.setDown(True)
+        guard.native_capture_lost()
+        assert not active.isDown()
+        assert unrelated.isDown()
+        unrelated.setDown(False)
+        qt_app.processEvents()
+
     finally:
         app.removeEventFilter(guard)
         panel.deleteLater()
