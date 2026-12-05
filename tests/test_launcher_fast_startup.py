@@ -391,8 +391,8 @@ def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle
     assert "self._page_load_queue = deque()" in ui
     assert "self._page_preload_queue = deque()" in ui
     assert 'self._page_states[page_index] = "unloaded"' in ui
-    assert "self._PAGE_PRELOAD_START_DELAY_MS = 5000" in ui
-    assert "self._PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in ui
+    assert "_PAGE_PRELOAD_START_DELAY_MS = 5000" in ui
+    assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in ui
     assert "def _start_deferred_page_preloading" in ui
     assert "def _can_preload_deferred_page" in ui
     assert "application.applicationState() != Qt.ApplicationState.ApplicationActive" in ui
