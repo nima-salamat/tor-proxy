@@ -119,7 +119,13 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app):
         )
         assert active.isDown()
 
+        # Native capture loss is only a candidate, not an immediate release.
+        # Make the physical state deterministic and let the grace timer finish.
+        monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: True)
+        monkeypatch.setattr(guard, "_left_button_is_down", lambda: False)
         guard.native_capture_lost()
+        qt_app.wait(guard._NATIVE_RELEASE_GRACE_MS + 10)
+        qt_app.processEvents()
         assert not active.isDown()
 
     finally:
@@ -218,7 +224,7 @@ def test_release_outside_panel_clears_pressed_and_hover_colors(qt_app, monkeypat
 
 def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, monkeypatch):
     import ui
-    from PySide6.QtWidgets import QApplication, QWidget
+    from PySide6.QtWidgets import QWidget
 
     monkeypatch.setattr(ui, "IS_WINDOWS", True)
     panel = QWidget()
@@ -395,7 +401,9 @@ def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_a
     try:
         for button in buttons:
             clicked = []
-            button.clicked.connect(lambda clicked=clicked: clicked.append(True))
+            button.clicked.connect(
+                lambda _checked=False, clicked=clicked: clicked.append(True)
+            )
             QTest.mouseClick(
                 button,
                 Qt.MouseButton.LeftButton,
