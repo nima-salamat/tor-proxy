@@ -6728,3 +6728,49 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
         host.close()
         host.deleteLater()
         qt_app.processEvents()
+
+
+
+def test_titlebar_activity_label_elides_long_text_and_restores_full_text(qt_app):
+    from ui_.window.custom_titlebar import _ActivityTitleLabel
+
+    label = _ActivityTitleLabel()
+    label.resize(76, 24)
+    full_text = "Loading Keyboard Shortcuts…"
+    label.set_full_text(full_text)
+    qt_app.processEvents()
+
+    assert label.isVisible()
+    assert label.text() != full_text
+    assert label.toolTip() == full_text
+    assert label.testAttribute(label.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    label.resize(520, 24)
+    qt_app.processEvents()
+    assert label.text() == full_text
+    assert label.toolTip() == ""
+
+    label.set_full_text("")
+    assert label.isHidden()
+    label.deleteLater()
+
+
+def test_titlebar_activity_is_driven_by_real_startup_and_lazy_page_phases():
+    repository = Path(__file__).resolve().parents[1]
+    titlebar = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    ui = (repository / "ui.py").read_text(encoding="utf-8")
+    proxy = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    i18n = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    assert 'self.activity_label = _ActivityTitleLabel(self)' in titlebar
+    assert 'layout.addWidget(self.activity_label' in titlebar
+    assert 'def set_activity_text(self, text: str)' in titlebar
+    assert 'QLabel#windowTitleActivity' in ui
+    assert 'def set_activity_status(self, key: str, message: str' in ui
+    assert 'def clear_activity_status(self, key: str)' in ui
+    assert 'self.title_bar.set_activity_text(rendered)' in ui
+    assert 'f"Loading {self._page_titles.get(index, \'page\')}…"' in ui
+    assert 'self._set_titlebar_activity("startup.core", stage, 55)' in proxy
+    assert '"startup.runtime", "Loading Tor and proxy components…", 40' in proxy
+    assert '"Loading Tor and proxy components…":' in i18n
+    assert '"Preparing connection services…":' in i18n
