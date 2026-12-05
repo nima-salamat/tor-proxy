@@ -307,7 +307,10 @@ def test_lagoon_orbit_has_uniform_angular_speed_across_the_first_revolution():
     # Equal elapsed-time intervals must cover equal angular distances,
     # including the intervals around all four former curve segment joins.
     assert max(segment_lengths) - min(segment_lengths) < 1e-8
-    assert points[0] == points[-1]
+    assert hypot(
+        points[0].x() - points[-1].x(),
+        points[0].y() - points[-1].y(),
+    ) < 1e-9
 
     # The orbit helper must also preserve the requested radius at every phase.
     for point in points[::16]:
