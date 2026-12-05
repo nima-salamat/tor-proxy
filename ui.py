@@ -379,11 +379,13 @@ class _HomeIslandMouseReleaseGuard(QObject):
             self._reset_button(button)
 
     def native_capture_lost(self):
-        """Reset the active press only when the main HWND really loses capture."""
-        button = self._pressed_button
+        """Reset only the current or deferred owner when the main HWND loses capture."""
+        buttons = (self._pressed_button, self._pending_release_button)
         self._pressed_button = None
-        self._cancel_pending_release()
-        self._reset_button(button)
+        self._pending_release_button = None
+        self._release_timer.stop()
+        for button in buttons:
+            self._reset_button(button)
 
     def eventFilter(self, watched, event):
         kind = event.type()
