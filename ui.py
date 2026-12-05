@@ -2854,7 +2854,7 @@ class Window(QMainWindow):
         worker.signals.error.connect(self._on_deferred_page_module_import_failed)
         self._page_import_worker = worker
         self._page_importing_index = index
-        self._page_import_pool.start(worker, QThread.Priority.LowPriority)
+        self._page_import_pool.start(worker, int(QThread.Priority.LowPriority.value))
 
     def _on_deferred_page_module_imported(self, result):
         self._page_import_worker = None
