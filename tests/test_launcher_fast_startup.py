@@ -206,7 +206,7 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
     win_main = source[source.index("int WINAPI wWinMain"):linux_boundary]
     normal_start = win_main[win_main.index("// The lightweight splash has already painted"):]
     assert normal_start.index("startApp(state)") < normal_start.index("std::thread assetsThread")
-    assert "loadSplashAssets(splashRoot, splashPreferences," in normal_start
+    assert "loadSplashAssets(\n                        splashRoot, splashPreferences," in normal_start
     assert "const SplashPreferences initialPreferences = loadSplashPreferences();" in win_main
     assert win_main.index("loadSplashPreferences()") < win_main.index("createWindow(state, instance)")
     assert "Gdiplus::UnitPixel" in source
