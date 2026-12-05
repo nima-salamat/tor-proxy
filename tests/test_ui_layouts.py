@@ -404,8 +404,8 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "def _start_deferred_page_preloading(self)" in source
     assert "def _can_preload_deferred_page(self)" in source
     assert "self._page_build_timer.start(90 if not is_preload else 35)" in source
-    assert "self._PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in source
-    assert "self._PAGE_PRELOAD_GAP_MS = 1800" in source
+    assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5" in source
+    assert "_PAGE_PRELOAD_GAP_MS = 1800" in source
     assert "while self._page_load_queue" in source
     assert "self._page_preload_queue.popleft()" in source
     assert "self._page_import_pool.setMaxThreadCount(1)" in source
