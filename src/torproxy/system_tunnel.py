@@ -2033,13 +2033,177 @@ def _send_windows_ctrl_break(pid: int) -> bool:
     ignored = False
     try:
         ignored = bool(kernel32.SetConsoleCtrlHandler(None, True))
-        # CTRL_BREAK_EVENT to all processes in the child's console. The helper
-        # ignores it; sing-box receives the same graceful shutdown event.
-        return bool(kernel32.GenerateConsoleCtrlEvent(1, 0))
+        # sing-box was launched with CREATE_NEW_PROCESS_GROUP, so its PID is
+        # also its process-group ID. A zero group ID broadcasts CTRL_BREAK to
+        # every process on the console, including this elevated helper. Unlike
+        # CTRL+C, CTRL_BREAK cannot be suppressed by SetConsoleCtrlHandler(NULL, TRUE),
+        # which caused the helper itself to exit with STATUS_CONTROL_C_EXIT before
+        # it could verify TUN cleanup or publish its result.
+        return bool(kernel32.GenerateConsoleCtrlEvent(1, pid))
     finally:
         kernel32.FreeConsole()
         if ignored:
             kernel32.SetConsoleCtrlHandler(None, False)
+
+
+def _run_windows_powershell(script: str, *, timeout: float = 12.0) -> str:
+    """Run a fixed, non-interactive PowerShell query from the elevated helper."""
+    powershell = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not powershell:
+        candidate = os.path.join(
+            os.environ.get("SystemRoot", r"C:\Windows"),
+            "System32",
+            "WindowsPowerShell",
+            "v1.0",
+            "powershell.exe",
+        )
+        if os.path.isfile(candidate):
+            powershell = candidate
+    if not powershell:
+        raise SystemTunnelError("Windows PowerShell is unavailable; the stale Wintun adapter cannot be inspected safely.")
+
+    try:
+        completed = subprocess.run(
+            [
+                powershell,
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                script,
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            **hidden_subprocess_kwargs(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemTunnelError(
+            f"Could not inspect Windows tunnel device state ({type(exc).__name__})."
+        ) from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "PowerShell returned no diagnostic.").strip()
+        raise SystemTunnelError(f"Windows tunnel inspection failed: {detail[-1000:]}")
+    return (completed.stdout or "").strip()
+
+
+def _windows_tun_adapter_identity(interface_name: str) -> dict[str, Any]:
+    """Resolve the exact Wintun PnP device behind the recorded TorProxy interface."""
+    if os.name != "nt" or interface_name != TUN_INTERFACE_WINDOWS:
+        raise SystemTunnelError("Refusing to inspect an unexpected Windows tunnel interface.")
+
+    # The interface name is a compile-time constant, nevertheless escape it as
+    # a PowerShell single-quoted literal rather than interpolating raw input.
+    alias = interface_name.replace("'", "''")
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        f"$items = @(Get-CimInstance -ClassName Win32_NetworkAdapter -Filter \"NetConnectionID='{alias}'\"); "
+        "if ($items.Count -ne 1) { throw 'The recorded TorProxy adapter is missing or ambiguous.' }; "
+        "$adapter = $items[0]; "
+        "if ([string]$adapter.ProductName -ne 'Wintun Userspace Tunnel') { "
+        "throw 'The recorded interface is not a Wintun Userspace Tunnel device.' }; "
+        "if ([string]::IsNullOrWhiteSpace([string]$adapter.PNPDeviceID)) { "
+        "throw 'The Wintun device has no PnP instance identity.' }; "
+        "[PSCustomObject]@{ "
+        "instance_id = [string]$adapter.PNPDeviceID; "
+        "interface_index = [int]$adapter.InterfaceIndex; "
+        "interface_guid = [string]$adapter.GUID "
+        "} | ConvertTo-Json -Compress"
+    )
+    raw = _run_windows_powershell(script)
+    try:
+        payload = json.loads(raw)
+        instance_id = str(payload["instance_id"]).strip()
+        interface_index = int(payload["interface_index"])
+        interface_guid = str(uuid.UUID(str(payload["interface_guid"]).strip("{}")))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise SystemTunnelError("Windows returned incomplete identity data for the TorProxy Wintun adapter.") from exc
+
+    if (
+        not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_&\\.+-]{0,255}", instance_id)
+        or interface_index <= 0
+    ):
+        raise SystemTunnelError("Windows returned an invalid PnP identity or interface index for the TorProxy adapter.")
+    return {
+        "instance_id": instance_id,
+        "interface_index": interface_index,
+        "interface_guid": interface_guid,
+    }
+
+
+def _remove_stale_windows_tun_adapter(state: dict[str, Any], interface_name: str) -> None:
+    """Remove only the recorded, orphaned TorProxy Wintun device and verify its routes vanished."""
+    if os.name != "nt" or interface_name != TUN_INTERFACE_WINDOWS:
+        raise SystemTunnelError("Automatic orphan-adapter recovery is supported only for the TorProxy Windows TUN.")
+
+    if state.get("interface") != interface_name:
+        raise SystemTunnelError("The stale process record does not own the requested TUN interface.")
+    engine_name = str(state.get("engine") or "").replace("\\", "/").rsplit("/", 1)[-1].casefold()
+    config_name = str(state.get("config") or "").replace("\\", "/").rsplit("/", 1)[-1].casefold()
+    if (
+        engine_name != "sing-box.exe"
+        or config_name != "sing-box.json"
+        or not SHA256_PATTERN.fullmatch(str(state.get("sha256") or ""))
+    ):
+        raise SystemTunnelError(
+            "The stale tunnel record lacks a complete sing-box identity; refusing to remove a network device."
+        )
+
+    adapter = _windows_tun_adapter_identity(interface_name)
+    saved_guid = str(state.get("interface_guid") or "").strip()
+    if saved_guid:
+        try:
+            saved_guid = str(uuid.UUID(saved_guid.strip("{}")))
+        except ValueError as exc:
+            raise SystemTunnelError("The saved TorProxy adapter GUID is invalid; refusing device removal.") from exc
+        if saved_guid.casefold() != adapter["interface_guid"].casefold():
+            raise SystemTunnelError("The TorProxy adapter GUID changed; refusing to remove a different network device.")
+
+    saved_instance = str(state.get("pnp_device_id") or "").strip()
+    if saved_instance and saved_instance.casefold() != adapter["instance_id"].casefold():
+        raise SystemTunnelError("The TorProxy PnP device identity changed; refusing to remove a different network device.")
+
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    pnputil = shutil.which("pnputil.exe") or os.path.join(system_root, "System32", "pnputil.exe")
+    try:
+        completed = subprocess.run(
+            [pnputil, "/remove-device", adapter["instance_id"]],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+            **hidden_subprocess_kwargs(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemTunnelError(
+            f"Windows could not remove the recorded orphaned Wintun device ({type(exc).__name__})."
+        ) from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "PnPUtil returned no diagnostic.").strip()
+        raise SystemTunnelError(f"Windows could not remove the orphaned TorProxy adapter: {detail[-1000:]}")
+
+    deadline = time.monotonic() + 6.0
+    while _interface_exists(interface_name) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if _interface_exists(interface_name):
+        raise SystemTunnelError(
+            "Windows accepted the Wintun removal request, but the TorProxy adapter is still present; "
+            "the ownership record was retained."
+        )
+
+    # Removing a network device should also remove its interface-bound routes.
+    # Do not clear the state record unless Windows confirms there are no routes
+    # left on the former interface index.
+    route_check = (
+        "$ErrorActionPreference = 'Stop'; "
+        f"$routes = @(Get-NetRoute -ErrorAction SilentlyContinue | Where-Object {{ $_.InterfaceIndex -eq {adapter['interface_index']} }}); "
+        "if ($routes.Count -gt 0) { throw 'Routes still reference the removed TorProxy interface.' }"
+    )
+    _run_windows_powershell(route_check, timeout=12.0)
 
 
 def _stop_verified_process(process: psutil.Process, state: dict[str, Any]) -> None:
@@ -2112,11 +2276,25 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
             saved_pid = int(state.get("pid", 0))
         except (TypeError, ValueError):
             saved_pid = 0
+
         if _interface_exists(interface_name):
-            raise SystemTunnelError(
-                f"The {interface_name} adapter remains after its process exited or its identity became invalid. "
-                "The helper retained the stale record instead of claiming that routes were restored."
-            )
+            # A reused/live PID is never grounds to delete a network device.
+            if saved_pid > 0 and psutil.pid_exists(saved_pid):
+                raise SystemTunnelError(
+                    "The saved tunnel PID still identifies another process; refusing to terminate it or remove the adapter."
+                )
+            if saved_pid > 0 and os.name == "nt":
+                _remove_stale_windows_tun_adapter(state, interface_name)
+                if _interface_exists(interface_name):
+                    raise SystemTunnelError(
+                        f"The {interface_name} adapter remains after orphan cleanup; the ownership record was retained."
+                    )
+            else:
+                raise SystemTunnelError(
+                    f"The {interface_name} adapter remains after its process exited or its identity became invalid. "
+                    "The helper retained the stale record instead of claiming that routes were restored."
+                )
+
         if saved_pid <= 0:
             raise SystemTunnelError(
                 "The saved sing-box process identity record has no valid PID; refusing to delete it or assume no child is running."
@@ -2125,11 +2303,12 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
             raise SystemTunnelError("The saved tunnel PID still identifies another process; refusing to terminate it.")
         state_path.unlink(missing_ok=True)
         detail = (
-            "Removed a stale tunnel record; its process has already exited."
-            if saved_pid > 0 else
-            "Removed a malformed tunnel record; it had no valid PID and no TUN interface remained."
+            "Removed an orphaned TorProxy Wintun adapter and verified that its interface routes were removed."
+            if os.name == "nt" and saved_pid > 0 and _interface_exists(interface_name) is False
+            else "Removed a stale tunnel record; its process has already exited."
         )
         return {"ok": True, "active": False, "detail": detail}
+
     try:
         _stop_verified_process(process, state)
     except psutil.NoSuchProcess:
@@ -2138,10 +2317,13 @@ def _helper_stop(state_path: Path, interface_name: str) -> dict[str, Any]:
     while _interface_exists(interface_name) and time.monotonic() < deadline:
         time.sleep(0.1)
     if _interface_exists(interface_name):
-        raise SystemTunnelError(
-            f"sing-box stopped, but the {interface_name} adapter is still present. "
-            "TorProxy retained the process record because route removal could not be verified."
-        )
+        if os.name == "nt":
+            _remove_stale_windows_tun_adapter(state, interface_name)
+        if _interface_exists(interface_name):
+            raise SystemTunnelError(
+                f"sing-box stopped, but the {interface_name} adapter is still present. "
+                "TorProxy retained the process record because route removal could not be verified."
+            )
     state_path.unlink(missing_ok=True)
     return {"ok": True, "active": False, "detail": "System tunnel stopped; sing-box released its TUN routes."}
 
