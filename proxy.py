@@ -61,6 +61,15 @@ def get_traffic_direction_snapshot() -> dict[str, int]:
         return dict(_traffic_direction_totals)
 
 
+def __getattr__(name: str):
+    """Provide legacy optional module attributes without eager startup imports."""
+    if name == "psutil":
+        import psutil as psutil_module
+
+        return psutil_module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def _read_system_tun_io_counters() -> tuple[int, int] | None:
     """Read cumulative sent/received bytes from TorProxy's TUN adapter.
 
