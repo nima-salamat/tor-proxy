@@ -1,6 +1,6 @@
 """Compact Windows title bar with native multi-monitor window dragging."""
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QFontMetrics, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget, QHBoxLayout, QPushButton, QSizePolicy
 import qtawesome as qta
 
@@ -10,6 +10,55 @@ from ui_.window.i18n import set_localized_tooltip
 
 _TITLE_BAR_HEIGHT = 40
 _WINDOW_CONTROL_BUTTON_WIDTH = 46
+
+
+
+class _ActivityTitleLabel(QLabel):
+    """Compact status text that safely elides before it crowds window controls."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._full_text = ""
+        self.setObjectName("windowTitleActivity")
+        self.setMinimumWidth(0)
+        self.setMaximumWidth(520)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        self.hide()
+
+    def set_full_text(self, text: str) -> None:
+        self._full_text = str(text or "").strip()
+        self.setVisible(bool(self._full_text))
+        self._render_text()
+
+    def _render_text(self) -> None:
+        if not self._full_text:
+            if self.text():
+                super().setText("")
+            self.setToolTip("")
+            self.setAccessibleName("")
+            return
+
+        available_width = max(0, self.contentsRect().width())
+        rendered = QFontMetrics(self.font()).elidedText(
+            self._full_text,
+            Qt.TextElideMode.ElideRight,
+            available_width,
+        )
+        if self.text() != rendered:
+            super().setText(rendered)
+        self.setToolTip(self._full_text if rendered != self._full_text else "")
+        self.setAccessibleName(self._full_text)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._render_text()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.FontChange:
+            self._render_text()
 
 
 class CustomTitleBar(QWidget):
@@ -34,6 +83,8 @@ class CustomTitleBar(QWidget):
         self.title = QLabel("TorProxy", self)
         self.title.setObjectName("windowTitle")
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self.activity_label = _ActivityTitleLabel(self)
 
         # Keep the window controls in their own edge-to-edge strip. Its zero-
         # margin layout makes the buttons meet one another and the titlebar edges.
@@ -81,6 +132,7 @@ class CustomTitleBar(QWidget):
         layout.setSpacing(5)
         layout.addWidget(self.app_icon, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.title, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.activity_label, 0, Qt.AlignmentFlag.AlignVCenter)
         # The flexible gap belongs between the left-aligned branding and
         # right-aligned window controls, not before the branding.
         layout.addStretch(1)
@@ -89,6 +141,10 @@ class CustomTitleBar(QWidget):
         self._screen_signal_connected = False
 
         self._refresh_app_icon()
+
+    def set_activity_text(self, text: str) -> None:
+        """Show the current application task next to the TorProxy brand."""
+        self.activity_label.set_full_text(text)
 
     def _refresh_app_icon(self, *_args):
         """Render the PNG at the current screen's device-pixel ratio."""
