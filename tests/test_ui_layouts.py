@@ -6732,6 +6732,7 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
 
 
 def test_titlebar_activity_label_elides_long_text_and_restores_full_text(qt_app):
+    from PySide6.QtCore import Qt
     from ui_.window.custom_titlebar import _ActivityTitleLabel
 
     label = _ActivityTitleLabel()
@@ -6743,7 +6744,7 @@ def test_titlebar_activity_label_elides_long_text_and_restores_full_text(qt_app)
     assert label.isVisible()
     assert label.text() != full_text
     assert label.toolTip() == full_text
-    assert label.testAttribute(label.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     label.resize(520, 24)
     qt_app.processEvents()
