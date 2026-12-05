@@ -17,7 +17,7 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
-def test_all_four_right_island_controls_clear_pressed_state_after_mouse_ungrab(qt_app):
+def test_ungrab_mouse_does_not_fake_a_physical_release(qt_app):
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
     from ui import (
@@ -36,17 +36,18 @@ def test_all_four_right_island_controls_clear_pressed_state_after_mouse_ungrab(q
     try:
         for button in buttons:
             button.setDown(True)
-            assert button.isDown()
             QApplication.sendEvent(button, QEvent(QEvent.Type.UngrabMouse))
-            assert not button.isDown()
+            # Losing capture is not itself proof that the user released the
+            # physical mouse button. The outside-panel monitor handles that.
+            assert button.isDown()
+            button.setDown(False)
 
-        # The transient pressed state is independent from a toggle/check state.
         checkable = _ReleaseSafeButton()
         checkable.setCheckable(True)
         checkable.setChecked(True)
         checkable.setDown(True)
         QApplication.sendEvent(checkable, QEvent(QEvent.Type.UngrabMouse))
-        assert not checkable.isDown()
+        assert checkable.isDown()
         assert checkable.isChecked()
         checkable.deleteLater()
     finally:
