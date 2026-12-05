@@ -2158,11 +2158,16 @@ def _windows_tun_adapter_identity(interface_name: str) -> dict[str, Any]:
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise SystemTunnelError("Windows returned incomplete identity data for the TorProxy Wintun adapter.") from exc
 
+    normalized_instance_id = instance_id.casefold()
+    known_wintun_instance = normalized_instance_id.startswith(
+        ("swd\\wintun\\", "root\\wintun\\")
+    )
     if (
-        not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_&\\.+-]{0,255}", instance_id)
+        not known_wintun_instance
+        or not re.fullmatch(r"[A-Za-z0-9_&\\{}.-]{1,256}", instance_id)
         or interface_index <= 0
     ):
-        raise SystemTunnelError("Windows returned an invalid PnP identity or interface index for the TorProxy adapter.")
+        raise SystemTunnelError("Windows returned an invalid Wintun PnP identity or interface index for the TorProxy adapter.")
     return {
         "instance_id": instance_id,
         "interface_index": interface_index,
