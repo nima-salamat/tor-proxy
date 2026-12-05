@@ -2997,11 +2997,12 @@ class Window(QMainWindow):
 
             # Imports are now cached by the worker. Only QWidget construction,
             # styling and stack insertion run synchronously on the GUI thread.
-            with (
+            priority_scope = (
                 temporary_interactive_thread_priority("deferred-page-load")
                 if not is_preload
                 else nullcontext()
-            ):
+            )
+            with priority_scope:
                 page = self._build_deferred_page(index)
                 if not isinstance(page, QWidget):
                     raise TypeError(
