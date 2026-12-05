@@ -422,3 +422,41 @@ def test_windows_launcher_uses_a_temporary_startup_qos_hint_and_restores_default
     assert "releaseStartupSchedulingHint(s.process)" in ready
     assert "NORMAL_PRIORITY_CLASS" in source
     assert "ControlMask = 0" in source
+
+
+
+def test_home_module_does_not_eagerly_import_tor_or_process_backend():
+    source = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    module_header = source[:source.index("logger = logging.getLogger(__name__)")]
+
+    for eager_import in (
+        "from tor import TorRunner",
+        "from proxy import get_traffic_direction_snapshot",
+        "from set_proxy import has_proxy_snapshot",
+        "from torproxy.traffic_history import TrafficHistoryStore",
+        "from torproxy.ports import PortAllocationError",
+    ):
+        assert eager_import not in module_header
+
+    assert "def _load_runtime_controller_modules()" in source
+    assert "worker = Worker(self._load_runtime_controller_modules)" in source
+    assert "from tor import Runner, TorRunner" in source
+    runtime_ready = source[source.index("def _on_runtime_controller_modules_loaded") : source.index("def _on_runtime_controller_modules_failed")]
+    assert "self.tor = TorRunner(" in runtime_ready
+    assert "self.proxy = Runner(" in runtime_ready
+    assert runtime_ready.index("self.tor = TorRunner(") < runtime_ready.index("self.tor.log_message.connect")
+    assert runtime_ready.index("self._runtime_controllers_ready = True") < runtime_ready.index("self._start_core_preparation_async()")
+
+
+def test_core_startup_waits_for_deferred_runtime_import_and_qobject_construction():
+    source = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    start = source[source.index("def start_deferred_startup") : source.index("def _load_runtime_controller_modules")]
+    assert "self._start_runtime_controller_import_async()" in start
+
+    guard = source[source.index("def _start_core_preparation_async") : source.index("def _on_core_preparation_progress")]
+    assert "if not self._runtime_controllers_ready:" in guard
+    assert "self._start_runtime_controller_import_async()" in guard
+
+    worker = source[source.index("def _load_runtime_controller_modules") : source.index("def _start_runtime_controller_import_async")]
+    assert "import tor" in worker
+    assert "import proxy" in worker
