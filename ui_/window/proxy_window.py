@@ -668,6 +668,7 @@ class ProxyWindow(QWidget):
         self._logs_animation_property = None
         self._system_proxy_action_busy = False
         self._system_proxy_set_automatic = False
+        self._system_proxy_route_may_use_local_listener = False
         self._proxy_clear_waiting_for_shutdown = False
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
@@ -3094,6 +3095,7 @@ class ProxyWindow(QWidget):
             or proxy_restore.get("proxy_still_points_to_torproxy") is False
         ):
             self.proxy_set = False
+            self._system_proxy_route_may_use_local_listener = False
             self._system_proxy_clear_failed = False
             self._system_proxy_is_cleared = not bool(proxy_restore.get("success"))
 
@@ -3633,6 +3635,16 @@ class ProxyWindow(QWidget):
                 "A system-proxy Set/Clear operation is still in progress. "
                 "TorProxy left its local listeners running; retry disconnect or Exit after that operation finishes."
             )
+        if (
+            not self.proxy_set
+            and self._system_proxy_route_may_use_local_listener
+        ):
+            raise RuntimeError(
+                "The operating-system proxy was changed externally, but at least one active "
+                "route still points to TorProxy's saved local endpoint. TorProxy did not modify "
+                "those external settings and kept its local listeners running. Remove or change "
+                "that OS proxy route before disconnecting or exiting."
+            )
 
         messages: list[str] = []
         # The user may close the app while first-run preparation is still loading.
@@ -3909,6 +3921,7 @@ class ProxyWindow(QWidget):
             return
 
         self.proxy_set = True
+        self._system_proxy_route_may_use_local_listener = True
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
 
@@ -4007,6 +4020,7 @@ class ProxyWindow(QWidget):
 
         if success:
             self.proxy_set = False
+            self._system_proxy_route_may_use_local_listener = False
             self._system_proxy_is_cleared = False
             self._system_proxy_clear_failed = False
             self._sync_system_proxy_control_state()
@@ -4017,6 +4031,7 @@ class ProxyWindow(QWidget):
             return
 
         if still_points_to_torproxy is False:
+            self._system_proxy_route_may_use_local_listener = False
             # The current OS proxy no longer references this TorProxy listener.
             # Do not overwrite another application's settings or retry a restore
             # after Tor has stopped. Retain the snapshot as a recovery record.
@@ -4469,6 +4484,10 @@ class ProxyWindow(QWidget):
             isinstance(proxy_ownership, dict)
             and proxy_ownership.get("owned", False)
             and payload.get("proxy_set", False)
+        )
+        self._system_proxy_route_may_use_local_listener = bool(
+            isinstance(proxy_ownership, dict)
+            and proxy_ownership.get("proxy_still_points_to_torproxy") is True
         )
         if (
             isinstance(proxy_ownership, dict)
