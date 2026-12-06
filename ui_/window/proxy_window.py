@@ -3628,6 +3628,12 @@ class ProxyWindow(QWidget):
         """Perform blocking OS cleanup away from Qt's GUI thread; never touch widgets."""
         from torproxy.system_tunnel import SystemTunnelCancelled, SystemTunnelManager
 
+        if self._system_proxy_action_busy:
+            raise RuntimeError(
+                "A system-proxy Set/Clear operation is still in progress. "
+                "TorProxy left its local listeners running; retry disconnect or Exit after that operation finishes."
+            )
+
         messages: list[str] = []
         # The user may close the app while first-run preparation is still loading.
         # Reconstruct the manager on this shutdown worker so stale routes are still
