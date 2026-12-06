@@ -272,3 +272,120 @@ def test_startup_ownership_verifies_gnome_values_without_mutating_them(monkeypat
     assert external["proxy_still_points_to_torproxy"] is True
     assert current == before
     assert path.exists()
+
+
+
+def test_gnome_cleanup_uses_snapshot_port_not_the_current_settings_port(monkeypatch, tmp_path):
+    import json
+
+    saved_endpoint = ("127.0.0.1", 8888)
+    current_settings_port = 9999
+    applied = {
+        "mode": "manual",
+        "use-same-proxy": True,
+        "http.host": saved_endpoint[0],
+        "http.port": saved_endpoint[1],
+        "https.host": saved_endpoint[0],
+        "https.port": saved_endpoint[1],
+    }
+    original = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    path = tmp_path / "snapshot.json"
+    path.write_text(
+        json.dumps({"platform": "Linux", "original": original, "applied": applied}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Linux")
+
+    current = {
+        "mode": "'manual'",
+        "use-same-proxy": "true",
+        "http.host": "'127.0.0.1'",
+        "http.port": "8888",
+        "https.host": "'127.0.0.1'",
+        "https.port": "8888",
+    }
+    monkeypatch.setattr(
+        Handler,
+        "_gsettings_available_values",
+        lambda self: dict(current),
+    )
+    restored_values = {}
+
+    def set_value(key, value):
+        restored_values[key] = value
+        current[key] = repr(value) if isinstance(value, str) else str(value).lower() if isinstance(value, bool) else str(value)
+
+    monkeypatch.setattr(Handler, "_set_gsettings_value", staticmethod(set_value))
+
+    # The app is now configured for 9999, but the OS still uses the saved 8888
+    # endpoint. Cleanup must compare against 8888 from the snapshot and restore
+    # the original values without probing the new application setting.
+    result = Handler("127.0.0.1", current_settings_port).clear_linux_proxy_detailed()
+
+    assert result["success"] is True
+    assert result["proxy_still_points_to_torproxy"] is False
+    assert restored_values.keys() == original.keys()
+    assert not path.exists()
+
+
+def test_gnome_external_change_still_detects_saved_torproxy_endpoint_after_app_port_change(monkeypatch, tmp_path):
+    import json
+
+    applied = {
+        "mode": "manual",
+        "use-same-proxy": True,
+        "http.host": "127.0.0.1",
+        "http.port": 8888,
+        "https.host": "127.0.0.1",
+        "https.port": 8888,
+    }
+    original = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    path = tmp_path / "snapshot.json"
+    path.write_text(
+        json.dumps({"platform": "Linux", "original": original, "applied": applied}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Linux")
+
+    # The app's current configured port has changed to 9999. GNOME was partly
+    # edited by the user: HTTP now uses an external host, while HTTPS still
+    # points at TorProxy's old saved listener on 8888.
+    current = {
+        "mode": "'manual'",
+        "use-same-proxy": "false",
+        "http.host": "'external.example'",
+        "http.port": "8888",
+        "https.host": "'127.0.0.1'",
+        "https.port": "8888",
+    }
+    monkeypatch.setattr(
+        Handler,
+        "_gsettings_available_values",
+        lambda self: dict(current),
+    )
+
+    result = Handler("127.0.0.1", 9999).clear_linux_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["reason"] == "external_change"
+    assert result["proxy_still_points_to_torproxy"] is True
+    assert set(result["changed_fields"]) == {"use-same-proxy", "http.host"}
+    assert current["https.host"] == "'127.0.0.1'"
+    assert current["https.port"] == "8888"
+    assert path.exists()
