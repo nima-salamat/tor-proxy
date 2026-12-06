@@ -787,11 +787,53 @@ def inspect_proxy_ownership() -> dict[str, Any]:
 
 
 def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
-    """Run a restore operation with a machine-readable reason and live-route check."""
+    """Restore using the exact endpoint saved when TorProxy applied the OS proxy.
+
+    The currently configured TorProxy listener port may have changed since the
+    snapshot was created. It is only a fallback when no readable snapshot exists;
+    a saved proxy is always inspected and restored using its own recorded endpoint.
+    """
     if action != "clear":
         raise ValueError("Detailed system-proxy results are available only for clear.")
-    handler = Handler(host, port)
+
     operating_system = get_os_name()
+    path = _snapshot_path()
+    endpoint_host, endpoint_port = host, port
+    if path.is_file():
+        try:
+            snapshot = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(snapshot, dict) and snapshot.get("platform") == operating_system:
+                applied = snapshot.get("applied", {})
+                if operating_system == Os.Linux and isinstance(applied, dict):
+                    endpoint_host = applied.get("http.host", endpoint_host)
+                    endpoint_port = applied.get("http.port", endpoint_port)
+                elif operating_system == Os.Windows and isinstance(applied, dict):
+                    # Windows stores its single applied endpoint as ProxyServer.
+                    # Parse that saved endpoint rather than using the current app port.
+                    server = applied.get("server")
+                    endpoints = Handler._windows_proxy_server_endpoints(server)
+                    if endpoints:
+                        saved_endpoint = endpoints[0]
+                        saved_host, separator, saved_port = saved_endpoint.rpartition(":")
+                        if separator and saved_port.isdecimal():
+                            endpoint_host = saved_host or endpoint_host
+                            endpoint_port = int(saved_port)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            # Let the platform-specific detailed restore produce the structured
+            # invalid-snapshot diagnostic; do not mutate settings here.
+            pass
+
+    try:
+        handler = Handler(endpoint_host, endpoint_port)
+    except (TypeError, ValueError) as exc:
+        return {
+            "success": False,
+            "reason": "invalid_endpoint",
+            "detail": f"The saved TorProxy proxy endpoint is invalid: {exc}",
+            "proxy_still_points_to_torproxy": None,
+            "changed_fields": [],
+        }
+
     if operating_system == Os.Windows:
         return handler.clear_windows_proxy_detailed()
     if operating_system == Os.Linux:
