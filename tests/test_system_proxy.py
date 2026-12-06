@@ -152,3 +152,121 @@ def test_windows_restore_without_snapshot_detects_if_proxy_still_uses_torproxy(m
     assert result["success"] is False
     assert result["reason"] == "snapshot_missing"
     assert result["proxy_still_points_to_torproxy"] is True
+
+
+
+def test_startup_ownership_is_true_only_when_windows_still_matches_torproxy_snapshot(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    handler = Handler("127.0.0.1", 8888)
+    assert handler.set_windows_proxy() is True
+
+    owned = set_proxy.inspect_proxy_ownership()
+    assert owned["owned"] is True
+    assert owned["snapshot_exists"] is True
+    assert owned["reason"] == "owned"
+
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+    before = dict(values)
+    external = set_proxy.inspect_proxy_ownership()
+
+    assert external["owned"] is False
+    assert external["snapshot_exists"] is True
+    assert external["reason"] == "external_change"
+    assert external["proxy_still_points_to_torproxy"] is False
+    assert external["changed_fields"] == ["ProxyServer"]
+    assert values == before
+    assert (tmp_path / "snapshot.json").exists()
+
+
+def test_startup_ownership_does_not_infer_proxy_ownership_from_snapshot_existence(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    handler = Handler("127.0.0.1", 8888)
+    assert handler.set_windows_proxy() is True
+
+    # A previous TorProxy process wrote the snapshot, but Windows is now using
+    # a different proxy. Startup must not turn snapshot existence into proxy_set.
+    values["ProxyEnable"] = (1, FakeWinReg.REG_DWORD)
+    values["ProxyServer"] = ("127.0.0.1:9999", FakeWinReg.REG_SZ)
+    before = dict(values)
+
+    ownership = set_proxy.inspect_proxy_ownership()
+
+    assert ownership["owned"] is False
+    assert ownership["reason"] == "external_change"
+    assert ownership["proxy_still_points_to_torproxy"] is False
+    assert values == before
+
+
+def test_startup_ownership_without_a_snapshot_never_claims_an_external_proxy(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    values["ProxyEnable"] = (1, FakeWinReg.REG_DWORD)
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+
+    ownership = set_proxy.inspect_proxy_ownership()
+
+    assert ownership == {
+        "owned": False,
+        "snapshot_exists": False,
+        "reason": "no_snapshot",
+        "detail": "",
+        "proxy_still_points_to_torproxy": False,
+        "changed_fields": [],
+    }
+    assert values["ProxyServer"] == ("external.example:8080", FakeWinReg.REG_SZ)
+
+
+def test_startup_ownership_verifies_gnome_values_without_mutating_them(monkeypatch, tmp_path):
+    original = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    applied = {
+        "mode": "manual",
+        "use-same-proxy": True,
+        "http.host": "127.0.0.1",
+        "http.port": 8888,
+        "https.host": "127.0.0.1",
+        "https.port": 8888,
+    }
+    snapshot = {
+        "platform": "Linux",
+        "original": original,
+        "applied": applied,
+    }
+    path = tmp_path / "snapshot.json"
+    path.write_text(__import__("json").dumps(snapshot), encoding="utf-8")
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Linux")
+
+    current = {
+        "mode": "'manual'",
+        "use-same-proxy": "true",
+        "http.host": "'127.0.0.1'",
+        "http.port": "8888",
+        "https.host": "'127.0.0.1'",
+        "https.port": "8888",
+    }
+    monkeypatch.setattr(
+        Handler,
+        "_gsettings_available_values",
+        lambda self: dict(current),
+    )
+
+    ownership = set_proxy.inspect_proxy_ownership()
+    assert ownership["owned"] is True
+    assert ownership["reason"] == "owned"
+
+    current["http.host"] = "'external.example'"
+    before = dict(current)
+    external = set_proxy.inspect_proxy_ownership()
+
+    assert external["owned"] is False
+    assert external["reason"] == "external_change"
+    assert external["changed_fields"] == ["http.host"]
+    assert external["proxy_still_points_to_torproxy"] is False
+    assert current == before
+    assert path.exists()
