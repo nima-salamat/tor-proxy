@@ -3087,6 +3087,15 @@ class ProxyWindow(QWidget):
         for message in messages:
             self.logs_widget.update_log(str(message))
 
+        proxy_restore = payload.get("proxy_restore") if isinstance(payload, dict) else None
+        if isinstance(proxy_restore, dict) and (
+            proxy_restore.get("success")
+            or proxy_restore.get("proxy_still_points_to_torproxy") is False
+        ):
+            self.proxy_set = False
+            self._system_proxy_clear_failed = False
+            self._system_proxy_is_cleared = not bool(proxy_restore.get("success"))
+
         self.running = False
         self.connected = False
         self._stopping = False
@@ -3640,20 +3649,32 @@ class ProxyWindow(QWidget):
             CONFIG["system_proxy_mode"] == "set"
             or bool(getattr(self._parent, "_closing", False))
         )
+        proxy_restore_result = None
         if self.proxy_set and should_restore_proxy:
             try:
-                restored = self._manage_system_proxy("127.0.0.1", self.proxy.port, "clear")
-                if restored:
-                    self.proxy_set = False
-                    self._system_proxy_is_cleared = False
-                    messages.append("Previous system proxy settings restored.")
+                proxy_restore_result = self._manage_system_proxy_detailed(
+                    "127.0.0.1", self.proxy.port
+                )
+                if proxy_restore_result.get("success"):
+                    messages.append(str(proxy_restore_result.get("detail") or "Previous system proxy settings restored."))
+                elif proxy_restore_result.get("proxy_still_points_to_torproxy") is False:
+                    # An external actor has already moved the OS away from this
+                    # local listener. Preserve their current settings and allow
+                    # Tor to stop, but keep the snapshot for later inspection.
+                    messages.append(str(proxy_restore_result.get("detail") or "System proxy was changed externally; its current values were left untouched."))
                 else:
-                    messages.append(
-                        "System proxy changed externally or could not be restored; inspect settings manually."
+                    # Never stop Tor's local listeners while the OS may still
+                    # route through them. Unknown ownership is treated as active.
+                    raise RuntimeError(
+                        str(proxy_restore_result.get("detail") or
+                            "System proxy restoration could not be verified; TorProxy's local endpoint may still be active.")
                     )
             except Exception as exc:
                 logger.exception("Error restoring system proxy during stop.")
-                messages.append(f"System proxy restoration failed: {exc}")
+                raise RuntimeError(
+                    "TorProxy shutdown was paused because the system proxy could not be safely restored: "
+                    + str(exc)
+                ) from exc
 
         stop_errors: list[str] = []
         http_proxy_blocks_tor_shutdown = False
@@ -3697,7 +3718,10 @@ class ProxyWindow(QWidget):
                 + " | ".join(stop_errors)
             )
 
-        return json.dumps({"messages": messages})
+        return json.dumps({
+            "messages": messages,
+            "proxy_restore": proxy_restore_result,
+        })
     def _start_application_exit_tor_cleanup(self) -> None:
         """Stop the independent Developer and Custom Tor runtimes after disconnect."""
         if (
@@ -3823,6 +3847,13 @@ class ProxyWindow(QWidget):
 
         return bool(manage_proxy(host, port, mode))
 
+    @staticmethod
+    def _manage_system_proxy_detailed(host: str, port: int) -> dict:
+        """Restore the OS proxy and report whether it still points at TorProxy."""
+        from set_proxy import manage_proxy_detailed
+
+        return manage_proxy_detailed(host, port, "clear")
+
     def set_proxy_clicked(self, *, automatic: bool = False):
         """Set the operating-system proxy now, either for auto mode or a manual action."""
         automatic = bool(automatic)
@@ -3924,7 +3955,11 @@ class ProxyWindow(QWidget):
         self._sync_system_proxy_control_state()
         if automatic:
             set_localized_text(self.proxy_status_label, "Restoring the previous system proxy settings…")
-        worker = Worker(lambda: self._manage_system_proxy("127.0.0.1", self.proxy.port, "clear"))
+        worker = Worker(
+            lambda: json.dumps(
+                self._manage_system_proxy_detailed("127.0.0.1", self.proxy.port)
+            )
+        )
         worker.signals.finished.connect(self._on_clear_proxy_finished)
         worker.signals.error.connect(self._on_clear_proxy_error)
         self.thread_pool.start(worker)
@@ -3942,20 +3977,59 @@ class ProxyWindow(QWidget):
 
     def _on_clear_proxy_finished(self, result):
         self._system_proxy_action_busy = False
-        if str(result).strip().lower() != "true":
-            self._sync_system_proxy_control_state()
-            self._on_clear_proxy_error(
-                "Original proxy settings could not be safely restored; existing external changes were left untouched."
+        try:
+            payload = json.loads(str(result))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            payload = None
+
+        # Keep compatibility with workers from an earlier in-flight operation.
+        if isinstance(payload, dict):
+            success = bool(payload.get("success"))
+            detail = str(payload.get("detail") or "System proxy restoration failed.")
+            still_points_to_torproxy = payload.get(
+                "proxy_still_points_to_torproxy"
             )
+            reason = str(payload.get("reason") or "restore_error")
+        else:
+            success = str(result).strip().lower() == "true"
+            detail = (
+                "The original system proxy settings were restored."
+                if success else
+                "The system proxy restore operation returned no diagnostic details."
+            )
+            still_points_to_torproxy = None if not success else False
+            reason = "restored" if success else "restore_error"
+
+        if success:
+            self.proxy_set = False
+            self._system_proxy_is_cleared = False
+            self._system_proxy_clear_failed = False
+            self._sync_system_proxy_control_state()
+            set_localized_text(self.proxy_status_label, "System proxy: original settings restored")
+            self.logs_widget.update_log(detail)
+            self._update_proxy_buttons()
+            self._complete_proxy_shutdown_after_clear(True, "")
             return
-        self.proxy_set = False
-        self._system_proxy_is_cleared = False
-        self._system_proxy_clear_failed = False
+
+        if still_points_to_torproxy is False:
+            # The current OS proxy no longer references this TorProxy listener.
+            # Do not overwrite another application's settings or retry a restore
+            # after Tor has stopped. Retain the snapshot as a recovery record.
+            self.proxy_set = False
+            self._system_proxy_is_cleared = True
+            self._system_proxy_clear_failed = False
+            self._sync_system_proxy_control_state()
+            set_localized_text(
+                self.proxy_status_label,
+                "System proxy was changed externally; current settings were left untouched.",
+            )
+            self.logs_widget.update_log(detail, level="warning")
+            self._update_proxy_buttons()
+            self._complete_proxy_shutdown_after_clear(True, "")
+            return
+
         self._sync_system_proxy_control_state()
-        set_localized_text(self.proxy_status_label, "System proxy: original settings restored")
-        self.logs_widget.update_log("The original system proxy settings were restored.")
-        self._update_proxy_buttons()
-        self._complete_proxy_shutdown_after_clear(True, "")
+        self._on_clear_proxy_error(detail)
 
     def _on_clear_proxy_error(self, err):
         self._system_proxy_action_busy = False
