@@ -426,3 +426,20 @@ def test_gnome_socks_only_endpoint_is_not_mistaken_for_a_torproxy_route():
     }
 
     assert handler._linux_proxy_still_points_to_torproxy(current) is False
+
+
+
+def test_windows_restore_ignores_empty_per_protocol_entries(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    original = dict(values)
+    handler = Handler("127.0.0.1", 8888)
+    assert handler.set_windows_proxy() is True
+    values["ProxyServer"] = (
+        "http=127.0.0.1:8888;https=127.0.0.1:8888;ftp=",
+        FakeWinReg.REG_SZ,
+    )
+
+    result = Handler("127.0.0.1", 9999).clear_windows_proxy_detailed()
+
+    assert result["success"] is True
+    assert values == original
