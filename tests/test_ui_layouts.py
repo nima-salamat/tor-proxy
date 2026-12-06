@@ -308,6 +308,8 @@ def test_settings_page_is_warmed_before_first_navigation(qt_app, monkeypatch):
             self.tor = SimpleNamespace(path_set=False, MaxCircuitDirtiness=600)
             self.connected = False
             self.running = False
+            self._core_preparation_complete = False
+            self._core_preparation_busy = True
 
         def _stop_services(self):
             return None
@@ -316,16 +318,16 @@ def test_settings_page_is_warmed_before_first_navigation(qt_app, monkeypatch):
     monkeypatch.setattr(ui, "IS_WINDOWS", False)
     window = ui.Window()
     try:
+        window._can_preload_deferred_page = lambda: True
         window.show()
         qt_app.processEvents()
+        assert window._page_states[ui.Window.PAGE_SETTINGS] == "unloaded"
 
-        # Pretend the Home core is ready and the desktop is idle. The warm-up
-        # queue must build Settings on the GUI thread before a user asks for it.
-        window._can_preload_deferred_page = lambda: True
-        window._page_load_queue.clear()
-        window._page_preload_queue.clear()
-        window._start_deferred_page_preloading()
-
+        # This is the same readiness transition emitted by Home after its core
+        # preparation worker publishes the final ports and runtime state.
+        window.proxyWidget._core_preparation_complete = True
+        window.proxyWidget._core_preparation_busy = False
+        window._resume_deferred_page_loading()
         QTest.qWait(2500)
 
         assert window._page_states[ui.Window.PAGE_SETTINGS] == "ready"
