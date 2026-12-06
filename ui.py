@@ -2013,10 +2013,10 @@ class Window(QMainWindow):
     PAGE_CUSTOM_TOR = 6
     PAGE_DEVELOPER_TOR = 7
 
-    _PAGE_PRELOAD_START_DELAY_MS = 5000
-    _PAGE_PRELOAD_IDLE_GRACE_SECONDS = 3.5
+    _PAGE_PRELOAD_START_DELAY_MS = 450
+    _PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9
     _PAGE_PRELOAD_RETRY_MS = 850
-    _PAGE_PRELOAD_GAP_MS = 1800
+    _PAGE_PRELOAD_GAP_MS = 1100
 
     toggle_visibility_signal = Signal()
     hotkey_error_signal = Signal(str)
@@ -2574,7 +2574,7 @@ class Window(QMainWindow):
         if self._page_load_queue:
             self._page_load_timer.start(max(0, int(delay_ms)))
         elif self._deferred_page_preloading_started and self._page_preload_queue:
-            self._page_load_timer.start(max(500, int(delay_ms)))
+            self._page_load_timer.start(max(150, int(delay_ms)))
 
     def _resume_deferred_page_loading(self):
         """Resume queued navigation and arm quiet warm-up after Home is ready."""
@@ -2681,10 +2681,6 @@ class Window(QMainWindow):
         if (
             not getattr(proxy_widget, "_core_preparation_complete", True)
             or getattr(proxy_widget, "_core_preparation_busy", False)
-            or getattr(proxy_widget, "_runtime_import_worker", None) is not None
-            or getattr(proxy_widget, "_home_info_worker", None) is not None
-            or getattr(proxy_widget, "_system_tunnel_status_worker", None) is not None
-            or getattr(self, "_hotkey_start_worker", None) is not None
             or getattr(proxy_widget, "_connect_operation_busy", False)
             or getattr(proxy_widget, "_stopping", False)
             or getattr(proxy_widget, "_disconnect_worker", None) is not None
