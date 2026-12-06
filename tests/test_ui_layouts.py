@@ -6624,6 +6624,82 @@ def test_exit_does_not_clear_external_system_proxy_when_torproxy_has_no_ownershi
 
 
 
+
+
+def test_automatic_proxy_is_restored_before_local_listeners_stop(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=False,
+        _system_proxy_route_may_use_local_listener=True,
+        proxy_set=True,
+        system_tunnel_manager=SimpleNamespace(
+            status=lambda: {"active": False, "verified": True},
+            process_state_path=SimpleNamespace(exists=lambda: False),
+        ),
+        _parent=SimpleNamespace(_closing=False),
+        proxy=SimpleNamespace(
+            port=8888,
+            stop=lambda: events.append("stop-proxy"),
+        ),
+        tor=SimpleNamespace(stop=lambda: events.append("stop-tor")),
+        _manage_system_proxy_detailed=lambda *_args: (
+            events.append("restore-proxy")
+            or {
+                "success": True,
+                "reason": "restored",
+                "detail": "restored",
+                "proxy_still_points_to_torproxy": False,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_mode": "unchanged", "system_proxy_auto": True},
+    )
+
+    result = json.loads(ProxyWindow._stop_services_worker(host))
+
+    assert events == ["restore-proxy", "stop-proxy", "stop-tor"]
+    assert result["proxy_restore"]["success"] is True
+
+
+def test_external_proxy_is_not_restored_or_disabled_even_in_automatic_mode(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    events = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=False,
+        _system_proxy_route_may_use_local_listener=False,
+        proxy_set=False,
+        system_tunnel_manager=SimpleNamespace(
+            status=lambda: {"active": False, "verified": True},
+            process_state_path=SimpleNamespace(exists=lambda: False),
+        ),
+        _parent=SimpleNamespace(_closing=False),
+        proxy=SimpleNamespace(stop=lambda: events.append("stop-proxy")),
+        tor=SimpleNamespace(stop=lambda: events.append("stop-tor")),
+        _manage_system_proxy_detailed=lambda *_args: events.append("restore-proxy"),
+    )
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_mode": "unchanged", "system_proxy_auto": True},
+    )
+
+    result = json.loads(ProxyWindow._stop_services_worker(host))
+
+    assert events == ["stop-proxy", "stop-tor"]
+    assert result["proxy_restore"] is None
+
 def test_shutdown_does_not_stop_local_listeners_while_proxy_change_is_in_flight():
     import pytest
     from types import SimpleNamespace
