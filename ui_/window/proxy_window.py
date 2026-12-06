@@ -3650,7 +3650,7 @@ class ProxyWindow(QWidget):
             or bool(getattr(self._parent, "_closing", False))
         )
         proxy_restore_result = None
-        if self.proxy_set and should_restore_proxy:
+        if self.proxy_set and should_restore_proxy and not self._system_proxy_action_busy:
             try:
                 proxy_restore_result = self._manage_system_proxy_detailed(
                     "127.0.0.1", self.proxy.port
