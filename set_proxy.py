@@ -624,6 +624,111 @@ def has_proxy_snapshot() -> bool:
     """Return whether a prior process left a system-proxy restoration snapshot."""
     return _snapshot_path().is_file()
 
+
+def inspect_proxy_ownership() -> dict[str, Any]:
+    """Verify that the current OS proxy is still exactly the endpoint TorProxy applied.
+
+    A snapshot's existence is not proof of current ownership: Windows settings or
+    GNOME preferences may have been changed by the user or another application
+    since TorProxy wrote it. Startup and shutdown must never treat that stale
+    snapshot alone as permission to clear or overwrite current settings.
+    """
+    path = _snapshot_path()
+    if not path.is_file():
+        return {
+            "owned": False,
+            "snapshot_exists": False,
+            "reason": "no_snapshot",
+            "detail": "",
+            "proxy_still_points_to_torproxy": False,
+            "changed_fields": [],
+        }
+
+    try:
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("applied"), dict):
+            raise ValueError("The saved system-proxy snapshot is malformed.")
+        applied = snapshot["applied"]
+        operating_system = get_os_name()
+
+        if operating_system == Os.Windows:
+            expected_server = applied.get("server")
+            if not isinstance(expected_server, str) or not expected_server.strip():
+                raise ValueError("The saved Windows proxy endpoint is missing.")
+            handler = Handler("127.0.0.1", 1)
+            current = handler._windows_values()
+            current_enabled = current.get("ProxyEnable", {})
+            current_server = current.get("ProxyServer", {})
+            changed_fields = []
+            if not isinstance(current_enabled, dict) or current_enabled.get("value") != applied.get("enabled"):
+                changed_fields.append("ProxyEnable")
+            if not isinstance(current_server, dict) or not handler._windows_proxy_server_matches_applied(
+                current_server.get("value"), expected_server
+            ):
+                changed_fields.append("ProxyServer")
+            still_points = handler._windows_proxy_still_points_to_torproxy(
+                current, expected_server
+            )
+
+        elif operating_system == Os.Linux:
+            host = str(applied.get("http.host") or "127.0.0.1")
+            port = int(applied.get("http.port") or 0)
+            if not 1 <= port <= 65535:
+                raise ValueError("The saved GNOME proxy port is invalid.")
+            handler = Handler(host, port)
+            current = handler._gsettings_available_values()
+            changed_fields = [
+                key for key, expected in applied.items()
+                if key not in current or _gvariant_value(current[key]) != expected
+            ]
+            still_points = handler._linux_proxy_still_points_to_torproxy(current)
+        else:
+            return {
+                "owned": False,
+                "snapshot_exists": True,
+                "reason": "unsupported_platform",
+                "detail": f"A TorProxy proxy snapshot exists, but proxy ownership cannot be checked on {operating_system}.",
+                "proxy_still_points_to_torproxy": None,
+                "changed_fields": [],
+            }
+
+        if changed_fields:
+            return {
+                "owned": False,
+                "snapshot_exists": True,
+                "reason": "external_change",
+                "detail": (
+                    "A previous TorProxy proxy snapshot exists, but the current operating-system "
+                    "proxy no longer matches TorProxy's applied settings "
+                    f"({', '.join(changed_fields)}). No automatic clear will be attempted."
+                ),
+                "proxy_still_points_to_torproxy": bool(still_points),
+                "changed_fields": changed_fields,
+            }
+
+        return {
+            "owned": True,
+            "snapshot_exists": True,
+            "reason": "owned",
+            "detail": "The current operating-system proxy still matches the settings applied by TorProxy.",
+            "proxy_still_points_to_torproxy": bool(still_points),
+            "changed_fields": [],
+        }
+    except Exception as exc:
+        logger.warning("Could not verify ownership of the saved system-proxy snapshot: %s", exc)
+        return {
+            "owned": False,
+            "snapshot_exists": True,
+            "reason": "inspection_failed",
+            "detail": (
+                "A previous TorProxy proxy snapshot exists, but current ownership "
+                f"could not be verified ({type(exc).__name__}: {exc}). No automatic clear will be attempted."
+            ),
+            "proxy_still_points_to_torproxy": None,
+            "changed_fields": [],
+        }
+
+
 def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
     """Run a restore operation with a machine-readable reason and live-route check."""
     if action != "clear":
