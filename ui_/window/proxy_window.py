@@ -4048,6 +4048,10 @@ class ProxyWindow(QWidget):
             self._complete_proxy_shutdown_after_clear(True, "")
             return
 
+        if still_points_to_torproxy is not False:
+            # Unknown is treated as potentially active: never stop a local
+            # listener until the OS route can be positively ruled out.
+            self._system_proxy_route_may_use_local_listener = True
         self._sync_system_proxy_control_state()
         self._on_clear_proxy_error(detail)
 
