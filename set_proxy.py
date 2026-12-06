@@ -479,24 +479,47 @@ class Handler:
             logger.exception("Could not disable the GNOME system proxy.")
             return False
 
-    def _linux_proxy_still_points_to_torproxy(self, current) -> bool:
+    def _linux_proxy_still_points_to_torproxy(
+        self,
+        current,
+        *,
+        expected_host: str | None = None,
+        expected_port: int | None = None,
+    ) -> bool:
+        """Check only the endpoint saved when TorProxy applied the GNOME proxy.
+
+        The listener port in current application settings may have changed since
+        this snapshot was written. It must never be used to identify an older
+        system-proxy endpoint during restore or shutdown.
+        """
         try:
             if _gvariant_value(current.get("mode", "''")) != "manual":
                 return False
-            endpoints = (
+            host_to_match = str(
+                self.host if expected_host is None else expected_host
+            )
+            port_to_match = int(
+                self.port if expected_port is None else expected_port
+            )
+            if not 1 <= port_to_match <= 65535:
+                return False
+
+            # A TorProxy snapshot applies the same saved listener to HTTP/HTTPS.
+            # Check only that exact saved endpoint, not the current app port and
+            # not a sweep of previously configured/listener ports.
+            for host_key, port_key in (
                 ("http.host", "http.port"),
                 ("https.host", "https.port"),
                 ("socks.host", "socks.port"),
-            )
-            for host_key, port_key in endpoints:
+            ):
                 if host_key not in current or port_key not in current:
                     continue
                 host = _gvariant_value(current[host_key])
                 port = _gvariant_value(current[port_key])
-                if str(host) == self.host and int(port) == self.port:
+                if str(host) == host_to_match and int(port) == port_to_match:
                     return True
             return False
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
 
     def clear_linux_proxy_detailed(self) -> dict[str, Any]:
@@ -546,7 +569,15 @@ class Handler:
                 key for key, expected in applied.items()
                 if key not in current or _gvariant_value(current[key]) != expected
             ]
-            still_applied = self._linux_proxy_still_points_to_torproxy(current)
+            # Read the original applied endpoint from the snapshot. The user
+            # may have changed TorProxy's configured listener port since then.
+            applied_host = str(applied.get("http.host") or self.host)
+            applied_port = int(applied.get("http.port") or self.port)
+            still_applied = self._linux_proxy_still_points_to_torproxy(
+                current,
+                expected_host=applied_host,
+                expected_port=applied_port,
+            )
             if changed_fields:
                 logger.warning(
                     "GNOME system proxy changed outside TorProxy (%s); leaving external values untouched.",
@@ -578,7 +609,11 @@ class Handler:
                 or _gvariant_value(restored[key]) != _gvariant_value(original[key])
             ]
             if failed_restore:
-                still_applied = self._linux_proxy_still_points_to_torproxy(restored)
+                still_applied = self._linux_proxy_still_points_to_torproxy(
+                    restored,
+                    expected_host=applied_host,
+                    expected_port=applied_port,
+                )
                 return {
                     "success": False,
                     "reason": "verification_failed",
@@ -603,7 +638,17 @@ class Handler:
             logger.exception("Could not restore original GNOME proxy settings.")
             try:
                 current = self._gsettings_available_values()
-                still_applied = self._linux_proxy_still_points_to_torproxy(current)
+                applied = (
+                    snapshot.get("applied", {})
+                    if isinstance(snapshot, dict) else {}
+                )
+                expected_host = applied.get("http.host") or self.host
+                expected_port = applied.get("http.port") or self.port
+                still_applied = self._linux_proxy_still_points_to_torproxy(
+                    current,
+                    expected_host=str(expected_host),
+                    expected_port=int(expected_port),
+                )
             except Exception:
                 still_applied = None
             return {
