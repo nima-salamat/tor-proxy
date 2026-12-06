@@ -267,6 +267,8 @@ def test_startup_ownership_verifies_gnome_values_without_mutating_them(monkeypat
     assert external["owned"] is False
     assert external["reason"] == "external_change"
     assert external["changed_fields"] == ["http.host"]
-    assert external["proxy_still_points_to_torproxy"] is False
+    # HTTPS still references the TorProxy listener, so shutdown must keep
+    # that fact visible even though ownership as a whole is no longer verified.
+    assert external["proxy_still_points_to_torproxy"] is True
     assert current == before
     assert path.exists()
