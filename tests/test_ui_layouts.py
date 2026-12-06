@@ -6479,6 +6479,95 @@ def test_theme_motion_preference_is_prefetched_during_window_initialization():
 
 
 
+
+
+def test_clear_proxy_callback_releases_external_setting_when_it_no_longer_routes_to_torproxy(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    monkeypatch.setattr(proxy_module, "set_localized_text", lambda *_args: None)
+    logs = []
+    completions = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=True,
+        proxy_set=True,
+        _system_proxy_is_cleared=False,
+        _system_proxy_clear_failed=True,
+        proxy_status_label=object(),
+        logs_widget=SimpleNamespace(
+            update_log=lambda message, **kwargs: logs.append((message, kwargs))
+        ),
+        _sync_system_proxy_control_state=lambda: None,
+        _update_proxy_buttons=lambda: None,
+        _complete_proxy_shutdown_after_clear=lambda success, detail: completions.append(
+            (success, detail)
+        ),
+    )
+    result = {
+        "success": False,
+        "reason": "external_change",
+        "detail": "Windows proxy settings changed outside TorProxy (ProxyServer).",
+        "proxy_still_points_to_torproxy": False,
+        "changed_fields": ["ProxyServer"],
+    }
+
+    ProxyWindow._on_clear_proxy_finished(host, json.dumps(result))
+
+    assert host._system_proxy_action_busy is False
+    assert host.proxy_set is False
+    assert host._system_proxy_is_cleared is True
+    assert host._system_proxy_clear_failed is False
+    assert logs and logs[0][1].get("level") == "warning"
+    assert completions == [(True, "")]
+
+
+def test_clear_proxy_callback_blocks_exit_if_os_may_still_route_to_torproxy(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    monkeypatch.setattr(proxy_module, "set_localized_text", lambda *_args: None)
+    errors = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=True,
+        proxy_set=True,
+        _system_proxy_is_cleared=False,
+        _system_proxy_clear_failed=False,
+        proxy_status_label=object(),
+        _sync_system_proxy_control_state=lambda: None,
+        _on_clear_proxy_error=lambda detail: errors.append(detail),
+    )
+    result = {
+        "success": False,
+        "reason": "external_change",
+        "detail": "Windows proxy settings changed outside TorProxy (ProxyServer).",
+        "proxy_still_points_to_torproxy": True,
+        "changed_fields": ["ProxyServer"],
+    }
+
+    ProxyWindow._on_clear_proxy_finished(host, json.dumps(result))
+
+    assert host._system_proxy_action_busy is False
+    assert host.proxy_set is True
+    assert errors == [result["detail"]]
+
+
+def test_shutdown_skips_a_second_proxy_clear_while_an_existing_operation_is_busy():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    shutdown = source[
+        source.index("    def _stop_services_worker(self)"):
+        source.index("    def _start_application_exit_tor_cleanup", source.index("    def _stop_services_worker(self)"))
+    ]
+
+    assert "if self.proxy_set and should_restore_proxy and not self._system_proxy_action_busy:" in shutdown
+    assert "proxy_restore_result = self._manage_system_proxy_detailed(" in shutdown
+    assert "proxy_still_points_to_torproxy" in shutdown
+    assert "TorProxy shutdown was paused because the system proxy could not be safely restored" in shutdown
+
 def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette():
     from ui_.window.design import desktop_palette
     from ui_.window.proxy_window import (
