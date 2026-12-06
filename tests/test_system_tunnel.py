@@ -854,7 +854,7 @@ def test_stop_refuses_to_clear_a_stale_process_record_when_tun_adapter_remains(t
 
     with pytest.raises(
         SystemTunnelError,
-        match="Automatic orphan-adapter recovery is supported only",
+        match="adapter remains",
     ):
         # A PID-only record does not contain enough process/adapter identity
         # to authorize Windows device removal. The helper must fail closed.
