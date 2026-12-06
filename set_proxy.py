@@ -189,7 +189,12 @@ class Handler:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.WINDOWS_REG_PATH, 0, winreg.KEY_READ) as key:
                 enabled = winreg.QueryValueEx(key, "ProxyEnable")[0]
                 server = winreg.QueryValueEx(key, "ProxyServer")[0]
-            return enabled == expected["enabled"] and server == expected["server"]
+            return (
+                enabled == expected["enabled"]
+                and self._windows_proxy_server_matches_applied(
+                    server, expected["server"]
+                )
+            )
         except OSError:
             return False
 
