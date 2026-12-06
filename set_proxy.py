@@ -216,18 +216,31 @@ class Handler:
             return False
 
     @staticmethod
-    def _windows_proxy_server_contains(server_value: Any, expected_server: str) -> bool:
-        """Recognize TorProxy's endpoint in both simple and per-scheme ProxyServer values."""
+    def _windows_proxy_server_endpoints(server_value: Any) -> list[str]:
+        """Parse simple and protocol-specific Windows ProxyServer registry values."""
         if not isinstance(server_value, str):
-            return False
-        expected = str(expected_server or "").strip().casefold()
+            return []
+        endpoints = []
         for item in server_value.split(";"):
             candidate = item.strip()
+            if not candidate:
+                continue
             if "=" in candidate:
                 candidate = candidate.rsplit("=", 1)[1].strip()
-            if candidate.casefold() == expected:
-                return True
-        return False
+            endpoints.append(candidate.casefold())
+        return endpoints
+
+    @classmethod
+    def _windows_proxy_server_contains(cls, server_value: Any, expected_server: str) -> bool:
+        expected = str(expected_server or "").strip().casefold()
+        return bool(expected) and expected in cls._windows_proxy_server_endpoints(server_value)
+
+    @classmethod
+    def _windows_proxy_server_matches_applied(cls, server_value: Any, expected_server: str) -> bool:
+        """Accept Windows' per-protocol normalization only when every route is ours."""
+        expected = str(expected_server or "").strip().casefold()
+        endpoints = cls._windows_proxy_server_endpoints(server_value)
+        return bool(expected and endpoints) and all(item == expected for item in endpoints)
 
     def _windows_proxy_still_points_to_torproxy(self, current, expected_server=None) -> bool:
         enabled = current.get("ProxyEnable", {})
@@ -292,7 +305,9 @@ class Handler:
             changed_fields = []
             if not isinstance(current_enabled, dict) or current_enabled.get("value") != expected.get("enabled"):
                 changed_fields.append("ProxyEnable")
-            if not isinstance(current_server, dict) or current_server.get("value") != expected.get("server"):
+            if not isinstance(current_server, dict) or not self._windows_proxy_server_matches_applied(
+                current_server.get("value"), expected.get("server")
+            ):
                 changed_fields.append("ProxyServer")
 
             still_applied = self._windows_proxy_still_points_to_torproxy(
