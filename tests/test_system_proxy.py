@@ -328,7 +328,9 @@ def test_gnome_cleanup_uses_snapshot_port_not_the_current_settings_port(monkeypa
     # The app is now configured for 9999, but the OS still uses the saved 8888
     # endpoint. Cleanup must compare against 8888 from the snapshot and restore
     # the original values without probing the new application setting.
-    result = Handler("127.0.0.1", current_settings_port).clear_linux_proxy_detailed()
+    result = set_proxy.manage_proxy_detailed(
+        "127.0.0.1", current_settings_port, "clear"
+    )
 
     assert result["success"] is True
     assert result["proxy_still_points_to_torproxy"] is False
@@ -389,3 +391,38 @@ def test_gnome_external_change_still_detects_saved_torproxy_endpoint_after_app_p
     assert current["https.host"] == "'127.0.0.1'"
     assert current["https.port"] == "8888"
     assert path.exists()
+
+
+
+def test_windows_cleanup_uses_snapshot_port_not_the_current_settings_port(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    original = dict(values)
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Windows")
+    assert Handler("127.0.0.1", 8888).set_windows_proxy() is True
+    assert values["ProxyServer"] == ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+
+    # The current TorProxy listener configuration has moved to 9999. The
+    # restoration operation must still identify and restore the saved 8888
+    # endpoint that TorProxy actually applied to Windows.
+    result = set_proxy.manage_proxy_detailed("127.0.0.1", 9999, "clear")
+
+    assert result["success"] is True
+    assert result["reason"] == "restored"
+    assert values == original
+    assert not (tmp_path / "snapshot.json").exists()
+
+
+def test_gnome_socks_only_endpoint_is_not_mistaken_for_a_torproxy_route():
+    handler = Handler("127.0.0.1", 8888)
+    current = {
+        "mode": "'manual'",
+        "use-same-proxy": "false",
+        "http.host": "'external.example'",
+        "http.port": "8080",
+        "https.host": "''",
+        "https.port": "0",
+        "socks.host": "'127.0.0.1'",
+        "socks.port": "8888",
+    }
+
+    assert handler._linux_proxy_still_points_to_torproxy(current) is False
