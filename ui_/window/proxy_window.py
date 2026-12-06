@@ -4296,7 +4296,7 @@ class ProxyWindow(QWidget):
     def _prepare_core_startup(self) -> str:
         """Load only connection-critical local state; never touch Qt widgets here."""
         from proxy import load_blocked, load_exclude
-        from set_proxy import has_proxy_snapshot
+        from set_proxy import inspect_proxy_ownership
         from tor import inspect_tor_installation
         from torproxy.ports import PortAllocationError, resolve_listener_ports
 
@@ -4348,12 +4348,24 @@ class ProxyWindow(QWidget):
         diagnostics["tor_discovery_ms"] = (time.perf_counter() - phase) * 1000.0
 
         self._core_startup_progress.changed.emit("Checking the previous system-proxy state")
-        proxy_snapshot = False
+        proxy_ownership = {
+            "owned": False,
+            "snapshot_exists": False,
+            "reason": "not_checked",
+            "detail": "",
+            "proxy_still_points_to_torproxy": False,
+            "changed_fields": [],
+        }
         phase = time.perf_counter()
         try:
-            proxy_snapshot = bool(has_proxy_snapshot())
+            proxy_ownership = inspect_proxy_ownership()
         except Exception as exc:
-            errors.append(f"Could not inspect the previous system-proxy snapshot: {exc}")
+            # Ownership must be positively verified before any automatic clear.
+            # An inspection error is not permission to modify OS proxy settings.
+            errors.append(
+                "Could not verify ownership of the previous system-proxy settings; "
+                f"automatic cleanup will be skipped: {exc}"
+            )
         diagnostics["proxy_snapshot_ms"] = (time.perf_counter() - phase) * 1000.0
 
         self._core_startup_progress.changed.emit("Initializing the system-tunnel manager")
@@ -4398,7 +4410,8 @@ class ProxyWindow(QWidget):
             "tor_error": tor_error,
             "rules_ready": rules_ready,
             "errors": errors,
-            "proxy_set": proxy_snapshot,
+            "proxy_set": bool(proxy_ownership.get("owned", False)),
+            "proxy_ownership": proxy_ownership,
             "manager_ready": manager_ready,
             "manager_error": manager_error,
             "diagnostics": diagnostics,
@@ -4445,7 +4458,23 @@ class ProxyWindow(QWidget):
         if not isinstance(installation, dict):
             installation = {"tor_path": None, "bundle_root": None}
         self.tor.apply_prepared_installation(installation)
-        self.proxy_set = bool(payload.get("proxy_set", False))
+        proxy_ownership = payload.get("proxy_ownership")
+        self.proxy_set = bool(
+            isinstance(proxy_ownership, dict)
+            and proxy_ownership.get("owned", False)
+            and payload.get("proxy_set", False)
+        )
+        if (
+            isinstance(proxy_ownership, dict)
+            and proxy_ownership.get("snapshot_exists")
+            and not self.proxy_set
+        ):
+            detail = str(proxy_ownership.get("detail") or "").strip()
+            if detail:
+                self.logs_widget.update_log(
+                    detail,
+                    level="warning",
+                )
         prepared_manager = None
         while True:
             try:
