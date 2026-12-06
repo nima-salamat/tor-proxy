@@ -6568,6 +6568,78 @@ def test_shutdown_skips_a_second_proxy_clear_while_an_existing_operation_is_busy
     assert "proxy_still_points_to_torproxy" in shutdown
     assert "TorProxy shutdown was paused because the system proxy could not be safely restored" in shutdown
 
+
+
+def test_clear_proxy_clicked_is_a_noop_when_torproxy_does_not_own_the_proxy():
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    updates = []
+    host = SimpleNamespace(
+        proxy_set=False,
+        _update_proxy_mode_status=lambda: updates.append("status"),
+    )
+
+    ProxyWindow.clear_proxy_clicked(host)
+
+    assert updates == ["status"]
+
+
+def test_exit_does_not_clear_external_system_proxy_when_torproxy_has_no_ownership(monkeypatch):
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    calls = []
+    tunnel_manager = SimpleNamespace(
+        status=lambda: {"active": False, "verified": True},
+        process_state_path=SimpleNamespace(exists=lambda: False),
+    )
+    host = SimpleNamespace(
+        system_tunnel_manager=tunnel_manager,
+        proxy_set=False,
+        _system_proxy_action_busy=False,
+        _parent=SimpleNamespace(_closing=True),
+        proxy=SimpleNamespace(
+            port=8888,
+            stop=lambda: calls.append("stop-local-proxy"),
+        ),
+        tor=SimpleNamespace(stop=lambda: calls.append("stop-tor")),
+        _manage_system_proxy_detailed=lambda *_args: calls.append("clear-proxy"),
+    )
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_mode": "unchanged"},
+    )
+
+    result = json.loads(ProxyWindow._stop_services_worker(host))
+
+    assert "clear-proxy" not in calls
+    assert calls == ["stop-local-proxy", "stop-tor"]
+    assert result["proxy_restore"] is None
+
+
+def test_startup_sets_proxy_ownership_only_after_live_snapshot_verification():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    startup_worker = source[
+        source.index("    def _prepare_core_startup"):
+        source.index("    def _on_core_preparation_finished")
+    ]
+    startup_callback = source[
+        source.index("    def _on_core_preparation_finished"):
+        source.index("    def _on_core_preparation_failed")
+    ]
+
+    assert "from set_proxy import inspect_proxy_ownership" in startup_worker
+    assert "proxy_ownership = inspect_proxy_ownership()" in startup_worker
+    assert '"proxy_set": bool(proxy_ownership.get("owned", False))' in startup_worker
+    assert 'proxy_ownership.get("owned", False)' in startup_callback
+    assert "has_proxy_snapshot()" not in startup_worker
+
 def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette():
     from ui_.window.design import desktop_palette
     from ui_.window.proxy_window import (
