@@ -156,6 +156,7 @@ def test_windows_restore_without_snapshot_detects_if_proxy_still_uses_torproxy(m
 
 
 def test_startup_ownership_is_true_only_when_windows_still_matches_torproxy_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Windows")
     values = _fake_windows(monkeypatch, tmp_path)
     handler = Handler("127.0.0.1", 8888)
     assert handler.set_windows_proxy() is True
@@ -179,6 +180,7 @@ def test_startup_ownership_is_true_only_when_windows_still_matches_torproxy_snap
 
 
 def test_startup_ownership_does_not_infer_proxy_ownership_from_snapshot_existence(monkeypatch, tmp_path):
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Windows")
     values = _fake_windows(monkeypatch, tmp_path)
     handler = Handler("127.0.0.1", 8888)
     assert handler.set_windows_proxy() is True
@@ -260,13 +262,14 @@ def test_startup_ownership_verifies_gnome_values_without_mutating_them(monkeypat
     assert ownership["owned"] is True
     assert ownership["reason"] == "owned"
 
+    current["use-same-proxy"] = "false"
     current["http.host"] = "'external.example'"
     before = dict(current)
     external = set_proxy.inspect_proxy_ownership()
 
     assert external["owned"] is False
     assert external["reason"] == "external_change"
-    assert external["changed_fields"] == ["http.host"]
+    assert set(external["changed_fields"]) == {"use-same-proxy", "http.host"}
     # HTTPS still references the TorProxy listener, so shutdown must keep
     # that fact visible even though ownership as a whole is no longer verified.
     assert external["proxy_still_points_to_torproxy"] is True
