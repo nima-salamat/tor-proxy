@@ -6587,7 +6587,6 @@ def test_clear_proxy_clicked_is_a_noop_when_torproxy_does_not_own_the_proxy():
 
 def test_exit_does_not_clear_external_system_proxy_when_torproxy_has_no_ownership(monkeypatch):
     import json
-    from pathlib import Path
     from types import SimpleNamespace
     import ui_.window.proxy_window as proxy_module
     from ui_.window.proxy_window import ProxyWindow
