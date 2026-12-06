@@ -232,7 +232,8 @@ class Handler:
                 continue
             if "=" in candidate:
                 candidate = candidate.rsplit("=", 1)[1].strip()
-            endpoints.append(candidate.casefold())
+            if candidate:
+                endpoints.append(candidate.casefold())
         return endpoints
 
     @classmethod
