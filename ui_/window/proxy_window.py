@@ -3990,7 +3990,6 @@ class ProxyWindow(QWidget):
             still_points_to_torproxy = payload.get(
                 "proxy_still_points_to_torproxy"
             )
-            reason = str(payload.get("reason") or "restore_error")
         else:
             success = str(result).strip().lower() == "true"
             detail = (
@@ -3999,7 +3998,6 @@ class ProxyWindow(QWidget):
                 "The system proxy restore operation returned no diagnostic details."
             )
             still_points_to_torproxy = None if not success else False
-            reason = "restored" if success else "restore_error"
 
         if success:
             self.proxy_set = False
@@ -4038,8 +4036,11 @@ class ProxyWindow(QWidget):
         self._sync_system_proxy_control_state()
         logger.warning("Could not clear the system proxy: %s", err)
         self.logs_widget.update_log("Error clearing proxy: {}".format(err))
-        QMessageBox.warning(self, "Proxy Error", "Failed to clear proxy: {}".format(err))
+        shutdown_waiting = bool(self._proxy_clear_waiting_for_shutdown)
+        if not shutdown_waiting:
+            QMessageBox.warning(self, "Proxy Error", "Failed to clear proxy: {}".format(err))
         self._update_proxy_buttons()
+        # During Exit, the main window presents one consolidated shutdown error.
         self._complete_proxy_shutdown_after_clear(False, str(err))
 
 
