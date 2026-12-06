@@ -461,7 +461,7 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "def _can_preload_deferred_page(self)" in source
     assert "self._page_build_timer.start(90 if not is_preload else 35)" in source
     assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9" in source
-    assert "_PAGE_PRELOAD_GAP_MS = 1800" in source
+    assert "_PAGE_PRELOAD_GAP_MS = 1100" in source
     assert "while self._page_load_queue" in source
     assert "self._page_preload_queue.popleft()" in source
     assert "self._page_import_pool.setMaxThreadCount(1)" in source
@@ -671,7 +671,7 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert "proxy_still_points_to_torproxy" in home_source
     assert 'if self.proxy_set and should_restore_proxy and not self._system_proxy_action_busy:' in home_source
     assert '"proxy_restore": proxy_restore_result' in home_source
-    assert "The system proxy could not be safely restored" in home_source
+    assert "TorProxy shutdown was paused because the system proxy could not be safely restored" in home_source
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
     assert 'self.clear_proxy_clicked(automatic=True)' in home_source
     assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
