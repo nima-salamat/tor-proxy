@@ -101,3 +101,54 @@ def test_windows_restore_preserves_unrelated_external_setting_changes(monkeypatc
     assert values["ProxyOverride"] == ("externally-added.example", FakeWinReg.REG_SZ)
     assert values["ProxyEnable"] == (0, FakeWinReg.REG_DWORD)
     assert values["ProxyServer"] == ("previous.example:3128", FakeWinReg.REG_SZ)
+
+
+
+def test_windows_restore_accepts_equivalent_per_protocol_proxy_encoding(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    original = dict(values)
+    handler = Handler("127.0.0.1", 8888)
+    assert handler.set_windows_proxy() is True
+
+    # Windows or another settings UI may expand the same endpoint per protocol.
+    # This is still entirely TorProxy-owned, so restoring the prior snapshot is safe.
+    values["ProxyServer"] = (
+        "http=127.0.0.1:8888;https=127.0.0.1:8888",
+        FakeWinReg.REG_SZ,
+    )
+    result = Handler("127.0.0.1", 8888).clear_windows_proxy_detailed()
+
+    assert result["success"] is True
+    assert result["reason"] == "restored"
+    assert result["proxy_still_points_to_torproxy"] is False
+    assert values == original
+    assert not (tmp_path / "snapshot.json").exists()
+
+
+def test_windows_restore_diagnostic_identifies_external_proxy_server_change(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    handler = Handler("127.0.0.1", 8888)
+    assert handler.set_windows_proxy() is True
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+
+    result = Handler("127.0.0.1", 8888).clear_windows_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["reason"] == "external_change"
+    assert result["changed_fields"] == ["ProxyServer"]
+    assert result["proxy_still_points_to_torproxy"] is False
+    assert "ProxyServer" in result["detail"]
+    assert values["ProxyServer"] == ("external.example:8080", FakeWinReg.REG_SZ)
+    assert (tmp_path / "snapshot.json").exists()
+
+
+def test_windows_restore_without_snapshot_detects_if_proxy_still_uses_torproxy(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    values["ProxyEnable"] = (1, FakeWinReg.REG_DWORD)
+    values["ProxyServer"] = ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+
+    result = Handler("127.0.0.1", 8888).clear_windows_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["reason"] == "snapshot_missing"
+    assert result["proxy_still_points_to_torproxy"] is True
