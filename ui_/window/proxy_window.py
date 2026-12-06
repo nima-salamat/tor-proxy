@@ -3665,7 +3665,8 @@ class ProxyWindow(QWidget):
                 ) from exc
 
         should_restore_proxy = (
-            CONFIG["system_proxy_mode"] == "set"
+            bool(CONFIG.get("system_proxy_auto", True))
+            or CONFIG["system_proxy_mode"] == "set"
             or bool(getattr(self._parent, "_closing", False))
         )
         proxy_restore_result = None
