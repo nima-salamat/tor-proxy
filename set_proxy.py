@@ -504,14 +504,17 @@ class Handler:
             if not 1 <= port_to_match <= 65535:
                 return False
 
-            # A TorProxy snapshot applies the same saved listener to HTTP/HTTPS.
-            # Check only that exact saved endpoint, not the current app port and
-            # not a sweep of previously configured/listener ports.
-            for host_key, port_key in (
-                ("http.host", "http.port"),
-                ("https.host", "https.port"),
-                ("socks.host", "socks.port"),
-            ):
+            # TorProxy changes only the GNOME HTTP/HTTPS settings. It never
+            # owns the separately configured SOCKS proxy. Respect GNOME's
+            # use-same-proxy flag so an ignored HTTPS field cannot be mistaken
+            # for an active route.
+            uses_same_proxy = _gvariant_value(
+                current.get("use-same-proxy", "false")
+            )
+            endpoints = [("http.host", "http.port")]
+            if not uses_same_proxy:
+                endpoints.append(("https.host", "https.port"))
+            for host_key, port_key in endpoints:
                 if host_key not in current or port_key not in current:
                     continue
                 host = _gvariant_value(current[host_key])
