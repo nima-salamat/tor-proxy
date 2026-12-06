@@ -3079,6 +3079,7 @@ class ProxyWindow(QWidget):
         if not self.logs_open:
             self.show_logs()
     def _on_services_stopped(self, result: str) -> None:
+        payload = {}
         try:
             payload = json.loads(result)
             messages = payload.get("messages", []) if isinstance(payload, dict) else []
@@ -4035,7 +4036,7 @@ class ProxyWindow(QWidget):
         self._system_proxy_action_busy = False
         self._system_proxy_clear_failed = True
         self._sync_system_proxy_control_state()
-        logger.exception("Error clearing proxy: %s", err)
+        logger.warning("Could not clear the system proxy: %s", err)
         self.logs_widget.update_log("Error clearing proxy: {}".format(err))
         QMessageBox.warning(self, "Proxy Error", "Failed to clear proxy: {}".format(err))
         self._update_proxy_buttons()
