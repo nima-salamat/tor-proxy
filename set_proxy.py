@@ -650,6 +650,18 @@ def inspect_proxy_ownership() -> dict[str, Any]:
             raise ValueError("The saved system-proxy snapshot is malformed.")
         applied = snapshot["applied"]
         operating_system = get_os_name()
+        if snapshot.get("platform") != operating_system:
+            return {
+                "owned": False,
+                "snapshot_exists": True,
+                "reason": "platform_mismatch",
+                "detail": (
+                    "The saved TorProxy proxy snapshot belongs to a different operating system; "
+                    "current proxy settings were not changed."
+                ),
+                "proxy_still_points_to_torproxy": None,
+                "changed_fields": [],
+            }
 
         if operating_system == Os.Windows:
             expected_server = applied.get("server")
