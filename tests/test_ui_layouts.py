@@ -6600,6 +6600,7 @@ def test_exit_does_not_clear_external_system_proxy_when_torproxy_has_no_ownershi
         system_tunnel_manager=tunnel_manager,
         proxy_set=False,
         _system_proxy_action_busy=False,
+        _system_proxy_route_may_use_local_listener=False,
         _parent=SimpleNamespace(_closing=True),
         proxy=SimpleNamespace(
             port=8888,
@@ -6641,6 +6642,32 @@ def test_shutdown_does_not_stop_local_listeners_while_proxy_change_is_in_flight(
     )
 
     with pytest.raises(RuntimeError, match="system-proxy Set/Clear operation is still in progress"):
+        ProxyWindow._stop_services_worker(host)
+
+    assert stopped == []
+
+
+
+def test_shutdown_keeps_local_listeners_when_unowned_external_route_still_points_to_saved_endpoint():
+    import pytest
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    stopped = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=False,
+        _system_proxy_route_may_use_local_listener=True,
+        proxy_set=False,
+        system_tunnel_manager=SimpleNamespace(
+            status=lambda: {"active": False, "verified": True},
+            process_state_path=SimpleNamespace(exists=lambda: False),
+        ),
+        _parent=SimpleNamespace(_closing=True),
+        proxy=SimpleNamespace(stop=lambda: stopped.append("proxy")),
+        tor=SimpleNamespace(stop=lambda: stopped.append("tor")),
+    )
+
+    with pytest.raises(RuntimeError, match="at least one active route still points to TorProxy"):
         ProxyWindow._stop_services_worker(host)
 
     assert stopped == []
