@@ -4487,7 +4487,8 @@ class ProxyWindow(QWidget):
         )
         self._system_proxy_route_may_use_local_listener = bool(
             isinstance(proxy_ownership, dict)
-            and proxy_ownership.get("proxy_still_points_to_torproxy") is True
+            and proxy_ownership.get("snapshot_exists")
+            and proxy_ownership.get("proxy_still_points_to_torproxy") is not False
         )
         if (
             isinstance(proxy_ownership, dict)
