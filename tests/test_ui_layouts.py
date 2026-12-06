@@ -667,7 +667,11 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert "def disable_windows_proxy(self)" in proxy_manager_source
     assert "def disable_linux_proxy(self)" in proxy_manager_source
     assert "self.proxy_set = False" in home_source
-    assert "Original proxy settings could not be safely restored" in home_source
+    assert "def _manage_system_proxy_detailed(" in home_source
+    assert "proxy_still_points_to_torproxy" in home_source
+    assert 'if self.proxy_set and should_restore_proxy and not self._system_proxy_action_busy:' in home_source
+    assert '"proxy_restore": proxy_restore_result' in home_source
+    assert "The system proxy could not be safely restored" in home_source
     assert 'if bool(CONFIG.get("system_proxy_auto", True))' in home_source
     assert 'self.clear_proxy_clicked(automatic=True)' in home_source
     assert 'def set_system_proxy_automatic(self, enabled: bool)' in home_source
