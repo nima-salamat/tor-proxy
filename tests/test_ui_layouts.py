@@ -292,6 +292,60 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
 
 
 
+
+
+def test_settings_page_is_warmed_before_first_navigation(qt_app, monkeypatch):
+    try:
+        import ui
+        from PySide6.QtWidgets import QWidget
+        from PySide6.QtTest import QTest
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"Desktop UI native dependencies are unavailable in this environment: {exc}")
+
+    class _FakeProxyWidget(QWidget):
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.tor = SimpleNamespace(path_set=False, MaxCircuitDirtiness=600)
+            self.connected = False
+            self.running = False
+
+        def _stop_services(self):
+            return None
+
+    monkeypatch.setattr(ui, "ProxyWindow", _FakeProxyWidget)
+    monkeypatch.setattr(ui, "IS_WINDOWS", False)
+    window = ui.Window()
+    try:
+        window.show()
+        qt_app.processEvents()
+
+        # Pretend the Home core is ready and the desktop is idle. The warm-up
+        # queue must build Settings on the GUI thread before a user asks for it.
+        window._can_preload_deferred_page = lambda: True
+        window._page_load_queue.clear()
+        window._page_preload_queue.clear()
+        window._start_deferred_page_preloading()
+
+        QTest.qWait(2500)
+
+        assert window._page_states[ui.Window.PAGE_SETTINGS] == "ready"
+        assert window.settingWidget is not None
+        assert ui.Window.PAGE_SETTINGS not in window._page_placeholders
+        prepared_settings = window.settingWidget
+
+        # First navigation must reuse the prepared page; it must not replace it
+        # with a loading placeholder or schedule a new import/constructor.
+        window._show_setting()
+        assert window.stack.currentWidget() is prepared_settings
+        assert window._page_states[ui.Window.PAGE_SETTINGS] == "ready"
+        assert ui.Window.PAGE_SETTINGS not in window._page_load_queue
+    finally:
+        window._pause_deferred_page_loading()
+        window._page_import_pool.waitForDone(3000)
+        window.close()
+        window.deleteLater()
+        qt_app.processEvents()
+
 def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
     try:
         import ui
