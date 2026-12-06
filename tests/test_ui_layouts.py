@@ -6622,6 +6622,30 @@ def test_exit_does_not_clear_external_system_proxy_when_torproxy_has_no_ownershi
     assert result["proxy_restore"] is None
 
 
+
+
+def test_shutdown_does_not_stop_local_listeners_while_proxy_change_is_in_flight():
+    import pytest
+    from types import SimpleNamespace
+    from ui_.window.proxy_window import ProxyWindow
+
+    stopped = []
+    host = SimpleNamespace(
+        _system_proxy_action_busy=True,
+        system_tunnel_manager=SimpleNamespace(
+            status=lambda: {"active": False, "verified": True},
+            process_state_path=SimpleNamespace(exists=lambda: False),
+        ),
+        _parent=SimpleNamespace(_closing=True),
+        proxy=SimpleNamespace(stop=lambda: stopped.append("proxy")),
+        tor=SimpleNamespace(stop=lambda: stopped.append("tor")),
+    )
+
+    with pytest.raises(RuntimeError, match="system-proxy Set/Clear operation is still in progress"):
+        ProxyWindow._stop_services_worker(host)
+
+    assert stopped == []
+
 def test_startup_sets_proxy_ownership_only_after_live_snapshot_verification():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
