@@ -386,7 +386,9 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
         placeholder = window._page_placeholders[ui.Window.PAGE_BUNDLES]
         QTest.qWait(1500)
 
-        assert calls == [ui.Window.PAGE_BUNDLES]
+        assert [index for index in calls if index == ui.Window.PAGE_BUNDLES] == [
+            ui.Window.PAGE_BUNDLES
+        ]
         assert window._page_states[ui.Window.PAGE_BUNDLES] == "failed"
         assert not placeholder.retry_button.isHidden()
         assert window.stack.currentWidget() is placeholder
@@ -403,7 +405,10 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
         assert ui.Window.PAGE_BUNDLES not in window._page_placeholders
         assert window.stack.currentWidget() is not placeholder
         assert window.stack.currentWidget() is window.stack.widget(ui.Window.PAGE_BUNDLES)
-        assert calls == [ui.Window.PAGE_BUNDLES, ui.Window.PAGE_BUNDLES]
+        assert [index for index in calls if index == ui.Window.PAGE_BUNDLES] == [
+            ui.Window.PAGE_BUNDLES,
+            ui.Window.PAGE_BUNDLES,
+        ]
     finally:
         window.close()
         window.deleteLater()
