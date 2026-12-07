@@ -34,7 +34,7 @@ The most security-sensitive changes target unsafe network exposure, false-positi
 
 ## Security behavior changes
 
-- Automatic system-proxy changes on bootstrap were removed.
+- System-proxy management is controlled by a desktop preference (enabled by default in the compatibility configuration): TorProxy applies its local HTTP proxy only after Tor reaches a verified connected state, then restores the saved settings on disconnect. Live ownership checks preserve external changes and keep local listeners alive whenever an unresolved route may still point to TorProxy.
 - Automatic periodic `NEWNYM` requests are disabled; manual requests honor Tor's rate-limit information.
 - The ControlPort and SOCKS listener bind to `127.0.0.1`; cookie authentication is enabled and the reported Tor PID is compared with the managed child PID.
 - Normal proxy traffic uses SOCKS remote DNS. Excluded hosts take an explicit direct route and can expose traffic outside Tor.
