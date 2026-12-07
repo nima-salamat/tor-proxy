@@ -66,6 +66,7 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app, monkeyp
         HoverIconButton,
         TopNotificationButton,
         TopStatusButton,
+        IS_WINDOWS,
         _HomeIslandMouseReleaseGuard,
         _ReleaseSafeButton,
     )
@@ -124,8 +125,16 @@ def test_home_island_guard_repairs_only_the_original_press_owner(qt_app, monkeyp
         monkeypatch.setattr(guard, "_cursor_outside_panel", lambda: True)
         monkeypatch.setattr(guard, "_left_button_is_down", lambda: False)
         guard.native_capture_lost()
-        QTest.qWait(guard._NATIVE_RELEASE_GRACE_MS + 10)
-        qt_app.processEvents()
+        if IS_WINDOWS:
+            # Capture loss alone must not clear a Windows press immediately.
+            assert active.isDown()
+            # The release timer can be delayed by an offscreen Qt runner under
+            # parallel CI load; wait beyond the grace period instead of assuming
+            # Windows will deliver a callback within a 10 ms scheduling margin.
+            QTest.qWait(guard._NATIVE_RELEASE_GRACE_MS + 250)
+            qt_app.processEvents()
+        # Non-Windows platforms do not poll native capture state and release
+        # the simulated press immediately.
         assert not active.isDown()
 
     finally:

@@ -381,7 +381,7 @@ void SplashWindow::paintEvent(QPaintEvent *event) {
                      QStringLiteral("TORPROXY  /  DESKTOP"));
 
 #ifndef TORPROXY_VERSION
-#define TORPROXY_VERSION "1.7.1"
+#define TORPROXY_VERSION "1.7.2"
 #endif
     QFont versionFont = font();
     versionFont.setPointSize(8);

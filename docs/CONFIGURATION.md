@@ -38,7 +38,7 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `tor_path` | Explicit local Tor executable or bundle directory | unset; discover managed bundles |
 | `MaxCircuitDirtiness` | Tor circuit dirtiness in seconds | `600` |
 | `newnym_interval` | Legacy preference in milliseconds | `0`; automatic rotation disabled |
-| `system_proxy_auto` | Reserved compatibility preference | `false`; never automatically changes OS settings |
+| `system_proxy_auto` | Manage the OS proxy automatically after Tor reaches a verified connected state, then restore the saved settings on disconnect. When disabled, Set/Clear remains manual. | `true` in the desktop compatibility configuration |
 | `kill_switch_enabled` | Legacy preference accepted only when parsing older configuration files; ignored by the current application | `false` |
 | `data_usage` | Aggregate proxy byte count | `0` |
 | `log_level` | Logging verbosity | `INFO` |
@@ -82,7 +82,9 @@ The optional `auto_prune_bridges` preference performs individual, isolated bridg
 
 ## System proxy settings
 
-System proxy changes happen only when the user explicitly selects the system-proxy action. The app stores a snapshot and restores it only if it still owns the active values. If another process changes the setting, restoration is refused and requires manual inspection.
+**Manage automatically** is enabled by default in the desktop configuration. After Tor reaches its verified connected state, TorProxy applies its local HTTP proxy endpoint to the operating system. On disconnect, it attempts to restore the values captured before TorProxy applied the proxy. When automatic management is disabled, the Home and tray Set/Clear controls are manual; turning the option off does not immediately change a proxy that is already active.
+
+Before restoring or clearing settings, TorProxy compares the live OS values with the exact values and endpoint it previously applied. If another application or the user changed those settings, TorProxy leaves the current values untouched. If any active system route may still point to TorProxy's local listener, TorProxy keeps the required listeners running and pauses shutdown until that route is resolved. It does not infer ownership from the existence of an old snapshot alone.
 
 
 ## Legacy Kill Switch preference
