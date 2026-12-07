@@ -2,6 +2,22 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.7.2 — 2026-12-08
+
+### Reliability and routing
+
+- Verify live operating-system proxy settings before treating a saved snapshot as TorProxy-owned; external proxy changes are preserved rather than overwritten during shutdown.
+- Restore TorProxy-managed automatic proxy settings before stopping local listeners. When a system route may still point to TorProxy or cannot be verified safely, keep the required local services alive and report an incomplete shutdown instead of leaving a broken route.
+- Harden System Tunnel process and adapter reconciliation, retain retryable ownership when cleanup cannot be confirmed, and fail closed when process identity or route state is incomplete.
+- Tighten Tor worker, HTTP proxy resolver, and shutdown coordination so listeners are not restarted or released while owned workers or connections remain active.
+
+### Desktop and startup
+
+- Move more startup and secondary-page work out of the first Home render, import deferred page modules on a dedicated low-priority worker, and warm pages only while the application is idle.
+- Keep deferred-page failures recoverable through an explicit retry path and improve startup activity reporting in the title bar.
+- Improve native Windows launcher startup scheduling and restore normal process scheduling once startup is complete.
+
+
 ## v1.7.0 — 2026-12-04
 
 - Main Tor shutdown now retries cleanup of abandoned isolated bridge-probe Tor processes after its own workers have joined; it leaves another application's active bridge-check lock untouched and reports unresolved owned probes as incomplete shutdown.

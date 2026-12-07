@@ -370,6 +370,10 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
     monkeypatch.setattr(ui, "IS_WINDOWS", False)
     window = ui.Window()
     try:
+        # Explicit page navigation happens while the desktop window is visible.
+        # Showing it also resumes deferred loading after any hide/close pause.
+        window.show()
+        qt_app.processEvents()
         window._page_load_queue.clear()
         calls = []
 
