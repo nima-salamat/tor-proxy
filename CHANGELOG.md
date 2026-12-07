@@ -10,6 +10,7 @@ All notable changes are recorded here. Dates and release numbers are added only 
 - Restore TorProxy-managed automatic proxy settings before stopping local listeners. When a system route may still point to TorProxy or cannot be verified safely, keep the required local services alive and report an incomplete shutdown instead of leaving a broken route.
 - Harden System Tunnel process and adapter reconciliation, retain retryable ownership when cleanup cannot be confirmed, and fail closed when process identity or route state is incomplete.
 - Tighten Tor worker, HTTP proxy resolver, and shutdown coordination so listeners are not restarted or released while owned workers or connections remain active.
+- Make worker DNSPort allocation resilient to independent Windows TCP/UDP excluded-port ranges by trying both protocol selection orders while holding the first reservation.
 
 ### Desktop and startup
 

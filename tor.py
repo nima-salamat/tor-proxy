@@ -574,6 +574,35 @@ class TorRunner(QObject):
                 else:
                     tcp_conflicts += 1
 
+        if udp and udp_conflicts:
+            # Windows maintains independent TCP and UDP excluded-port ranges.
+            # When the TCP ephemeral allocator repeatedly chooses ports that
+            # UDP cannot bind, try the inverse selection direction: reserve a
+            # UDP-selected candidate first, then require TCP to share it.
+            # Keep the UDP socket open while probing TCP to close the race.
+            for _attempt in range(64):
+                failure_stage = "udp"
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_probe:
+                        udp_probe.bind(("127.0.0.1", 0))
+                        port = int(udp_probe.getsockname()[1])
+                        if port in reserved:
+                            reserved_collisions += 1
+                            continue
+
+                        failure_stage = "tcp"
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_probe:
+                            tcp_probe.bind(("127.0.0.1", port))
+
+                        reserved.add(port)
+                        return port
+                except OSError as exc:
+                    last_error = exc
+                    if failure_stage == "udp":
+                        udp_conflicts += 1
+                    else:
+                        tcp_conflicts += 1
+
         detail = (
             f"UDP bind failures: {udp_conflicts}, TCP bind failures: {tcp_conflicts}, "
             f"already-reserved collisions: {reserved_collisions}"

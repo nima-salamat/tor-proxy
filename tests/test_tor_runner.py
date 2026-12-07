@@ -855,6 +855,55 @@ def test_internal_worker_dns_port_allocation_reports_tcp_bind_failures(monkeypat
     assert "simulated" in message
 
 
+def test_internal_worker_dns_port_allocation_falls_back_to_udp_selected_port(monkeypatch):
+    tcp_candidates = iter(range(62100, 62164))
+    fallback_udp_port = 63050
+    bind_calls = []
+
+    class FakeSocket:
+        def __init__(self, _family, socket_type):
+            self.socket_type = socket_type
+            self.port = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def bind(self, address):
+            _host, requested_port = address
+            bind_calls.append((self.socket_type, requested_port))
+            if requested_port == 0:
+                if self.socket_type == tor.socket.SOCK_STREAM:
+                    self.port = next(tcp_candidates)
+                else:
+                    self.port = fallback_udp_port
+                return
+
+            self.port = requested_port
+            if (
+                self.socket_type == tor.socket.SOCK_DGRAM
+                and requested_port != fallback_udp_port
+            ):
+                raise OSError(10013, "The TCP-selected port is excluded for UDP")
+
+        def getsockname(self):
+            return ("127.0.0.1", self.port)
+
+    monkeypatch.setattr(tor.socket, "socket", FakeSocket)
+    reserved = set()
+
+    selected = tor.TorRunner._allocate_local_port(reserved, udp=True)
+
+    assert selected == fallback_udp_port
+    assert reserved == {fallback_udp_port}
+    assert bind_calls[-2:] == [
+        (tor.socket.SOCK_DGRAM, 0),
+        (tor.socket.SOCK_STREAM, fallback_udp_port),
+    ]
+
+
 def test_internal_worker_dns_port_allocation_reports_udp_bind_failures(monkeypatch):
     allocated_tcp_ports = iter(range(62100, 62164))
 
@@ -885,7 +934,7 @@ def test_internal_worker_dns_port_allocation_reports_udp_bind_failures(monkeypat
         tor.TorRunner._allocate_local_port(set(), udp=True)
 
     message = str(caught.value)
-    assert "UDP bind failures: 64" in message
+    assert "UDP bind failures: 128" in message
     assert "TCP bind failures: 0" in message
     assert "10013" in message
 
@@ -897,6 +946,21 @@ def test_primary_pool_allocates_a_dual_protocol_dns_port_only_when_requested(mon
     runner.geoip_path = None
     runner.geoip6_path = None
     runner.dns_port = 19452
+
+    allocation_calls = []
+    next_port = iter(range(62100, 62107))
+
+    def allocate_worker_port(reserved, *, udp=False):
+        port = next(next_port)
+        assert port not in reserved
+        reserved.add(port)
+        allocation_calls.append((port, udp))
+        return port
+
+    # This test verifies manager wiring and per-worker uniqueness. The actual
+    # TCP/UDP socket-selection logic is covered by the dedicated allocator tests
+    # above, including the inverse-selection fallback for Windows exclusions.
+    monkeypatch.setattr(runner, "_allocate_local_port", allocate_worker_port)
 
     directories = SimpleNamespace(data=tmp_path / "app-data", logs=tmp_path / "logs")
     monkeypatch.setattr(tor, "user_directories", lambda: directories)
@@ -922,6 +986,9 @@ def test_primary_pool_allocates_a_dual_protocol_dns_port_only_when_requested(mon
     assert managers[0].settings.dns_port == 19452
     assert all(manager.settings.dns_port is not None for manager in managers)
     assert len({manager.settings.dns_port for manager in managers}) == 3
+    assert [udp for _port, udp in allocation_calls] == [
+        False, False, False, True, False, False, True
+    ]
     assert runner.socks_port not in listener_ports
     assert runner.control_port in listener_ports
     assert runner.dns_port in listener_ports
