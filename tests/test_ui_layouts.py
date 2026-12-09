@@ -3543,19 +3543,19 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "_native_resize_border(self._native_dpi_scale)" in source
     assert "QPoint(screen_point.x, screen_point.y)" in source
     assert "client_point = wintypes.POINT(screen_point.x, screen_point.y)" in source
-    assert "_WM_NCLBUTTONDOWN = 0x00A1" in source
-    assert "_WM_NCLBUTTONUP = 0x00A2" in source
+    assert "_WM_NCLBUTTONDOWN = 0x00A1" in geometry_source
+    assert "_WM_NCLBUTTONUP = 0x00A2" in geometry_source
     assert "self._forward_native_max_button_mouse_event(" in source
     assert "self._set_native_max_button_hovered(hit_test == _HTMAXBUTTON)" in source
     assert "QEvent.Type.MouseButtonPress" in source
     assert "QEvent.Type.MouseButtonRelease" in source
     assert "QEvent.Type.MouseMove" in source
     assert "QEvent.Type.Enter if hovered else QEvent.Type.Leave" in source
-    assert "_WM_MOUSEMOVE = 0x0200" in source
-    assert "_WM_LBUTTONUP = 0x0202" in source
-    assert "_WM_CAPTURECHANGED = 0x0215" in source
+    assert "_WM_MOUSEMOVE = 0x0200" in geometry_source
+    assert "_WM_LBUTTONUP = 0x0202" in geometry_source
+    assert "_WM_CAPTURECHANGED = 0x0215" in geometry_source
     assert "SetCapture" in source and "ReleaseCapture" in source
-    assert "_WM_MOVING = 0x0216" in source
+    assert "_WM_MOVING = 0x0216" in geometry_source
     assert "if native_message.message == _WM_MOVING:" in source
     assert "if native_message.message == _WM_DPICHANGED:" in source
     assert "self._native_map_window_points = map_window_points" in source
@@ -3563,8 +3563,8 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "self._native_snap_edge_tolerance(scale)" in source
     assert "proxy_page.set_live_resize_active(True)" in source
     assert "proxy_page.set_live_resize_active(False)" in source
-    assert "_WM_ENTERSIZEMOVE = 0x0231" in source
-    assert "_WM_EXITSIZEMOVE = 0x0232" in source
+    assert "_WM_ENTERSIZEMOVE = 0x0231" in geometry_source
+    assert "_WM_EXITSIZEMOVE = 0x0232" in geometry_source
     assert "self._native_move_loop_active = True" in source
     assert "_clamp_window_rect_to_work_area(" in source
     assert "MonitorFromRect" in source and "GetMonitorInfoW" in source
