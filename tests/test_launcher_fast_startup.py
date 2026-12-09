@@ -95,7 +95,7 @@ def test_windows_native_theme_frame_is_rendered_before_it_reaches_the_message_th
 
 
 def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "self._core_startup_pool = QThreadPool(self)" in proxy
     assert "self._core_startup_pool.setMaxThreadCount(1)" in proxy
     assert "self._core_startup_pool.start(worker)" in proxy
@@ -112,7 +112,7 @@ def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
 
 
 def test_listener_port_preflight_does_not_discard_edits_made_during_the_check():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     checked = proxy[proxy.index("def _on_ports_checked") : proxy.index("def _check_ports_worker")]
     cancelled = proxy[proxy.index("def _on_port_check_cancelled") : proxy.index("def _on_ports_checked")]
     failed = proxy[proxy.index("def _on_port_check_error") : proxy.index("def _on_ports_checked")]
@@ -122,8 +122,8 @@ def test_listener_port_preflight_does_not_discard_edits_made_during_the_check():
 
 
 def test_listener_port_settings_use_the_central_home_port_api():
-    settings = (ROOT / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    settings = (ROOT / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "def set_port(self, port: str, value: int) -> bool:" in proxy
     assert "update_port(port, port_value)" in settings
     assert "setattr(proxy, port, port_value)" not in settings
@@ -153,8 +153,8 @@ def test_linux_bootstrap_bounds_child_cleanup_when_splash_exec_fails():
 
 def test_startup_stylesheet_is_reused_by_window_theme_setup():
     repository = Path(__file__).resolve().parents[1]
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "from ui import Window, _theme_stylesheet" in main_source
     assert "app.setStyleSheet(_theme_stylesheet(CONFIG[\"mode\"]))" in main_source
@@ -221,7 +221,7 @@ def test_windows_native_launcher_uses_the_same_saved_visual_theme_tokens():
 
 def test_tor_connection_only_dependencies_are_imported_on_demand():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "tor.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
     module_imports = source.split('logger = logging.getLogger(__name__)', 1)[0]
 
     for optional_module in (
@@ -273,7 +273,7 @@ def test_linux_qt_splash_accepts_prestarted_pid_argument_fallback():
 
 
 def test_launcher_ready_means_first_home_frame_not_background_preparation():
-    main_source = (ROOT / "main.py").read_text(encoding="utf-8")
+    main_source = (ROOT / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
     frame = main_source.index("app.processEvents()")
     ready = main_source.index('if launcher_expected and not notify_launcher("ready")')
     deferred = main_source.index("QTimer.singleShot(0, win.start_deferred_startup)")
@@ -282,8 +282,8 @@ def test_launcher_ready_means_first_home_frame_not_background_preparation():
 
 def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thread():
     repository = Path(__file__).resolve().parents[1]
-    proxy = (repository / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    proxy = (repository / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     constructor = _proxy_window_constructor(proxy)
     assert "load_blocked()" not in constructor
     assert "load_exclude()" not in constructor
@@ -309,8 +309,8 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
 
 
 def test_optional_hotkeys_start_after_home_core_preparation():
-    ui_source = (ROOT / "ui.py").read_text(encoding="utf-8")
-    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    ui_source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     start = ui_source[ui_source.index("def start_deferred_startup(self)") : ui_source.index("def _ensure_hotkey_manager(self)")]
     assert "_start_hotkey_manager_async()" not in start
     assert "start_hotkeys = getattr(owner, \"_start_hotkey_manager_async\", None)" in proxy
@@ -320,14 +320,14 @@ def test_optional_hotkeys_start_after_home_core_preparation():
 
 
 def test_periodic_monthly_traffic_refresh_uses_worker_owned_sqlite_connection():
-    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     assert "worker = Worker(self._read_monthly_traffic_worker)" in proxy
     assert "history_store = TrafficHistoryStore(initialize=False)" in proxy
     assert "history_store.close()" in proxy
 
 
 def test_connect_is_unlocked_before_display_only_home_information_is_loaded():
-    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     finished = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
     optional = proxy.index("self._start_optional_home_info_async()", proxy.index("def _on_core_preparation_finished"))
     unlocked = proxy.index("self._set_connect_enabled(True)", proxy.index("def _on_core_preparation_finished"))
@@ -338,7 +338,7 @@ def test_connect_is_unlocked_before_display_only_home_information_is_loaded():
 
 
 def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
-    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     core = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
     assert 'getattr(self._parent, \"_closing\", False)' in core
     optional = proxy[proxy.index("def _on_optional_home_info_finished") : proxy.index("def _read_system_tunnel_home_snapshot")]
@@ -346,7 +346,7 @@ def test_startup_callbacks_do_not_reactivate_ui_during_shutdown():
 
 
 def test_listener_endpoint_updates_never_scan_network_interfaces_on_the_gui_thread():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     constructor = _proxy_window_constructor(proxy)
     public_refresh = proxy[proxy.index("def refresh_home_endpoint_display") : proxy.index("def _copy_home_endpoint_part")]
     assert "self._refresh_home_endpoint_display(resolve_lan_ip=False)" in constructor
@@ -356,8 +356,8 @@ def test_listener_endpoint_updates_never_scan_network_interfaces_on_the_gui_thre
 
 
 def test_startup_tooltips_and_traffic_placeholder_use_persian_localization():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    i18n = (ROOT / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    i18n = (ROOT / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
     assert 'set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")' in proxy
     assert 'set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")' in proxy
     assert 'QLabel("Loading monthly traffic…")' in proxy
@@ -365,7 +365,7 @@ def test_startup_tooltips_and_traffic_placeholder_use_persian_localization():
 
 
 def test_system_tunnel_status_callbacks_ignore_results_after_shutdown():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     success = proxy[proxy.index("def _on_system_tunnel_status_refreshed") : proxy.index("def _on_system_tunnel_status_failed")]
     failure = proxy[proxy.index("def _on_system_tunnel_status_failed") : proxy.index("def _update_tunnel_hint")]
     assert 'getattr(self._parent, "_closing", False)' in success
@@ -374,7 +374,7 @@ def test_system_tunnel_status_callbacks_ignore_results_after_shutdown():
 
 
 def test_core_startup_updates_home_ports_before_optional_network_and_history_data():
-    proxy = (ROOT / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     finished = proxy[proxy.index("def _on_core_preparation_finished") : proxy.index("def _on_core_preparation_failed")]
     refresh = finished.index("self._refresh_home_endpoint_display(")
     complete = finished.index("self._core_preparation_complete = True")
@@ -385,8 +385,8 @@ def test_core_startup_updates_home_ports_before_optional_network_and_history_dat
 
 
 def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle():
-    ui = (ROOT / "ui.py").read_text(encoding="utf-8")
-    proxy = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    ui = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
 
     assert "self._page_load_queue = deque()" in ui
     assert "self._page_preload_queue = deque()" in ui
@@ -425,7 +425,7 @@ def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle
     assert "preload_queue.appendleft(loading_index)" in retry
 
 def test_optional_process_monitoring_does_not_import_psutil_with_the_home_module_graph():
-    proxy = (ROOT / "proxy.py").read_text(encoding="utf-8")
+    proxy = (ROOT / "src" / "proxy.py").read_text(encoding="utf-8")
     manager = (ROOT / "src" / "torproxy" / "tor_manager.py").read_text(encoding="utf-8")
 
     proxy_header = proxy[:proxy.index("def get_traffic_direction_snapshot")]
@@ -454,7 +454,7 @@ def test_windows_launcher_uses_a_temporary_startup_qos_hint_and_restores_default
 
 
 def test_home_module_does_not_eagerly_import_tor_or_process_backend():
-    source = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     module_header = source[:source.index("logger = logging.getLogger(__name__)")]
 
     for eager_import in (
@@ -477,7 +477,7 @@ def test_home_module_does_not_eagerly_import_tor_or_process_backend():
 
 
 def test_core_startup_waits_for_deferred_runtime_import_and_qobject_construction():
-    source = (ROOT / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     start = source[source.index("def start_deferred_startup") : source.index("def _load_runtime_controller_modules")]
     assert "self._start_runtime_controller_import_async()" in start
 

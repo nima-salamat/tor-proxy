@@ -12,8 +12,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_ROOT = Path(__file__).resolve().parent
-SRC_ROOT = APP_ROOT / "src"
+APP_ROOT = Path(__file__).resolve().parents[1]
+SRC_ROOT = Path(__file__).resolve().parent
 if SRC_ROOT.is_dir() and str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 

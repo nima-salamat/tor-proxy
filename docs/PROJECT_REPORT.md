@@ -23,14 +23,14 @@ The most security-sensitive changes target unsafe network exposure, false-positi
 ## Architecture changes
 
 - `paths.py` resolves OS-specific per-user directories.
-- `configuration.py` defines typed, validated settings and atomic JSON persistence; root `config.py` remains a compatibility facade for legacy UI keys.
+- `src/torproxy/configuration.py` defines typed, validated settings and atomic JSON persistence; `src/config.py` remains the compatibility facade for legacy UI keys.
 - `host_rules.py` handles normalization, IDNA/IP literals, exact/root/subdomain semantics, deduplication, and immutable updates.
 - `tor_manager.py` owns the Tor child process, torrc, bounded start/stop, bootstrap state, authenticated ControlPort, managed process identity, and `NEWNYM` cooldown.
 - `bundle.py` validates official distribution URLs, detached signatures, download size, and archive member paths/types before extraction.
 - `ip_check.py` requires an explicit proxy and refuses direct fallback.
 - `proxy.py` enforces loopback binding and consistent policy for absolute-form HTTP and HTTPS CONNECT.
 - `set_proxy.py` abstracts Windows Internet Settings and GNOME settings with reversible snapshots.
-- The existing `TorRunner` and GUI are transitional adapters; a full migration of every legacy UI module into the package remains future work.
+- `src/tor.py`, `src/proxy.py`, and `src/set_proxy.py` are compatibility/adaptation boundaries around the service layer. The composition root is `src/torproxy/application.py`; root `main.py` is a thin bootstrap.
 
 ## Security behavior changes
 
@@ -56,7 +56,7 @@ Managed bundle auto-discovery now consults the existing verified-bundle inventor
 
 ## Known limitations and remaining work
 
-- Legacy UI code remains in root/`ui_/`. Service integration is improved, but the complete desktop UI has not been migrated to a package-oriented view-model architecture.
+- UI modules now live under `src/ui.py` and `src/ui_/`, but some screen/controller modules remain large. A complete view-model/presenter separation is still future work.
 - macOS system-proxy integration and bundle downloads are not implemented.
 - Automated bundle downloads target Windows/Linux x86 and x86_64; ARM download support is not enabled.
 - Real Tor-network integration tests are not run by default.

@@ -11,7 +11,7 @@ from threading import Event
 from datetime import datetime, timezone
 from pathlib import Path
 
-SRC_ROOT = Path(__file__).resolve().parent / "src"
+SRC_ROOT = Path(__file__).resolve().parent
 if SRC_ROOT.is_dir() and str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
@@ -32,7 +32,7 @@ def resource_path(relative_path):
     if getattr(sys, "_MEIPASS", False):
         base = sys._MEIPASS
     else:
-        base = os.path.dirname(os.path.abspath(__file__))
+        base = str(Path(__file__).resolve().parents[1])
     return os.path.join(base, relative_path)
 
 

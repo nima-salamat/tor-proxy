@@ -22,9 +22,9 @@ def qt_app():
 
 def test_http_proxy_settings_expose_safe_opt_in_lan_binding():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
-    runner = (repository / "tor.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    runner = (repository / "src" / "tor.py").read_text(encoding="utf-8")
 
     assert '"http_proxy_bind_all_interfaces": False' in config
     assert 'httpProxyLanAccessPreference' in settings
@@ -80,7 +80,7 @@ def test_exit_button_icon_tracks_hover_foreground_and_theme(monkeypatch):
 
 def test_exit_button_hover_event_handlers_sync_the_icon():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     button_start = source.index("class HoverIconButton")
     button_end = source.index("class PageSpinner", button_start)
     button = source[button_start:button_end]
@@ -197,7 +197,7 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
 
 def test_bundle_primary_action_icons_follow_button_text_in_both_themes():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     start = source.index("def _apply_local_styles")
     end = source.index("def _copy_bundle_source_url", start)
     styles = source[start:end]
@@ -457,8 +457,8 @@ def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app)
 
 def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets_in_workers():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     # Keep launch fast and pages as placeholders until Home is ready. After
     # core startup, only one page may warm at a time during idle periods.
@@ -494,12 +494,12 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
 def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layout():
     repository = Path(__file__).resolve().parents[1]
     paths = [
-        repository / "ui.py",
-        repository / "ui_/window/setting_window.py",
-        repository / "ui_/window/proxy_window.py",
-        repository / "ui_/window/block_host_window.py",
-        repository / "ui_/window/exclude_host_window.py",
-        repository / "ui_/window/statistics_window.py",
+        repository / "src" / "src/ui.py",
+        repository / "src/ui_/window/setting_window.py",
+        repository / "src/ui_/window/proxy_window.py",
+        repository / "src/ui_/window/block_host_window.py",
+        repository / "src/ui_/window/exclude_host_window.py",
+        repository / "src/ui_/window/statistics_window.py",
     ]
     for path in paths:
         source = path.read_text(encoding="utf-8")
@@ -536,7 +536,7 @@ def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layo
 
 def test_top_menu_reflows_the_right_island_during_live_resize():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     top_menu = source[
         source.index("class TopMenuBar"):
         source.index("class TopStatusButton")
@@ -562,7 +562,7 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
 
 def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     top_menu = ui_source[
         ui_source.index("class TopMenuBar"):
         ui_source.index("class TopStatusButton")
@@ -574,7 +574,7 @@ def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     assert "self._createMenuBar()" in ui_source
 
     updater_tree = ast.parse(
-        (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+        (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     )
     filter_method = next(
         node for node in ast.walk(updater_tree)
@@ -598,9 +598,9 @@ def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
 
 def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
+    titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
     assert "FramelessWindowHint" in ui_source
     assert "def moveEvent" in ui_source
     assert "_screen_for_geometry" in ui_source
@@ -618,9 +618,9 @@ def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
 
 def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtitles():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    updater_source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
-    proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     expected_settings_nav = (
         'self.settings_nav_titles = ('
         '\n            "General",'
@@ -637,7 +637,7 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     assert "Browse official release channels" not in updater_source
     assert "self.updates_list.setMinimumHeight(250)" in updater_source
     assert "self.list_tor_versions.setMinimumHeight(250)" in updater_source
-    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "connectPulseButton" in proxy_source
     assert "class PulseButtonHost(QWidget):" in pulse_source
     assert "self.button.set_diameter(diameter)" in pulse_source
@@ -649,11 +649,11 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
 
 def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
-    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
-    config_source = (repository / "config.py").read_text(encoding="utf-8")
-    proxy_manager_source = (repository / "set_proxy.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    log_source = (repository / "src/ui_/window/log_window.py").read_text(encoding="utf-8")
+    config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    proxy_manager_source = (repository / "src" / "set_proxy.py").read_text(encoding="utf-8")
 
     assert 'addItem("Set system proxy", "set")' in home_source
     assert 'addItem("Do not change system proxy", "unchanged")' in home_source
@@ -690,9 +690,9 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
 
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "QWidget#topMenuBar {{" in ui_source
     assert "QFrame#menuBarCorner {{" in ui_source
@@ -709,7 +709,7 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
 
 def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
@@ -875,7 +875,7 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
 
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     menu_builder = source[
         source.index("def _createMenuBar"):
         source.index("def _show_notifications")
@@ -937,8 +937,8 @@ def test_manage_proxy_disable_dispatches_explicit_clear_to_the_current_platform(
 
 def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit_colors():
     repository = Path(__file__).resolve().parents[1]
-    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
 
     assert 'self._set_state("connecting", "CONNECTING")' in pulse_source
@@ -969,12 +969,12 @@ def test_connect_button_exposes_actual_lifecycle_states_and_white_theme_explicit
 
 def test_menu_actions_use_fontawesome_and_window_restore_reactivates_layouts():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    block_source = (repository / "ui_/window/block_host_window.py").read_text(encoding="utf-8")
-    exclude_source = (repository / "ui_/window/exclude_host_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    block_source = (repository / "src/ui_/window/block_host_window.py").read_text(encoding="utf-8")
+    exclude_source = (repository / "src/ui_/window/exclude_host_window.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     for icon_name in (
         "fa6s.house",
@@ -1001,9 +1001,9 @@ def test_menu_actions_use_fontawesome_and_window_restore_reactivates_layouts():
 
 def test_host_rule_pages_have_searchable_lists_and_theme_refresh_hooks():
     repository = Path(__file__).resolve().parents[1]
-    block_source = (repository / "ui_/window/block_host_window.py").read_text(encoding="utf-8")
-    exclude_source = (repository / "ui_/window/exclude_host_window.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    block_source = (repository / "src/ui_/window/block_host_window.py").read_text(encoding="utf-8")
+    exclude_source = (repository / "src/ui_/window/exclude_host_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     assert "def apply_theme(self, mode)" in block_source
     assert "def apply_theme(self, mode)" in exclude_source
     assert "def _filter_rules(self, query)" in block_source
@@ -1017,9 +1017,9 @@ def test_host_rule_pages_have_searchable_lists_and_theme_refresh_hooks():
 
 def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
-    shortcuts_source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
+    shortcuts_source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert "GlassNavigationButton" in ui_source
     assert "button.setIcon(qta.icon(icon_name" in ui_source
@@ -1043,8 +1043,8 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
 
 def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "class ShortcutRowFrame(QFrame):" in source
     assert 'content_widget.setObjectName("shortcutsRowContent")' in source
@@ -1065,7 +1065,7 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
 
 def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt_direction_changes():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert "QEvent.Type.LayoutDirectionChange" in source
     assert "QEvent.Type.ParentChange" in source
@@ -1146,14 +1146,14 @@ def test_help_rows_switch_to_persian_rtl_order_and_keep_keycaps_ltr(qt_app):
 def test_application_message_prompts_use_the_shared_custom_dialog():
     repository = Path(__file__).resolve().parents[1]
     paths = (
-        "main.py",
-        "ui.py",
-        "ui_/window/setting_window.py",
-        "ui_/window/proxy_window.py",
-        "ui_/window/block_host_window.py",
-        "ui_/window/exclude_host_window.py",
-        "ui_/window/updater_window.py",
-        "ui_/window/tunnel_window.py",
+        "src/torproxy/application.py",
+        "src/ui.py",
+        "src/ui_/window/setting_window.py",
+        "src/ui_/window/proxy_window.py",
+        "src/ui_/window/block_host_window.py",
+        "src/ui_/window/exclude_host_window.py",
+        "src/ui_/window/updater_window.py",
+        "src/ui_/window/tunnel_window.py",
     )
     for relative_path in paths:
         source = (repository / relative_path).read_text(encoding="utf-8")
@@ -1164,12 +1164,12 @@ def test_application_message_prompts_use_the_shared_custom_dialog():
 
 def test_theme_switch_is_animated_and_exit_confirmation_is_persistent():
     repository = Path(__file__).resolve().parents[1]
-    config_source = (repository / "config.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    switch_source = (repository / "ui_/btn/theme_switch.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    dialog_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    switch_source = (repository / "src/ui_/btn/theme_switch.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    dialog_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
+    titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert '"confirm_exit": True' in config_source
     assert '"confirm_exit"' in config_source
@@ -1199,14 +1199,14 @@ def test_theme_switch_is_animated_and_exit_confirmation_is_persistent():
 
 def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     close_event = source[source.index("    def closeEvent(self, event):"):]
     assert close_event.index("event.ignore()") < close_event.index("event.accept()")
     assert 'self.hide_to_tray()' in close_event
     assert 'self.proxyWidget._request_stop_services(final_status="APPLICATION EXIT")' in close_event
     assert "def _on_proxy_shutdown_complete(" in source
     assert "_shutdown_in_progress" in close_event
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "onion_manager.shutdown_runtime()" in home_source
     main_disconnect_worker = home_source[
         home_source.index("    def _stop_services_worker("):
@@ -1226,7 +1226,7 @@ def test_close_event_hides_to_tray_unless_exit_was_explicitly_authorized():
     assert "pool.stop_all()" in exit_tor_worker
     assert "self._start_application_exit_tor_cleanup()" in stopped_callback
     assert '"resume_after_cancelled_shutdown"' in source
-    page_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    page_source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     rebuild = page_source[page_source.index("    def _rebuild_service_cards("):page_source.index("    def _service_card(")]
     assert "self.empty_label.setVisible(not services)" in rebuild
     assert "self.empty_label.deleteLater()" not in rebuild
@@ -1453,7 +1453,7 @@ def test_onion_service_dashboard_keeps_empty_label_alive_across_card_refreshes(q
 
 def test_dialog_recalculates_size_and_styles_after_screen_change():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
     assert "handle.screenChanged.connect(self._on_screen_changed)" in source
     assert "def _refresh_for_screen_change(self)" in source
     assert 'font-size: 9pt;' in source
@@ -1464,7 +1464,7 @@ def test_dialog_recalculates_size_and_styles_after_screen_change():
 
 def test_primary_navigation_uses_slightly_larger_text_and_icons():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
@@ -1527,7 +1527,7 @@ def test_custom_dialog_keeps_rounded_corners_transparent_and_clamps_to_screen(qt
 
 def test_tray_menu_is_custom_anchored_above_tray_icon():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     assert "self.tray_icon.activated.connect(self._on_tray_activated)" in source
     assert "QSystemTrayIcon.ActivationReason.Context" in source
     assert "y = anchor.y() - size.height() - 12" in source
@@ -1632,8 +1632,8 @@ def test_theme_switch_thumb_can_be_dragged_in_both_directions(qt_app):
 
 def test_theme_switch_track_is_a_full_capsule_without_startup_repolish():
     repository = Path(__file__).resolve().parents[1]
-    switch_source = (repository / "ui_/btn/theme_switch.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    switch_source = (repository / "src/ui_/btn/theme_switch.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "track_radius = (self.height() - 2) / 2" in switch_source
     assert "self._progress_from_pointer(position.x() - self._drag_offset_x)" in switch_source
@@ -1648,11 +1648,11 @@ def test_theme_switch_track_is_a_full_capsule_without_startup_repolish():
 
 def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     repository = Path(__file__).resolve().parents[1]
-    theme_source = (repository / "ui.py").read_text(encoding="utf-8")
+    theme_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     transition_source = (
-        repository / "ui_/window/theme_transition.py"
+        repository / "src/ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "old_snapshot = self.grab()" in ui_source
     assert ui_source.count("self.grab()") >= 2
@@ -1671,7 +1671,7 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
     assert "QPainterPath" not in transition_source
     assert "widget.render(" not in transition_source
     assert "paint_theme_transition" in transition_source
-    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "def paint_theme_transition(self, painter, offset):" in pulse_source
     assert "def _paint_button_contents(self, painter):" in pulse_source
     assert "WA_StyledBackground, False" in pulse_source
@@ -1681,7 +1681,7 @@ def test_theme_transition_uses_a_single_cached_snapshot_and_uniform_crossfade():
 
 def test_theme_switch_uses_centered_dpi_aware_icon_painting():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/btn/theme_switch.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/btn/theme_switch.py").read_text(encoding="utf-8")
     assert "QVariantAnimation(self)" in source
     assert "round(x + (diameter - icon_size) / 2)" in source
     assert "round(y + (diameter - icon_size) / 2)" in source
@@ -1735,7 +1735,7 @@ def test_bridge_text_editor_canonicalizes_multi_record_clipboard_paste(qt_app):
 
 def test_bridge_settings_normalize_paste_and_render_individual_cards():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     parser_source = (repository / "src/torproxy/bridges.py").read_text(encoding="utf-8")
     qr_source = (repository / "src/torproxy/bridge_qr.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
@@ -1755,8 +1755,8 @@ def test_bridge_settings_normalize_paste_and_render_individual_cards():
 
 def test_bridge_cards_show_only_control_port_verified_active_bridge():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    runner_source = (repository / "tor.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    runner_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
     bridge_source = (repository / "src/torproxy/bridges.py").read_text(encoding="utf-8")
 
@@ -1773,10 +1773,10 @@ def test_bridge_cards_show_only_control_port_verified_active_bridge():
 
 def test_exit_ip_check_is_guarded_logged_and_never_uses_direct_fallback():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    worker_source = (repository / "ui_/worker/worker.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    worker_source = (repository / "src/ui_/worker/worker.py").read_text(encoding="utf-8")
     ip_source = (repository / "src/torproxy/ip_check.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     assert "if self._exit_ip_check_busy:" in home_source
     assert "self.thread_pool.start(worker)" in home_source
@@ -1803,9 +1803,9 @@ def test_exit_ip_check_is_guarded_logged_and_never_uses_direct_fallback():
 
 def test_webtunnel_sni_setting_defaults_to_url_host_and_supports_custom_presets():
     repository = Path(__file__).resolve().parents[1]
-    config_source = (repository / "config.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    runner_source = (repository / "tor.py").read_text(encoding="utf-8")
+    config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    runner_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
     manager_source = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
     bridge_source = (repository / "src/torproxy/bridges.py").read_text(encoding="utf-8")
 
@@ -1827,10 +1827,10 @@ def test_webtunnel_sni_setting_defaults_to_url_host_and_supports_custom_presets(
 
 def test_automatic_bridge_cleanup_is_opt_in_and_conservative():
     repository = Path(__file__).resolve().parents[1]
-    config_source = (repository / "config.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    runner_source = (repository / "tor.py").read_text(encoding="utf-8")
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    runner_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     checker_source = (repository / "src/torproxy/bridge_health.py").read_text(encoding="utf-8")
 
     assert '"auto_prune_bridges": False' in config_source
@@ -1848,13 +1848,13 @@ def test_automatic_bridge_cleanup_is_opt_in_and_conservative():
 
 def test_global_hotkey_is_configurable_and_uses_native_session_recovery():
     repository = Path(__file__).resolve().parents[1]
-    config_source = (repository / "config.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     hotkeys_source = (repository / "src/torproxy/hotkeys.py").read_text(encoding="utf-8")
 
-    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
-    shortcuts_source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
+    shortcuts_source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert '"global_shortcut": "Ctrl+Alt+P"' in config_source
     assert "QKeySequenceEdit" not in settings_source
@@ -2013,10 +2013,10 @@ def test_shortcut_capture_shows_modifiers_and_key_during_keydown(qt_app):
 
 def test_shortcut_capture_uses_shared_scope_to_pause_global_and_local_shortcuts():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    page_source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    page_source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
     hotkeys_source = (repository / "src/torproxy/hotkeys.py").read_text(encoding="utf-8")
-    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
 
     assert "def shortcut_capture_scope(self)" in ui_source
     assert "action.setEnabled(False)" in ui_source
@@ -2029,7 +2029,7 @@ def test_shortcut_capture_uses_shared_scope_to_pause_global_and_local_shortcuts(
 
 def test_custom_message_font_and_screen_change_refresh_are_dpi_aware():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
     assert "handle.screenChanged.connect(self._on_screen_changed)" in source
     assert "screen.logicalDotsPerInchChanged.connect(self._on_screen_dpi_changed)" in source
     assert "QTimer.singleShot(120, self._refresh_for_screen_change)" in source
@@ -2081,7 +2081,7 @@ def test_custom_notification_dialog_keeps_copy_action_available(qt_app):
 
 def test_qr_scan_canvas_paints_frame_and_marker_in_shared_geometry():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/qrcode_widget.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/qrcode_widget.py").read_text(encoding="utf-8")
 
     assert "class _ScanOverlay(QWidget)" in source
     assert "painter.drawImage(image_rect, self._frame)" in source
@@ -2193,9 +2193,9 @@ def test_theme_crossfade_blends_the_old_frame_over_the_new_live_widgets(qt_app):
 
 def test_main_window_theme_changes_use_a_low_cost_crossfade():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     transition_source = (
-        repository / "ui_/window/theme_transition.py"
+        repository / "src/ui_/window/theme_transition.py"
     ).read_text(encoding="utf-8")
 
     assert "ThemeCrossfade(" in ui_source
@@ -2216,7 +2216,7 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
     assert "widget.render(" not in transition_source
     assert "QWidget.RenderFlag.DrawWindowBackground" not in transition_source
     assert "paint_theme_transition" in transition_source
-    pulse_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "def paint_theme_transition(self, painter, offset):" in pulse_source
     assert "def _paint_button_contents(self, painter):" in pulse_source
     assert "WA_StyledBackground, False" in pulse_source
@@ -2229,10 +2229,10 @@ def test_main_window_theme_changes_use_a_low_cost_crossfade():
 
 def test_statistics_page_is_reachable_from_proxy_traffic_and_uses_live_directional_counters():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
-    proxy_source = (repository / "proxy.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src" / "proxy.py").read_text(encoding="utf-8")
 
     assert "self.btn_statistics = QPushButton(" in home_source
     assert 'self.btn_statistics.setObjectName("statisticsLink")' in home_source
@@ -2274,8 +2274,8 @@ def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_
     )
 
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
     assert 'QLabel("Loading monthly traffic…")' in home_source
     assert "Worker(self._read_monthly_traffic_worker)" in home_source
     assert '("lifetime", "TOTAL TRAFFIC", "All-time total · persisted")' in stats_source
@@ -2284,11 +2284,11 @@ def test_home_monthly_traffic_uses_calendar_month_and_statistics_keeps_lifetime_
 
 def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    tor_source = (repository / "tor.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    tor_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
     tunnel_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
-    shell_source = (repository / "ui.py").read_text(encoding="utf-8")
+    shell_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "Kill Switch" not in settings_source
     assert "killSwitch" not in settings_source
@@ -2312,7 +2312,7 @@ def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
 
 def test_home_places_system_proxy_and_tunnel_controls_in_one_row():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "service_controls_row = QHBoxLayout()" in source
     assert "service_controls_row.addWidget(proxy_controls, 1)" in source
@@ -2324,7 +2324,7 @@ def test_home_places_system_proxy_and_tunnel_controls_in_one_row():
 
 def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "self.proxy_status_label.setVisible(False)" in source
     assert "proxy_controls_layout.addWidget(self.proxy_status_label)" not in source
@@ -2355,8 +2355,8 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces()
 
 def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_manage():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    tunnel_source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
 
     assert 'self.btn_system_tunnel_action = SystemTunnelActionButton("Start"' in home_source
     assert 'self.btn_system_tunnel_action.clicked.connect(self.toggle_system_tunnel)' in home_source
@@ -2376,8 +2376,8 @@ def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_ma
 
 def test_tunnel_manager_is_a_versioned_updates_page_with_explicit_network_routes():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    tunnel_source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
     engine_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
 
     assert "TunnelManagerWindow(self)" in ui_source
@@ -2407,7 +2407,7 @@ def test_tunnel_manager_is_a_versioned_updates_page_with_explicit_network_routes
 
 def test_bundle_manager_exposes_manual_import_and_tor_only_network_routing():
     repository = Path(__file__).resolve().parents[1]
-    updater_source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     assert "QFileDialog.getOpenFileName" in updater_source
     assert "self.btn_import_bundle.clicked.connect(self.choose_local_bundle)" in updater_source
     assert 'tor_socks_proxy_url("127.0.0.1", port)' in updater_source
@@ -2419,7 +2419,7 @@ def test_bundle_manager_exposes_manual_import_and_tor_only_network_routing():
 
 def test_bundle_source_url_is_copyable_in_the_existing_title_row_without_extra_height():
     repository = Path(__file__).resolve().parents[1]
-    updater_source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     title_row_start = updater_source.index("title_row = QHBoxLayout()")
     title_row_end = updater_source.index("root.addLayout(title_row)", title_row_start)
     title_row = updater_source[title_row_start:title_row_end]
@@ -2434,7 +2434,7 @@ def test_bundle_source_url_is_copyable_in_the_existing_title_row_without_extra_h
 
 def test_failed_release_discovery_keeps_installed_bundles_available():
     repository = Path(__file__).resolve().parents[1]
-    updater_source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     start = updater_source.index("def _on_discovery_error")
     end = updater_source.index("def selected_version", start)
     error_handler = updater_source[start:end]
@@ -2446,7 +2446,7 @@ def test_failed_release_discovery_keeps_installed_bundles_available():
 
 def test_bundle_source_tooltip_documents_official_archive_fallback():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     assert "archive.torproject.org/tor-package-archive/torbrowser/" in source
     assert "same explicitly selected network route" in source
 
@@ -2694,8 +2694,8 @@ def test_open_browser_removes_a_deleted_cached_executable_immediately(qt_app, tm
 
 def test_sing_box_manager_uses_bundle_manager_visual_language_and_live_state_refresh():
     repository = Path(__file__).resolve().parents[1]
-    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
-    bundle_source = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
+    tunnel_source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    bundle_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
 
     assert 'root.setContentsMargins(12, 7, 12, 8)' in tunnel_source
     assert 'title.setObjectName("pageTitle")' in tunnel_source
@@ -2715,7 +2715,7 @@ def test_sing_box_manager_uses_bundle_manager_visual_language_and_live_state_ref
 
 def test_advanced_settings_exposes_conservative_sing_box_recovery():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     tunnel_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
 
     assert 'self._section_title("System tunnel recovery")' in settings_source
@@ -2730,7 +2730,7 @@ def test_advanced_settings_exposes_conservative_sing_box_recovery():
 
 def test_connect_preflight_reconciles_previous_sing_box_state_before_starting_tor():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     tunnel_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
 
     preflight = home_source[home_source.index("def _check_ports_worker"):home_source.index("def _request_stop_services")]
@@ -2744,7 +2744,7 @@ def test_connect_preflight_reconciles_previous_sing_box_state_before_starting_to
 
 def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     update = home_source[home_source.index("def _update_proxy_buttons"):home_source.index("def _update_tunnel_hint")]
     assert 'self._update_tunnel_hint()' in update
     assert 'refresh_tunnel_page = getattr(tunnel_page, "_refresh_state", None)' in update
@@ -2755,7 +2755,7 @@ def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
 
 def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     status_start = source.index("class TopStatusButton")
     status_end = source.index("class GlassButtonSurface", status_start)
     status_class = source[status_start:status_end]
@@ -2779,8 +2779,8 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
 
 def test_global_status_chip_uses_language_aware_single_owner_renderer():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    i18n_source = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    i18n_source = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
     start = ui_source.index("def _refresh_global_state_button_text")
     end = ui_source.index("def _set_global_state_display", start)
     renderer = ui_source[start:end]
@@ -2795,7 +2795,7 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
 
 def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
     assert "if not IS_WINDOWS or not self.isVisible():" in source
@@ -2815,8 +2815,8 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
 
 def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
@@ -2854,14 +2854,14 @@ def test_native_resize_hit_width_scales_in_screen_coordinates_across_dpi(qt_app)
 
 def test_theme_changes_use_the_unified_window_frame_policy():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     assert "self._apply_window_frame_border(force_native=True)" in source
     assert "self._apply_native_window_corners(border)" not in source
 
 
 def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_BORDER_COLOR = 34" in source
     assert "self._apply_native_window_corners(square_edges=square_edges)" in source
@@ -2879,7 +2879,7 @@ def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
 
 def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "QWidgetAction" in source
     tray_frame_start = source.index("class TrayPopupFrame(QFrame):")
@@ -2923,7 +2923,7 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
 
 def test_shortcut_row_icons_remain_transparent_over_the_hover_surface():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert 'icon_label.setObjectName("shortcutsRowIcon")' in source
     assert (
@@ -2937,7 +2937,7 @@ def test_shortcut_row_icons_remain_transparent_over_the_hover_surface():
 
 def test_tray_menu_uses_compact_vertical_spacing():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "row_layout.setContentsMargins(2, 1, 2, 1)" in source
     assert "row_layout.setSpacing(4)" in source
@@ -2956,8 +2956,8 @@ def test_tray_menu_uses_compact_vertical_spacing():
 
 def test_open_browser_action_button_colors_follow_the_active_theme():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
-    dialogs_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
+    dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
 
     assert "desktop_palette(CONFIG[\"mode\"]).accent" in source
     assert "self._colors[\"text\"]" in source
@@ -2970,7 +2970,7 @@ def test_open_browser_action_button_colors_follow_the_active_theme():
 
 def test_disabled_home_action_text_uses_the_theme_muted_foreground():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert 'self.btn_open_browser.setObjectName("secondaryAction")' in source
     assert "self.btn_open_browser.setCheckable(True)" in source
@@ -3028,9 +3028,9 @@ def test_system_theme_detection_falls_back_to_platform_window_palette(qt_app):
 
 def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     assert 'self.theme_mode_selector.setObjectName("themeModeSelector")' in settings_source
     assert 'button.setObjectName("themeModeOption")' in settings_source
@@ -3045,7 +3045,7 @@ def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
 
 def test_tunnel_download_icon_uses_the_same_foreground_as_its_button():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
     init_source = source[source.index("def __init__"):source.index("def _populate_versions")]
     styles_start = source.index("def _apply_local_styles")
     styles_end = source.index("__all__")
@@ -3062,7 +3062,7 @@ def test_tunnel_download_icon_uses_the_same_foreground_as_its_button():
 
 def test_live_tor_log_viewport_uses_a_theme_appropriate_background():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
 
     assert 'log_background = self._colors["panel"]' in source
     assert 'QTextEdit#torLogText {{' in source
@@ -3110,7 +3110,7 @@ def test_transfer_volume_chart_maps_hovered_bars_to_directional_tooltip(qt_app):
 
 def test_statistics_transfer_volume_chart_displays_theme_aware_hover_tooltips():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
 
     assert "self.setMouseTracking(True)" in source
     assert "def _volume_bucket_index_at(self, x: float, y: float) -> int | None:" in source
@@ -3126,7 +3126,7 @@ def test_statistics_transfer_volume_chart_displays_theme_aware_hover_tooltips():
 
 def test_statistics_back_button_icon_tracks_the_active_theme_foreground():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
     styles_start = source.index("def _apply_theme_styles")
     styles_end = source.index("__all__")
     styles = source[styles_start:styles_end]
@@ -3170,7 +3170,7 @@ def test_worker_routes_expected_system_tunnel_cancellation_without_error_logging
 
 def test_tunnel_page_handles_cancelled_uac_without_warning_or_error_log():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
 
     assert "worker.signals.cancelled.connect(self._on_operation_cancelled)" in source
     assert "def _on_operation_cancelled(self, reason: str) -> None:" in source
@@ -3183,7 +3183,7 @@ def test_tunnel_page_handles_cancelled_uac_without_warning_or_error_log():
 
 def test_home_disconnect_preserves_uac_cancellation_and_restores_connected_state():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "worker.signals.cancelled.connect(self._on_services_stop_cancelled)" in source
     assert "def _on_services_stop_cancelled(self, reason: str) -> None:" in source
@@ -3223,7 +3223,7 @@ def test_home_system_tunnel_action_icon_tracks_enabled_hover_and_theme_colors(qt
 
 def test_home_tunnel_action_uses_state_aware_icon_colors():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "class SystemTunnelActionButton(QPushButton):" in source
     assert "def set_theme_colors(self, *, text: str, muted: str) -> None:" in source
@@ -3235,7 +3235,7 @@ def test_home_tunnel_action_uses_state_aware_icon_colors():
 
 def test_connection_preflight_treats_declined_tunnel_recovery_as_cancellation():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "worker.signals.cancelled.connect(self._on_port_check_cancelled)" in source
     assert "except SystemTunnelCancelled:" in source
@@ -3248,7 +3248,7 @@ def test_connection_preflight_treats_declined_tunnel_recovery_as_cancellation():
 
 def test_settings_emergency_tunnel_cleanup_handles_declined_uac_as_cancellation():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
 
     assert "worker.signals.cancelled.connect(self._on_tunnel_recovery_cancelled)" in source
     assert "def _on_tunnel_recovery_cancelled(self, reason: str):" in source
@@ -3285,7 +3285,7 @@ def test_custom_titlebar_shows_high_resolution_app_icon_beside_title(qt_app):
 
 def test_updates_and_notifications_dropdowns_use_dedicated_modern_theme_styles():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert 'self.updates_menu.setObjectName("updatesMenu")' in source
     assert 'self.notifications_menu.setObjectName("notificationsMenu")' in source
@@ -3307,7 +3307,7 @@ def test_updates_and_notifications_dropdowns_use_dedicated_modern_theme_styles()
 
 def test_dropdown_header_copy_has_no_individual_background_or_border():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     start = source.index("/* Header copy should sit directly on the menu surface")
     end = source.index('QLabel#notificationCountBadge', start)
     header_styles = source[start:end]
@@ -3330,7 +3330,7 @@ def test_dropdown_header_copy_has_no_individual_background_or_border():
 
 def test_native_maximize_event_forwarding_preserves_button_and_pressed_state():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     helper = source[
         source.index("def _forward_native_max_button_mouse_event"):
         source.index("def nativeEvent", source.index("def _forward_native_max_button_mouse_event"))
@@ -3368,7 +3368,7 @@ def test_native_titlebar_hit_testing_uses_windows_snap_hit_code():
 
 def test_custom_titlebar_leaves_snap_layouts_to_windows():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "QMenu" not in source
     assert "snap_menu" not in source
@@ -3499,8 +3499,8 @@ def test_native_main_window_style_restores_overlapped_windows_semantics():
 
 def test_main_window_advertises_native_windows_snap_and_maximize_support():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
-    titlebar_source = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "def _enable_native_snap_support(self):" in source
     assert "_WS_POPUP = 0x80000000" in source
@@ -3569,7 +3569,7 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
 
 def test_listener_port_inputs_are_editable_only_when_fixed_is_checked():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(
+    source = (repository / "src/ui_/window/setting_window.py").read_text(
         encoding="utf-8"
     )
 
@@ -3597,10 +3597,10 @@ def test_listener_port_inputs_are_editable_only_when_fixed_is_checked():
 
 def test_settings_exposes_isolated_tor_profiles_and_parallel_bridge_workers():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    services_source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
-    proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    tor_source = (repository / "tor.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    services_source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    tor_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
 
     assert "from ui_.window.tor_services_page import TorServicesSettingsPage" in settings_source
     assert "TorServicesSettingsPage(self, app_window=self._parent)" in settings_source
@@ -3618,8 +3618,8 @@ def test_settings_exposes_isolated_tor_profiles_and_parallel_bridge_workers():
 
 def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
     assert '"http_proxy_enabled": True' in config
     assert 'self.chk_http_proxy_enabled = QCheckBox("Enable local HTTP proxy", self)' in settings
     assert 'self.btn_test_http_connect = QPushButton("Test HTTP CONNECT", self)' in settings
@@ -3629,7 +3629,7 @@ def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic(
 
 def test_tor_service_settings_display_real_network_health_and_gateway_load():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
     assert "def _service_health_text(status: dict)" in source
     assert '"Tor egress verified"' in source
     assert '"NO TOR EGRESS"' in source
@@ -3641,7 +3641,7 @@ def test_tor_service_settings_display_real_network_health_and_gateway_load():
 
 def test_tor_service_status_refresh_keeps_start_stop_actions_in_sync():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
     assert "self._service_start_buttons: dict[str, QPushButton]" in source
     assert "self._service_stop_buttons: dict[str, QPushButton]" in source
     assert 'manager_state == "stopped" and not is_busy' in source
@@ -3651,7 +3651,7 @@ def test_tor_service_status_refresh_keeps_start_stop_actions_in_sync():
 
 def test_disconnect_shutdown_keeps_tor_alive_when_http_listener_is_still_owned():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "http_proxy_blocks_tor_shutdown = False" in source
     assert "if self.tor and not http_proxy_blocks_tor_shutdown:" in source
     assert "Tor was deliberately kept running" in source
@@ -3660,11 +3660,11 @@ def test_disconnect_shutdown_keeps_tor_alive_when_http_listener_is_still_owned()
 
 def test_tor_tools_use_top_navigation_without_home_or_back_buttons():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    custom_page_source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
-    developer_page_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    custom_page_source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    developer_page_source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
 
     assert "Developer Tor" in ui_source and "Custom Tor" in ui_source
     assert "def _show_custom_tor(self)" in ui_source
@@ -3687,8 +3687,8 @@ def test_tor_tools_use_top_navigation_without_home_or_back_buttons():
 
 def test_developer_and_custom_tor_pages_use_compact_consistent_surfaces():
     repository = Path(__file__).resolve().parents[1]
-    developer = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
-    custom = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    developer = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    custom = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
 
     # Both pages share the same compact page insets and 12px outer-card radius.
     assert "root.setContentsMargins(20, 12, 20, 12)" in developer
@@ -3770,7 +3770,7 @@ def test_custom_tor_cancelled_start_releases_busy_state_and_restores_actions(qt_
 
 def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
     repository = Path(__file__).resolve().parents[1]
-    page = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    page = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
     pool = (repository / "src/torproxy/service_pool.py").read_text(encoding="utf-8")
     manager = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
 
@@ -3792,8 +3792,8 @@ def test_custom_tor_supports_startup_cancellation_force_stop_and_live_logs():
 
 def test_custom_tor_profile_updates_are_persisted_atomically_and_exit_stops_services():
     repository = Path(__file__).resolve().parents[1]
-    page = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
-    proxy = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    page = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    proxy = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     pool = (repository / "src/torproxy/service_pool.py").read_text(encoding="utf-8")
 
     assert 'CONFIG.update_many({"tor_services": updated})' in page
@@ -3866,7 +3866,7 @@ def test_all_numeric_qt_inputs_use_no_wheel_spinbox_controls():
     import re
 
     repository = Path(__file__).resolve().parents[1]
-    for relative in ("ui_/window/tor_services_page.py", "ui_/window/onion_hosting_page.py"):
+    for relative in ("src/ui_/window/tor_services_page.py", "src/ui_/window/onion_hosting_page.py"):
         source = (repository / relative).read_text(encoding="utf-8")
         assert not re.search(r"(?<!NoWheel)QSpinBox\s*\(", source)
         assert "NoWheelSpinBox(" in source
@@ -4119,11 +4119,11 @@ def test_custom_tor_service_copy_button_shows_temporary_success_check_and_restor
 
 def test_main_socks_gateway_settings_and_authentication_are_wired_safely():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
     gateway = (repository / "src/torproxy/socks_gateway.py").read_text(encoding="utf-8")
-    tor_source = (repository / "tor.py").read_text(encoding="utf-8")
-    proxy_source = (repository / "proxy.py").read_text(encoding="utf-8")
+    tor_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src" / "proxy.py").read_text(encoding="utf-8")
 
     assert '"tor_socks_bind_all_interfaces": False' in config
     assert 'mainSocksLanAccessPreference' in settings
@@ -4138,7 +4138,7 @@ def test_main_socks_gateway_settings_and_authentication_are_wired_safely():
 
 def test_home_endpoint_cards_have_clear_copy_targets_and_consistent_exit_ip_summary():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert 'self._build_home_endpoint_card("SOCKS5", "socks")' in source
     assert 'self._build_home_endpoint_card("HTTP", "http")' in source
@@ -4192,7 +4192,7 @@ def test_home_endpoint_cards_have_clear_copy_targets_and_consistent_exit_ip_summ
 
 def test_home_endpoint_copy_button_centers_icon_and_text():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert 'copy_button = QPushButton("Copy", card)' in source
     assert 'copy_button.setObjectName("homeEndpointCopy")' in source
@@ -4206,7 +4206,7 @@ def test_home_endpoint_copy_button_centers_icon_and_text():
 
 def test_home_exit_ip_card_matches_listener_cards_and_centers_its_value():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "self.tor_ip_label.setAlignment(Qt.AlignmentFlag.AlignCenter)" in source
     assert "exit_ip_layout.addWidget(self.tor_ip_label, 1)" in source
@@ -4218,7 +4218,7 @@ def test_home_exit_ip_card_matches_listener_cards_and_centers_its_value():
 
 def test_developer_tor_separates_runtime_logs_from_service_activity_and_exposes_traffic_tools():
     repository = Path(__file__).resolve().parents[1]
-    page = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    page = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     manager = (repository / "src/torproxy/onion_hosting.py").read_text(encoding="utf-8")
     traffic = (repository / "src/torproxy/onion_traffic.py").read_text(encoding="utf-8")
 
@@ -4247,7 +4247,7 @@ def test_developer_tor_separates_runtime_logs_from_service_activity_and_exposes_
 
 def test_developer_tor_service_cards_use_activity_and_rotatable_addresses():
     repository = Path(__file__).resolve().parents[1]
-    page = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    page = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     card = page[page.index("    def _service_card("):]
 
     assert 'QPushButton("Tor runtime logs", runtime)' in page
@@ -4264,7 +4264,7 @@ def test_developer_tor_service_cards_use_activity_and_rotatable_addresses():
 
 def test_developer_tor_activity_exposes_per_port_events_and_error_counters():
     repository = Path(__file__).resolve().parents[1]
-    page = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    page = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     store = (repository / "src/torproxy/onion_traffic.py").read_text(encoding="utf-8")
 
     assert '["Time (UTC)", "Onion port", "Protocol", "First request line / connection"' in page
@@ -4445,8 +4445,8 @@ def test_pulse_button_host_ignores_unusable_geometry_without_jumping(qt_app):
 
 def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    button_source = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    button_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
 
     initialization_start = home_source.index("self.timer_data_usage = QTimer(self)")
     initialization_end = home_source.index("self._update_home_responsive_layout()", initialization_start)
@@ -4483,8 +4483,8 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
 
 def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    pulse = (repository / "ui_/btn/pulse_button.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    pulse = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
 
     assert "QScrollArea" not in source
     assert "home_scroll" not in source
@@ -4650,8 +4650,8 @@ def test_pulse_button_can_shrink_without_losing_its_animation_geometry(qt_app):
 
 def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_windows():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    log_source = (repository / "ui_/window/log_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    log_source = (repository / "src/ui_/window/log_window.py").read_text(encoding="utf-8")
 
     assert "self._logs_overlay_mode = False" in source
     assert "def _sync_logs_overlay_mode(self) -> bool:" in source
@@ -4760,7 +4760,7 @@ def test_floating_event_log_paints_an_opaque_surface_and_labels_tor_log(qt_app):
 
 def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     status_index = source.index(
         'self.home_layout.addWidget('
@@ -4797,7 +4797,7 @@ def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions
 
 def test_window_system_menu_native_shortcuts_and_caption_right_click_are_routed_to_qt():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "_WM_SYSKEYDOWN = 0x0104" in source
     assert "_WM_NCRBUTTONUP = 0x00A5" in source
@@ -4899,7 +4899,7 @@ def test_window_system_menu_uses_current_dark_and_light_palette(monkeypatch):
 
 def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     start = source.index("def _create_window_system_menu(self):")
     end = source.index("def _sync_window_system_menu_actions(self):", start)
     construction = source[start:end]
@@ -4912,7 +4912,7 @@ def test_window_system_menu_does_not_call_unsupported_qmenu_icon_size_api():
 
 def test_window_system_menu_close_and_taskbar_close_hide_to_tray():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     construction = source[
         source.index("def _create_window_system_menu(self):"):
         source.index("def _sync_window_system_menu_actions(self):")
@@ -5047,8 +5047,8 @@ def test_custom_titlebar_window_controls_fill_right_edge_without_gaps(qt_app):
 
 def test_custom_titlebar_controls_use_square_edges_and_full_strip_dimensions():
     repository = Path(__file__).resolve().parents[1]
-    titlebar = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
+    titlebar = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     assert "_TITLE_BAR_HEIGHT = 40" in titlebar
     assert "_WINDOW_CONTROL_BUTTON_WIDTH = 46" in titlebar
     assert "button.setFixedSize(_WINDOW_CONTROL_BUTTON_WIDTH, _TITLE_BAR_HEIGHT)" in titlebar
@@ -5170,7 +5170,7 @@ def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypa
 
 def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     start = source.index("def _set_theme(self, mode, *, preference=None, visual_theme=None):")
     end = source.index("def _set_theme_preference", start)
     theme_switch = source[start:end]
@@ -5203,7 +5203,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "_ensure_page_theme(page, mode)" in staged
     assert "page.isVisible()" in staged
 
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     assert "widget.setAutoFillBackground(False)" in settings_source
     assert "widget.setAutoFillBackground(True)" not in settings_source
     assert "popup.setAutoFillBackground(True)" not in settings_source
@@ -5213,7 +5213,7 @@ def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
     import ui_.window.setting_window as settings
 
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     constructor = source[
         source.index("    def __init__(self, parent=None):"):
         source.index("    def _create_scroll_page(")
@@ -5241,7 +5241,7 @@ def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
 
 def test_settings_tabs_are_constructed_only_when_first_selected():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     constructor = source[source.index("    def __init__(self, parent=None):"):source.index("    def _create_scroll_page(")]
     assert "self._ensure_settings_page_initialized(0)" in constructor
     assert "self.initialize_bridges_page()" not in constructor
@@ -5259,11 +5259,11 @@ def test_settings_tabs_are_constructed_only_when_first_selected():
 
 def test_background_page_work_is_started_only_after_navigation():
     repository = Path(__file__).resolve().parents[1]
-    updater = (repository / "ui_/window/updater_window.py").read_text(encoding="utf-8")
-    tunnel = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
-    custom = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
-    developer = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
-    stats = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    updater = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
+    tunnel = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    custom = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    developer = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    stats = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
 
     assert "def showEvent(self, event):" in updater
     assert "self._bundle_scan_completed" in updater
@@ -5285,9 +5285,9 @@ def test_background_page_work_is_started_only_after_navigation():
 
 def test_startup_defers_global_hotkeys_and_browser_dialog_import():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "ui.py").read_text(encoding="utf-8")
-    proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    main_source = (repository / "main.py").read_text(encoding="utf-8")
+    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     assert "self.hotkey_manager.start()" not in ui_source
     assert "def start_deferred_startup" in ui_source
@@ -5309,7 +5309,7 @@ def test_startup_defers_global_hotkeys_and_browser_dialog_import():
 
 def test_home_tunnel_summary_uses_background_status_snapshot():
     repository = Path(__file__).resolve().parents[1]
-    proxy_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     start = proxy_source.index("    def _update_tunnel_hint(self):")
     end = proxy_source.index("    def toggle_system_tunnel(self):", start)
     summary = proxy_source[start:end]
@@ -5550,10 +5550,10 @@ def test_developer_tor_runtime_and_service_icons_follow_every_visual_theme(qt_ap
 def test_tor_instance_dashboards_show_persistent_process_identity():
     repository = Path(__file__).resolve().parents[1]
     developer_page = (
-        repository / "ui_/window/onion_hosting_page.py"
+        repository / "src/ui_/window/onion_hosting_page.py"
     ).read_text(encoding="utf-8")
     services_page = (
-        repository / "ui_/window/tor_services_page.py"
+        repository / "src/ui_/window/tor_services_page.py"
     ).read_text(encoding="utf-8")
 
     assert 'pid = runtime.get("pid")' in developer_page
@@ -5566,7 +5566,7 @@ def test_tor_instance_dashboards_show_persistent_process_identity():
 
 def test_shutdown_closes_empty_isolated_tor_pool_health_monitor():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     start = source.index("    def _stop_independent_tor_runtimes_worker(")
     end = source.index("    def _on_application_exit_tor_cleanup_finished(", start)
     shutdown = source[start:end]
@@ -5581,7 +5581,7 @@ def test_shutdown_closes_empty_isolated_tor_pool_health_monitor():
 
 def test_shutdown_failure_status_uses_tor_child_identity_not_launcher_liveness():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     start = source.index("    def _on_services_stop_failed(")
     end = source.index("    def ", start + 10)
     handler = source[start:end]
@@ -5594,7 +5594,7 @@ def test_shutdown_failure_status_uses_tor_child_identity_not_launcher_liveness()
 
 def test_help_scrollbar_stays_on_right_while_content_is_persian_rtl():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert 'scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)' in source
     assert 'scroll_content.setLayoutDirection(direction)' in source
@@ -5602,8 +5602,8 @@ def test_help_scrollbar_stays_on_right_while_content_is_persian_rtl():
 
 def test_dynamic_tunnel_and_statistics_states_use_stable_localized_text():
     repository = Path(__file__).resolve().parents[1]
-    tunnel_source = (repository / "ui_/window/tunnel_window.py").read_text(encoding="utf-8")
-    stats_source = (repository / "ui_/window/statistics_window.py").read_text(encoding="utf-8")
+    tunnel_source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+    stats_source = (repository / "src/ui_/window/statistics_window.py").read_text(encoding="utf-8")
 
     assert 'set_localized_text(self.btn_start_stop, "Waiting for Tor")' in tunnel_source
     assert 'set_localized_text(self.btn_start_stop, "TorProxy is busy")' in tunnel_source
@@ -5628,7 +5628,7 @@ def test_system_animation_preference_is_read_before_theme_reveal(monkeypatch):
 
 def test_theme_reveal_is_gated_by_system_animation_preference():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     start = source.index("def _set_theme(self, mode,")
     end = source.index("def _set_language(self, language):", start)
     method = source[start:end]
@@ -5671,10 +5671,10 @@ def test_kde_animation_preference_takes_precedence_over_gsettings(monkeypatch):
 
 def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     repository = Path(__file__).resolve().parents[1]
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    dialog_source = (repository / "ui_/window/dialogs.py").read_text(encoding="utf-8")
-    developer_source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
-    custom_source = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    dialog_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
+    developer_source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    custom_source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
 
     assert "QComboBox, QAbstractSpinBox" in settings_source
     assert "QComboBox QAbstractItemView, QAbstractItemView" in settings_source
@@ -5698,8 +5698,8 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
 
 def test_developer_tor_has_no_permanent_explanatory_footer():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
-    translations = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    translations = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
 
     assert 'self.status_label = QLabel("", self)' in source
     assert "self.status_label.hide()" in source
@@ -5712,7 +5712,7 @@ def test_developer_tor_has_no_permanent_explanatory_footer():
 
 def test_system_tunnel_action_reserves_width_for_every_status_and_language():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
     assert "def _reserve_state_width(self) -> None:" in source
     assert 'for language in ("en", "fa")' in source
@@ -5924,7 +5924,7 @@ def test_full_screen_and_maximized_windows_hide_outer_frame_and_restore_after_ex
 
 def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert "class _WindowFrameSegment" not in source
     assert "class WindowFrameOverlay(QWidget)" in source
@@ -5935,7 +5935,7 @@ def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches
 
 def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     glass = source[
         source.index("class GlassIsland"):
         source.index("class TopNotificationButton")
@@ -5949,7 +5949,7 @@ def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
 
 def test_snap_corner_detection_prefers_visible_frame_bounds_and_avoids_resize_gutter_false_positives():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     helper = source[
         source.index("def _native_window_square_edges"):
         source.index("def _apply_window_frame_border")
@@ -6057,10 +6057,10 @@ def test_bridge_cursor_offset_mapping_tracks_cursor_through_whitespace_normaliza
 
 def test_settings_and_help_follow_language_without_changing_global_app_direction():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    help_page = (repository / "ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
-    app = (repository / "ui.py").read_text(encoding="utf-8")
-    i18n = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    help_page = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    app = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    i18n = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
 
     assert "def refresh_localized_geometry(self) -> None:" in settings
     assert 'CONFIG.get("language", "en")' in settings
@@ -6085,7 +6085,7 @@ def test_settings_and_help_follow_language_without_changing_global_app_direction
 
 def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creation():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     lazy_page = source[
         source.index("def _ensure_settings_page_initialized"):
         source.index("def _set_settings_page")
@@ -6099,9 +6099,9 @@ def test_settings_lazy_tabs_reapply_the_selected_language_direction_after_creati
 
 def test_automatic_proxy_settings_link_targets_the_proxy_section_not_general():
     repository = Path(__file__).resolve().parents[1]
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    app = (repository / "ui.py").read_text(encoding="utf-8")
+    home = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    app = (repository / "src" / "ui.py").read_text(encoding="utf-8")
 
     assert 'open_subpage(3, "chk_system_proxy_auto")' in home
     assert "def _show_settings_subpage(" in app
@@ -6113,7 +6113,7 @@ def test_automatic_proxy_settings_link_targets_the_proxy_section_not_general():
 
 def test_bridges_are_a_lazy_independent_settings_destination():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     tor_page = source[
         source.index("    def initialize_tor_page(self):"):
         source.index("    def initialize_bridges_page(self):")
@@ -6196,9 +6196,9 @@ def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
 
 def test_application_log_level_is_exposed_and_applied_without_restart():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
-    main = (repository / "main.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    main = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     assert '"log_level": "INFO"' in config
     assert 'self.log_level_selector = QComboBox(logging_row)' in settings
@@ -6208,9 +6208,9 @@ def test_application_log_level_is_exposed_and_applied_without_restart():
 
 def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
     repository = Path(__file__).resolve().parents[1]
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    home = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    config = (repository / "config.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    home = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
 
     assert '    "newnym_interval": 0,' in config
     assert "def newnym_inp_changed" not in settings
@@ -6338,7 +6338,7 @@ def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, mon
 
 def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     glass = source[
         source.index("class GlassButtonSurface"):
         source.index("class GlassNavigationButton")
@@ -6372,10 +6372,10 @@ def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
 
 def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
     repository = Path(__file__).resolve().parents[1]
-    design = (repository / "ui_/window/design.py").read_text(encoding="utf-8")
-    settings = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
-    tor_services = (repository / "ui_/window/tor_services_page.py").read_text(encoding="utf-8")
-    onion_hosting = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    design = (repository / "src/ui_/window/design.py").read_text(encoding="utf-8")
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    tor_services = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
+    onion_hosting = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
 
     for source in (design, settings, tor_services, onion_hosting):
         assert "subcontrol-origin: padding; subcontrol-position: top right;" in source
@@ -6402,7 +6402,7 @@ def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
 
 def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     island = source[
         source.index("class GlassIsland"):
         source.index("class TopNotificationButton")
@@ -6483,7 +6483,7 @@ def test_system_animation_preference_uses_cache_without_blocking(monkeypatch):
 
 def test_theme_motion_preference_is_prefetched_during_window_initialization():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     assert "prefetch_system_animations_enabled()" in source
 
 
@@ -6566,7 +6566,7 @@ def test_clear_proxy_callback_blocks_exit_if_os_may_still_route_to_torproxy(monk
 
 def test_shutdown_skips_a_second_proxy_clear_while_an_existing_operation_is_busy():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     shutdown = source[
         source.index("    def _stop_services_worker(self)"):
         source.index("    def _start_application_exit_tor_cleanup", source.index("    def _stop_services_worker(self)"))
@@ -6759,7 +6759,7 @@ def test_shutdown_keeps_local_listeners_when_unowned_external_route_still_points
 
 def test_startup_sets_proxy_ownership_only_after_live_snapshot_verification():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     startup_worker = source[
         source.index("    def _prepare_core_startup"):
         source.index("    def _on_core_preparation_finished")
@@ -6796,7 +6796,7 @@ def test_system_proxy_auto_hint_stylesheet_uses_the_active_visual_theme_palette(
             assert "padding: 0px; margin: 0px; min-height: 0px; min-width: 0px;" in link_stylesheet
 
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     popup = source[
         source.index("def _show_system_proxy_auto_hint"):
         source.index("def _dismiss_system_proxy_auto_hint_if_unhovered")
@@ -6878,7 +6878,7 @@ def test_system_proxy_dropdown_chevron_animates_open_and_closed(qt_app):
 
 def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visibility():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     combo = source[
         source.index("class SystemProxyModeComboBox"):
         source.index("class ConnectionStatusPill")
@@ -7124,10 +7124,10 @@ def test_titlebar_activity_label_elides_long_text_and_restores_full_text(qt_app)
 
 def test_titlebar_activity_is_driven_by_real_startup_and_lazy_page_phases():
     repository = Path(__file__).resolve().parents[1]
-    titlebar = (repository / "ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
-    ui = (repository / "ui.py").read_text(encoding="utf-8")
-    proxy = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    i18n = (repository / "ui_/window/i18n.py").read_text(encoding="utf-8")
+    titlebar = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
+    ui = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    proxy = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    i18n = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
 
     assert 'self.activity_label = _ActivityTitleLabel(self)' in titlebar
     assert 'layout.addWidget(self.activity_label' in titlebar

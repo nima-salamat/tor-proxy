@@ -1,0 +1,42 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_runtime_python_sources_live_under_src_except_for_the_bootstrap():
+    root_modules = (
+        "config.py",
+        "proxy.py",
+        "set_proxy.py",
+        "tor.py",
+        "ui.py",
+        "updater.py",
+        "utils.py",
+        "whatismyip.py",
+        "ui_",
+    )
+    assert (ROOT / "main.py").is_file()
+    assert all(not (ROOT / module).exists() for module in root_modules)
+    assert (ROOT / "src" / "torproxy" / "application.py").is_file()
+    assert (ROOT / "src" / "ui.py").is_file()
+    assert (ROOT / "src" / "ui_" / "window").is_dir()
+
+
+def test_root_entrypoint_only_bootstraps_src_and_delegates():
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "sys.path.insert(0, str(SRC_ROOT))" in source
+    assert "from torproxy.application import main" in source
+    assert "raise SystemExit(main())" in source
+    assert "QApplication" not in source
+    assert "def configure_logging" not in source
+
+
+def test_resource_paths_resolve_from_repository_root_after_src_move():
+    import sys
+
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from utils import resource_path
+
+    assert Path(resource_path("assets/icon.png")).is_file()

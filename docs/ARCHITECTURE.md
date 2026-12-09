@@ -101,3 +101,47 @@ Every TorManager DataDirectory contains a private `.torproxy-process.json` ident
 ## Privileged helper input validation
 
 The System Tunnel helper is invoked before the GUI and runs with elevated privileges. Its CLI paths are therefore treated as untrusted, even though normal launches are built internally. Before the helper starts or stops sing-box, it validates the invoking user, private user-owned roots, exact expected filenames and TUN interface, and rejects symlinked path components. The helper's result JSON is written only after the result path has itself passed validation. This prevents a malformed or direct helper invocation from turning an elevated error-reporting path into an arbitrary file write or unlink.
+
+
+## Source layout and dependency direction
+
+The executable source follows a conventional `src/` layout. The repository-root
+`main.py` is intentionally a minimal bootstrap for source checkouts and
+PyInstaller; it adds `src/` to the import path and delegates to
+`torproxy.application.main()`.
+
+`src/torproxy/application.py` is the **composition root**. It owns startup
+ordering, helper dispatch, Qt initialization, logging, launcher readiness and
+the single-instance lock. It wires the UI and runtime adapters but does not own
+the Tor networking implementation.
+
+The top-level modules in `src/` are compatibility **facades/adapters** kept at
+their established import names so the UI and integrations do not need a broad
+API rewrite. The `src/torproxy/` package owns the reusable core services:
+configuration primitives, Tor process supervision, SOCKS/HTTP routing,
+host-policy rules, bundle verification, platform firewall/tunnel support,
+browser management and Onion Service lifecycle. The `src/ui_/` package owns
+reusable widgets, windows, dialogs and worker helpers.
+
+The intended dependency direction is:
+
+```text
+main.py
+  └── torproxy.application (composition root)
+        ├── ui / ui_ (presentation)
+        ├── config, tor, proxy, set_proxy, updater (compatibility adapters)
+        └── torproxy.* (core services and platform adapters)
+```
+
+This arrangement uses the **Composition Root** pattern to keep application
+wiring in one place, **Facade/Adapter** boundaries to preserve the existing
+public imports while the internals continue to evolve, and **Strategy-style
+platform adapters** for OS-specific system-proxy/firewall behavior. Existing
+Tor managers, service pools and workers retain lifecycle ownership; the GUI
+remains a presentation layer and dispatches blocking work through workers.
+
+The migration is deliberately structural rather than a wholesale rewrite:
+large legacy screen/controller modules are preserved where their behavior is
+covered by integration and source-regression tests. They can now be extracted
+incrementally into focused view, presenter and service modules without mixing
+repository paths with application imports.

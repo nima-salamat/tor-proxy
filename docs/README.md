@@ -10,7 +10,7 @@ This folder contains the technical guides for TorProxy. The root [README](../REA
 | Create an Onion Service or configure Developer Tor | [Developer Tor & Onion Hosting](ONION_HOSTING.md) |
 | Understand what traffic is and is not protected, and review the trust boundaries | [Security design](SECURITY.md) and the root [security policy](../SECURITY.md) |
 | Change ports, host rules, bridges, storage paths, or bundle verification settings | [Configuration reference](CONFIGURATION.md) |
-| Understand how the application components, workers, and lifecycle fit together | [Architecture](ARCHITECTURE.md) |
+| Understand how the application components, workers, and lifecycle fit together | [Architecture](ARCHITECTURE.md) and [source structure](PROJECT_STRUCTURE.md) |
 | Fix a connection, bridge, browser, bundle, or system-tunnel problem | [Troubleshooting](TROUBLESHOOTING.md) |
 | Review the redesign, audit findings, tests, and known limitations | [Project report](PROJECT_REPORT.md) |
 | Contribute code or documentation | [Contributing guide](../CONTRIBUTING.md) |
