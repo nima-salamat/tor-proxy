@@ -17,7 +17,7 @@ from proxy import ProxyHandler, ThreadedHTTPServer, route_host, worker_data_usag
 from torproxy.paths import user_directories
 from torproxy.tor_manager import TorManager, TorManagerError, TorSettings, TorState
 from utils import resource_path
-from torproxy.http_proxy_runner import Runner
+from torproxy.http_proxy_runner import Runner as _HttpProxyRunner
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,20 @@ logger = logging.getLogger(__name__)
 # Tor on one transient probe failure while still recovering a stuck instance.
 TOR_BACKEND_RESTART_AFTER_FAILED_PROBES = 4
 TOR_BACKEND_HEALTHY_STABILITY_SECONDS = 300.0
+
+
+class Runner(_HttpProxyRunner):
+    """Compatibility facade preserving the historical tor-module patch points."""
+
+    def __init__(self, port, tor_socks_port, app_window):
+        super().__init__(
+            port,
+            tor_socks_port,
+            app_window,
+            config=CONFIG,
+            server_factory=ThreadedHTTPServer,
+            traffic_worker=worker_data_usage_tracker,
+        )
 
 
 def probe_tor_socks(*args, **kwargs):

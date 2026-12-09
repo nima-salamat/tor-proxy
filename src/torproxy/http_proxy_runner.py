@@ -18,7 +18,21 @@ logger = logging.getLogger(__name__)
 class Runner:
     """Own the optional loopback HTTP proxy and traffic-accounting worker."""
 
-    def __init__(self, port, tor_socks_port, app_window):
+    def __init__(
+        self,
+        port,
+        tor_socks_port,
+        app_window,
+        *,
+        config=None,
+        server_factory=None,
+        traffic_worker=None,
+    ):
+        self._config = CONFIG if config is None else config
+        self._server_factory = ThreadedHTTPServer if server_factory is None else server_factory
+        self._traffic_worker = (
+            worker_data_usage_tracker if traffic_worker is None else traffic_worker
+        )
         self.app_window = app_window
         self.port = int(port)
         self.tor_socks_port = int(tor_socks_port)
@@ -27,11 +41,11 @@ class Runner:
         self.data_usage_tracker = None
         self.stop_data_usage_tracker_event = None
         try:
-            self.http_enabled = bool(CONFIG["http_proxy_enabled"])
+            self.http_enabled = bool(self._config["http_proxy_enabled"])
         except (KeyError, TypeError):
             self.http_enabled = True
         try:
-            self.http_bind_all_interfaces = bool(CONFIG["http_proxy_bind_all_interfaces"])
+            self.http_bind_all_interfaces = bool(self._config["http_proxy_bind_all_interfaces"])
         except (KeyError, TypeError):
             self.http_bind_all_interfaces = False
         self._started = False
@@ -56,7 +70,7 @@ class Runner:
 
         ProxyHandler.app_window = self.app_window
         bind_host = "0.0.0.0" if self.http_bind_all_interfaces else "127.0.0.1"
-        server = ThreadedHTTPServer(
+        server = self._server_factory(
             (bind_host, self.port),
             ProxyHandler,
             self.tor_socks_port,
@@ -209,7 +223,7 @@ class Runner:
             if tracker is None or not tracker.is_alive():
                 self.stop_data_usage_tracker_event = threading.Event()
                 tracker = threading.Thread(
-                    target=worker_data_usage_tracker,
+                    target=self._traffic_worker,
                     args=(self.stop_data_usage_tracker_event,),
                     name="torproxy-traffic-accounting",
                     daemon=True,

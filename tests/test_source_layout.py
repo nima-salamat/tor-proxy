@@ -34,7 +34,8 @@ def test_root_entrypoint_only_bootstraps_src_and_delegates():
 
     tor_adapter = (ROOT / "src" / "tor.py").read_text(encoding="utf-8")
     runner = (ROOT / "src" / "torproxy" / "http_proxy_runner.py").read_text(encoding="utf-8")
-    assert "from torproxy.http_proxy_runner import Runner" in tor_adapter
+    assert "from torproxy.http_proxy_runner import Runner as _HttpProxyRunner" in tor_adapter
+    assert "class Runner(_HttpProxyRunner):" in tor_adapter
     assert "class Runner:" in runner
     assert "class Runner:" not in tor_adapter
 
