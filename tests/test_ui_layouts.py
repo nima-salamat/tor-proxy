@@ -5948,6 +5948,7 @@ def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches
 def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
+    shell_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     glass = source[
         source.index("class GlassIsland"):
         source.index("class _ReleaseSafeButton")
@@ -5955,8 +5956,8 @@ def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     assert "painter.drawPath(capsule)" in glass
     assert "painter.fillPath(outer_path, outline)" not in glass
     assert "QGraphicsDropShadowEffect(corner)" not in source
-    assert "border: none; border-radius: 17px;" in source
-    assert "border: 1px solid {island_border}" not in source
+    assert "border: none; border-radius: 17px;" in shell_source
+    assert "border: 1px solid {island_border}" not in shell_source
 
 
 def test_snap_corner_detection_prefers_visible_frame_bounds_and_avoids_resize_gutter_false_positives():
