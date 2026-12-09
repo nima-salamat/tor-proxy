@@ -139,7 +139,7 @@ def test_plain_ipv6_bridge_record_without_transport_is_normalized():
 
 def test_qr_scanner_button_callbacks_exist_for_application_startup():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/qrcode_widget.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/qrcode_widget.py").read_text(encoding="utf-8")
 
     # The Import/Replace/Add buttons bind these callbacks during __init__, so
     # the methods must be present before SettingsWindow can be constructed.

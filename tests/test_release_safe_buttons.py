@@ -332,7 +332,7 @@ def test_all_home_island_controls_use_keyboard_only_focus_color(qt_app):
 def test_home_island_styles_do_not_use_mouse_focus_pseudo_state():
     from pathlib import Path
 
-    source = (Path(__file__).resolve().parents[1] / "ui.py").read_text(
+    source = (Path(__file__).resolve().parents[1] / "src" / "ui.py").read_text(
         encoding="utf-8"
     )
     panel_styles = source[
@@ -431,7 +431,7 @@ def test_home_island_guard_never_interferes_with_a_normal_qpushbutton_click(qt_a
 def test_window_installs_the_guard_as_an_application_event_filter():
     from pathlib import Path
 
-    source = (Path(__file__).resolve().parents[1] / "ui.py").read_text(
+    source = (Path(__file__).resolve().parents[1] / "src" / "ui.py").read_text(
         encoding="utf-8"
     )
     assert "self._home_island_mouse_guard = _HomeIslandMouseReleaseGuard(self)" in source

@@ -321,7 +321,7 @@ def test_lagoon_orbit_rendering_does_not_use_segmented_curve_percentages():
     from pathlib import Path
 
     source = (
-        Path(__file__).resolve().parents[1] / "ui_" / "btn" / "pulse_button.py"
+        Path(__file__).resolve().parents[1] / "src" / "ui_" / "btn" / "pulse_button.py"
     ).read_text(encoding="utf-8")
     assert "pointAtPercent" not in source
     assert "QPainterPath" not in source

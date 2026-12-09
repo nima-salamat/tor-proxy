@@ -648,9 +648,9 @@ def test_browser_url_must_be_http_or_https(tmp_path):
 
 def test_home_open_browser_button_requires_verified_tor_and_persistent_listener_ports():
     repository = Path(__file__).resolve().parents[1]
-    home_source = (repository / "ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     ports_source = (repository / "src/torproxy/ports.py").read_text(encoding="utf-8")
-    dialog_source = (repository / "ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
+    dialog_source = (repository / "src/ui_/window/open_browser_dialog.py").read_text(encoding="utf-8")
     assert 'self.btn_open_browser = QPushButton' in home_source
     assert "self.btn_open_browser.clicked.connect(self.open_browser_dialog)" in home_source
     assert "self.running and self.connected" in home_source
@@ -661,7 +661,7 @@ def test_home_open_browser_button_requires_verified_tor_and_persistent_listener_
     assert home_source.count("resolve_listener_ports(CONFIG, strict_manual=True)") >= 2
     assert "reusing saved port" in ports_source
     assert "switched to and saved port" in ports_source
-    settings_source = (repository / "ui_/window/setting_window.py").read_text(encoding="utf-8")
+    settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     assert "network.proxy.failover_direct" not in home_source
     assert "def sync_listener_ports" in settings_source
     assert "TorProxy automatically selects and remembers distinct loopback ports." in settings_source

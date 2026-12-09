@@ -91,7 +91,7 @@ def test_live_log_viewer_has_a_clear_confirmation_and_bounded_buffer():
     from pathlib import Path
     import ast
 
-    source = (Path(__file__).resolve().parents[1] / "ui_/window/tor_log_dialog.py").read_text(
+    source = (Path(__file__).resolve().parents[1] / "src/ui_/window/tor_log_dialog.py").read_text(
         encoding="utf-8"
     )
     tree = ast.parse(source)
