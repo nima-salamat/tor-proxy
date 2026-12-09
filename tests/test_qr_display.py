@@ -145,7 +145,7 @@ def test_qr_dialog_uses_shared_custom_shell_and_copies_the_payload(qt_app):
 
 def test_developer_tor_service_address_has_a_reusable_qr_action():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
 
     assert "from ui_.window.qr_display import QrCodeButton" in source
     assert 'qr_button = QrCodeButton(' in source
