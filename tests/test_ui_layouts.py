@@ -81,9 +81,10 @@ def test_exit_button_icon_tracks_hover_foreground_and_theme(monkeypatch):
 def test_exit_button_hover_event_handlers_sync_the_icon():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    button_start = source.index("class HoverIconButton")
-    button_end = source.index("class PageSpinner", button_start)
-    button = source[button_start:button_end]
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
+    button_start = navigation_source.index("class HoverIconButton")
+    button_end = navigation_source.index("class PageSpinner", button_start)
+    button = navigation_source[button_start:button_end]
 
     assert "def enterEvent(self, event):" in button
     assert "self._set_hovered(True)" in button
@@ -537,9 +538,10 @@ def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layo
 def test_top_menu_reflows_the_right_island_during_live_resize():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    top_menu = source[
-        source.index("class TopMenuBar"):
-        source.index("class TopStatusButton")
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
+    top_menu = chrome_source[
+        chrome_source.index("class TopMenuBar"):
+        chrome_source.index("class TopStatusButton")
     ]
     resize_event = top_menu[
         top_menu.index("def resizeEvent"):
@@ -713,12 +715,13 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
 def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
-    updates = source[
-        source.index("class UpdatesMenuButton"):
-        source.index("class HoverIconButton")
+    updates = navigation_source[
+        navigation_source.index("class UpdatesMenuButton"):
+        navigation_source.index("class HoverIconButton")
     ]
 
     assert "QPushButton#topNavButton, QToolButton#updatesNavButton {{" in shell
@@ -879,13 +882,14 @@ def test_updates_dropdown_chevron_is_inside_the_reserved_bottom_right_slot(qt_ap
 def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_state():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     menu_builder = source[
         source.index("def _createMenuBar"):
         source.index("def _show_notifications")
     ]
-    updates = source[
-        source.index("class UpdatesMenuButton"):
-        source.index("class HoverIconButton")
+    updates = navigation_source[
+        navigation_source.index("class UpdatesMenuButton"):
+        navigation_source.index("class HoverIconButton")
     ]
 
     assert "self._sync_updates_nav_icon()" in menu_builder
@@ -1539,11 +1543,12 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert "self.tray_menu.move(QPoint(x, y))" in source
     assert "self.tray_menu.show()" in source
     assert "self.tray_menu.exec(" not in source
-    assert "class TrayPopupFrame(QFrame):" in source
+    overlays_source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
+    assert "class TrayPopupFrame(QFrame):" in overlays_source
     assert "self.tray_menu = TrayPopupFrame(self)" in source
-    assert "Qt.WindowType.Popup" in source
-    assert "Qt.WindowType.FramelessWindowHint" in source
-    assert "Qt.WindowType.NoDropShadowWindowHint" in source
+    assert "Qt.WindowType.Popup" in overlays_source
+    assert "Qt.WindowType.FramelessWindowHint" in overlays_source
+    assert "Qt.WindowType.NoDropShadowWindowHint" in overlays_source
     assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def start_deferred_startup")]
 
     # All policies derive their icon colors from the active shared palette.
@@ -1561,7 +1566,7 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert 'check.setText("✓" if mode == current_mode else "")' in source
     assert "self._set_tray_system_proxy_mode(selected_mode)" in source
     assert "def _sync_tray_system_proxy_actions(self, *_args)" in source
-    assert "WA_TranslucentBackground" in source
+    assert "WA_TranslucentBackground" in overlays_source
 
 def test_theme_switch_thumb_can_be_dragged_in_both_directions(qt_app):
     pytest.importorskip("qtawesome")
@@ -5931,7 +5936,7 @@ def test_full_screen_and_maximized_windows_hide_outer_frame_and_restore_after_ex
 
 def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
 
     assert "class _WindowFrameSegment" not in source
     assert "class WindowFrameOverlay(QWidget)" in source
@@ -5942,10 +5947,10 @@ def test_window_frame_border_and_corner_styles_have_no_overlapping_child_patches
 
 def test_glass_island_uses_one_outline_and_no_inner_control_border_dots():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
     glass = source[
         source.index("class GlassIsland"):
-        source.index("class TopNotificationButton")
+        source.index("class _ReleaseSafeButton")
     ]
     assert "painter.drawPath(capsule)" in glass
     assert "painter.fillPath(outer_path, outline)" not in glass
@@ -6345,7 +6350,7 @@ def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, mon
 
 def test_glass_navigation_focus_outline_is_reserved_for_keyboard_navigation():
     repository = Path(__file__).resolve().parents[1]
-    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     glass = source[
         source.index("class GlassButtonSurface"):
         source.index("class GlassNavigationButton")
@@ -6410,9 +6415,10 @@ def test_numeric_spinbox_arrow_subcontrols_do_not_cover_rounded_outer_corners():
 def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    island = source[
-        source.index("class GlassIsland"):
-        source.index("class TopNotificationButton")
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
+    island = chrome_source[
+        chrome_source.index("class GlassIsland"):
+        chrome_source.index("class _ReleaseSafeButton")
     ]
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
