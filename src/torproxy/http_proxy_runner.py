@@ -206,7 +206,7 @@ class Runner:
     def start(self):
         with self._lifecycle_lock:
             try:
-                self.http_enabled = bool(CONFIG["http_proxy_enabled"])
+                self.http_enabled = bool(self._config["http_proxy_enabled"])
             except (KeyError, TypeError):
                 self.http_enabled = True
             if self._started:

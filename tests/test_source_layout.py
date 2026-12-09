@@ -38,6 +38,8 @@ def test_root_entrypoint_only_bootstraps_src_and_delegates():
     assert "class Runner(_HttpProxyRunner):" in tor_adapter
     assert "class Runner:" in runner
     assert "class Runner:" not in tor_adapter
+    assert 'self.http_enabled = bool(self._config["http_proxy_enabled"])' in runner
+    assert 'CONFIG["http_proxy_enabled"]' not in runner
 
 
 def test_resource_paths_resolve_from_repository_root_after_src_move():
