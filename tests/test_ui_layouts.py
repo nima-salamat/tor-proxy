@@ -602,7 +602,6 @@ def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
 def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
     assert "FramelessWindowHint" in ui_source
@@ -695,7 +694,6 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
