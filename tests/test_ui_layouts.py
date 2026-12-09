@@ -459,6 +459,8 @@ def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app)
 def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets_in_workers():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
     # Keep launch fast and pages as placeholders until Home is ready. After
@@ -466,27 +468,27 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "self._page_load_queue = deque()" in source
     assert "self._page_preload_queue = deque()" in source
     assert 'self._page_states[page_index] = "unloaded"' in source
-    assert "def _resume_deferred_page_loading(self)" in source
-    assert "def _start_deferred_page_preloading(self)" in source
-    assert "def _can_preload_deferred_page(self)" in source
-    assert "self._page_build_timer.start(90 if not is_preload else 35)" in source
+    assert "def _resume_deferred_page_loading(self)" in deferred_source
+    assert "def _start_deferred_page_preloading(self)" in deferred_source
+    assert "def _can_preload_deferred_page(self)" in deferred_source
+    assert "self._page_build_timer.start(90 if not is_preload else 35)" in deferred_source
     assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9" in source
     assert "_PAGE_PRELOAD_GAP_MS = 1100" in source
-    assert "while self._page_load_queue" in source
-    assert "self._page_preload_queue.popleft()" in source
+    assert "while self._page_load_queue" in deferred_source
+    assert "self._page_preload_queue.popleft()" in deferred_source
     assert "self._page_import_pool.setMaxThreadCount(1)" in source
-    assert "QThread.Priority.LowPriority" in source
-    assert "Worker(self._import_deferred_page_module, index)" in source
-    assert "def _import_deferred_page_module(self, index)" in source
-    assert "module = importlib.import_module(module_name)" in source
-    assert "class PageSpinner(QWidget)" in source
-    assert "self._timer.setInterval(85)" in source
-    assert "placeholder.set_loading()" in source
-    assert "self._page_states[index] = \"failed\"" in source
-    assert "placeholder.set_error(" in source
-    assert "placeholder.retry_requested.connect(" in source
-    assert "self._page_load_queue.appendleft(index)" in source
-    assert "Construct one QWidget on the GUI thread" in source
+    assert "QThread.Priority.LowPriority" in deferred_source
+    assert "Worker(self._import_deferred_page_module, index)" in deferred_source
+    assert "def _import_deferred_page_module(self, index)" in deferred_source
+    assert "module = importlib.import_module(module_name)" in deferred_source
+    assert "class PageSpinner(QWidget)" in navigation_source
+    assert "self._timer.setInterval(85)" in navigation_source
+    assert "placeholder.set_loading()" in deferred_source
+    assert "self._page_states[index] = \"failed\"" in deferred_source
+    assert "placeholder.set_error(" in deferred_source
+    assert "placeholder.retry_requested.connect(" in deferred_source
+    assert "self._page_load_queue.appendleft(index)" in deferred_source
+    assert "Construct one QWidget on the GUI thread" in deferred_source
     assert "win.show()" in main_source
     assert "app.processEvents()" in main_source
     assert main_source.index("app.processEvents()") < main_source.index("QTimer.singleShot(0, win.start_deferred_startup)")
@@ -1039,7 +1041,8 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert "self.stack.insertWidget(index, page)" in ui_source
     assert "from ui_.window.shortcuts_window import ShortcutsWindow" in ui_source
     assert "PAGE_HELP = 4" in ui_source
-    assert "self._ensure_page_created(index)" in ui_source
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
+    assert "def _ensure_page_created(self, index)" in deferred_source
     assert "def _show_tunnel_page(self)" in ui_source
     assert "self._show_page(self.PAGE_SYSTEM_TUNNEL)" in ui_source
     assert "class ShortcutsWindow" in shortcuts_source
@@ -1547,7 +1550,7 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert "Qt.WindowType.Popup" in overlays_source
     assert "Qt.WindowType.FramelessWindowHint" in overlays_source
     assert "Qt.WindowType.NoDropShadowWindowHint" in overlays_source
-    assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def start_deferred_startup")]
+    assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def _create_window_system_menu")]
 
     # All policies derive their icon colors from the active shared palette.
     theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
@@ -2248,7 +2251,8 @@ def test_statistics_page_is_reachable_from_proxy_traffic_and_uses_live_direction
     assert "PAGE_STATISTICS = 5" in ui_source
     assert "from ui_.window.statistics_window import StatisticsWindow" in ui_source
     assert "self._show_page(self.PAGE_STATISTICS)" in ui_source
-    assert "def _create_traffic_session_state(self)" in ui_source
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
+    assert "def _create_traffic_session_state(self)" in deferred_source
     assert "def get_traffic_direction_snapshot()" in proxy_source
     assert 'if direction in {"upload", "download"}' in proxy_source
     assert '("lifetime", "TOTAL TRAFFIC"' in stats_source
@@ -5296,12 +5300,13 @@ def test_background_page_work_is_started_only_after_navigation():
 def test_startup_defers_global_hotkeys_and_browser_dialog_import():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
-    assert "self.hotkey_manager.start()" not in ui_source
-    assert "def start_deferred_startup" in ui_source
-    assert "QThreadPool.globalInstance().start(worker)" in ui_source
+    assert "self.hotkey_manager.start()" not in deferred_source
+    assert "def start_deferred_startup" in deferred_source
+    assert "QThreadPool.globalInstance().start(worker)" in deferred_source
     assert "QTimer.singleShot(0, win.start_deferred_startup)" in main_source
     preflight = proxy_source[
         proxy_source.index("    def _check_ports_worker(self):"):
@@ -7138,6 +7143,7 @@ def test_titlebar_activity_is_driven_by_real_startup_and_lazy_page_phases():
     repository = Path(__file__).resolve().parents[1]
     titlebar = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
     ui = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    activity_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     i18n = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
 
@@ -7145,10 +7151,10 @@ def test_titlebar_activity_is_driven_by_real_startup_and_lazy_page_phases():
     assert 'layout.addWidget(self.activity_label' in titlebar
     assert 'def set_activity_text(self, text: str)' in titlebar
     assert 'QLabel#windowTitleActivity' in ui
-    assert 'def set_activity_status(self, key: str, message: str' in ui
-    assert 'def clear_activity_status(self, key: str)' in ui
+    assert 'def set_activity_status(self, key: str, message: str' in activity_source
+    assert 'def clear_activity_status(self, key: str)' in activity_source
     assert 'self.title_bar.set_activity_text(rendered)' in ui
-    assert 'f"Loading {self._page_titles.get(index, \'page\')}…"' in ui
+    assert 'f"Loading {self._page_titles.get(index, \'page\')}…"' in activity_source
     assert 'self._set_titlebar_activity("startup.core", stage, 55)' in proxy
     assert '"startup.runtime", "Loading Tor and proxy components…", 40' in proxy
     assert '"Loading Tor and proxy components…":' in i18n

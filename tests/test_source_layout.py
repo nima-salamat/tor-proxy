@@ -22,6 +22,7 @@ def test_runtime_python_sources_live_under_src_except_for_the_bootstrap():
     assert (ROOT / "src" / "torproxy" / "http_proxy_runner.py").is_file()
     assert (ROOT / "src" / "ui.py").is_file()
     assert (ROOT / "src" / "ui_" / "window").is_dir()
+    assert (ROOT / "src" / "ui_" / "window" / "mixins" / "deferred_pages.py").is_file()
 
 
 def test_root_entrypoint_only_bootstraps_src_and_delegates():
@@ -78,3 +79,24 @@ def test_reusable_ui_widgets_are_split_into_focused_modules_and_reexported():
     assert "class TopStatusButton" not in source
     assert "class GlassNavigationButton" not in source
     assert "class WindowFrameOverlay" not in source
+
+
+
+def test_deferred_page_lifecycle_is_a_window_mixin_and_public_methods_are_preserved():
+    import sys
+
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+
+    import ui
+    from ui_.window.mixins.deferred_pages import DeferredPagesMixin
+
+    assert issubclass(ui.Window, DeferredPagesMixin)
+    assert ui.Window.start_deferred_startup.__module__ == DeferredPagesMixin.__module__
+    assert callable(ui.Window._request_deferred_page)
+    assert callable(ui.Window._construct_active_deferred_page)
+
+    source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    assert "class Window(DeferredPagesMixin, QMainWindow):" in source
+    assert "def start_deferred_startup" not in source
+    assert "def _construct_active_deferred_page" not in source

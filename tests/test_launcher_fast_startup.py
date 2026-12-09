@@ -310,12 +310,13 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
 
 def test_optional_hotkeys_start_after_home_core_preparation():
     ui_source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_source = (ROOT / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
-    start = ui_source[ui_source.index("def start_deferred_startup(self)") : ui_source.index("def _ensure_hotkey_manager(self)")]
+    start = deferred_source[deferred_source.index("def start_deferred_startup(self)") : deferred_source.index("def _ensure_hotkey_manager(self)")]
     assert "_start_hotkey_manager_async()" not in start
     assert "start_hotkeys = getattr(owner, \"_start_hotkey_manager_async\", None)" in proxy
-    assert "def _load_next_deferred_page(self)" in ui_source
-    load_next = ui_source[ui_source.index("def _load_next_deferred_page(self)") : ui_source.index("def _construct_active_deferred_page(self)")]
+    assert "def _load_next_deferred_page(self)" in deferred_source
+    load_next = deferred_source[deferred_source.index("def _load_next_deferred_page(self)") : deferred_source.index("def _construct_active_deferred_page(self)")]
     assert "_core_preparation_complete" in load_next
 
 
@@ -386,6 +387,7 @@ def test_core_startup_updates_home_ports_before_optional_network_and_history_dat
 
 def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle():
     ui = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred = (ROOT / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
 
     assert "self._page_load_queue = deque()" in ui
@@ -393,27 +395,27 @@ def test_secondary_pages_preload_quietly_after_startup_only_when_the_app_is_idle
     assert 'self._page_states[page_index] = "unloaded"' in ui
     assert "_PAGE_PRELOAD_START_DELAY_MS = 450" in ui
     assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9" in ui
-    assert "def _start_deferred_page_preloading" in ui
-    assert "def _can_preload_deferred_page" in ui
-    assert "application.applicationState() != Qt.ApplicationState.ApplicationActive" in ui
-    assert "application.activeModalWidget() is not None" in ui
-    assert "_last_user_activity_at" in ui
-    assert "_schedule_deferred_page_preloading(" in ui
+    assert "def _start_deferred_page_preloading" in deferred
+    assert "def _can_preload_deferred_page" in deferred
+    assert "application.applicationState() != Qt.ApplicationState.ApplicationActive" in deferred
+    assert "application.activeModalWidget() is not None" in deferred
+    assert "_last_user_activity_at" in deferred
+    assert "_schedule_deferred_page_preloading(" in deferred
     assert "_resume_deferred_page_loading" in proxy
-    assert "Deferred page %s loaded on demand in %.1f ms." in ui
-    assert 'temporary_interactive_thread_priority("deferred-page-load")' in ui
+    assert "Deferred page %s loaded on demand in %.1f ms." in deferred
+    assert 'temporary_interactive_thread_priority("deferred-page-load")' in deferred
     assert "self._page_import_pool.setMaxThreadCount(1)" in ui
-    assert "QThread.Priority.LowPriority" in ui
-    assert "def _import_deferred_page_module(self, index)" in ui
-    assert "Worker(self._import_deferred_page_module, index)" in ui
-    assert "module = importlib.import_module(module_name)" in ui
+    assert "QThread.Priority.LowPriority" in deferred
+    assert "def _import_deferred_page_module(self, index)" in deferred
+    assert "Worker(self._import_deferred_page_module, index)" in deferred
+    assert "module = importlib.import_module(module_name)" in deferred
 
-    request = ui[ui.index("def _request_deferred_page") : ui.index("def _schedule_deferred_page_load")]
+    request = deferred[deferred.index("def _request_deferred_page") : deferred.index("def _schedule_deferred_page_load")]
     assert 'self._page_states[index] = "queued"' in request
     assert "self._page_preload_queue.remove(index)" in request
     assert "self._page_load_queue.appendleft(index)" in request
 
-    loader = ui[ui.index("def _load_next_deferred_page") : ui.index("def _construct_active_deferred_page")]
+    loader = deferred[deferred.index("def _load_next_deferred_page") : deferred.index("def _construct_active_deferred_page")]
     assert "while self._page_load_queue" in loader
     assert "if not self._can_preload_deferred_page()" in loader
     assert "self._page_preload_queue.popleft()" in loader

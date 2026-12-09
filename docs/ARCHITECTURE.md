@@ -171,3 +171,14 @@ Win32 constants live in `ui_.window.native_geometry`.
 import `ui` or `Window`; they depend only on Qt, configuration/theme helpers
 and peer widget modules. This keeps the direction of dependencies one-way and
 avoids an import cycle between the main window and the controls it composes.
+
+
+The deferred desktop lifecycle is separated into
+`src/ui_/window/mixins/deferred_pages.py`. `DeferredPagesMixin` owns
+activity-status publishing, optional hotkey initialization, traffic-session
+sampling, lazy page-module import, idle-aware preloading and GUI-thread page
+construction. `ui.Window` composes the mixin with `QMainWindow`; state setup,
+window composition, event routing, menus and theme coordination remain on the
+main window. The mixin does not instantiate its own window or import the
+`ui` module, so this split preserves the existing `Window` API without
+creating a reverse dependency.
