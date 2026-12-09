@@ -33,7 +33,7 @@ dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 package = ["pyinstaller>=6.10,<7"]
 
 [tool.setuptools]
-package-dir = {"" = ".", "torproxy" = "src/torproxy"}
+package-dir = {"" = "src"}
 packages = ["torproxy", "torproxy.firewall", "torproxy.browsers", "ui_", "ui_.btn", "ui_.emojis", "ui_.window", "ui_.worker"]
 py-modules = ["ui", "config", "proxy", "tor", "set_proxy", "updater", "utils", "whatismyip"]
 include-package-data = false
