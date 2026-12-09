@@ -494,7 +494,7 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
 def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layout():
     repository = Path(__file__).resolve().parents[1]
     paths = [
-        repository / "src" / "src/ui.py",
+        repository / "src" / "ui.py",
         repository / "src/ui_/window/setting_window.py",
         repository / "src/ui_/window/proxy_window.py",
         repository / "src/ui_/window/block_host_window.py",
