@@ -233,9 +233,10 @@ def test_release_outside_panel_clears_pressed_and_hover_colors(qt_app, monkeypat
 
 def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, monkeypatch):
     import ui
+    import ui_.widgets.chrome as chrome_widgets
     from PySide6.QtWidgets import QWidget
 
-    monkeypatch.setattr(ui, "IS_WINDOWS", True)
+    monkeypatch.setattr(chrome_widgets, "IS_WINDOWS", True)
     panel = QWidget()
     panel.resize(240, 70)
     button = ui._ReleaseSafeButton(panel)
@@ -269,9 +270,10 @@ def test_windows_poll_repairs_release_outside_the_entire_application(qt_app, mon
 
 def test_windows_poll_does_not_cancel_a_press_released_inside_the_island(qt_app, monkeypatch):
     import ui
+    import ui_.widgets.chrome as chrome_widgets
     from PySide6.QtWidgets import QWidget
 
-    monkeypatch.setattr(ui, "IS_WINDOWS", True)
+    monkeypatch.setattr(chrome_widgets, "IS_WINDOWS", True)
     panel = QWidget()
     panel.resize(240, 70)
     button = ui._ReleaseSafeButton(panel)

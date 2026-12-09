@@ -56,7 +56,7 @@ Managed bundle auto-discovery now consults the existing verified-bundle inventor
 
 ## Known limitations and remaining work
 
-- UI modules now live under `src/ui.py` and `src/ui_/`, but some screen/controller modules remain large. A complete view-model/presenter separation is still future work.
+- The reusable desktop controls are separated into `src/ui_/widgets/{chrome,navigation,overlays}.py`; native hit-testing is in `src/ui_/window/native_geometry.py`. The main `Window` class remains in `src/ui.py`, while several page/controller modules (notably Proxy, Settings and localization) remain large and are candidates for later, test-led extraction.
 - macOS system-proxy integration and bundle downloads are not implemented.
 - Automated bundle downloads target Windows/Linux x86 and x86_64; ARM download support is not enabled.
 - Real Tor-network integration tests are not run by default.

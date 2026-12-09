@@ -52,3 +52,29 @@ def test_resource_paths_resolve_from_repository_root_after_src_move():
 
     assert APP_ROOT.resolve() == ROOT.resolve()
     assert Path(resource_path("assets/icon.png")).is_file()
+
+
+def test_reusable_ui_widgets_are_split_into_focused_modules_and_reexported():
+    import sys
+
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+
+    import ui
+    from ui_.widgets import chrome, navigation, overlays
+    from ui_.window import native_geometry
+
+    assert ui.TopMenuBar is chrome.TopMenuBar
+    assert ui.TopStatusButton is chrome.TopStatusButton
+    assert ui.GlassNavigationButton is navigation.GlassNavigationButton
+    assert ui.TrayPopupFrame is overlays.TrayPopupFrame
+    assert ui.WindowFrameOverlay is overlays.WindowFrameOverlay
+    assert ui._native_resize_hit_test is native_geometry._native_resize_hit_test
+    assert ui._native_titlebar_hit_test is native_geometry._native_titlebar_hit_test
+
+    source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
+    assert "class Window(QMainWindow):" in source
+    assert "class TopMenuBar" not in source
+    assert "class TopStatusButton" not in source
+    assert "class GlassNavigationButton" not in source
+    assert "class WindowFrameOverlay" not in source

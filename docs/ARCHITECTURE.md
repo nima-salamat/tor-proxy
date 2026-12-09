@@ -154,3 +154,20 @@ start/stop, safe listener reuse and the traffic-accounting worker. The legacy
 `TorRunner` remains responsible for the managed Tor process pool and its
 ControlPort lifecycle. This keeps HTTP listener shutdown concerns separate
 from Tor process supervision.
+
+
+## Desktop widget modules
+
+The desktop shell keeps `ui.Window` as the application-facing main-window class,
+but reusable controls no longer share its module. Top-bar controls and the
+Windows release-safe button behavior live in `ui_.widgets.chrome`;
+navigation buttons and deferred-page placeholders live in
+`ui_.widgets.navigation`; tray/frame overlays and the deferred-activity event
+filter live in `ui_.widgets.overlays`. Native cross-monitor hit-testing and
+Win32 constants live in `ui_.window.native_geometry`.
+
+`ui.py` explicitly re-exports these names to preserve existing imports such as
+`from ui import TopMenuBar, WindowFrameOverlay`. The widget modules do not
+import `ui` or `Window`; they depend only on Qt, configuration/theme helpers
+and peer widget modules. This keeps the direction of dependencies one-way and
+avoids an import cycle between the main window and the controls it composes.

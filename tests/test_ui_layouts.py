@@ -563,9 +563,10 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
 def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    top_menu = ui_source[
-        ui_source.index("class TopMenuBar"):
-        ui_source.index("class TopStatusButton")
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
+    top_menu = chrome_source[
+        chrome_source.index("class TopMenuBar"):
+        chrome_source.index("class TopStatusButton")
     ]
     assert "self.navigation = QWidget(self)" in top_menu
     assert "self._row.addWidget(self.navigation, 1)" in top_menu
@@ -599,6 +600,7 @@ def test_top_menu_is_the_only_page_navigation_and_release_filter_uses_bool():
 def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
     assert "FramelessWindowHint" in ui_source
@@ -608,9 +610,9 @@ def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     assert "CustomTitleBar(self)" in ui_source
     assert "startSystemMove" in titlebar_source
     assert "HighDpiScaleFactorRoundingPolicy.PassThrough" in main_source
-    assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in ui_source
+    assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in chrome_source
     assert 'self.notification_btn = TopNotificationButton(self)' in ui_source
-    assert 'qta.icon("fa6s.bell"' in ui_source
+    assert 'qta.icon("fa6s.bell"' in chrome_source
     assert "def notify_user(self, title, message, level=\"info\")" in ui_source
     assert "page_description" not in ui_source
     assert 'status = "Bundle setup required"' not in ui_source
@@ -691,12 +693,13 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
 def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_background():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
-    assert "QWidget#topMenuBar {{" in ui_source
-    assert "QFrame#menuBarCorner {{" in ui_source
-    assert "QPushButton#topNavButton:checked" in ui_source
+    assert "QWidget#topMenuBar {{" in chrome_source
+    assert "QFrame#menuBarCorner {{" in chrome_source
+    assert "QPushButton#topNavButton:checked" in chrome_source
     assert "def _set_theme(self, mode, *, preference=None, visual_theme=None)" in ui_source
     assert "self._parent._set_theme_preference(preference)" in settings_source
     assert "self.theme_mode_buttons = {}" in settings_source
@@ -1018,11 +1021,13 @@ def test_host_rule_pages_have_searchable_lists_and_theme_refresh_hooks():
 def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
     shortcuts_source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
 
     assert "GlassNavigationButton" in ui_source
-    assert "button.setIcon(qta.icon(icon_name" in ui_source
+    assert "class GlassNavigationButton" in navigation_source
+    assert "button.setIcon(qta.icon(icon_name" in navigation_source
     assert 'button.setObjectName("topNavButton")' in ui_source
     assert "page_area" not in ui_source
     assert "self.main_layout.addWidget(self.stack, 1)" in ui_source
@@ -2756,9 +2761,10 @@ def test_proxy_state_refreshes_the_tunnel_page_and_home_status():
 def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    status_start = source.index("class TopStatusButton")
-    status_end = source.index("class GlassButtonSurface", status_start)
-    status_class = source[status_start:status_end]
+    chrome_source = (repository / "src/ui_/widgets/chrome.py").read_text(encoding="utf-8")
+    status_start = chrome_source.index("class TopStatusButton")
+    status_end = chrome_source.index("class TopMenuBar", status_start) if "class TopMenuBar" in chrome_source[status_start:] else len(chrome_source)
+    status_class = chrome_source[status_start:status_end]
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
@@ -2880,11 +2886,12 @@ def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
 def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    overlays_source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
 
     assert "QWidgetAction" in source
-    tray_frame_start = source.index("class TrayPopupFrame(QFrame):")
-    tray_frame_end = source.index("class Window(QMainWindow):", tray_frame_start)
-    tray_frame = source[tray_frame_start:tray_frame_end]
+    tray_frame_start = overlays_source.index("class TrayPopupFrame(QFrame):")
+    tray_frame_end = overlays_source.index("class WindowFrameOverlay(QWidget):", tray_frame_start)
+    tray_frame = overlays_source[tray_frame_start:tray_frame_end]
     assert 'self.setObjectName("trayContextMenu")' in tray_frame
     assert "WA_TranslucentBackground" in tray_frame
     assert "WA_NoSystemBackground" in tray_frame
@@ -6217,10 +6224,10 @@ def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
     assert 'self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))' not in home
 
 def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, monkeypatch):
-    import ui as ui_module
+    import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: True)
     button = TopStatusButton(None)
     try:
         button.show()
@@ -6254,10 +6261,10 @@ def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, 
 
 
 def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(qt_app, monkeypatch):
-    import ui as ui_module
+    import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: False)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: False)
     button = TopStatusButton(None)
     try:
         button.show()
@@ -6279,10 +6286,10 @@ def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, mon
     from PySide6.QtCore import Qt, qInstallMessageHandler
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QStyleOptionButton
-    import ui as ui_module
+    import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(ui_module, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: True)
     messages = []
 
     def capture_qt_message(_mode, _context, message):

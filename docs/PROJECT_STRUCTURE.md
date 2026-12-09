@@ -31,7 +31,14 @@ src/
 │   ├── browsers/            # discovery, profiles and launch adapters
 │   └── firewall/            # OS firewall helpers
 ├── ui.py                    # desktop shell and deferred page composition
-├── ui_/                     # widgets, windows, dialogs and worker helpers
+├── ui_/                     # reusable presentation modules
+│   ├── widgets/
+│   │   ├── chrome.py         # top bar, status/notification and release-safe buttons
+│   │   ├── navigation.py     # navigation buttons and deferred-page placeholders
+│   │   └── overlays.py       # tray popup, frame overlay and activity filter
+│   └── window/
+│       ├── native_geometry.py # Win32 hit testing and cross-monitor geometry helpers
+│       └── ...               # dialogs, pages, settings and window controllers
 ├── config.py                # legacy configuration facade
 ├── tor.py                   # UI/runtime adapter over Tor services
 ├── proxy.py                 # local HTTP proxy and traffic-policy facade
@@ -47,6 +54,7 @@ runtime application modules.
 
 ## Design boundaries
 
+- **Presentation modules:** reusable top-bar controls, navigation controls and frame/tray overlays are housed in `ui_.widgets`; custom-window geometry helpers live in `ui_.window.native_geometry`. `ui.py` re-exports the existing names and continues to own the main `Window` composition class.
 - **Composition Root:** `torproxy.application` creates the Qt application and
   wires lifecycle services in a deliberate order. Helper modes are dispatched
   before the GUI is imported.
