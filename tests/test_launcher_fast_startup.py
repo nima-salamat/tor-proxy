@@ -309,7 +309,6 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
 
 
 def test_optional_hotkeys_start_after_home_core_preparation():
-    ui_source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
     deferred_source = (ROOT / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     start = deferred_source[deferred_source.index("def start_deferred_startup(self)") : deferred_source.index("def _ensure_hotkey_manager(self)")]

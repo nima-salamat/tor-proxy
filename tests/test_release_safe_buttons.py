@@ -436,11 +436,14 @@ def test_window_installs_the_guard_as_an_application_event_filter():
     source = (Path(__file__).resolve().parents[1] / "src" / "ui.py").read_text(
         encoding="utf-8"
     )
+    chrome_source = (Path(__file__).resolve().parents[1] / "src/ui_/widgets/chrome.py").read_text(
+        encoding="utf-8"
+    )
     assert "self._home_island_mouse_guard = _HomeIslandMouseReleaseGuard(self)" in source
     assert "app.installEventFilter(self._home_island_mouse_guard)" in source
     assert "guard.native_capture_lost()" in source
     assert "self._home_island_mouse_guard.set_panel(corner)" in source
-    assert "GetAsyncKeyState" in source
+    assert "GetAsyncKeyState" in chrome_source
     assert "button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)" in source
     assert "self._clear_panel_hover_state()" in source
 

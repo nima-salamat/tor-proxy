@@ -2809,13 +2809,14 @@ def test_global_status_chip_uses_language_aware_single_owner_renderer():
 def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
 
     assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
     assert "if not IS_WINDOWS or not self.isVisible():" in source
     assert 'ctypes.WinDLL("dwmapi"' in source
-    assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in source
-    assert "_DWMWA_BORDER_COLOR = 34" in source
-    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
+    assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in geometry_source
+    assert "_DWMWA_BORDER_COLOR = 34" in geometry_source
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in geometry_source
     assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
     assert "native_preference = 1  # DWMWCP_DONOTROUND" in source
     assert "native_preference = 2  # DWMWCP_ROUND" in source
@@ -2829,9 +2830,10 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
 def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
     settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
 
-    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in source
+    assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in geometry_source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
     assert "self._border_width = width" in source
     assert "elif not self.isHidden():" in source
@@ -2875,8 +2877,9 @@ def test_theme_changes_use_the_unified_window_frame_policy():
 def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
 
-    assert "_DWMWA_BORDER_COLOR = 34" in source
+    assert "_DWMWA_BORDER_COLOR = 34" in geometry_source
     assert "self._apply_native_window_corners(square_edges=square_edges)" in source
     assert "self._apply_window_frame_border(force_native=True)" in source
     assert "self._native_snap_edge_tolerance(" in source
@@ -3514,25 +3517,26 @@ def test_native_main_window_style_restores_overlapped_windows_semantics():
 def test_main_window_advertises_native_windows_snap_and_maximize_support():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
     assert "def _enable_native_snap_support(self):" in source
-    assert "_WS_POPUP = 0x80000000" in source
-    assert "_WS_CAPTION = 0x00C00000" in source
-    assert "_WS_OVERLAPPEDWINDOW = (" in source
-    assert "def _native_main_window_style(style):" in source
+    assert "_WS_POPUP = 0x80000000" in geometry_source
+    assert "_WS_CAPTION = 0x00C00000" in geometry_source
+    assert "_WS_OVERLAPPEDWINDOW = (" in geometry_source
+    assert "def _native_main_window_style(style):" in geometry_source
     assert "native_style = _native_main_window_style(style)" in source
     assert "if native_style != style:" in source
     assert "self.btn_min.clicked.connect(parent.showMinimized)" in titlebar_source
-    assert "def _native_resize_hit_test(point, window_rect, border=8):" in source
-    assert "def _native_resize_border(dpi_scale: float, logical_border: int = 8)" in source
+    assert "def _native_resize_hit_test(point, window_rect, border=8):" in geometry_source
+    assert "def _native_resize_border(dpi_scale: float, logical_border: int = 8)" in geometry_source
     assert "resize_hit = _native_resize_hit_test(" in source
     assert "if not self.isMaximized() and not self.isFullScreen():" in source
-    assert "_HTBOTTOMRIGHT = 17" in source
+    assert "_HTBOTTOMRIGHT = 17" in geometry_source
     assert "def nativeEvent(self, event_type, message):" in source
     assert "native_message.message == _WM_NCCALCSIZE" in source
     assert "native_message.message == _WM_NCHITTEST" in source
-    assert "_HTMAXBUTTON = 9" in source
+    assert "_HTMAXBUTTON = 9" in geometry_source
     assert "MapWindowPoints" in source
     assert "GetDpiForWindow" in source
     assert "self._native_get_window_rect = get_window_rect" in source
@@ -4812,10 +4816,11 @@ def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions
 def test_window_system_menu_native_shortcuts_and_caption_right_click_are_routed_to_qt():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
 
-    assert "_WM_SYSKEYDOWN = 0x0104" in source
-    assert "_WM_NCRBUTTONUP = 0x00A5" in source
-    assert "_WM_SYSCOMMAND = 0x0112" in source
+    assert "_WM_SYSKEYDOWN = 0x0104" in geometry_source
+    assert "_WM_NCRBUTTONUP = 0x00A5" in geometry_source
+    assert "_WM_SYSCOMMAND = 0x0112" in geometry_source
     assert "native_message.message == _WM_NCRBUTTONUP" in source
     assert "native_message.message == _WM_SYSKEYDOWN" in source
     assert "native_message.message == _WM_SYSCOMMAND" in source
@@ -4938,7 +4943,8 @@ def test_window_system_menu_close_and_taskbar_close_hide_to_tray():
     assert "close_action.triggered.connect(self.hide_to_tray)" in construction
     assert 'self.window_system_actions["close"].triggered.connect(self.close)' not in construction
 
-    assert "_SC_CLOSE = 0xF060" in source
+    geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
+    assert "_SC_CLOSE = 0xF060" in geometry_source
     native_event = source[
         source.index("def nativeEvent(self, event_type, message):"):
         source.index("def ", source.index("def nativeEvent(self, event_type, message):") + 5)
@@ -5299,7 +5305,6 @@ def test_background_page_work_is_started_only_after_navigation():
 
 def test_startup_defers_global_hotkeys_and_browser_dialog_import():
     repository = Path(__file__).resolve().parents[1]
-    ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")

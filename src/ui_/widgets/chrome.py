@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from config import IS_WINDOWS
 from ui_.window.theme import system_animations_enabled
+from ui_.window.i18n import translate_text
 
 
 class GlassIsland(QFrame):

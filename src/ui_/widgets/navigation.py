@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from config import CONFIG
 from ui_.window.design import desktop_palette, visual_theme_key
 from ui_.widgets.chrome import _ReleaseSafeButton
+from ui_.window.i18n import set_localized_text, translate_text
 
 
 class GlassButtonSurface:
