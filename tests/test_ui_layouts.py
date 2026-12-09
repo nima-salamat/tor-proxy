@@ -903,7 +903,7 @@ def test_updates_menu_initialization_avoids_undefined_mode_and_tracks_popup_stat
     assert "color = p.accent if selected else p.text" in source
     assert "self.updates_nav_button.setLabelColor(color)" in source
     assert "self.updates_nav_button.setMenuIndicatorColor(color)" in source
-    assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in source
+    assert "class UpdatesMenuButton(GlassButtonSurface, QToolButton):" in updates
     assert "QToolButton#updatesNavButton::menu-indicator {{" in source
     assert "subcontrol-position: bottom right;" in source
     assert "QToolButton#updatesNavButton {{ padding-left: 16px; padding-right: 30px; }}" in source
