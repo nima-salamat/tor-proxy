@@ -37,6 +37,8 @@ def test_resource_paths_resolve_from_repository_root_after_src_move():
 
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
+    from config import APP_ROOT
     from utils import resource_path
 
+    assert APP_ROOT.resolve() == ROOT.resolve()
     assert Path(resource_path("assets/icon.png")).is_file()

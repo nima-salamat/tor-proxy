@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_ROOT = Path(__file__).resolve().parents[1]
+APP_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])).resolve()
 SRC_ROOT = Path(__file__).resolve().parent
 if SRC_ROOT.is_dir() and str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
