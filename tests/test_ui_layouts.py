@@ -612,9 +612,9 @@ def test_window_uses_native_multimonitor_frame_and_persistent_notifications():
     assert "CustomTitleBar(self)" in ui_source
     assert "startSystemMove" in titlebar_source
     assert "HighDpiScaleFactorRoundingPolicy.PassThrough" in main_source
-    assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in chrome_source
+    assert "QActionGroup" in ui_source and "QPushButton#topNavButton:checked" in ui_source
     assert 'self.notification_btn = TopNotificationButton(self)' in ui_source
-    assert 'qta.icon("fa6s.bell"' in chrome_source
+    assert 'qta.icon("fa6s.bell"' in ui_source
     assert "def notify_user(self, title, message, level=\"info\")" in ui_source
     assert "page_description" not in ui_source
     assert 'status = "Bundle setup required"' not in ui_source
@@ -699,9 +699,9 @@ def test_theme_sync_and_titlebar_use_fontawesome_icons_and_consistent_corner_bac
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     titlebar_source = (repository / "src/ui_/window/custom_titlebar.py").read_text(encoding="utf-8")
 
-    assert "QWidget#topMenuBar {{" in chrome_source
-    assert "QFrame#menuBarCorner {{" in chrome_source
-    assert "QPushButton#topNavButton:checked" in chrome_source
+    assert "QWidget#topMenuBar {{" in ui_source
+    assert "QFrame#menuBarCorner {{" in ui_source
+    assert "QPushButton#topNavButton:checked" in ui_source
     assert "def _set_theme(self, mode, *, preference=None, visual_theme=None)" in ui_source
     assert "self._parent._set_theme_preference(preference)" in settings_source
     assert "self.theme_mode_buttons = {}" in settings_source
@@ -1031,7 +1031,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
 
     assert "GlassNavigationButton" in ui_source
     assert "class GlassNavigationButton" in navigation_source
-    assert "button.setIcon(qta.icon(icon_name" in navigation_source
+    assert "button.setIcon(qta.icon(icon_name" in ui_source
     assert 'button.setObjectName("topNavButton")' in ui_source
     assert "page_area" not in ui_source
     assert "self.main_layout.addWidget(self.stack, 1)" in ui_source
