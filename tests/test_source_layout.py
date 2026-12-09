@@ -19,6 +19,7 @@ def test_runtime_python_sources_live_under_src_except_for_the_bootstrap():
     assert (ROOT / "main.py").is_file()
     assert all(not (ROOT / module).exists() for module in root_modules)
     assert (ROOT / "src" / "torproxy" / "application.py").is_file()
+    assert (ROOT / "src" / "torproxy" / "http_proxy_runner.py").is_file()
     assert (ROOT / "src" / "ui.py").is_file()
     assert (ROOT / "src" / "ui_" / "window").is_dir()
 
@@ -30,6 +31,12 @@ def test_root_entrypoint_only_bootstraps_src_and_delegates():
     assert "raise SystemExit(main())" in source
     assert "QApplication" not in source
     assert "def configure_logging" not in source
+
+    tor_adapter = (ROOT / "src" / "tor.py").read_text(encoding="utf-8")
+    runner = (ROOT / "src" / "torproxy" / "http_proxy_runner.py").read_text(encoding="utf-8")
+    assert "from torproxy.http_proxy_runner import Runner" in tor_adapter
+    assert "class Runner:" in runner
+    assert "class Runner:" not in tor_adapter
 
 
 def test_resource_paths_resolve_from_repository_root_after_src_move():

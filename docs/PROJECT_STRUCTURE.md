@@ -21,6 +21,7 @@ src/
 ├── torproxy/
 │   ├── application.py       # composition root / application lifecycle
 │   ├── tor_manager.py       # Tor process lifecycle and control channel
+│   ├── http_proxy_runner.py # local HTTP listener and traffic accounting
 │   ├── service_pool.py      # supervised Tor worker pool
 │   ├── socks_gateway.py     # stable SOCKS5 gateway and backend routing
 │   ├── host_rules.py        # immutable destination policy

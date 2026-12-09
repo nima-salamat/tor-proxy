@@ -145,3 +145,12 @@ large legacy screen/controller modules are preserved where their behavior is
 covered by integration and source-regression tests. They can now be extracted
 incrementally into focused view, presenter and service modules without mixing
 repository paths with application imports.
+
+
+The local HTTP proxy lifecycle is isolated in
+`src/torproxy/http_proxy_runner.py`. Its `Runner` class owns listener
+start/stop, safe listener reuse and the traffic-accounting worker. The legacy
+`src/tor.py` module re-exports `Runner` as a compatibility facade, while
+`TorRunner` remains responsible for the managed Tor process pool and its
+ControlPort lifecycle. This keeps HTTP listener shutdown concerns separate
+from Tor process supervision.

@@ -24,7 +24,7 @@ def test_http_proxy_settings_expose_safe_opt_in_lan_binding():
     repository = Path(__file__).resolve().parents[1]
     settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     config = (repository / "src" / "config.py").read_text(encoding="utf-8")
-    runner = (repository / "src" / "tor.py").read_text(encoding="utf-8")
+    runner = (repository / "src" / "torproxy" / "http_proxy_runner.py").read_text(encoding="utf-8")
 
     assert '"http_proxy_bind_all_interfaces": False' in config
     assert 'httpProxyLanAccessPreference' in settings

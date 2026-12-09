@@ -30,7 +30,7 @@ The most security-sensitive changes target unsafe network exposure, false-positi
 - `ip_check.py` requires an explicit proxy and refuses direct fallback.
 - `proxy.py` enforces loopback binding and consistent policy for absolute-form HTTP and HTTPS CONNECT.
 - `set_proxy.py` abstracts Windows Internet Settings and GNOME settings with reversible snapshots.
-- `src/tor.py`, `src/proxy.py`, and `src/set_proxy.py` are compatibility/adaptation boundaries around the service layer. The composition root is `src/torproxy/application.py`; root `main.py` is a thin bootstrap.
+- `src/tor.py`, `src/proxy.py`, and `src/set_proxy.py` are compatibility/adaptation boundaries around the service layer. The optional HTTP listener and accounting lifecycle live in `src/torproxy/http_proxy_runner.py`; `src/tor.py` re-exports its `Runner` symbol. The composition root is `src/torproxy/application.py`; root `main.py` is a thin bootstrap.
 
 ## Security behavior changes
 
