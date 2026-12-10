@@ -2733,6 +2733,12 @@ class LanguageManager(QObject):
             # main window. Leave it alone so Paint cannot trigger a text update.
             if isinstance(watched, QAbstractButton) and watched.objectName() == "globalState":
                 return False
+            if isinstance(watched, QLabel) and watched.objectName() == "bootstrapDetail":
+                # Home owns live bootstrap localization and width-aware elision.
+                # Re-translating this label from a stale constructor value on
+                # every Paint event used to replace "Checking bridges…" with
+                # "Not connected" during bridge health checks.
+                return False
             # Other text-bearing widgets may receive runtime text after being
             # shown. Reconcile only the painted widget, not the whole window.
             if isinstance(watched, (
