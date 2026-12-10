@@ -7261,11 +7261,40 @@ def test_navigation_buttons_expand_on_hover_and_restore_width(qt_app):
         parent.show()
         qt_app.processEvents()
 
+        QTest.mouseMove(parent, parent.rect().bottomRight())
+        qt_app.processEvents()
+
         for button in (navigation, updates):
             normal_width = button.sizeHint().width()
             button.resize(max(45, normal_width - 28), button.height())
             assert button._label_geometry()[3] != button.text()
 
+            # The active page keeps its full caption even with no hover.
+            button.setChecked(True)
+            qt_app.processEvents()
+            selected_width = button.sizeHint().width()
+            assert button._hover_expanded
+            assert selected_width >= button._required_hover_width()
+            button.resize(selected_width, button.height())
+            qt_app.processEvents()
+            assert button._label_geometry()[3] == button.text()
+
+            # Leaving the button must not collapse its selected-page label.
+            QTest.mouseMove(parent, parent.rect().bottomRight())
+            qt_app.processEvents()
+            assert button._hover_expanded
+            assert button._label_geometry()[3] == button.text()
+
+            # A different page becomes active: the previous button returns
+            # to its compact size unless the pointer is still over it.
+            button.setChecked(False)
+            qt_app.processEvents()
+            assert not button._hover_expanded
+            assert button.sizeHint().width() == normal_width
+
+            # Hover still expands an inactive button temporarily.
+            button.resize(max(45, normal_width - 28), button.height())
+            assert button._label_geometry()[3] != button.text()
             QTest.mouseMove(button, button.rect().center())
             qt_app.processEvents()
             hover_width = button.sizeHint().width()

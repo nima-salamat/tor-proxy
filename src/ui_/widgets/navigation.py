@@ -37,21 +37,29 @@ class GlassButtonSurface:
         # the application-wide policy from adding a second rectangular ring.
         self.setProperty("buttonOwnsFocusRing", True)
         self._keyboard_focus = False
+        self._hovered = False
         self._hover_expanded = False
-        self.toggled.connect(self._refresh_hover_geometry)
+        self.toggled.connect(self._on_checked_changed)
 
     def _hover_size_hint(self, required_width):
-        """Grow to the measured full caption width only while hovered."""
+        """Grow to the measured full caption width while hovered or selected."""
         hint = super().sizeHint()
         if self._hover_expanded:
             hint.setWidth(max(hint.width(), int(required_width)))
         return hint
 
-    def _refresh_hover_geometry(self):
-        if not self._hover_expanded:
+    def _sync_expanded_state(self):
+        """Keep the full caption visible for the hovered or active page button."""
+        expanded = self._hovered or self.isChecked()
+        if expanded == self._hover_expanded:
             return
+        self._hover_expanded = expanded
         self.updateGeometry()
+        self._notify_navigation_layout()
         self.update()
+
+    def _on_checked_changed(self, _checked=False):
+        self._sync_expanded_state()
 
     def _notify_navigation_layout(self):
         """Let the top bar compact its trailing controls when a label expands."""
@@ -65,19 +73,13 @@ class GlassButtonSurface:
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        if not self._hover_expanded:
-            self._hover_expanded = True
-            self.updateGeometry()
-            self._notify_navigation_layout()
-            self.update()
+        self._hovered = True
+        self._sync_expanded_state()
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
-        if self._hover_expanded:
-            self._hover_expanded = False
-            self.updateGeometry()
-            self._notify_navigation_layout()
-            self.update()
+        self._hovered = False
+        self._sync_expanded_state()
 
     def _label_font(self):
         """Match the navigation stylesheet's normal and selected font weights."""
