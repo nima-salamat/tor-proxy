@@ -6584,12 +6584,12 @@ def test_system_animation_preference_uses_cache_without_blocking(monkeypatch):
 
     assert theme.system_animations_enabled() is True
 
-    # An expired cache still returns the last known value immediately; refresh
-    # is requested separately and never runs the desktop command in this call.
+    # An expired positive cache must fail closed: the desktop preference may
+    # have changed to Reduce Motion since the last background refresh.
     monkeypatch.setitem(
         theme._SYSTEM_ANIMATION_CACHE,
         platform,
-        (False, cached_at - theme._SYSTEM_ANIMATION_CACHE_TTL_SECONDS - 1),
+        (True, cached_at - theme._SYSTEM_ANIMATION_CACHE_TTL_SECONDS - 1),
     )
     refreshes = []
     monkeypatch.setattr(

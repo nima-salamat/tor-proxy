@@ -145,8 +145,8 @@ def system_animations_enabled(platform: str | None = None) -> bool:
 
     Explicit platform arguments remain synchronous for diagnostics and tests.
     The live application uses the cached value; the first read is conservative
-    until the background probe completes, and stale values refresh in the
-    background while the last known value remains immediately available.
+    until the background probe completes. Stale values refresh in the background
+    and fail closed (animations disabled) until the fresh preference is available.
     """
     if platform is not None:
         return _detect_system_animations_enabled(platform)
@@ -163,6 +163,9 @@ def system_animations_enabled(platform: str | None = None) -> bool:
     enabled, checked_at = cached
     if now - checked_at >= _SYSTEM_ANIMATION_CACHE_TTL_SECONDS:
         _refresh_system_animations_enabled_async(current_platform)
+        # A stale "enabled" value must never animate after the user has turned
+        # desktop motion off. Stay conservative until the background refresh lands.
+        return False
     return bool(enabled)
 
 def resolve_system_theme(app=None) -> str:
