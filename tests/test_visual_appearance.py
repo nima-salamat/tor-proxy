@@ -374,6 +374,10 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         assert not button._source_connected_circle_pixmap.isNull()
         assert not button._idle_circle_pixmap.isNull()
         assert not button._connected_circle_pixmap.isNull()
+        assert button._idle_circle_backdrop_color.isValid()
+        assert button._connected_circle_backdrop_color.isValid()
+        assert button._idle_circle_backdrop_color.alpha() == 255
+        assert button._connected_circle_backdrop_color.alpha() == 255
 
         button.set_connected(False)
         idle_art = button._active_circle_background()
@@ -403,6 +407,8 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         assert 'resource_path("assets/icon.png")' in pulse_source
         assert 'resource_path("assets/icon-connected.png")' in pulse_source
         assert "circle_clip.addEllipse(shape_rect)" in pulse_source
+        assert "self._active_circle_backdrop_color()" in pulse_source
+        assert "painter.drawEllipse(shape_rect)" in pulse_source
         assert not (repository / "assets" / "icon-circle.png").exists()
         assert not (repository / "assets" / "icon-connected-circle.png").exists()
     finally:
