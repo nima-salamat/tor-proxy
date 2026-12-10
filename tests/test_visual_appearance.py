@@ -324,7 +324,6 @@ def test_lagoon_orbit_rendering_does_not_use_segmented_curve_percentages():
         Path(__file__).resolve().parents[1] / "src" / "ui_" / "btn" / "pulse_button.py"
     ).read_text(encoding="utf-8")
     assert "pointAtPercent" not in source
-    assert "QPainterPath" not in source
     assert "self._orbit_point(center, orbit_radius, phase)" in source
 
 
@@ -365,7 +364,7 @@ def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
         qt_app.processEvents()
 
 
-def test_connect_button_switches_between_supplied_circle_artwork(qt_app):
+def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
     from pathlib import Path
     from ui_.btn.pulse_button import PulseButton
 
@@ -393,8 +392,19 @@ def test_connect_button_switches_between_supplied_circle_artwork(qt_app):
 
         repository = Path(__file__).resolve().parents[1]
         spec = (repository / "packaging/torproxy.spec").read_text(encoding="utf-8")
-        assert 'ROOT / "assets" / "icon-circle.png"' in spec
-        assert 'ROOT / "assets" / "icon-connected-circle.png"' in spec
+        assert 'ROOT / "assets" / "icon.png"' in spec
+        assert 'ROOT / "assets" / "icon-connected.png"' in spec
+        assert 'icon-circle.png' not in spec
+        assert 'icon-connected-circle.png' not in spec
+
+        pulse_source = (
+            repository / "src" / "ui_" / "btn" / "pulse_button.py"
+        ).read_text(encoding="utf-8")
+        assert 'resource_path("assets/icon.png")' in pulse_source
+        assert 'resource_path("assets/icon-connected.png")' in pulse_source
+        assert "circle_clip.addEllipse(shape_rect)" in pulse_source
+        assert not (repository / "assets" / "icon-circle.png").exists()
+        assert not (repository / "assets" / "icon-connected-circle.png").exists()
     finally:
         button.close()
         button.deleteLater()
