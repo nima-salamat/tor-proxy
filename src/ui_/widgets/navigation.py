@@ -459,6 +459,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setFont(self._label_font())
+        painter.save()
         painter.setClipRect(label_area)
 
         text_color = (
@@ -492,6 +493,9 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
                 shown_text,
             )
 
+        # The chevron occupies a deliberately reserved lane to the right of
+        # label_area. Restore the painter's original clip before drawing it.
+        painter.restore()
         if self.menu() is not None:
             pen = QPen(self._menu_indicator_color)
             pen.setWidthF(1.8)

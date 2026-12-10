@@ -492,6 +492,11 @@ class TopMenuBar(QWidget):
         )
         self._row.addWidget(self.navigation, 1)
 
+        self._resize_parent = parent
+        self._parent_resize_update_pending = False
+        if parent is not None:
+            parent.installEventFilter(self)
+
         self._corner = None
         self._exit_button = None
         self._status_button = None
@@ -502,7 +507,7 @@ class TopMenuBar(QWidget):
         self._live_resize_active = False
         self._responsive_resize_timer = QTimer(self)
         self._responsive_resize_timer.setSingleShot(True)
-        self._responsive_resize_timer.setInterval(180)
+        self._responsive_resize_timer.setInterval(0)
         self._responsive_resize_timer.timeout.connect(
             self._run_scheduled_layout_update
         )
@@ -603,6 +608,23 @@ class TopMenuBar(QWidget):
             )
             hint.setWidth(compact_required)
         return hint
+
+    def eventFilter(self, watched, event):
+        if (
+            watched is self._resize_parent
+            and event.type() == QEvent.Type.Resize
+            and self._corner is not None
+            and not self._parent_resize_update_pending
+        ):
+            self._parent_resize_update_pending = True
+            QTimer.singleShot(0, self._apply_after_parent_resize)
+        return super().eventFilter(watched, event)
+
+    def _apply_after_parent_resize(self):
+        """Reflow after the central widget's layout has resized the menu bar."""
+        self._parent_resize_update_pending = False
+        self._layout_update_pending = False
+        self._apply_responsive_layout()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

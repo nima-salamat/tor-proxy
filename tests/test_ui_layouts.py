@@ -7355,3 +7355,125 @@ def test_updates_menu_icon_is_painted_from_normal_qta_artwork(qt_app):
     button.close()
     button.deleteLater()
     qt_app.processEvents()
+
+
+
+def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app):
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtWidgets import QMenu
+    from ui_.widgets.navigation import UpdatesMenuButton
+
+    button = UpdatesMenuButton()
+    menu = QMenu(button)
+    button.setMenu(menu)
+    button.setText("Updates")
+    button.setMenuIndicatorColor("#ff0000")
+    button.setIconSize(QSize(17, 17))
+    button.resize(160, 32)
+    button.ensurePolished()
+    button.show()
+    qt_app.processEvents()
+
+    def render_indicator(opened):
+        button.setMenuIndicatorOpen(opened)
+        image = QPixmap(button.size())
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        button.render(painter)
+        painter.end()
+        return image.toImage()
+
+    try:
+        label_area, _icon_rect, _text_rect, _shown_text = button._label_geometry()
+        center_x = button.rect().right() - 13
+        center_y = button.rect().bottom() - 8
+        down_image = render_indicator(False)
+        up_image = render_indicator(True)
+
+        def is_indicator_pixel(image, x, y):
+            pixel = image.pixelColor(x, y)
+            return pixel.red() > 170 and pixel.green() < 90 and pixel.blue() < 90
+
+        # The arrow must render in its own reserved lane, not be clipped with
+        # the label and cloud icon.
+        assert center_x > label_area.right()
+        assert is_indicator_pixel(down_image, center_x, center_y + 2)
+        assert is_indicator_pixel(up_image, center_x, center_y - 2)
+        assert not is_indicator_pixel(down_image, center_x, center_y - 2)
+        assert not is_indicator_pixel(up_image, center_x, center_y + 2)
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_top_menu_reflows_on_parent_resize_without_hover(qt_app):
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+    from ui_.widgets.chrome import TopMenuBar
+
+    class ResponsiveButton(QPushButton):
+        def __init__(self, width, parent=None):
+            super().__init__(parent)
+            self._full_width = width
+            self.setFixedSize(width, 34)
+
+        def fullWidthHint(self):
+            return self._full_width
+
+        def setCompact(self, compact):
+            self.setFixedSize(34 if compact else self._full_width, 34)
+            self.updateGeometry()
+
+    root = QWidget()
+    root_layout = QVBoxLayout(root)
+    root_layout.setContentsMargins(0, 0, 0, 0)
+    menu = TopMenuBar(root)
+    root_layout.addWidget(menu)
+    nav_spacer = QWidget(menu.navigation)
+    nav_spacer.setFixedSize(280, 32)
+    menu.navigation_layout.addWidget(nav_spacer)
+
+    corner = QWidget(menu)
+    corner_layout = QHBoxLayout(corner)
+    status = ResponsiveButton(100, corner)
+    exit_button = ResponsiveButton(76, corner)
+    notifications = ResponsiveButton(62, corner)
+    theme = ResponsiveButton(34, corner)
+    corner_layout.addWidget(status)
+    corner_layout.addWidget(exit_button)
+    corner_layout.addWidget(notifications)
+    corner_layout.addWidget(theme)
+    menu.set_corner(
+        corner,
+        exit_button=exit_button,
+        status_button=status,
+        notification_button=notifications,
+    )
+
+    try:
+        root.resize(900, 70)
+        root.show()
+        qt_app.processEvents()
+        assert menu._compact_stage == 0
+
+        # Parent/central-widget resize must update the right island without
+        # relying on a mouse hover or any child-button geometry change.
+        root.resize(520, 70)
+        qt_app.processEvents()
+        assert menu.width() == 520
+        assert menu._compact_stage == 2
+        assert status.width() == 34
+        assert exit_button.width() == 34
+
+        root.resize(900, 70)
+        qt_app.processEvents()
+        assert menu.width() == 900
+        assert menu._compact_stage == 0
+        assert status.width() == status.fullWidthHint()
+        assert exit_button.width() == exit_button.fullWidthHint()
+        assert notifications.width() == notifications.fullWidthHint()
+    finally:
+        root.close()
+        root.deleteLater()
+        qt_app.processEvents()
