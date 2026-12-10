@@ -121,13 +121,13 @@ class PulseButton(QPushButton):
         self.setMinimumSize(96, 96)
         self.setMaximumSize(420, 420)
         self.resize(self._diameter, self._diameter)
-        # Use the supplied circular artwork as the button face. The button
-        # itself stays transparent; only its image is clipped to the circle.
+        # Load the original idle/connected artwork. It is clipped to a circle
+        # only while painting; the source image files remain unchanged.
         self._source_idle_circle_pixmap = QPixmap(
-            resource_path("assets/icon-circle.png")
+            resource_path("assets/icon.png")
         )
         self._source_connected_circle_pixmap = QPixmap(
-            resource_path("assets/icon-connected-circle.png")
+            resource_path("assets/icon-connected.png")
         )
         self._idle_circle_pixmap = QPixmap()
         self._connected_circle_pixmap = QPixmap()
@@ -299,7 +299,7 @@ class PulseButton(QPushButton):
         self.update()
 
     def _refresh_circle_backgrounds(self) -> None:
-        """Fit both supplied images inside the button circle without cropping."""
+        """Scale the original source images for circular display without cropping."""
         if not hasattr(self, "_source_idle_circle_pixmap"):
             return
 
@@ -327,7 +327,7 @@ class PulseButton(QPushButton):
         self._circle_background_dpr = dpr
 
     def _active_circle_background(self) -> QPixmap:
-        """Return the matching idle/connected artwork for the current lifecycle state."""
+        """Return the original idle/connected artwork for the current lifecycle state."""
         if self.connected and not self._connected_circle_pixmap.isNull():
             return self._connected_circle_pixmap
         return self._idle_circle_pixmap
