@@ -7989,7 +7989,7 @@ def test_bootstrap_runtime_text_cannot_be_replaced_by_stale_persian_source():
     refresh_start = proxy_source.index("    def _refresh_bootstrap_text(self) -> None:")
     refresh_end = proxy_source.index("    def dataValueChanged(self, v):", refresh_start)
     refresh_method = proxy_source[refresh_start:refresh_end]
-    paint_start = i18n_source.index("elif event_type == QEvent.Type.Paint and self._language == \\\"fa\\\":")
+    paint_start = i18n_source.index('elif event_type == QEvent.Type.Paint and self._language == "fa":')
     paint_end = i18n_source.index("# Other text-bearing widgets may receive runtime text after being", paint_start)
     paint_filter = i18n_source[paint_start:paint_end]
 
