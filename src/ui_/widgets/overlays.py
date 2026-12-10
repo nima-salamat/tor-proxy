@@ -124,14 +124,17 @@ class WindowFrameOverlay(QWidget):
         path.closeSubpath()
         return path
 
-    def _sync_parent_geometry(self):
+    def _sync_parent_geometry(self, *, force_update=False):
         parent = self.parentWidget()
         if parent is None:
             return
         target = parent.rect()
         if self.geometry() != target:
+            # setGeometry() already invalidates the changed widget region.
+            # Avoid queuing a second full overlay paint for every resize frame.
             self.setGeometry(target)
-        self.update()
+        elif force_update:
+            self.update()
 
     def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
         """Update frame appearance without masking or covering the page surface."""
@@ -193,11 +196,11 @@ class WindowFrameOverlay(QWidget):
         painter.end()
 
     def eventFilter(self, watched, event):
-        if watched is self.parentWidget() and event.type() in (
-            QEvent.Type.Resize,
-            QEvent.Type.Show,
-        ):
-            self._sync_parent_geometry()
+        if watched is self.parentWidget():
+            if event.type() == QEvent.Type.Resize:
+                self._sync_parent_geometry()
+            elif event.type() == QEvent.Type.Show:
+                self._sync_parent_geometry(force_update=True)
         return super().eventFilter(watched, event)
 
 

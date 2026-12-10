@@ -218,6 +218,9 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._native_get_window_rect = None
         self._native_dpi_scale = 1.0
         self._native_move_loop_active = False
+        # WM_ENTERSIZEMOVE covers both moving and sizing; keep an explicit
+        # sizing flag so no move-only policy can compete with WM_SIZING.
+        self._native_size_loop_active = False
         self._native_max_button_pressed = False
         self._native_max_button_hovered = False
         self._native_window_corner_mode = None
@@ -854,6 +857,17 @@ class Window(DeferredPagesMixin, QMainWindow):
                     self._queue_window_system_menu(keyboard=True)
                     return True, 0
 
+            if (
+                native_message.message == _WM_NCLBUTTONDOWN
+                and (int(native_message.wParam) & 0xFFFF) in (
+                    _HTLEFT, _HTRIGHT, _HTTOP, _HTTOPLEFT, _HTTOPRIGHT,
+                    _HTBOTTOM, _HTBOTTOMLEFT, _HTBOTTOMRIGHT,
+                )
+            ):
+                # Mark the resize loop from the initiating non-client press,
+                # before the first WM_SIZING/Qt move notification can arrive.
+                self._native_size_loop_active = True
+
             if native_message.message == _WM_DPICHANGED:
                 dpi_x = int(native_message.wParam) & 0xFFFF
                 if dpi_x > 0:
@@ -962,8 +976,10 @@ class Window(DeferredPagesMixin, QMainWindow):
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_SIZING:
                 # WM_SIZING is the authoritative per-edge/per-corner signal.
-                # Keep the deferral active even if Qt/Windows did not surface
-                # WM_ENTERSIZEMOVE to this native event override.
+                # Track it separately from WM_ENTERSIZEMOVE, which also covers
+                # ordinary title-bar moves. This prevents move-only geometry
+                # constraints from fighting a top/left anchored resize.
+                self._native_size_loop_active = True
                 if not self._native_move_loop_active:
                     self._native_move_loop_active = True
                     frame_refresh_timer = getattr(
@@ -979,6 +995,7 @@ class Window(DeferredPagesMixin, QMainWindow):
                         proxy_page.set_live_resize_active(True)
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_EXITSIZEMOVE:
+                self._native_size_loop_active = False
                 self._native_move_loop_active = False
                 menu_bar = getattr(self, "menu_bar", None)
                 if menu_bar is not None:
@@ -998,6 +1015,12 @@ class Window(DeferredPagesMixin, QMainWindow):
                 )
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_MOVING:
+                # WM_MOVING owns normal window dragging only. If Windows also
+                # emits it during an edge resize, leave the drag rectangle to
+                # the active WM_SIZING path instead of applying a second clamp.
+                if self._native_size_loop_active:
+                    return super().nativeEvent(event_type, message)
+
                 # Keep the off-screen guard for window dragging only. Windows
                 # owns WM_SIZING and its live size loop; querying monitor/DPI
                 # information on every sizing tick was adding avoidable latency.
@@ -1563,6 +1586,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         if (
             hasattr(self, "window_frame_overlay")
             and not self._native_move_loop_active
+            and not self._native_size_loop_active
         ):
             self._schedule_window_frame_border_refresh()
 
@@ -1574,11 +1598,13 @@ class Window(DeferredPagesMixin, QMainWindow):
         if (
             hasattr(self, "window_frame_overlay")
             and not self._native_move_loop_active
+            and not self._native_size_loop_active
         ):
             self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
             or self._native_move_loop_active
+            or self._native_size_loop_active
             or self.isMinimized()
             or self.isMaximized()
             or self.isFullScreen()

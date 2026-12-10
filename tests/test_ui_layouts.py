@@ -7760,10 +7760,13 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     )
     exit_handler = source[exit_start:exit_end]
 
-    # The left resize edge causes MoveEvent as well as ResizeEvent. Neither
-    # handler should run DWM/frame refresh work during the native sizing loop.
+    # Resizing from a top/left edge also produces Qt move notifications.
+    # Neither the move-only clamp nor frame refresh should compete with sizing.
     assert "and not self._native_move_loop_active" in resize_method
+    assert "and not self._native_size_loop_active" in resize_method
     assert "and not self._native_move_loop_active" in move_method
+    assert "and not self._native_size_loop_active" in move_method
+    assert "or self._native_size_loop_active" in move_method
     assert "self._schedule_window_frame_border_refresh()" in resize_method
     assert "self._schedule_window_frame_border_refresh()" in move_method
 
@@ -7774,6 +7777,7 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
         source.index("if native_message.message == _WM_SIZING:")
     ]
     assert "if native_message.message == _WM_SIZING:" in source
+    assert "self._native_size_loop_active = False" in source
     assert "_WM_SIZING = 0x0214" in (
         repository / "src/ui_/window/native_geometry.py"
     ).read_text(encoding="utf-8")
@@ -7783,6 +7787,7 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     )
     sizing_handler = source[sizing_start:sizing_end]
     assert "self._native_move_loop_active = True" in sizing_handler
+    assert "self._native_size_loop_active = True" in sizing_handler
     assert "menu_bar.set_live_resize_active(True)" in sizing_handler
     assert "proxy_page.set_live_resize_active(True)" in sizing_handler
 
@@ -7790,3 +7795,46 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     assert "self._window_frame_refresh_timer" in exit_handler
     assert "frame_refresh_timer.stop()" in exit_handler
     assert "self._apply_window_frame_border(force_native=True)" in exit_handler
+    assert "self._native_size_loop_active = False" in exit_handler
+
+    press_start = source.index(
+        "if (\n                native_message.message == _WM_NCLBUTTONDOWN"
+    )
+    press_end = source.index(
+        "if native_message.message == _WM_DPICHANGED:", press_start
+    )
+    press_handler = source[press_start:press_end]
+    assert "self._native_size_loop_active = True" in press_handler
+    assert "_HTTOPLEFT" in press_handler and "_HTBOTTOMLEFT" in press_handler
+
+    moving_start = source.index("if native_message.message == _WM_MOVING:")
+    moving_end = source.index(
+        "if native_message.message == _WM_NCCALCSIZE:", moving_start
+    )
+    moving_handler = source[moving_start:moving_end]
+    assert moving_handler.index("if self._native_size_loop_active") < (
+        moving_handler.index("user32 = self._native_user32")
+    )
+
+
+def test_native_resize_hit_test_identifies_all_four_corners(qt_app):
+    from PySide6.QtCore import QPoint, QRect
+    from ui import (
+        _HTBOTTOMLEFT,
+        _HTBOTTOMRIGHT,
+        _HTTOPLEFT,
+        _HTTOPRIGHT,
+        _native_resize_hit_test,
+    )
+
+    bounds = QRect(100, 100, 800, 600)
+    border = 10
+    cases = (
+        (QPoint(101, 101), _HTTOPLEFT),
+        (QPoint(898, 101), _HTTOPRIGHT),
+        (QPoint(101, 698), _HTBOTTOMLEFT),
+        (QPoint(898, 698), _HTBOTTOMRIGHT),
+    )
+    for point, expected in cases:
+        assert _native_resize_hit_test(point, bounds, border=border) == expected
+
