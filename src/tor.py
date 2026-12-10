@@ -1586,7 +1586,10 @@ class TorRunner(QObject):
                 label = "not proven either way; keeping it"
             self.log_message.emit(f"Bridge probe finished {completed}/{total}: {label}.")
             if self.app_window is not None:
-                self.app_window.data.value = f"Bridge check {completed}/{total}"
+                # Keep the phase name visible while reporting the live count.
+                # A bare "Bridge check N/M" replaced "Checking bridges…" after
+                # the first completed probe and made the active task unclear.
+                self.app_window.data.value = f"Checking bridges… ({completed}/{total})"
 
         try:
             result = check_bridges(
