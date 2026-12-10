@@ -56,9 +56,12 @@ class GlassButtonSurface:
     def _notify_navigation_layout(self):
         """Let the top bar compact its trailing controls when a label expands."""
         parent = self.parentWidget()
-        refresh = getattr(parent, "refresh_responsive_layout", None)
-        if callable(refresh):
-            refresh()
+        while parent is not None:
+            refresh = getattr(parent, "refresh_responsive_layout", None)
+            if callable(refresh):
+                refresh()
+                break
+            parent = parent.parentWidget()
 
     def enterEvent(self, event):
         super().enterEvent(event)
