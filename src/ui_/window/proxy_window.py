@@ -3166,8 +3166,11 @@ class ProxyWindow(QWidget):
         if not self.logs_open:
             self.show_logs()
     def _reset_bootstrap_display(self) -> None:
-        """Restore the idle Home metric without retaining a previous session's progress."""
+        """Restore the idle Home metric and clear the previous session's progress value."""
         self._bootstrap_full_text = "Not connected"
+        data = getattr(self, "data", None)
+        if data is not None and data.value:
+            data.value = ""
         if hasattr(self, "lbl_percent"):
             self.lbl_percent.setText("")
         self._refresh_bootstrap_text()
@@ -3482,6 +3485,10 @@ class ProxyWindow(QWidget):
             self._connect_operation_busy = True
 
         self.failed = False
+        # A previous session may have ended at 100%; clear the source value too
+        # so a later identical progress update still emits a fresh signal.
+        if self.data.value:
+            self.data.value = ""
         self._bootstrap_full_text = "Checking ports…"
         self.lbl_percent.setText("")
         self._refresh_bootstrap_text()
