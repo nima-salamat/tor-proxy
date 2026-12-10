@@ -3037,7 +3037,16 @@ class ProxyWindow(QWidget):
             )
         if label.text() != rendered:
             label.setText(rendered)
+        # The Persian runtime translator repaints managed labels from their
+        # stored source text. Keep that source synchronized with the current
+        # Tor phase; otherwise every Paint event restores the constructor's
+        # stale "Not connected" caption over live bridge/bootstrap updates.
+        setattr(label, "_torproxy_i18n_managed_text", True)
+        setattr(label, "_torproxy_i18n_source_text", full_text)
+        setattr(label, "_torproxy_i18n_rendered_text", rendered)
         label.setToolTip(display_text)
+        setattr(label, "_torproxy_i18n_source_toolTip", full_text)
+        setattr(label, "_torproxy_i18n_rendered_toolTip", display_text)
 
     def dataValueChanged(self, v):
         raw_value = str(v or "").strip()
