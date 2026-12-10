@@ -3040,7 +3040,9 @@ class ProxyWindow(QWidget):
                 self.logs_widget.update_log(raw_value, level="info")
             return
         progress = max(0, min(100, int(percentage[:-1])))
-        self._bootstrap_full_text = detail.strip() or "Connecting to Tor…"
+        self._bootstrap_full_text = detail.strip() or (
+            "Bootstrap complete" if progress >= 100 else "Connecting to Tor…"
+        )
         self._refresh_bootstrap_text()
         self.lbl_percent.setText(f"{progress}%")
         if progress == 100:
