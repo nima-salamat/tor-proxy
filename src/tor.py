@@ -1530,10 +1530,11 @@ class TorRunner(QObject):
                 self.app_window.data.value = "100%"
             elif progress >= 100:
                 # A log line can reach 100% before ControlPort identity and the
-                # SOCKS listener are verified. Never let that masquerade as ready.
-                self.app_window.data.value = "Verifying Tor listeners…"
+                # SOCKS listener are verified. Keep the detail visible with its
+                # percentage until verified readiness is reported.
+                self.app_window.data.value = f"{detail or 'Verifying Tor listeners…'} {progress}%"
             else:
-                self.app_window.data.value = f"{progress}%"
+                self.app_window.data.value = f"{detail or 'Bootstrapping Tor…'} {progress}%"
 
     def _auto_prune_bridges_before_start(self, manager: TorManager) -> TorManager:
         """Verify a multi-bridge list without deleting anything on ambiguous outcomes."""
