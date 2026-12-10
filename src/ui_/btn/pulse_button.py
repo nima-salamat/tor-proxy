@@ -33,11 +33,9 @@ class PulseButtonHost(QWidget):
         self.button.show()
 
     @staticmethod
-    def diameter_for_size(width: int, height: int) -> int | None:
+    def diameter_for_size(width: int, height: int) -> int:
         width = int(width)
         height = int(height)
-        if width < 96 or height < 96:
-            return None
         return min(420, max(96, width - 48), max(96, height - 20))
 
     def resizeEvent(self, event):
@@ -57,8 +55,6 @@ class PulseButtonHost(QWidget):
             return
         available = self.contentsRect()
         diameter = self.diameter_for_size(available.width(), available.height())
-        if diameter is None:
-            return
 
         x = available.x() + (available.width() - diameter) // 2
         y = available.y() + (available.height() - diameter) // 2
@@ -136,6 +132,11 @@ class PulseButton(QPushButton):
         self._pulse_phase_started_at = self._phase_started_at
         self._halo_phase_started_at = self._phase_started_at
         self._live_resize_active = False
+        # QPropertyAnimation drivers are paused during native sizing, so use a
+        # lightweight repaint timer to keep the monotonic pulse phase visible.
+        self._live_resize_refresh_timer = QTimer(self)
+        self._live_resize_refresh_timer.setInterval(33)
+        self._live_resize_refresh_timer.timeout.connect(self.update)
 
         self.outer_anim = QPropertyAnimation(self, b"pulseRadius", self)
         self.outer_anim.setStartValue(101)
@@ -197,15 +198,31 @@ class PulseButton(QPushButton):
             self._connecting_dots_timer.stop()
         self._apply_motion_timing()
         self._sync_animations()
+        self._sync_live_resize_refresh()
         self.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_animations()
+        self._sync_live_resize_refresh()
 
     def hideEvent(self, event):
+        self._live_resize_refresh_timer.stop()
         super().hideEvent(event)
         self._sync_animations()
+
+    def _sync_live_resize_refresh(self) -> None:
+        """Drive time-based repainting only while a visible animated resize is active."""
+        should_refresh = (
+            self._live_resize_active
+            and self.isVisible()
+            and self._animations_enabled
+        )
+        if should_refresh:
+            if not self._live_resize_refresh_timer.isActive():
+                self._live_resize_refresh_timer.start()
+        elif self._live_resize_refresh_timer.isActive():
+            self._live_resize_refresh_timer.stop()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -262,9 +279,10 @@ class PulseButton(QPushButton):
         self.update()
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Keep Connect's animation clock active throughout the native resize loop."""
+        """Keep Connect's visual pulse moving throughout the native resize loop."""
         self._live_resize_active = bool(active)
         self._sync_animations()
+        self._sync_live_resize_refresh()
         self.update()
 
     def _refresh_animation_phase(self) -> None:

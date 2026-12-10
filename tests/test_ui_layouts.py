@@ -4441,22 +4441,25 @@ def test_pulse_button_keeps_pulses_running_during_live_resize(qt_app, monkeypatc
         qt_app.processEvents()
 
 
-def test_pulse_button_host_ignores_unusable_geometry_without_jumping(qt_app):
+def test_pulse_button_host_keeps_the_minimum_button_centered_in_small_geometry(qt_app):
     from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 
     button = PulseButton()
     host = PulseButtonHost(button)
     try:
-        host.resize(0, 0)
-        host._sync_button_geometry()
-        assert button.diameter == 264
-
         host.resize(80, 70)
+        host.show()
+        qt_app.processEvents()
         host._sync_button_geometry()
-        assert button.diameter == 264
+
+        assert button.diameter == 96
+        assert button.width() == button.height() == 96
+        assert button.x() == (host.contentsRect().width() - 96) // 2
+        assert button.y() == (host.contentsRect().height() - 96) // 2
         assert PulseButtonHost.diameter_for_size(400, 300) == 280
-        assert PulseButtonHost.diameter_for_size(80, 70) is None
+        assert PulseButtonHost.diameter_for_size(80, 70) == 96
     finally:
+        host.close()
         host.deleteLater()
         qt_app.processEvents()
 
@@ -4473,6 +4476,9 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self._home_resize_timer.setSingleShot(True)" in initialization
     assert "self._home_resize_timer.setInterval(240)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
+    assert "self._home_live_resize_timer = QTimer(self)" in initialization
+    assert "self._home_live_resize_timer.setInterval(40)" in initialization
+    assert "self._home_live_resize_timer.timeout.connect(" in initialization
 
     proxy_class = home_source.index("class ProxyWindow")
     resize_start = home_source.index("    def resizeEvent(self, event) -> None:", proxy_class)
@@ -4482,15 +4488,28 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "resize_timer.start()" in resize_event
     assert "self._apply_home_resize_update()" not in resize_event
 
+    live_start = home_source.index("def _apply_home_live_resize_update(self)")
+    live_end = home_source.index("\n    def ", live_start + 10)
+    live_method = home_source[live_start:live_end]
+    assert "if not self._live_resize_active" in live_method
+    assert "self._update_home_responsive_layout(refresh_status=False)" in live_method
+
+    resize_state_start = home_source.index("def set_live_resize_active(self, active: bool)")
+    resize_state_end = home_source.index("\n    def ", resize_state_start + 10)
+    resize_state = home_source[resize_state_start:resize_state_end]
+    assert "self._home_live_resize_timer.start()" in resize_state
+    assert "self._home_live_resize_timer.stop()" in resize_state
+    assert "self._home_resize_timer.stop()" in resize_state
+    assert "self._home_resize_timer.start()" in resize_state
+
     assert "self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)" in home_source
     assert "self.home_layout.addWidget(self._home_connect_host, 1)" in home_source
     assert "class PulseButtonHost(QWidget):" in button_source
-    assert "self._resize_timer" not in button_source
     assert "self._sync_button_geometry()" in button_source
     assert "def set_live_resize_active(self, active: bool) -> None:" in button_source
-    assert "including live window resizing" in button_source
-    assert "animation.pause()" not in button_source
-    assert "animation.resume()" not in button_source
+    assert "self._live_resize_refresh_timer = QTimer(self)" in button_source
+    assert "self._live_resize_refresh_timer.setInterval(33)" in button_source
+    assert "self._sync_live_resize_refresh()" in button_source
     assert "self.button.set_diameter(diameter)" in button_source
     assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[
@@ -7363,10 +7382,12 @@ def test_connect_button_pauses_animation_drivers_during_live_resize(qt_app):
         button.set_live_resize_active(True)
         assert button.outer_anim.state() == QAbstractAnimation.State.Paused
         assert button.halo_anim.state() == QAbstractAnimation.State.Paused
+        assert button._live_resize_refresh_timer.isActive()
 
         button.set_live_resize_active(False)
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
+        assert not button._live_resize_refresh_timer.isActive()
     finally:
         button.close()
         button.deleteLater()
@@ -7415,7 +7436,7 @@ def test_updates_menu_icon_is_painted_from_normal_qta_artwork(qt_app):
 
 def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app):
     from PySide6.QtCore import QSize, Qt
-    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtGui import QPainter, QPixmap
     from PySide6.QtWidgets import QMenu
     from ui_.widgets.navigation import UpdatesMenuButton
 

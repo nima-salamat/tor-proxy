@@ -1036,14 +1036,19 @@ class ProxyWindow(QWidget):
         self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
         set_localized_text(self.lbl_data_usage, "Loading monthly traffic…")
-        # Coalesce the many native resize events produced while dragging a
-        # window. Responsive layout work is expensive and should run once the
-        # geometry settles, not on every intermediate resize frame.
+        # Keep resize work bounded: a light timer updates responsive breakpoints
+        # during the native sizing loop; the trailing timer handles the final
+        # log-drawer retarget once the user releases the resize edge.
         self._live_resize_active = False
         self._home_resize_timer = QTimer(self)
         self._home_resize_timer.setSingleShot(True)
         self._home_resize_timer.setInterval(240)
         self._home_resize_timer.timeout.connect(self._apply_home_resize_update)
+        self._home_live_resize_timer = QTimer(self)
+        self._home_live_resize_timer.setInterval(40)
+        self._home_live_resize_timer.timeout.connect(
+            self._apply_home_live_resize_update
+        )
         self._update_home_responsive_layout()
         QTimer.singleShot(0, self._update_home_responsive_layout)
 
@@ -1441,6 +1446,14 @@ class ProxyWindow(QWidget):
         # negotiation during interactive resize re-entered Home while child
         # sizes were still changing, producing visible whole-page jumps.
 
+    def _apply_home_live_resize_update(self) -> None:
+        """Apply only breakpoint-driven Home changes while the user is resizing."""
+        if not self._live_resize_active:
+            return
+        # Do not rebuild layouts for every pixel. The existing hysteresis and
+        # mode comparison make this a small update only when a breakpoint flips.
+        self._update_home_responsive_layout(refresh_status=False)
+
     def _apply_home_resize_update(self) -> None:
         """Retarget the drawer and reflow once the native interactive resize has ended."""
         if self._live_resize_active:
@@ -1492,7 +1505,7 @@ class ProxyWindow(QWidget):
                 self._logs_last_docked_width = target_width
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Defer expensive Home reflow during native resize; child animations keep running."""
+        """Keep Home's compact layout synchronized throughout native resizing."""
         active = bool(active)
         if active == self._live_resize_active:
             return
@@ -1501,26 +1514,31 @@ class ProxyWindow(QWidget):
         button = getattr(self, "connect_btn", None)
         if button is not None:
             button.set_live_resize_active(active)
-        resize_timer = getattr(self, "_home_resize_timer", None)
-        if resize_timer is None:
-            if not active:
-                self._apply_home_resize_update()
-            return
 
+        resize_timer = getattr(self, "_home_resize_timer", None)
+        live_timer = getattr(self, "_home_live_resize_timer", None)
         if active:
-            # ResizeEvent must not rebuild layouts during the native drag loop.
-            resize_timer.stop()
+            if resize_timer is not None:
+                resize_timer.stop()
+            # Apply the current geometry immediately, then keep checking at a
+            # bounded 25 Hz so Home rearranges before the mouse is released.
+            self._apply_home_live_resize_update()
+            if live_timer is not None and not live_timer.isActive():
+                live_timer.start()
         else:
-            # Exactly one consolidated reflow after Windows releases the edge.
-            resize_timer.start()
+            if live_timer is not None:
+                live_timer.stop()
+            # Preserve the final settled pass and drawer retarget after release.
+            if resize_timer is not None:
+                resize_timer.start()
+            else:
+                self._apply_home_resize_update()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Child layouts and PulseButtonHost still receive every geometry change,
-        # so Connect remains centered and scales live. Defer the expensive Home
-        # breakpoint rebuild and log-drawer retargeting until the user releases
-        # the resize edge; doing that work on every pixel used to cause whole-page
-        # layout churn and visible shaking.
+        # Child layouts and PulseButtonHost receive every geometry change. Home's
+        # breakpoint timer independently coalesces responsive changes while the
+        # native sizing loop is active; drawer retargeting remains deferred.
         resize_timer = getattr(self, "_home_resize_timer", None)
         if resize_timer is not None and not self._live_resize_active:
             resize_timer.start()
