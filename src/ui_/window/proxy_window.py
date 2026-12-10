@@ -3024,7 +3024,10 @@ class ProxyWindow(QWidget):
         if label is None:
             return
         full_text = str(getattr(self, "_bootstrap_full_text", "") or "")
-        display_text = translate_text(full_text) if full_text else ""
+        display_text = (
+            translate_text(full_text, str(CONFIG.get("language", "en")))
+            if full_text else ""
+        )
         available = max(0, label.contentsRect().width())
         if available <= 0:
             rendered = display_text
