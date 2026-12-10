@@ -960,8 +960,13 @@ class Window(DeferredPagesMixin, QMainWindow):
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(False)
-                # Re-evaluate only after Windows has completed Snap/resize
-                # placement; intermediate WM_MOVING rectangles are transient.
+                # Any queued debounce from before the native loop is obsolete.
+                # Apply the final frame state once after Windows completes sizing.
+                frame_refresh_timer = getattr(
+                    self, "_window_frame_refresh_timer", None
+                )
+                if frame_refresh_timer is not None:
+                    frame_refresh_timer.stop()
                 QTimer.singleShot(
                     0, lambda: self._apply_window_frame_border(force_native=True)
                 )
@@ -1526,13 +1531,24 @@ class Window(DeferredPagesMixin, QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         # WindowFrameOverlay tracks the central widget's geometry independently.
-        # Defer snap-edge/DWM policy checks until the resize drag settles.
-        if hasattr(self, "window_frame_overlay"):
+        # Defer snap-edge/DWM policy checks until the native interaction settles;
+        # running them during live sizing can make the frame compete with Qt's
+        # child-layout repaints, especially when the left edge also moves.
+        if (
+            hasattr(self, "window_frame_overlay")
+            and not self._native_move_loop_active
+        ):
             self._schedule_window_frame_border_refresh()
 
     def moveEvent(self, event):
         super().moveEvent(event)
-        if hasattr(self, "window_frame_overlay"):
+        # Resizing from the left also moves the top-level HWND. Do not trigger a
+        # second frame/DWM refresh path for every such move; WM_EXITSIZEMOVE
+        # performs one authoritative refresh when the native loop is complete.
+        if (
+            hasattr(self, "window_frame_overlay")
+            and not self._native_move_loop_active
+        ):
             self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move

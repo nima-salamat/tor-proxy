@@ -7569,3 +7569,32 @@ def test_top_menu_reflows_on_parent_resize_without_hover(qt_app):
         root.close()
         root.deleteLater()
         qt_app.processEvents()
+
+
+def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+
+    class_start = source.index("class Window")
+    resize_start = source.index("    def resizeEvent(self, event):", class_start)
+    move_start = source.index("    def moveEvent(self, event):", resize_start)
+    next_method = source.find("\n    def ", move_start + 5)
+    resize_method = source[resize_start:move_start]
+    move_method = source[move_start:next_method]
+    exit_start = source.index("            if native_message.message == _WM_EXITSIZEMOVE:")
+    exit_end = source.index(
+        "            if native_message.message == _WM_MOVING:", exit_start
+    )
+    exit_handler = source[exit_start:exit_end]
+
+    # The left resize edge causes MoveEvent as well as ResizeEvent. Neither
+    # handler should run DWM/frame refresh work during the native sizing loop.
+    assert "and not self._native_move_loop_active" in resize_method
+    assert "and not self._native_move_loop_active" in move_method
+    assert "self._schedule_window_frame_border_refresh()" in resize_method
+    assert "self._schedule_window_frame_border_refresh()" in move_method
+
+    # The native loop owns the final state transition and performs one refresh.
+    assert "self._window_frame_refresh_timer" in exit_handler
+    assert "frame_refresh_timer.stop()" in exit_handler
+    assert "self._apply_window_frame_border(force_native=True)" in exit_handler
