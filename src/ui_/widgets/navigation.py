@@ -42,15 +42,15 @@ class GlassButtonSurface:
         self.toggled.connect(self._on_checked_changed)
 
     def _hover_size_hint(self, required_width):
-        """Grow to the measured full caption width while hovered or selected."""
+        """Use the full caption width only for the selected page, never on hover."""
         hint = super().sizeHint()
         if self._hover_expanded:
             hint.setWidth(max(hint.width(), int(required_width)))
         return hint
 
     def _sync_expanded_state(self):
-        """Keep the full caption visible for the hovered or active page button."""
-        expanded = self._hovered or self.isChecked()
+        """Keep the active page expanded; inactive pages remain compact."""
+        expanded = bool(self.isChecked())
         if expanded == self._hover_expanded:
             return
         self._hover_expanded = expanded
@@ -62,7 +62,7 @@ class GlassButtonSurface:
         self._sync_expanded_state()
 
     def _notify_navigation_layout(self):
-        """Let the top bar compact its trailing controls when a label expands."""
+        """Let the top bar adapt when the selected page changes its width."""
         parent = self.parentWidget()
         while parent is not None:
             refresh = getattr(parent, "refresh_responsive_layout", None)
@@ -74,12 +74,13 @@ class GlassButtonSurface:
     def enterEvent(self, event):
         super().enterEvent(event)
         self._hovered = True
-        self._sync_expanded_state()
+        # Hover changes only the painted surface, not this button's geometry.
+        self.update()
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
         self._hovered = False
-        self._sync_expanded_state()
+        self.update()
 
     def navigation_compact_width(self):
         """Return the normal style size without temporary hover expansion."""

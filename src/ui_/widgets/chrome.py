@@ -547,55 +547,38 @@ class TopMenuBar(QWidget):
                 yield widget
 
     def _navigation_content_width(self):
-        """Reserve room for the widest single navigation hover expansion.
+        """Measure selected items expanded and inactive items at their fixed width.
 
-        Only one unselected navigation item can be hovered at a time. Count
-        checked items at their expanded width, all other items at their
-        ordinary width, then reserve the largest additional hover growth.
-        This makes the right island compact before a hover would otherwise
-        force a second, unexpected reflow.
+        Hover is visual-only, so it must never reserve width or compact the
+        trailing controls in the right-hand island.
         """
-        ordinary_widths = []
-        hover_growth = 0
-
+        widths = []
         for widget in self._navigation_widgets():
-            compact_width_hint = getattr(
-                widget, "navigation_compact_width", None
-            )
-            expanded_width_hint = getattr(
-                widget, "navigation_expanded_width", None
-            )
+            compact_width_hint = getattr(widget, "navigation_compact_width", None)
+            expanded_width_hint = getattr(widget, "navigation_expanded_width", None)
             if callable(compact_width_hint) and callable(expanded_width_hint):
                 ordinary_width = max(
                     int(compact_width_hint()),
                     widget.minimumSizeHint().width(),
                     widget.minimumWidth(),
                 )
-                expanded_width = max(
-                    ordinary_width,
-                    int(expanded_width_hint()),
-                )
                 is_selected = (
                     callable(getattr(widget, "isChecked", None))
                     and widget.isChecked()
                 )
-                ordinary_widths.append(
-                    expanded_width if is_selected else ordinary_width
-                )
-                if not is_selected:
-                    hover_growth = max(
-                        hover_growth, expanded_width - ordinary_width
-                    )
+                width = ordinary_width
+                if is_selected:
+                    width = max(ordinary_width, int(expanded_width_hint()))
+                widths.append(width)
             else:
-                ordinary_widths.append(
+                widths.append(
                     max(
                         widget.sizeHint().width(),
                         widget.minimumSizeHint().width(),
                         widget.minimumWidth(),
                     )
                 )
-
-        return sum(ordinary_widths) + hover_growth
+        return sum(widths)
 
     def _navigation_gap_count(self):
         return max(0, sum(1 for _ in self._navigation_widgets()) - 1)

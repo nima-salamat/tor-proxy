@@ -111,6 +111,7 @@ from ui_.window.native_geometry import (
     _WM_NCMOUSELEAVE,
     _WM_NCMOUSEMOVE,
     _WM_NCRBUTTONUP,
+    _WM_SIZING,
     _WM_SYSCOMMAND,
     _WM_SYSKEYDOWN,
     _WS_CAPTION,
@@ -945,12 +946,37 @@ class Window(DeferredPagesMixin, QMainWindow):
 
             if native_message.message == _WM_ENTERSIZEMOVE:
                 self._native_move_loop_active = True
+                # Cancel any delayed frame/DWM refresh queued before Windows
+                # entered its modal sizing loop. It must not run between frames.
+                frame_refresh_timer = getattr(
+                    self, "_window_frame_refresh_timer", None
+                )
+                if frame_refresh_timer is not None:
+                    frame_refresh_timer.stop()
                 menu_bar = getattr(self, "menu_bar", None)
                 if menu_bar is not None:
                     menu_bar.set_live_resize_active(True)
                 proxy_page = getattr(self, "proxyWidget", None)
                 if proxy_page is not None:
                     proxy_page.set_live_resize_active(True)
+                return super().nativeEvent(event_type, message)
+            if native_message.message == _WM_SIZING:
+                # WM_SIZING is the authoritative per-edge/per-corner signal.
+                # Keep the deferral active even if Qt/Windows did not surface
+                # WM_ENTERSIZEMOVE to this native event override.
+                if not self._native_move_loop_active:
+                    self._native_move_loop_active = True
+                    frame_refresh_timer = getattr(
+                        self, "_window_frame_refresh_timer", None
+                    )
+                    if frame_refresh_timer is not None:
+                        frame_refresh_timer.stop()
+                    menu_bar = getattr(self, "menu_bar", None)
+                    if menu_bar is not None:
+                        menu_bar.set_live_resize_active(True)
+                    proxy_page = getattr(self, "proxyWidget", None)
+                    if proxy_page is not None:
+                        proxy_page.set_live_resize_active(True)
                 return super().nativeEvent(event_type, message)
             if native_message.message == _WM_EXITSIZEMOVE:
                 self._native_move_loop_active = False

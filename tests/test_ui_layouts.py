@@ -7219,7 +7219,7 @@ def test_main_navigation_label_geometry_stays_inside_button_content(qt_app):
 
 
 
-def test_navigation_buttons_expand_on_hover_and_restore_width(qt_app):
+def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expanded(qt_app):
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon, QPixmap
     from PySide6.QtTest import QTest
@@ -7260,62 +7260,56 @@ def test_navigation_buttons_expand_on_hover_and_restore_width(qt_app):
         parent.resize(420, 60)
         parent.show()
         qt_app.processEvents()
-
         QTest.mouseMove(parent, parent.rect().bottomRight())
         qt_app.processEvents()
 
         for button in (navigation, updates):
-            normal_width = button.sizeHint().width()
-            button.resize(max(45, normal_width - 28), button.height())
-            assert button._label_geometry()[3] != button.text()
-
-            # The active page keeps its full caption even with no hover.
-            button.setChecked(True)
-            qt_app.processEvents()
-            selected_width = button.sizeHint().width()
-            assert button._hover_expanded
-            assert selected_width >= button._required_hover_width()
-            button.resize(selected_width, button.height())
-            qt_app.processEvents()
-            assert button._label_geometry()[3] == button.text()
-
-            # Leaving the button must not collapse its selected-page label.
-            QTest.mouseMove(parent, parent.rect().bottomRight())
-            qt_app.processEvents()
-            assert button._hover_expanded
-            assert button._label_geometry()[3] == button.text()
-
-            # A different page becomes active: the previous button returns
-            # to its compact size unless the pointer is still over it.
             button.setChecked(False)
             qt_app.processEvents()
-            assert not button._hover_expanded
-            assert button.sizeHint().width() == normal_width
-
-            # Hover still expands an inactive button temporarily.
-            button.resize(max(45, normal_width - 28), button.height())
+            compact_hint = button.sizeHint().width()
+            compact_geometry = button.size()
+            button.resize(max(45, compact_hint - 28), button.height())
+            qt_app.processEvents()
             assert button._label_geometry()[3] != button.text()
+
+            # Hover must not change size hints, geometry, or the compact caption.
             QTest.mouseMove(button, button.rect().center())
             qt_app.processEvents()
-            hover_width = button.sizeHint().width()
-
-            assert button._hover_expanded
-            assert hover_width >= button._required_hover_width()
-
-            # Simulate the layout applying the expanded size hint.
-            button.resize(hover_width, button.height())
-            qt_app.processEvents()
-            assert button._label_geometry()[3] == button.text()
+            assert not button._hover_expanded
+            assert button.sizeHint().width() == compact_hint
+            assert button.size() == compact_geometry.expandedTo(button.size())
+            assert button._label_geometry()[3] != button.text()
 
             QTest.mouseMove(parent, parent.rect().bottomRight())
             qt_app.processEvents()
             assert not button._hover_expanded
-            assert button.sizeHint().width() == normal_width
+            assert button.sizeHint().width() == compact_hint
+
+            # Selecting the page expands it once; hovering the already-expanded
+            # active item must not add another pixel or trigger a layout change.
+            button.setChecked(True)
+            qt_app.processEvents()
+            selected_hint = button.sizeHint().width()
+            assert button._hover_expanded
+            assert selected_hint >= button._required_hover_width()
+            button.resize(selected_hint, button.height())
+            qt_app.processEvents()
+            assert button._label_geometry()[3] == button.text()
+
+            QTest.mouseMove(button, button.rect().center())
+            qt_app.processEvents()
+            assert button._hover_expanded
+            assert button.sizeHint().width() == selected_hint
+            assert button._label_geometry()[3] == button.text()
+
+            QTest.mouseMove(parent, parent.rect().bottomRight())
+            qt_app.processEvents()
+            assert button._hover_expanded
+            assert button.sizeHint().width() == selected_hint
     finally:
         parent.close()
         parent.deleteLater()
         qt_app.processEvents()
-
 
 
 def test_updates_menu_icon_is_painted_from_normal_qta_artwork(qt_app):
@@ -7408,12 +7402,12 @@ def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app
         qt_app.processEvents()
 
 
-def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(qt_app):
+def test_top_menu_width_ignores_hover_and_expands_only_selected_page(qt_app):
     from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
     from ui_.widgets.chrome import TopMenuBar, TopNotificationButton
 
-    class HoverAwareButton(QPushButton):
+    class NavigationButton(QPushButton):
         def __init__(self, base_width, expanded_width, checked=False, parent=None):
             super().__init__("", parent)
             self._base_width = base_width
@@ -7448,8 +7442,8 @@ def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(q
             self.updateGeometry()
 
     menu = TopMenuBar()
-    selected = HoverAwareButton(90, 90, checked=True, parent=menu.navigation)
-    inactive = HoverAwareButton(72, 112, checked=False, parent=menu.navigation)
+    selected = NavigationButton(90, 90, checked=True, parent=menu.navigation)
+    inactive = NavigationButton(72, 112, checked=False, parent=menu.navigation)
     menu.navigation_layout.addWidget(selected)
     menu.navigation_layout.addWidget(inactive)
 
@@ -7471,29 +7465,24 @@ def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(q
     )
 
     try:
-        # Without reserving the inactive button's 40px hover growth, this
-        # width would still fit stage 2 and leave Notifications at 46px.
-        growth = inactive.navigation_expanded_width() - inactive.navigation_compact_width()
-        base_stage_two = menu._required_content_width(2) - growth
-        # The unreserved layout would fit stage 2. Reserving the hover growth
-        # makes stage 2 fail by 10px while stage 3 still fits with hysteresis.
-        available = base_stage_two + growth - 10
+        assert menu._navigation_content_width() == 90 + 72
+        assert menu._navigation_content_width() < (
+            selected.navigation_expanded_width()
+            + inactive.navigation_expanded_width()
+        )
+
+        # A width that exactly fits stage 2 must not be forced into stage 3
+        # merely because an inactive item could theoretically expand on hover.
+        available = menu._required_content_width(2)
         margins = menu._row.contentsMargins()
         menu.resize(available + margins.left() + margins.right(), 48)
         menu.show()
         qt_app.processEvents()
         menu._apply_responsive_layout()
 
-        assert not inactive.underMouse()
-        assert menu._compact_stage == 3
-        assert notifications.width() == 34
-
-        # The reservation already includes the inactive button's full label;
-        # compaction is complete before the pointer ever enters that button.
-        assert menu._navigation_content_width() >= (
-            selected.navigation_expanded_width()
-            + inactive.navigation_expanded_width()
-        )
+        assert menu._compact_stage == 2
+        assert notifications.width() == notifications.width()
+        assert notifications.width() == notifications.fullWidthHint()
     finally:
         menu.close()
         menu.deleteLater()
@@ -7593,6 +7582,25 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     assert "and not self._native_move_loop_active" in move_method
     assert "self._schedule_window_frame_border_refresh()" in resize_method
     assert "self._schedule_window_frame_border_refresh()" in move_method
+
+    # WM_ENTERSIZEMOVE cancels stale work; WM_SIZING is a per-edge fallback
+    # that activates the same deferral before any resize geometry is applied.
+    assert "frame_refresh_timer.stop()" in source[
+        source.index("if native_message.message == _WM_ENTERSIZEMOVE:"):
+        source.index("if native_message.message == _WM_SIZING:")
+    ]
+    assert "if native_message.message == _WM_SIZING:" in source
+    assert "_WM_SIZING = 0x0214" in (
+        repository / "src/ui_/window/native_geometry.py"
+    ).read_text(encoding="utf-8")
+    sizing_start = source.index("if native_message.message == _WM_SIZING:")
+    sizing_end = source.index(
+        "if native_message.message == _WM_EXITSIZEMOVE:", sizing_start
+    )
+    sizing_handler = source[sizing_start:sizing_end]
+    assert "self._native_move_loop_active = True" in sizing_handler
+    assert "menu_bar.set_live_resize_active(True)" in sizing_handler
+    assert "proxy_page.set_live_resize_active(True)" in sizing_handler
 
     # The native loop owns the final state transition and performs one refresh.
     assert "self._window_frame_refresh_timer" in exit_handler
