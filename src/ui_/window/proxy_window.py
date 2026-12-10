@@ -778,13 +778,15 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("")
         self.lbl_percent.setObjectName("bootstrapPercent")
-        self.lbl_bootstrap_text = QLabel("", metrics_panel)
+        self.lbl_bootstrap_text = QLabel("Not connected", metrics_panel)
         self.lbl_bootstrap_text.setObjectName("bootstrapDetail")
+        self.lbl_bootstrap_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        set_localized_text(self.lbl_bootstrap_text, "Not connected")
         self.lbl_bootstrap_text.setMinimumWidth(0)
         self.lbl_bootstrap_text.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
-        self._bootstrap_full_text = ""
+        self._bootstrap_full_text = "Not connected"
         self._monthly_traffic_worker = None
         self.lbl_data_usage = QLabel("Loading monthly traffic…")
         self.lbl_data_usage.setObjectName("trafficUsage")
@@ -806,7 +808,7 @@ class ProxyWindow(QWidget):
         left_metrics = QWidget(metrics_panel)
         left_metrics.setObjectName("homeMetricsLeft")
         left_metrics_layout = QHBoxLayout(left_metrics)
-        left_metrics_layout.setContentsMargins(0, 0, 14, 0)
+        left_metrics_layout.setContentsMargins(12, 0, 14, 0)
         left_metrics_layout.setSpacing(8)
         left_metrics_layout.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -826,7 +828,7 @@ class ProxyWindow(QWidget):
         right_metrics = QWidget(metrics_panel)
         right_metrics.setObjectName("homeMetricsRight")
         right_metrics_layout = QHBoxLayout(right_metrics)
-        right_metrics_layout.setContentsMargins(14, 0, 0, 0)
+        right_metrics_layout.setContentsMargins(14, 0, 12, 0)
         right_metrics_layout.setSpacing(10)
         right_metrics_layout.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -1372,19 +1374,19 @@ class ProxyWindow(QWidget):
             self._home_metric_separator.setFrameShape(QFrame.Shape.HLine)
             self._home_metric_separator.setFixedWidth(36)
             self._home_metric_separator.setFixedHeight(1)
-            self._home_metrics_left_layout.setContentsMargins(0, 0, 0, 0)
+            self._home_metrics_left_layout.setContentsMargins(10, 0, 10, 0)
             self._home_metrics_left_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._home_metrics_right_layout.setContentsMargins(0, 0, 0, 0)
+            self._home_metrics_right_layout.setContentsMargins(10, 0, 10, 0)
             self._home_metrics_right_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         else:
             self._home_metric_separator.setFrameShape(QFrame.Shape.VLine)
             self._home_metric_separator.setFixedWidth(1)
             self._home_metric_separator.setFixedHeight(30 if compact else 36)
-            self._home_metrics_left_layout.setContentsMargins(0, 0, 10, 0)
+            self._home_metrics_left_layout.setContentsMargins(12, 0, 10, 0)
             self._home_metrics_left_layout.setAlignment(
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
-            self._home_metrics_right_layout.setContentsMargins(10, 0, 0, 0)
+            self._home_metrics_right_layout.setContentsMargins(10, 0, 12, 0)
             self._home_metrics_right_layout.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
@@ -3019,16 +3021,17 @@ class ProxyWindow(QWidget):
         if label is None:
             return
         full_text = str(getattr(self, "_bootstrap_full_text", "") or "")
+        display_text = translate_text(full_text) if full_text else ""
         available = max(0, label.contentsRect().width())
         if available <= 0:
-            rendered = full_text
+            rendered = display_text
         else:
             rendered = QFontMetrics(label.font()).elidedText(
-                full_text, Qt.TextElideMode.ElideRight, available
+                display_text, Qt.TextElideMode.ElideRight, available
             )
         if label.text() != rendered:
             label.setText(rendered)
-        label.setToolTip(full_text)
+        label.setToolTip(display_text)
 
     def dataValueChanged(self, v):
         raw_value = str(v or "").strip()
@@ -3037,13 +3040,12 @@ class ProxyWindow(QWidget):
             detail, percentage = "", raw_value
         is_progress = percentage.endswith("%") and percentage[:-1].isdigit()
         if not is_progress:
-            # Phase messages such as bridge-health checks have no percentage.
-            # Show the current phase in the bootstrap row and leave the
-            # percentage empty until Tor reports a numeric bootstrap value.
-            self._bootstrap_full_text = raw_value
-            self.lbl_percent.setText("")
-            self._refresh_bootstrap_text()
+            # Phase messages (for example bridge health or instance retries)
+            # update the description only. Keep the last real bootstrap
+            # percentage visible so the progress indicator never blinks away.
             if raw_value:
+                self._bootstrap_full_text = raw_value
+                self._refresh_bootstrap_text()
                 self.logs_widget.update_log(raw_value, level="info")
             return
         progress = max(0, min(100, int(percentage[:-1])))
@@ -3157,6 +3159,13 @@ class ProxyWindow(QWidget):
             self._parent._show_home()
         if not self.logs_open:
             self.show_logs()
+    def _reset_bootstrap_display(self) -> None:
+        """Restore the idle Home metric without retaining a previous session's progress."""
+        self._bootstrap_full_text = "Not connected"
+        if hasattr(self, "lbl_percent"):
+            self.lbl_percent.setText("")
+        self._refresh_bootstrap_text()
+
     def _on_services_stopped(self, result: str) -> None:
         payload = {}
         try:
@@ -3182,9 +3191,7 @@ class ProxyWindow(QWidget):
         self._stopping = False
         self._disconnect_worker = None
         self._apply_pending_listener_ports()
-        self._bootstrap_full_text = ""
-        self._refresh_bootstrap_text()
-        self.lbl_percent.setText("")
+        self._reset_bootstrap_display()
         self._set_home_status_text(self._disconnect_final_status)
         self.set_btn_status_style("disconnected")
         self.connect_btn.set_connected(False)
@@ -3468,6 +3475,9 @@ class ProxyWindow(QWidget):
             self._connect_operation_busy = True
 
         self.failed = False
+        self._bootstrap_full_text = "Checking ports…"
+        self.lbl_percent.setText("")
+        self._refresh_bootstrap_text()
         self.connect_btn.set_connecting()
         self.connect_btn.setEnabled(False)
         self._set_home_status_text("CHECKING PORTS…")
@@ -3485,6 +3495,7 @@ class ProxyWindow(QWidget):
         self.failed = False
         self.running = False
         self.connected = False
+        self._reset_bootstrap_display()
         self.connect_btn.set_connected(False)
         self._set_connect_enabled(True)
         self._set_home_status_text("CONNECTION CANCELLED")
@@ -3508,6 +3519,7 @@ class ProxyWindow(QWidget):
         self.failed = True
         self.running = False
         self.connected = False
+        self._reset_bootstrap_display()
         self.connect_btn.set_connected(False)
         self._set_connect_enabled(True)
         self._set_home_status_text("CONNECTION PREFLIGHT FAILED")
@@ -3545,6 +3557,7 @@ class ProxyWindow(QWidget):
                 logger.info("log: %s", m)
 
         if not ok:
+            self._reset_bootstrap_display()
             with self._operation_lock:
                 self._connect_operation_busy = False
             self.failed = True
@@ -3621,6 +3634,7 @@ class ProxyWindow(QWidget):
             self.logs_widget.update_log("Local proxy started; Tor bootstrap is in progress. Wait for the verified CONNECTED state.")
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Start failed: {e}")
+            self._reset_bootstrap_display()
             self.running = False
             self.connected = False
             self.failed = True
@@ -4638,6 +4652,7 @@ class ProxyWindow(QWidget):
         if self.system_tunnel_manager is not None:
             self._refresh_system_tunnel_status_async()
         if self._connect_prerequisites_ready:
+            self._reset_bootstrap_display()
             self._startup_block_reason = ""
             set_localized_tooltip(self.connect_btn, "Connect to the verified Tor service.")
             self._set_connect_enabled(True)
@@ -4693,6 +4708,7 @@ class ProxyWindow(QWidget):
             return
         self._core_preparation_complete = True
         self._connect_prerequisites_ready = False
+        self._reset_bootstrap_display()
         self._startup_block_reason = str(error or "Core startup preparation failed.")
         self.connect_btn.setEnabled(False)
         set_localized_tooltip(self.connect_btn, self._startup_block_reason)
