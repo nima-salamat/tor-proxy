@@ -310,6 +310,8 @@ class SystemProxyModeComboBox(QComboBox):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # Auto mode is a mouse-toggle, but keep the selector keyboard-accessible.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._popup_open = False
         self._indicator = SystemProxyDropdownIndicator(self)
         self._sync_indicator_geometry()
@@ -355,7 +357,8 @@ class SystemProxyModeComboBox(QComboBox):
             # this handler, so the same gesture can never reopen the popup on
             # release.
             if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
-                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                # This is a pointer toggle, not a request to move keyboard focus.
+                # Tab can still focus the control and activate it through showPopup().
                 self.automatic_mode_requested.emit()
             event.accept()
             return

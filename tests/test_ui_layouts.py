@@ -7108,7 +7108,8 @@ def test_system_proxy_dropdown_replaces_native_arrow_and_tracks_auto_popup_visib
     assert "Qt.WidgetAttribute.WA_ShowWithoutActivating" not in popup
     assert "def mousePressEvent(self, event) -> None:" in combo
     assert "def mouseReleaseEvent(self, event) -> None:" in combo
-    assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" in combo
+    assert "self.setFocus(Qt.FocusReason.MouseFocusReason)" not in combo
+    assert "self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)" in combo
     assert "self.automatic_mode_requested.emit()" in combo
     assert "Auto toggling is handled exactly once on MouseButtonPress." in combo
     assert 'getattr(event, "globalPosition", None)' in popup
@@ -7182,12 +7183,19 @@ def test_system_proxy_auto_popup_toggles_on_combo_click_and_dismisses_outside(
     try:
         host.show()
         qt_app.processEvents()
+        outside.setFocus(Qt.FocusReason.OtherFocusReason)
+        qt_app.processEvents()
+        assert outside.hasFocus()
 
         QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
         popup = host._system_proxy_auto_hint_popup
         assert popup is not None and popup.isVisible()
         assert combo.popup_open is True
+        # Clicking the Auto-mode selector must not steal keyboard focus or
+        # leave its :focus styling active after the pointer moves elsewhere.
+        assert outside.hasFocus()
+        assert not combo.hasFocus()
 
         # While open, a press on the owning ComboBox is consumed by the
         # popup's application event filter and closes it immediately. Releasing
