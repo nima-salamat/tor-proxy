@@ -2786,7 +2786,7 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     assert "button.set_status_state(state_key)" in source
     assert '_SPINNER_STATES = frozenset({"starting", "bootstrapping"})' in status_class
     assert "self._spinner_timer.setInterval(self._SPINNER_INTERVAL_MS)" in status_class
-    assert "system_animations_enabled()" in status_class
+    assert "system_animations_enabled_for_status()" in status_class
     assert '"ready": "Ready"' in status_class
     assert '"failed": "Failed"' in status_class
 
@@ -6339,7 +6339,7 @@ def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, 
     import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled_for_status", lambda: True)
     button = TopStatusButton(None)
     try:
         button.show()
@@ -6376,7 +6376,7 @@ def test_top_status_spinner_respects_reduced_motion_but_keeps_static_indicator(q
     import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: False)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled_for_status", lambda: False)
     button = TopStatusButton(None)
     try:
         button.show()
@@ -6401,7 +6401,7 @@ def test_top_status_spinner_preserves_caption_and_closes_every_paint(qt_app, mon
     import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton
 
-    monkeypatch.setattr(chrome_widgets, "system_animations_enabled", lambda: True)
+    monkeypatch.setattr(chrome_widgets, "system_animations_enabled_for_status", lambda: True)
     messages = []
 
     def capture_qt_message(_mode, _context, message):
@@ -7949,3 +7949,50 @@ def test_native_resize_hit_test_identifies_all_four_corners(qt_app):
     for point, expected in cases:
         assert _native_resize_hit_test(point, bounds, border=border) == expected
 
+
+
+
+def test_top_status_spinner_retries_when_motion_preference_becomes_available(qt_app, monkeypatch):
+    import ui_.widgets.chrome as chrome_widgets
+    from ui import TopStatusButton
+
+    preference = [False]
+    monkeypatch.setattr(
+        chrome_widgets,
+        "system_animations_enabled_for_status",
+        lambda: preference[0],
+    )
+    button = TopStatusButton(None)
+    try:
+        button.show()
+        qt_app.processEvents()
+
+        button.set_status_state("bootstrapping")
+        assert not button._spinner_timer.isActive()
+
+        # The lifecycle state has not changed; only the asynchronously loaded
+        # desktop motion preference has become available.
+        preference[0] = True
+        button.set_status_state("bootstrapping")
+        assert button._spinner_timer.isActive()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
+def test_bootstrap_runtime_text_cannot_be_replaced_by_stale_persian_source():
+    repository = Path(__file__).resolve().parents[1]
+    proxy_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    i18n_source = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    refresh_start = proxy_source.index("    def _refresh_bootstrap_text(self) -> None:")
+    refresh_end = proxy_source.index("    def dataValueChanged(self, v):", refresh_start)
+    refresh_method = proxy_source[refresh_start:refresh_end]
+    paint_start = i18n_source.index("elif event_type == QEvent.Type.Paint and self._language == \\\"fa\\\":")
+    paint_end = i18n_source.index("# Other text-bearing widgets may receive runtime text after being", paint_start)
+    paint_filter = i18n_source[paint_start:paint_end]
+
+    assert 'setattr(label, "_torproxy_i18n_source_text", full_text)' in refresh_method
+    assert 'setattr(label, "_torproxy_i18n_rendered_text", rendered)' in refresh_method
+    assert 'watched.objectName() == "bootstrapDetail"' in paint_filter
