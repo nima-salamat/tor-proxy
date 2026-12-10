@@ -349,7 +349,10 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._deferred_startup_started = False
         self._hotkey_start_worker = None
         self.tray_icon = QSystemTrayIcon(self)
-        self.tray_icon.setIcon(QIcon(resource_path("assets/icon.png")))
+        self._set_connection_icon_state(
+            getattr(self, "_connection_icon_connected", False),
+            force=True,
+        )
         self.tray_icon.setToolTip("TorProxy")
         # The tray UI is a single frameless popup surface, not a native QMenu.
         # This avoids combining the platform's rounded menu frame with our own
@@ -2583,6 +2586,25 @@ class Window(DeferredPagesMixin, QMainWindow):
                     self.page_nav_group.setExclusive(True)
             self._update_global_state()
 
+    def _set_connection_icon_state(self, connected: bool, *, force: bool = False) -> None:
+        """Keep tray and custom title-bar icons in sync with verified Tor readiness."""
+        connected = bool(connected)
+        if not force and getattr(self, "_connection_icon_connected", None) == connected:
+            return
+        self._connection_icon_connected = connected
+
+        title_bar = getattr(self, "title_bar", None)
+        if title_bar is not None:
+            set_connected = getattr(title_bar, "set_connected", None)
+            if callable(set_connected):
+                set_connected(connected)
+
+        tray_icon = getattr(self, "tray_icon", None)
+        if tray_icon is not None:
+            extension = "ico" if IS_WINDOWS else "png"
+            asset_name = "icon-connected" if connected else "icon"
+            tray_icon.setIcon(QIcon(resource_path(f"assets/{asset_name}.{extension}")))
+
     def _refresh_global_state_button_text(self) -> None:
         """Keep the full localized caption; the chip elides only when painting."""
         button = getattr(self, "global_state", None)
@@ -2630,6 +2652,7 @@ class Window(DeferredPagesMixin, QMainWindow):
     def _update_global_state(self):
         proxy_widget = getattr(self, "proxyWidget", None)
         if proxy_widget is None:
+            self._set_connection_icon_state(False)
             self._set_global_state_display(TopStatusButton.CAPTIONS["initializing"], "initializing")
             return
         self._sample_traffic_session()
@@ -2655,6 +2678,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             state_key = "bootstrapping"
         else:
             state_key = "stopped"
+        self._set_connection_icon_state(state_key == "ready")
         status = TopStatusButton.CAPTIONS[state_key]
         self._set_global_state_display(status, state_key)
         last_error = str(getattr(tor, "last_error", None) or "").strip()

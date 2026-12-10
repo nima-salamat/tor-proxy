@@ -3300,6 +3300,70 @@ def test_custom_titlebar_shows_high_resolution_app_icon_beside_title(qt_app):
 
 
 
+def test_custom_titlebar_switches_to_the_connected_icon(qt_app):
+    assert qt_app is not None
+    from PySide6.QtWidgets import QMainWindow
+    from ui_.window.custom_titlebar import CustomTitleBar
+
+    class _TitleBarHost(QMainWindow):
+        def hide_to_tray(self):
+            self.hide()
+
+    parent = _TitleBarHost()
+    titlebar = CustomTitleBar(parent)
+    try:
+        assert not titlebar._source_app_icon.isNull()
+        assert not titlebar._source_connected_app_icon.isNull()
+        normal_image = titlebar.app_icon.pixmap().toImage().copy()
+
+        titlebar.set_connected(True)
+        connected_image = titlebar.app_icon.pixmap().toImage().copy()
+        assert titlebar._connected is True
+        assert connected_image != normal_image
+
+        titlebar.set_connected(False)
+        assert titlebar._connected is False
+        assert titlebar.app_icon.pixmap().toImage() == normal_image
+    finally:
+        titlebar.deleteLater()
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def test_connection_state_selects_matching_tray_and_titlebar_assets(monkeypatch):
+    from types import SimpleNamespace
+    import ui
+
+    class _TrayIcon:
+        def setIcon(self, icon):
+            self.icon = icon
+
+    class _TitleBar:
+        def set_connected(self, connected):
+            self.connected = connected
+
+    window = SimpleNamespace(
+        _connection_icon_connected=None,
+        tray_icon=_TrayIcon(),
+        title_bar=_TitleBar(),
+    )
+    monkeypatch.setattr(ui, "resource_path", lambda path: path)
+    monkeypatch.setattr(ui, "QIcon", lambda path: path)
+
+    monkeypatch.setattr(ui, "IS_WINDOWS", True)
+    ui.Window._set_connection_icon_state(window, True)
+    assert window.tray_icon.icon == "assets/icon-connected.ico"
+    assert window.title_bar.connected is True
+    ui.Window._set_connection_icon_state(window, False)
+    assert window.tray_icon.icon == "assets/icon.ico"
+    assert window.title_bar.connected is False
+
+    monkeypatch.setattr(ui, "IS_WINDOWS", False)
+    ui.Window._set_connection_icon_state(window, True)
+    assert window.tray_icon.icon == "assets/icon-connected.png"
+    assert window.title_bar.connected is True
+
+
 def test_updates_and_notifications_dropdowns_use_dedicated_modern_theme_styles():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")

@@ -87,6 +87,10 @@ class CustomTitleBar(QWidget):
         self.app_icon.setFixedSize(24, 24)
         self.app_icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._source_app_icon = QPixmap(resource_path("assets/icon.png"))
+        self._source_connected_app_icon = QPixmap(
+            resource_path("assets/icon-connected.png")
+        )
+        self._connected = False
 
         self.title = QLabel("TorProxy", self)
         self.title.setObjectName("windowTitle")
@@ -154,15 +158,32 @@ class CustomTitleBar(QWidget):
         """Show the current application task next to the TorProxy brand."""
         self.activity_label.set_full_text(text)
 
+    def set_connected(self, connected: bool) -> None:
+        """Switch the title-bar artwork between idle and verified-connected states."""
+        connected = bool(connected)
+        if connected == self._connected:
+            return
+        self._connected = connected
+        self.app_icon.setAccessibleName(
+            "TorProxy connected application icon"
+            if connected else "TorProxy application icon"
+        )
+        self._refresh_app_icon()
+
     def _refresh_app_icon(self, *_args):
-        """Render the PNG at the current screen's device-pixel ratio."""
-        if self._source_app_icon.isNull():
+        """Render the active PNG at the current screen's device-pixel ratio."""
+        source_icon = (
+            self._source_connected_app_icon if self._connected else self._source_app_icon
+        )
+        if source_icon.isNull() and self._connected:
+            source_icon = self._source_app_icon
+        if source_icon.isNull():
             self.app_icon.clear()
             return
 
         ratio = max(1.0, float(self.devicePixelRatioF()))
         physical_size = QSize(round(20 * ratio), round(20 * ratio))
-        pixmap = self._source_app_icon.scaled(
+        pixmap = source_icon.scaled(
             physical_size,
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,

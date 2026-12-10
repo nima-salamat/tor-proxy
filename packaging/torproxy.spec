@@ -11,7 +11,8 @@ ROOT = Path(SPECPATH).resolve().parent
 datas = [
     (str(ROOT / "assets" / "icon.png"), "assets"),
     (str(ROOT / "assets" / "icon.ico"), "assets"),
-    (str(ROOT / "assets" / "icon.svg"), "assets"),
+    (str(ROOT / "assets" / "icon-connected.png"), "assets"),
+    (str(ROOT / "assets" / "icon-connected.ico"), "assets"),
 ]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")
