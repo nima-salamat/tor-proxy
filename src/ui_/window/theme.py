@@ -168,6 +168,32 @@ def system_animations_enabled(platform: str | None = None) -> bool:
         return False
     return bool(enabled)
 
+
+def system_animations_enabled_for_status() -> bool:
+    """Keep the lifecycle spinner responsive while refreshing a known preference.
+
+    Other decorative animations fail closed when the cached OS preference is
+    stale. The persistent Tor status indicator instead keeps the last known
+    preference during the short background refresh, then observes the new value
+    on its next lifecycle tick. A missing first value remains fail-closed.
+    """
+    current_platform = sys.platform
+    now = time.monotonic()
+    with _SYSTEM_ANIMATION_CACHE_LOCK:
+        cached = _SYSTEM_ANIMATION_CACHE.get(current_platform)
+
+    if cached is None:
+        _refresh_system_animations_enabled_async(current_platform)
+        return False
+
+    enabled, checked_at = cached
+    if now - checked_at >= _SYSTEM_ANIMATION_CACHE_TTL_SECONDS:
+        _refresh_system_animations_enabled_async(current_platform)
+        # Preserve the last known setting while its replacement is read. This
+        # avoids repeatedly stopping a running status spinner on cache expiry.
+    return bool(enabled)
+
+
 def resolve_system_theme(app=None) -> str:
     """Return dark or light using Qt's native platform color scheme.
 
