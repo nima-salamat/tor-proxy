@@ -778,6 +778,13 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
+        self.lbl_bootstrap_text = QLabel("Waiting for Tor…", metrics_panel)
+        self.lbl_bootstrap_text.setObjectName("bootstrapDetail")
+        self.lbl_bootstrap_text.setMinimumWidth(0)
+        self.lbl_bootstrap_text.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self._bootstrap_full_text = "Waiting for Tor…"
         self._monthly_traffic_worker = None
         self.lbl_data_usage = QLabel("Loading monthly traffic…")
         self.lbl_data_usage.setObjectName("trafficUsage")
@@ -797,13 +804,14 @@ class ProxyWindow(QWidget):
         left_metrics.setObjectName("homeMetricsLeft")
         left_metrics_layout = QHBoxLayout(left_metrics)
         left_metrics_layout.setContentsMargins(0, 0, 14, 0)
-        left_metrics_layout.setSpacing(10)
+        left_metrics_layout.setSpacing(8)
         left_metrics_layout.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
         self._home_metrics_left_layout = left_metrics_layout
-        left_metrics_layout.addWidget(bootstrap_caption)
-        left_metrics_layout.addWidget(self.lbl_percent)
+        left_metrics_layout.addWidget(bootstrap_caption, 0)
+        left_metrics_layout.addWidget(self.lbl_bootstrap_text, 1)
+        left_metrics_layout.addWidget(self.lbl_percent, 0)
 
         separator = QFrame(metrics_panel)
         separator.setObjectName("homeMetricSeparator")
@@ -822,7 +830,8 @@ class ProxyWindow(QWidget):
         )
         self._home_metrics_right_layout = right_metrics_layout
         right_metrics_layout.addWidget(self.lbl_data_usage)
-        right_metrics_layout.addWidget(self.btn_statistics)
+        right_metrics_layout.addStretch(1)
+        right_metrics_layout.addWidget(self.btn_statistics, 0, Qt.AlignmentFlag.AlignRight)
 
         metrics.addWidget(left_metrics, 1)
         metrics.addWidget(separator, 0, Qt.AlignmentFlag.AlignCenter)
@@ -1274,6 +1283,7 @@ class ProxyWindow(QWidget):
             stacked_proxy_mode, stacked_endpoint_values,
         )
         if mode == self._home_responsive_mode:
+            self._refresh_bootstrap_text()
             if refresh_status:
                 self._refresh_home_status_geometry()
             return
@@ -1327,6 +1337,7 @@ class ProxyWindow(QWidget):
         self.btn_status.style().polish(self.btn_status)
         self.btn_status.update()
         self._refresh_home_status_geometry()
+        self._refresh_bootstrap_text()
 
         self._home_service_controls_layout.setDirection(
             vertical if stacked_service_controls else horizontal
@@ -2995,8 +3006,40 @@ class ProxyWindow(QWidget):
                 notify("Connection established", "Tor is connected")
         return True
 
+    def _refresh_bootstrap_text(self) -> None:
+        """Elide the live bootstrap detail to the width available in Home metrics."""
+        label = getattr(self, "lbl_bootstrap_text", None)
+        if label is None:
+            return
+        full_text = str(getattr(self, "_bootstrap_full_text", "") or "")
+        available = max(0, label.contentsRect().width())
+        if available <= 0:
+            rendered = full_text
+        else:
+            rendered = QFontMetrics(label.font()).elidedText(
+                full_text, Qt.TextElideMode.ElideRight, available
+            )
+        if label.text() != rendered:
+            label.setText(rendered)
+        label.setToolTip(full_text)
+
     def dataValueChanged(self, v):
-        if v == "100%":
+        raw_value = str(v or "").strip()
+        detail, separator, percentage = raw_value.rpartition(" ")
+        if not separator:
+            detail, percentage = "", raw_value
+        is_progress = percentage.endswith("%") and percentage[:-1].isdigit()
+        if not is_progress:
+            # Startup/checking messages belong in the Event Log, never in the
+            # connection-status capsule or the compact bootstrap metric.
+            if raw_value:
+                self.logs_widget.update_log(raw_value, level="info")
+            return
+        progress = max(0, min(100, int(percentage[:-1])))
+        self._bootstrap_full_text = detail.strip() or "Connecting to Tor…"
+        self._refresh_bootstrap_text()
+        self.lbl_percent.setText(f"{progress}%")
+        if progress == 100:
             manager = getattr(self.tor, "manager", None)
             manager_state = getattr(manager, "state", None) if manager is not None else None
             manager_state = str(getattr(manager_state, "value", manager_state)).lower()
@@ -3009,7 +3052,7 @@ class ProxyWindow(QWidget):
                     "Ignored a stale 100% bootstrap update because Tor's verified READY state is not active.",
                     level="warning",
                 )
-                self.lbl_percent.setText(str(v))
+                self.lbl_percent.setText(f"{progress}%")
                 return
 
             self._set_home_connected_feedback(True)
@@ -3025,7 +3068,6 @@ class ProxyWindow(QWidget):
             self._apply_system_proxy_mode()
             self.timer_data_usage.start()
 
-        self.lbl_percent.setText(str(v))
     def _on_tor_pool_health_changed(self, health):
         """Reflect the number of verified primary Tor backends on the Home page."""
         if not isinstance(health, dict) or not self.running or self._stopping:
@@ -4172,7 +4214,9 @@ class ProxyWindow(QWidget):
             return
         self._runtime_initialization_started = True
         self._runtime_import_started_at = time.perf_counter()
-        self._set_home_status_text("Loading Tor and proxy components…")
+        self.logs_widget.update_log(
+            "Loading Tor and proxy components…", level="info"
+        )
         self.set_btn_status_style("connecting")
         self._set_titlebar_activity(
             "startup.runtime", "Loading Tor and proxy components…", 40
@@ -4286,7 +4330,9 @@ class ProxyWindow(QWidget):
         self._set_titlebar_activity(
             "startup.core", "Preparing connection services…", 55
         )
-        self._set_home_status_text("Loading host rules")
+        self.logs_widget.update_log(
+            "Preparing connection services…", level="info"
+        )
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
@@ -4305,7 +4351,7 @@ class ProxyWindow(QWidget):
         if stage != self._core_preparation_current_stage:
             self._core_preparation_stall_logged = False
         self._core_preparation_current_stage = stage
-        self._set_home_status_text(stage)
+        self.logs_widget.update_log(stage, level="info")
         self._set_titlebar_activity("startup.core", stage, 55)
         self._core_preparation_last_progress_at = time.monotonic()
         if self._core_preparation_stall_logged:
