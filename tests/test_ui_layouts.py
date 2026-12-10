@@ -7223,14 +7223,13 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon, QPixmap
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    from PySide6.QtWidgets import QWidget
     from ui_.widgets.navigation import GlassNavigationButton, UpdatesMenuButton
 
     pixmap = QPixmap(17, 17)
     pixmap.fill(Qt.GlobalColor.white)
     icon = QIcon(pixmap)
     parent = QWidget()
-    layout = QHBoxLayout(parent)
 
     navigation = GlassNavigationButton("Developer Tor", parent)
     navigation.setObjectName("topNavButton")
@@ -7241,7 +7240,7 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
         "QPushButton#topNavButton { padding: 0 8px; font-size: 9pt; font-weight: 600; }"
         "QPushButton#topNavButton:checked { font-weight: 700; }"
     )
-    layout.addWidget(navigation)
+    navigation.setGeometry(10, 12, 150, 32)
 
     updates = UpdatesMenuButton(parent)
     updates.setObjectName("updatesNavButton")
@@ -7254,7 +7253,7 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
         "font-size: 9pt; font-weight: 600; }"
         "QToolButton#updatesNavButton:checked { font-weight: 700; }"
     )
-    layout.addWidget(updates)
+    updates.setGeometry(200, 12, 130, 32)
 
     try:
         parent.resize(420, 60)
@@ -7309,6 +7308,34 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
     finally:
         parent.close()
         parent.deleteLater()
+        qt_app.processEvents()
+
+
+
+def test_connect_button_pauses_animation_drivers_during_live_resize(qt_app):
+    from PySide6.QtCore import QAbstractAnimation
+    from ui_.btn.pulse_button import PulseButton
+
+    button = PulseButton()
+    try:
+        button._animations_enabled = True
+        button._motion = "ripple"
+        button.show()
+        qt_app.processEvents()
+        button._sync_animations()
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+
+        button.set_live_resize_active(True)
+        assert button.outer_anim.state() == QAbstractAnimation.State.Paused
+        assert button.halo_anim.state() == QAbstractAnimation.State.Paused
+
+        button.set_live_resize_active(False)
+        assert button.outer_anim.state() == QAbstractAnimation.State.Running
+        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+    finally:
+        button.close()
+        button.deleteLater()
         qt_app.processEvents()
 
 

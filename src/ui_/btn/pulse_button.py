@@ -136,10 +136,6 @@ class PulseButton(QPushButton):
         self._pulse_phase_started_at = self._phase_started_at
         self._halo_phase_started_at = self._phase_started_at
         self._live_resize_active = False
-        self._frame_timer = QTimer(self)
-        self._frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._frame_timer.setInterval(16)
-        self._frame_timer.timeout.connect(self.update)
 
         self.outer_anim = QPropertyAnimation(self, b"pulseRadius", self)
         self.outer_anim.setStartValue(101)
@@ -217,30 +213,33 @@ class PulseButton(QPushButton):
             self._sync_animations()
 
     def _sync_animations(self):
-        """Run continuously while visible and enabled, including live window resizing."""
+        """Pause decorative animation work during native resizing.
+
+        The paint routine derives its visual phase from monotonic time, so
+        pausing Qt's animation drivers does not reset or rewind the artwork.
+        Geometry-triggered paints still render the current phase while sizing.
+        """
         # A temporarily disabled Connect button still needs to show its
         # idle/connecting motion while core services are being prepared.
-        # Enabled controls interaction; visibility and Reduce Motion control
-        # whether decorative animation runs.
         animate = self.isVisible() and self._animations_enabled
-        resize_frame_updates = animate and self._live_resize_active
-        if resize_frame_updates:
-            if not self._frame_timer.isActive():
-                self._frame_timer.start()
-        elif self._frame_timer.isActive():
-            self._frame_timer.stop()
 
         for animation in (self.outer_anim, self.halo_anim):
             should_run = animate and (
                 animation is not self.halo_anim or self._motion == "ripple"
             )
+            state = animation.state()
             if not should_run:
-                if animation.state() != QAbstractAnimation.State.Stopped:
+                if state != QAbstractAnimation.State.Stopped:
                     animation.stop()
-            elif animation.state() != QAbstractAnimation.State.Running:
-                # A resize is not a lifecycle or visibility change. Keep the
-                # running animation and its phase untouched while the window
-                # changes geometry; never pause/restart it for WM_SIZE.
+            elif self._live_resize_active:
+                # Avoid independent 60 FPS repaint work competing with the
+                # native WM_SIZING loop. The host still repaints on geometry
+                # changes, and _refresh_animation_phase() stays time-based.
+                if state == QAbstractAnimation.State.Running:
+                    animation.pause()
+            elif state == QAbstractAnimation.State.Paused:
+                animation.resume()
+            elif state == QAbstractAnimation.State.Stopped:
                 animation.start()
 
     @property
