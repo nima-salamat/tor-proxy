@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/icon.png" alt="TorProxy logo" width="92" />
+  <img src="assets/icon.png" alt="TorProxy logo" width="128" />
   <h1>TorProxy</h1>
   <p><strong>A desktop control center for Tor.</strong></p>
   <p>Manage Tor connections, route applications through local proxies, run isolated Tor profiles, and publish local services as Onion Services — all from one desktop app.</p>
