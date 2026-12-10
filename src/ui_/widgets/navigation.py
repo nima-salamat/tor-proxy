@@ -473,25 +473,17 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
 
         icon = self.icon()
         if not icon.isNull() and not icon_rect.isEmpty():
+            # The icon is already recolored by _sync_updates_nav_icon().
+            # Ask QtAwesome for its normal/off artwork explicitly: using the
+            # Active/On variants can return a blank pixmap for generated icons.
             icon_mode = (
-                QIcon.Mode.Disabled
-                if not self.isEnabled()
-                else QIcon.Mode.Active
-                if self.underMouse()
-                else QIcon.Mode.Normal
+                QIcon.Mode.Disabled if not self.isEnabled() else QIcon.Mode.Normal
             )
-            icon_state = (
-                QIcon.State.On
-                if self.isChecked()
-                else QIcon.State.Off
+            icon_pixmap = icon.pixmap(
+                self.iconSize(), icon_mode, QIcon.State.Off
             )
-            icon.paint(
-                painter,
-                icon_rect,
-                Qt.AlignmentFlag.AlignCenter,
-                icon_mode,
-                icon_state,
-            )
+            if not icon_pixmap.isNull():
+                painter.drawPixmap(icon_rect, icon_pixmap)
 
         if shown_text and not text_rect.isEmpty():
             painter.drawText(

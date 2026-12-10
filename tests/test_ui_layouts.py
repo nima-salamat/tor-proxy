@@ -7315,3 +7315,43 @@ def test_navigation_buttons_expand_on_hover_and_restore_width(qt_app):
         parent.close()
         parent.deleteLater()
         qt_app.processEvents()
+
+
+
+def test_updates_menu_icon_is_painted_from_normal_qta_artwork(qt_app):
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+    from ui_.widgets.navigation import UpdatesMenuButton
+
+    source = QPixmap(17, 17)
+    source.fill(QColor("#ff0000"))
+    icon = QIcon(source)
+
+    button = UpdatesMenuButton()
+    button.setText("Updates")
+    button.setIcon(icon)
+    button.setIconSize(QSize(17, 17))
+    button.resize(140, 32)
+    button.setStyleSheet(
+        "QToolButton#updatesNavButton { padding-left: 16px; padding-right: 30px; "
+        "font-size: 9pt; font-weight: 600; }"
+    )
+    button.ensurePolished()
+    button.show()
+    qt_app.processEvents()
+
+    rendered = QPixmap(button.size())
+    rendered.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(rendered)
+    button.render(painter)
+    painter.end()
+
+    _label_area, icon_rect, _text_rect, _shown_text = button._label_geometry()
+    icon_pixel = rendered.toImage().pixelColor(icon_rect.center())
+    assert icon_pixel.red() > 200
+    assert icon_pixel.green() < 80
+    assert icon_pixel.blue() < 80
+
+    button.close()
+    button.deleteLater()
+    qt_app.processEvents()
