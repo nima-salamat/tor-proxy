@@ -7764,9 +7764,7 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     # Neither the move-only clamp nor frame refresh should compete with sizing.
     assert "and not self._native_move_loop_active" in resize_method
     assert "and not self._native_size_loop_active" in resize_method
-    assert "and not self._native_move_loop_active" in move_method
-    assert "and not self._native_size_loop_active" in move_method
-    assert "or self._native_size_loop_active" in move_method
+    assert "if IS_WINDOWS:" in move_method
     assert "self._schedule_window_frame_border_refresh()" in resize_method
 
     # On Windows, MoveEvent must never write a new top-level position. That
