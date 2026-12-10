@@ -363,6 +363,12 @@ class PulseButton(QPushButton):
             return self._connected_circle_backdrop_color
         return self._idle_circle_backdrop_color
 
+    def _theme_overlay_color(self) -> QColor:
+        """Return a low-opacity wash using the currently selected theme color."""
+        overlay = QColor(self._palette.primary)
+        overlay.setAlpha(42)
+        return overlay
+
     def set_live_resize_active(self, active: bool) -> None:
         """Keep Connect's visual pulse moving throughout the native resize loop."""
         self._live_resize_active = bool(active)
@@ -651,6 +657,12 @@ class PulseButton(QPushButton):
             painter.save()
             painter.setClipPath(circle_clip)
             painter.drawPixmap(image_rect, background, QRectF(background.rect()))
+
+            # Add a subtle wash from the active desktop theme. Keeping it inside
+            # the same circular clip tints the artwork without covering its edges.
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self._theme_overlay_color())
+            painter.drawEllipse(shape_rect)
             painter.restore()
         else:
             # Graceful fallback for unpackaged/development builds with missing
