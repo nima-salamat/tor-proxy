@@ -129,6 +129,7 @@ _FA = {
     "Connecting": "در حال اتصال",
     "Connected": "متصل",
     "Disconnected": "قطع‌شده",
+    "Not connected": "متصل نیست",
     "Connection": "اتصال",
     "Connection status": "وضعیت اتصال",
     "Status": "وضعیت",
