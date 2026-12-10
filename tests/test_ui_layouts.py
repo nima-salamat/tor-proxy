@@ -7404,7 +7404,7 @@ def test_navigation_selection_width_is_eased_and_retargets_without_jumping(
 ):
     from PySide6.QtCore import QAbstractAnimation, QEasingCurve
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
     from ui_.widgets.navigation import GlassNavigationButton
     import ui_.widgets.navigation as navigation_module
 
