@@ -37,6 +37,44 @@ class GlassButtonSurface:
         # the application-wide policy from adding a second rectangular ring.
         self.setProperty("buttonOwnsFocusRing", True)
         self._keyboard_focus = False
+        self._hover_expanded = False
+        self.toggled.connect(self._refresh_hover_geometry)
+
+    def _hover_size_hint(self, required_width):
+        """Grow to the measured full caption width only while hovered."""
+        hint = super().sizeHint()
+        if self._hover_expanded:
+            hint.setWidth(max(hint.width(), int(required_width)))
+        return hint
+
+    def _refresh_hover_geometry(self):
+        if not self._hover_expanded:
+            return
+        self.updateGeometry()
+        self.update()
+
+    def _notify_navigation_layout(self):
+        """Let the top bar compact its trailing controls when a label expands."""
+        parent = self.parentWidget()
+        refresh = getattr(parent, "refresh_responsive_layout", None)
+        if callable(refresh):
+            refresh()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if not self._hover_expanded:
+            self._hover_expanded = True
+            self.updateGeometry()
+            self._notify_navigation_layout()
+            self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        if self._hover_expanded:
+            self._hover_expanded = False
+            self.updateGeometry()
+            self._notify_navigation_layout()
+            self.update()
 
     def _label_font(self):
         """Match the navigation stylesheet's normal and selected font weights."""
@@ -145,6 +183,28 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self._init_glass_surface()
+
+    def _required_hover_width(self):
+        """Measure the complete caption and icon using the current state font."""
+        has_icon = not self.icon().isNull()
+        has_text = bool(self.text())
+        icon_width = self.iconSize().width() if has_icon else 0
+        spacing = self._ICON_TEXT_SPACING if has_icon and has_text else 0
+        text_width = (
+            QFontMetrics(self._label_font()).horizontalAdvance(self.text())
+            if has_text
+            else 0
+        )
+        return (
+            self._LABEL_HORIZONTAL_INSET * 2
+            + icon_width
+            + spacing
+            + text_width
+            + 2
+        )
+
+    def sizeHint(self):
+        return self._hover_size_hint(self._required_hover_width())
 
     def _label_geometry(self):
         """Keep the icon/caption group inside the button's padded content area."""
@@ -292,6 +352,29 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
         if resolved != self._label_color:
             self._label_color = resolved
             self.update()
+
+    def _required_hover_width(self):
+        """Measure the complete label while preserving the dropdown chevron lane."""
+        has_icon = not self.icon().isNull()
+        has_text = bool(self.text())
+        icon_width = self.iconSize().width() if has_icon else 0
+        spacing = self._ICON_TEXT_SPACING if has_icon and has_text else 0
+        text_width = (
+            QFontMetrics(self._label_font()).horizontalAdvance(self.text())
+            if has_text
+            else 0
+        )
+        return (
+            self._LABEL_LEFT_INSET
+            + self._LABEL_RIGHT_INSET
+            + icon_width
+            + spacing
+            + text_width
+            + 2
+        )
+
+    def sizeHint(self):
+        return self._hover_size_hint(self._required_hover_width())
 
     def _label_geometry(self):
         """Center the icon/text pair in the area left of the chevron lane."""

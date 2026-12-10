@@ -7216,3 +7216,73 @@ def test_main_navigation_label_geometry_stays_inside_button_content(qt_app):
     finally:
         navigation.deleteLater()
         updates.deleteLater()
+
+
+
+def test_navigation_buttons_expand_on_hover_and_restore_width(qt_app):
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    from ui_.widgets.navigation import GlassNavigationButton, UpdatesMenuButton
+
+    pixmap = QPixmap(17, 17)
+    pixmap.fill(Qt.GlobalColor.white)
+    icon = QIcon(pixmap)
+    parent = QWidget()
+    layout = QHBoxLayout(parent)
+
+    navigation = GlassNavigationButton("Developer Tor", parent)
+    navigation.setObjectName("topNavButton")
+    navigation.setIcon(icon)
+    navigation.setIconSize(QSize(17, 17))
+    navigation.setCheckable(True)
+    navigation.setStyleSheet(
+        "QPushButton#topNavButton { padding: 0 8px; font-size: 9pt; font-weight: 600; }"
+        "QPushButton#topNavButton:checked { font-weight: 700; }"
+    )
+    layout.addWidget(navigation)
+
+    updates = UpdatesMenuButton(parent)
+    updates.setObjectName("updatesNavButton")
+    updates.setText("Updates")
+    updates.setIcon(icon)
+    updates.setIconSize(QSize(17, 17))
+    updates.setCheckable(True)
+    updates.setStyleSheet(
+        "QToolButton#updatesNavButton { padding-left: 16px; padding-right: 30px; "
+        "font-size: 9pt; font-weight: 600; }"
+        "QToolButton#updatesNavButton:checked { font-weight: 700; }"
+    )
+    layout.addWidget(updates)
+
+    try:
+        parent.resize(420, 60)
+        parent.show()
+        qt_app.processEvents()
+
+        for button in (navigation, updates):
+            normal_width = button.sizeHint().width()
+            button.resize(max(45, normal_width - 28), button.height())
+            assert button._label_geometry()[3] != button.text()
+
+            QTest.mouseMove(button, button.rect().center())
+            qt_app.processEvents()
+            hover_width = button.sizeHint().width()
+
+            assert button._hover_expanded
+            assert hover_width >= button._required_hover_width()
+
+            # Simulate the layout applying the expanded size hint.
+            button.resize(hover_width, button.height())
+            qt_app.processEvents()
+            assert button._label_geometry()[3] == button.text()
+
+            QTest.mouseMove(parent, parent.rect().bottomRight())
+            qt_app.processEvents()
+            assert not button._hover_expanded
+            assert button.sizeHint().width() == normal_width
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
