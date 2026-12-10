@@ -365,6 +365,42 @@ def test_connect_animation_keeps_running_and_keeps_its_phase_on_theme_change(
         qt_app.processEvents()
 
 
+def test_connect_button_switches_between_supplied_circle_artwork(qt_app):
+    from pathlib import Path
+    from ui_.btn.pulse_button import PulseButton
+
+    button = PulseButton()
+    try:
+        assert not button._source_idle_circle_pixmap.isNull()
+        assert not button._source_connected_circle_pixmap.isNull()
+        assert not button._idle_circle_pixmap.isNull()
+        assert not button._connected_circle_pixmap.isNull()
+
+        button.set_connected(False)
+        idle_art = button._active_circle_background()
+        assert idle_art.cacheKey() == button._idle_circle_pixmap.cacheKey()
+
+        button.set_connected(True)
+        connected_art = button._active_circle_background()
+        assert connected_art.cacheKey() == button._connected_circle_pixmap.cacheKey()
+        assert connected_art.cacheKey() != idle_art.cacheKey()
+
+        button.set_disconnecting()
+        assert button._active_circle_background().cacheKey() == connected_art.cacheKey()
+
+        button.set_connected(False)
+        assert button._active_circle_background().cacheKey() == idle_art.cacheKey()
+
+        repository = Path(__file__).resolve().parents[1]
+        spec = (repository / "packaging/torproxy.spec").read_text(encoding="utf-8")
+        assert 'ROOT / "assets" / "icon-circle.png"' in spec
+        assert 'ROOT / "assets" / "icon-connected-circle.png"' in spec
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
     from PySide6.QtGui import QColor, QPixmap
@@ -389,12 +425,12 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
         button.set_connecting()
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
 
-        # On the green Lagoon theme, the circle is green but its rectangular
-        # widget corners must remain the parent's neutral background.
+        # The button face is now the supplied circle artwork rather than a
+        # theme-colored fill, while the rectangular widget corners stay transparent.
         button_image = button.grab().toImage()
         normal_corner = button_image.pixelColor(5, 5)
         normal_center = button_image.pixelColor(80, 80)
-        assert normal_center.green() > normal_center.red() * 1.4
+        assert not (normal_center.green() > normal_center.red() * 1.4)
         assert normal_corner.green() < 90
         button.outer_anim.setCurrentTime(100)
         before = button.outer_anim.currentLoopTime()

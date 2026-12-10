@@ -13,7 +13,8 @@ from PySide6.QtCore import (
     Qt, QEvent, QPoint, QPointF, QRectF, QEasingCurve, QAbstractAnimation,
     QPropertyAnimation, Property, QTimer
 )
-from PySide6.QtGui import QPainter, QColor, QPen
+from PySide6.QtGui import QPainter, QColor, QPen, QPixmap, QPainterPath
+from utils import resource_path
 
 
 class PulseButtonHost(QWidget):
@@ -120,6 +121,18 @@ class PulseButton(QPushButton):
         self.setMinimumSize(96, 96)
         self.setMaximumSize(420, 420)
         self.resize(self._diameter, self._diameter)
+        # Use the supplied circular artwork as the button face. The button
+        # itself stays transparent; only its image is clipped to the circle.
+        self._source_idle_circle_pixmap = QPixmap(
+            resource_path("assets/icon-circle.png")
+        )
+        self._source_connected_circle_pixmap = QPixmap(
+            resource_path("assets/icon-connected-circle.png")
+        )
+        self._idle_circle_pixmap = QPixmap()
+        self._connected_circle_pixmap = QPixmap()
+        self._circle_background_dpr = 0.0
+        self._refresh_circle_backgrounds()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setProperty("buttonOwnsFocusRing", True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -228,6 +241,12 @@ class PulseButton(QPushButton):
         super().changeEvent(event)
         if event.type() == QEvent.Type.EnabledChange and hasattr(self, "_animations_enabled"):
             self._sync_animations()
+        if (
+            event.type() == getattr(QEvent.Type, "DevicePixelRatioChange", None)
+            and hasattr(self, "_source_idle_circle_pixmap")
+        ):
+            self._refresh_circle_backgrounds()
+            self.update()
 
     def _sync_animations(self):
         """Pause decorative animation work during native resizing.
@@ -276,7 +295,42 @@ class PulseButton(QPushButton):
         # PulseButton is manually positioned inside PulseButtonHost, not managed
         # by a layout. Change its geometry without changing layout constraints.
         self.resize(diameter, diameter)
+        self._refresh_circle_backgrounds()
         self.update()
+
+    def _refresh_circle_backgrounds(self) -> None:
+        """Fit both supplied images inside the button circle without cropping."""
+        if not hasattr(self, "_source_idle_circle_pixmap"):
+            return
+
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        # Match the existing circular face, but leave a narrow safety margin so
+        # the artwork never touches or spills over the antialiased circle edge.
+        circle_diameter = 192.0 * (self._diameter / 264.0)
+        logical_size = max(1, int(round(circle_diameter * 0.94)))
+        pixel_size = max(1, int(round(logical_size * dpr)))
+
+        def fit(source: QPixmap) -> QPixmap:
+            if source.isNull():
+                return QPixmap()
+            fitted = source.scaled(
+                pixel_size,
+                pixel_size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            fitted.setDevicePixelRatio(dpr)
+            return fitted
+
+        self._idle_circle_pixmap = fit(self._source_idle_circle_pixmap)
+        self._connected_circle_pixmap = fit(self._source_connected_circle_pixmap)
+        self._circle_background_dpr = dpr
+
+    def _active_circle_background(self) -> QPixmap:
+        """Return the matching idle/connected artwork for the current lifecycle state."""
+        if self.connected and not self._connected_circle_pixmap.isNull():
+            return self._connected_circle_pixmap
+        return self._idle_circle_pixmap
 
     def set_live_resize_active(self, active: bool) -> None:
         """Keep Connect's visual pulse moving throughout the native resize loop."""
@@ -540,9 +594,32 @@ class PulseButton(QPushButton):
             center.x() - main_radius, center.y() - main_radius,
             main_radius * 2, main_radius * 2,
         )
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawEllipse(shape_rect)
+        background = self._active_circle_background()
+        if not background.isNull():
+            dpr = max(1.0, float(background.devicePixelRatioF()))
+            image_width = background.width() / dpr
+            image_height = background.height() / dpr
+            image_rect = QRectF(
+                center.x() - image_width / 2.0,
+                center.y() - image_height / 2.0,
+                image_width,
+                image_height,
+            )
+            # Clip the source artwork to a true circle. KeepAspectRatio above
+            # prevents stretching and preserves the full illustration.
+            circle_clip = QPainterPath()
+            circle_clip.addEllipse(shape_rect)
+            painter.save()
+            painter.setClipPath(circle_clip)
+            painter.drawPixmap(image_rect, background, QRectF(background.rect()))
+            painter.restore()
+        else:
+            # Graceful fallback for unpackaged/development builds with missing
+            # assets; the normal packaged app always uses the supplied artwork.
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(fill)
+            painter.drawEllipse(shape_rect)
+
         if has_keyboard_focus(self):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(p.accent), 2))
