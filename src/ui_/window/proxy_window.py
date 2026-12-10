@@ -778,6 +778,9 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("")
         self.lbl_percent.setObjectName("bootstrapPercent")
+        self.lbl_percent.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Keep a stable width so 1–3 digit progress updates never shift the row.
+        self.lbl_percent.setFixedWidth(44)
         self.lbl_bootstrap_text = QLabel("Not connected", metrics_panel)
         self.lbl_bootstrap_text.setObjectName("bootstrapDetail")
         self.lbl_bootstrap_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -3403,8 +3406,9 @@ class ProxyWindow(QWidget):
         self._home_status_rendered_font = font_key
 
     def refresh_localized_geometry(self) -> None:
-        """Reapply Home status elision after the language manager re-translates labels."""
+        """Reapply Home metric and status text after the language changes."""
         self._refresh_home_status_geometry()
+        self._refresh_bootstrap_text()
 
     def _set_home_status_text(self, text: str) -> None:
         self._home_status_full_text = str(text or "")
