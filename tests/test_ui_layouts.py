@@ -6211,9 +6211,15 @@ def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
         menu.resize(220, 48)
         qt_app.processEvents()
 
-        assert menu._compact_stage == 3
+        assert menu._compact_stage == 2
         assert notifications.width() == 34
         assert status.width() == 34
+        assert exit_button.width() == exit_button.fullWidthHint()
+
+        # A narrower resize compacts Exit only after notifications and status.
+        menu.resize(185, 48)
+        qt_app.processEvents()
+        assert menu._compact_stage == 3
         assert exit_button.width() == 34
 
         # Widening during the same native size loop restores every caption.
