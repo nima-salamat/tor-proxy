@@ -7267,9 +7267,9 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
             button.setChecked(False)
             qt_app.processEvents()
             compact_hint = button.sizeHint().width()
-            compact_geometry = button.size()
             button.resize(max(45, compact_hint - 28), button.height())
             qt_app.processEvents()
+            compact_geometry = button.size()
             assert button._label_geometry()[3] != button.text()
 
             # Hover must not change size hints, geometry, or the compact caption.
@@ -7277,7 +7277,7 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
             qt_app.processEvents()
             assert not button._hover_expanded
             assert button.sizeHint().width() == compact_hint
-            assert button.size() == compact_geometry.expandedTo(button.size())
+            assert button.size() == compact_geometry
             assert button._label_geometry()[3] != button.text()
 
             QTest.mouseMove(parent, parent.rect().bottomRight())
@@ -7481,7 +7481,6 @@ def test_top_menu_width_ignores_hover_and_expands_only_selected_page(qt_app):
         menu._apply_responsive_layout()
 
         assert menu._compact_stage == 2
-        assert notifications.width() == notifications.width()
         assert notifications.width() == notifications.fullWidthHint()
     finally:
         menu.close()
