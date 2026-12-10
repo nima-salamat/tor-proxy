@@ -9,11 +9,11 @@ from PySide6.QtCore import (
     QPoint, QPointF, QRect, QRectF, QSize, QTimer, Qt, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen,
+    QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter,
+    QPainterPath, QPalette, QPen,
 )
 from PySide6.QtWidgets import (
-    QLabel, QPushButton, QSizePolicy, QStyle, QStyleOptionButton,
-    QStylePainter, QToolButton, QVBoxLayout, QWidget,
+    QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from config import CONFIG
@@ -37,6 +37,14 @@ class GlassButtonSurface:
         # the application-wide policy from adding a second rectangular ring.
         self.setProperty("buttonOwnsFocusRing", True)
         self._keyboard_focus = False
+
+    def _label_font(self):
+        """Match the navigation stylesheet's normal and selected font weights."""
+        font = QFont(self.font())
+        font.setWeight(
+            QFont.Weight.Bold if self.isChecked() else QFont.Weight.DemiBold
+        )
+        return font
 
     def setGlassPalette(
         self, normal_top, normal_bottom, hover, selected, pressed, border, accent
@@ -129,42 +137,122 @@ class GlassButtonSurface:
 
 
 class GlassNavigationButton(GlassButtonSurface, QPushButton):
-    """QPushButton rendered with the shared antialiased glass capsule."""
+    """QPushButton with bounded, state-aware icon and caption painting."""
+
+    _LABEL_HORIZONTAL_INSET = 8  # Matches the top navigation QSS padding.
+    _ICON_TEXT_SPACING = 4
 
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self._init_glass_surface()
 
-    def _menu_indicator_path(self):
-        """Return the custom chevron geometry in widget coordinates."""
-        center_x = self.rect().right() - 13
-        center_y = self.rect().bottom() - 8
-        path = QPainterPath()
-        if self._menu_indicator_open:
-            path.moveTo(center_x - 3, center_y + 1)
-            path.lineTo(center_x, center_y - 2)
-            path.lineTo(center_x + 3, center_y + 1)
-        else:
-            path.moveTo(center_x - 3, center_y - 1)
-            path.lineTo(center_x, center_y + 2)
-            path.lineTo(center_x + 3, center_y - 1)
-        return path
+    def _label_geometry(self):
+        """Keep the icon/caption group inside the button's padded content area."""
+        label_area = self.rect().adjusted(
+            self._LABEL_HORIZONTAL_INSET,
+            0,
+            -self._LABEL_HORIZONTAL_INSET,
+            0,
+        )
+        icon = self.icon()
+        has_icon = not icon.isNull()
+        has_text = bool(self.text())
+        icon_size = self.iconSize() if has_icon else QSize(0, 0)
+        spacing = (
+            self._ICON_TEXT_SPACING
+            if has_icon and has_text
+            else 0
+        )
+        font_metrics = QFontMetrics(self._label_font())
+        max_text_width = max(
+            0,
+            label_area.width() - icon_size.width() - spacing,
+        )
+        shown_text = (
+            font_metrics.elidedText(
+                self.text(),
+                Qt.TextElideMode.ElideRight,
+                max_text_width,
+            )
+            if has_text
+            else ""
+        )
+        text_width = (
+            font_metrics.horizontalAdvance(shown_text)
+            if shown_text
+            else 0
+        )
+        group_width = icon_size.width() + spacing + text_width
+        start_x = label_area.left() + max(
+            0,
+            (label_area.width() - group_width) // 2,
+        )
+        icon_rect = QRect(
+            start_x,
+            (self.height() - icon_size.height()) // 2,
+            icon_size.width(),
+            icon_size.height(),
+        )
+        text_rect = QRect(
+            start_x + icon_size.width() + spacing,
+            0,
+            text_width,
+            self.height(),
+        )
+        return label_area, icon_rect, text_rect, shown_text
 
     def paintEvent(self, event):
         del event
         self._paint_glass_surface()
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        option.state &= ~(
-            QStyle.StateFlag.State_HasFocus
-            | QStyle.StateFlag.State_KeyboardFocusChange
-        )
-        painter = QStylePainter(self)
-        try:
-            painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
-        finally:
-            painter.end()
+        label_area, icon_rect, text_rect, shown_text = self._label_geometry()
 
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setFont(self._label_font())
+        # The capsule is painted separately. Constrain content to its padded
+        # inner area so a heavier selected caption cannot bleed into neighbours.
+        painter.setClipRect(label_area)
+
+        palette = self.palette()
+        color_group = (
+            QPalette.ColorGroup.Disabled
+            if not self.isEnabled()
+            else palette.currentColorGroup()
+        )
+        painter.setPen(
+            palette.color(color_group, QPalette.ColorRole.ButtonText)
+        )
+
+        icon = self.icon()
+        if not icon.isNull() and not icon_rect.isEmpty():
+            icon_mode = (
+                QIcon.Mode.Disabled
+                if not self.isEnabled()
+                else QIcon.Mode.Active
+                if self.underMouse()
+                else QIcon.Mode.Normal
+            )
+            icon_state = (
+                QIcon.State.On
+                if self.isChecked()
+                else QIcon.State.Off
+            )
+            icon.paint(
+                painter,
+                icon_rect,
+                Qt.AlignmentFlag.AlignCenter,
+                icon_mode,
+                icon_state,
+            )
+
+        if shown_text and not text_rect.isEmpty():
+            painter.drawText(
+                text_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                shown_text,
+            )
+
+        painter.end()
 
 class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     """QToolButton with centered icon/text and a reserved dropdown chevron lane."""
@@ -226,8 +314,9 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             0,
             label_area.width() - icon_size.width() - spacing,
         )
+        font_metrics = QFontMetrics(self._label_font())
         shown_text = (
-            self.fontMetrics().elidedText(
+            font_metrics.elidedText(
                 self.text(),
                 Qt.TextElideMode.ElideRight,
                 max_text_width,
@@ -236,7 +325,7 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             else ""
         )
         text_width = (
-            self.fontMetrics().horizontalAdvance(shown_text)
+            font_metrics.horizontalAdvance(shown_text)
             if shown_text
             else 0
         )
@@ -277,11 +366,12 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
     def paintEvent(self, event):
         del event
         self._paint_glass_surface()
-        _label_area, icon_rect, text_rect, shown_text = self._label_geometry()
+        label_area, icon_rect, text_rect, shown_text = self._label_geometry()
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setFont(self.font())
+        painter.setFont(self._label_font())
+        painter.setClipRect(label_area)
 
         text_color = (
             self.palette().color(

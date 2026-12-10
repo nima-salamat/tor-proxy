@@ -7164,3 +7164,55 @@ def test_titlebar_activity_is_driven_by_real_startup_and_lazy_page_phases():
     assert '"startup.runtime", "Loading Tor and proxy components…", 40' in proxy
     assert '"Loading Tor and proxy components…":' in i18n
     assert '"Preparing connection services…":' in i18n
+
+
+
+def test_main_navigation_label_geometry_stays_inside_button_content(qt_app):
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QFontMetrics, QIcon, QPixmap
+    from ui_.widgets.navigation import GlassNavigationButton, UpdatesMenuButton
+
+    pixmap = QPixmap(17, 17)
+    pixmap.fill(Qt.GlobalColor.white)
+    icon = QIcon(pixmap)
+
+    navigation = GlassNavigationButton("Developer Tor")
+    navigation.setObjectName("topNavButton")
+    navigation.setCheckable(True)
+    navigation.setIcon(icon)
+    navigation.setIconSize(QSize(17, 17))
+    navigation.setStyleSheet(
+        "QPushButton#topNavButton { padding: 0 8px; font-size: 9pt; font-weight: 600; }"
+        "QPushButton#topNavButton:checked { font-weight: 700; }"
+    )
+    navigation.resize(100, 32)
+
+    updates = UpdatesMenuButton()
+    updates.setObjectName("updatesNavButton")
+    updates.setText("Updates")
+    updates.setCheckable(True)
+    updates.setIcon(icon)
+    updates.setIconSize(QSize(17, 17))
+    updates.setStyleSheet(
+        "QToolButton#updatesNavButton { padding-left: 16px; padding-right: 30px; "
+        "font-size: 9pt; font-weight: 600; }"
+        "QToolButton#updatesNavButton:checked { font-weight: 700; }"
+    )
+    updates.resize(120, 32)
+
+    try:
+        for button in (navigation, updates):
+            button.ensurePolished()
+            for selected in (False, True):
+                button.setChecked(selected)
+                qt_app.processEvents()
+                label_area, icon_rect, text_rect, shown_text = button._label_geometry()
+
+                assert label_area.contains(icon_rect)
+                assert label_area.contains(text_rect)
+                assert QFontMetrics(button._label_font()).horizontalAdvance(
+                    shown_text
+                ) <= text_rect.width()
+    finally:
+        navigation.deleteLater()
+        updates.deleteLater()
