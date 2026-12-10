@@ -1019,7 +1019,9 @@ class Window(DeferredPagesMixin, QMainWindow):
                 # emits it during an edge resize, leave the drag rectangle to
                 # the active WM_SIZING path instead of applying a second clamp.
                 if self._native_size_loop_active:
-                    return super().nativeEvent(event_type, message)
+                    # WM_MOVING is a move notification, not a resize update.
+                    # Consume it unchanged; WM_SIZING alone owns the resize RECT.
+                    return True, 0
 
                 # Keep the off-screen guard for window dragging only. Windows
                 # owns WM_SIZING and its live size loop; querying monitor/DPI
@@ -1592,19 +1594,20 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def moveEvent(self, event):
         super().moveEvent(event)
-        # Resizing from the left also moves the top-level HWND. Do not trigger a
-        # second frame/DWM refresh path for every such move; WM_EXITSIZEMOVE
-        # performs one authoritative refresh when the native loop is complete.
-        if (
-            hasattr(self, "window_frame_overlay")
-            and not self._native_move_loop_active
-            and not self._native_size_loop_active
-        ):
+
+        if IS_WINDOWS:
+            # Windows owns interactive top-level movement through WM_MOVING and
+            # interactive resizing through WM_SIZING. Never call QWidget.move()
+            # from a Windows MoveEvent: left-edge resizing changes both X and
+            # width, so a second position write here can fight the native RECT,
+            # trigger another Move/Resize pair, and produce visible oscillation.
+            # WM_EXITSIZEMOVE performs the single final frame-policy refresh.
+            return
+
+        if hasattr(self, "window_frame_overlay"):
             self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
-            or self._native_move_loop_active
-            or self._native_size_loop_active
             or self.isMinimized()
             or self.isMaximized()
             or self.isFullScreen()

@@ -7768,7 +7768,19 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     assert "and not self._native_size_loop_active" in move_method
     assert "or self._native_size_loop_active" in move_method
     assert "self._schedule_window_frame_border_refresh()" in resize_method
-    assert "self._schedule_window_frame_border_refresh()" in move_method
+
+    # On Windows, MoveEvent must never write a new top-level position. That
+    # clamp belongs to WM_MOVING; otherwise a left resize can recursively fight
+    # the RECT being updated by WM_SIZING.
+    windows_move_guard = move_method.index("if IS_WINDOWS:")
+    windows_move_return = move_method.index("return", windows_move_guard)
+    non_windows_branch = move_method.index(
+        'if hasattr(self, "window_frame_overlay")', windows_move_return
+    )
+    screen_query = move_method.index("self._screen_for_geometry")
+    recursive_move = move_method.index("self.move(target_x, target_y)")
+    assert windows_move_guard < windows_move_return < non_windows_branch
+    assert non_windows_branch < screen_query < recursive_move
 
     # WM_ENTERSIZEMOVE cancels stale work; WM_SIZING is a per-edge fallback
     # that activates the same deferral before any resize geometry is applied.
@@ -7815,6 +7827,8 @@ def test_native_resize_defers_window_frame_refresh_until_interaction_finishes():
     assert moving_handler.index("if self._native_size_loop_active") < (
         moving_handler.index("user32 = self._native_user32")
     )
+    assert "if self._native_size_loop_active:" in moving_handler
+    assert "return True, 0" in moving_handler
 
 
 def test_native_resize_hit_test_identifies_all_four_corners(qt_app):
