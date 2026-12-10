@@ -7350,6 +7350,7 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
 
         for button in (navigation, updates):
             button.setChecked(False)
+            QTest.qWait(350)
             qt_app.processEvents()
             compact_hint = button.sizeHint().width()
             button.resize(max(45, compact_hint - 28), button.height())
@@ -7373,6 +7374,7 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
             # Selecting the page expands it once; hovering the already-expanded
             # active item must not add another pixel or trigger a layout change.
             button.setChecked(True)
+            QTest.qWait(350)
             qt_app.processEvents()
             selected_hint = button.sizeHint().width()
             assert button._hover_expanded
@@ -7396,6 +7398,91 @@ def test_navigation_buttons_do_not_resize_on_hover_but_selected_page_stays_expan
         parent.deleteLater()
         qt_app.processEvents()
 
+
+def test_navigation_selection_width_is_eased_and_retargets_without_jumping(
+    qt_app, monkeypatch,
+):
+    from PySide6.QtCore import QAbstractAnimation, QEasingCurve
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+    from ui_.widgets.navigation import GlassNavigationButton
+    import ui_.widgets.navigation as navigation_module
+
+    monkeypatch.setattr(
+        navigation_module, "system_animations_enabled", lambda: True
+    )
+
+    class LongExpandedButton(GlassNavigationButton):
+        def _required_hover_width(self):
+            return 150
+
+    parent = QWidget()
+    layout = QHBoxLayout(parent)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
+    first = LongExpandedButton("Home", parent)
+    second = LongExpandedButton("Developer Tor", parent)
+    for button in (first, second):
+        button.setCheckable(True)
+        button.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        layout.addWidget(button)
+
+    try:
+        parent.resize(420, 50)
+        parent.show()
+        qt_app.processEvents()
+
+        first_start_width = first.width()
+        second_start_x = second.x()
+        first_target_width = first.navigation_expanded_width()
+        assert first_target_width > first_start_width
+
+        first.setChecked(True)
+        assert first._navigation_width_animation.duration() == 300
+        assert (
+            first._navigation_width_animation.easingCurve().type()
+            == QEasingCurve.Type.InOutCubic
+        )
+        assert (
+            first._navigation_width_animation.state()
+            == QAbstractAnimation.State.Running
+        )
+
+        QTest.qWait(75)
+        qt_app.processEvents()
+        intermediate_width = first.sizeHint().width()
+        intermediate_second_x = second.x()
+        assert first_start_width < intermediate_width < first_target_width
+        assert second_start_x < intermediate_second_x
+
+        # Retarget while the first transition is still in flight. Both buttons
+        # must continue from their currently displayed widths rather than snap.
+        first_current_width = first._animated_width
+        first.setChecked(False)
+        second.setChecked(True)
+        assert first._animated_width == first_current_width
+        assert (
+            first._navigation_width_animation.state()
+            == QAbstractAnimation.State.Running
+        )
+        assert (
+            second._navigation_width_animation.state()
+            == QAbstractAnimation.State.Running
+        )
+
+        QTest.qWait(380)
+        qt_app.processEvents()
+        assert first._animated_width is None
+        assert second._animated_width is None
+        assert not first._hover_expanded
+        assert second._hover_expanded
+        assert second.sizeHint().width() >= second.navigation_expanded_width()
+    finally:
+        parent.close()
+        parent.deleteLater()
+        qt_app.processEvents()
 
 
 def test_connect_button_pauses_animation_drivers_during_live_resize(qt_app):

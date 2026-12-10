@@ -7,6 +7,7 @@ import time
 import qtawesome as qta
 from PySide6.QtCore import (
     QPoint, QPointF, QRect, QRectF, QSize, QTimer, Qt, Signal,
+    QEasingCurve, QVariantAnimation,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter,
@@ -18,12 +19,15 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from ui_.window.design import desktop_palette, visual_theme_key
+from ui_.window.theme import system_animations_enabled
 from ui_.widgets.chrome import _ReleaseSafeButton
 from ui_.window.i18n import set_localized_text, translate_text
 
 
 class GlassButtonSurface:
     """Shared high-quality glass capsule renderer for navigation buttons."""
+
+    _NAVIGATION_WIDTH_DURATION_MS = 300
 
     def _init_glass_surface(self):
         self._glass_normal_top = QColor(67, 78, 96, 158)
@@ -39,22 +43,82 @@ class GlassButtonSurface:
         self._keyboard_focus = False
         self._hovered = False
         self._hover_expanded = False
+        self._animated_width = None
+        self._navigation_width_animation = QVariantAnimation(self)
+        self._navigation_width_animation.setDuration(
+            self._NAVIGATION_WIDTH_DURATION_MS
+        )
+        self._navigation_width_animation.setEasingCurve(
+            QEasingCurve.Type.InOutCubic
+        )
+        self._navigation_width_animation.valueChanged.connect(
+            self._set_animated_navigation_width
+        )
+        self._navigation_width_animation.finished.connect(
+            self._finish_navigation_width_animation
+        )
         self.toggled.connect(self._on_checked_changed)
 
     def _hover_size_hint(self, required_width):
-        """Use the full caption width only for the selected page, never on hover."""
+        """Use an eased intermediate width while the selected page changes."""
         hint = super().sizeHint()
-        if self._hover_expanded:
+        if self._animated_width is not None:
+            hint.setWidth(max(1, int(round(self._animated_width))))
+        elif self._hover_expanded:
             hint.setWidth(max(hint.width(), int(required_width)))
         return hint
 
+    def _set_animated_navigation_width(self, width):
+        width = max(1, int(round(width)))
+        if width == self._animated_width:
+            return
+        self._animated_width = width
+        # Changing the size hint lets the parent HBoxLayout move every
+        # neighbouring navigation item along with the same eased transition.
+        self.updateGeometry()
+        self.update()
+
+    def _finish_navigation_width_animation(self):
+        self._animated_width = None
+        self.updateGeometry()
+        self.update()
+
     def _sync_expanded_state(self):
-        """Keep the active page expanded; inactive pages remain compact."""
+        """Animate the active page width instead of abruptly reflowing the row."""
         expanded = bool(self.isChecked())
         if expanded == self._hover_expanded:
             return
+
+        current_width = self._animated_width
+        if current_width is None:
+            current_width = self.width()
+        if current_width <= 0:
+            current_width = self.sizeHint().width()
+
+        # A second page selection can happen before the prior transition ends.
+        # Stop it and retarget from its current interpolated width, not from an
+        # old endpoint, so rapid navigation never produces a width jump.
+        self._navigation_width_animation.stop()
         self._hover_expanded = expanded
-        self.updateGeometry()
+        self._animated_width = None
+        target_width = max(1, int(self.sizeHint().width()))
+
+        animate = (
+            self.isVisible()
+            and abs(int(current_width) - target_width) > 1
+            and system_animations_enabled()
+        )
+        if animate:
+            self._animated_width = max(1, int(current_width))
+            self.updateGeometry()
+            self._navigation_width_animation.setStartValue(
+                self._animated_width
+            )
+            self._navigation_width_animation.setEndValue(target_width)
+            self._navigation_width_animation.start()
+        else:
+            self.updateGeometry()
+
         self._notify_navigation_layout()
         self.update()
 
