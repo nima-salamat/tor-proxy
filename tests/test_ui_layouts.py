@@ -7408,6 +7408,91 @@ def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app
         qt_app.processEvents()
 
 
+def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(qt_app):
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+    from ui_.widgets.chrome import TopMenuBar
+
+    class HoverAwareButton(QPushButton):
+        def __init__(self, base_width, expanded_width, checked=False, parent=None):
+            super().__init__("Navigation", parent)
+            self._base_width = base_width
+            self._expanded_width = expanded_width
+            self.setCheckable(True)
+            self.setChecked(checked)
+            self.setFixedHeight(32)
+
+        def navigation_compact_width(self):
+            return self._base_width
+
+        def navigation_expanded_width(self):
+            return self._expanded_width
+
+    class ResponsiveButton(QPushButton):
+        def __init__(self, width, parent=None):
+            super().__init__(parent)
+            self._full_width = width
+            self.setFixedSize(width, 34)
+
+        def fullWidthHint(self):
+            return self._full_width
+
+        def setCompact(self, compact):
+            self.setFixedSize(34 if compact else self._full_width, 34)
+            self.updateGeometry()
+
+    menu = TopMenuBar()
+    selected = HoverAwareButton(90, 90, checked=True, parent=menu.navigation)
+    inactive = HoverAwareButton(72, 112, checked=False, parent=menu.navigation)
+    menu.navigation_layout.addWidget(selected)
+    menu.navigation_layout.addWidget(inactive)
+
+    corner = QWidget(menu)
+    corner_layout = QHBoxLayout(corner)
+    status = ResponsiveButton(100, corner)
+    notifications = TopNotificationButton(corner)
+    theme = ResponsiveButton(34, corner)
+    exit_button = ResponsiveButton(76, corner)
+    corner_layout.addWidget(status)
+    corner_layout.addWidget(notifications)
+    corner_layout.addWidget(theme)
+    corner_layout.addWidget(exit_button)
+    menu.set_corner(
+        corner,
+        exit_button=exit_button,
+        status_button=status,
+        notification_button=notifications,
+    )
+
+    try:
+        # Without reserving the inactive button's 40px hover growth, this
+        # width would still fit stage 2 and leave Notifications at 46px.
+        growth = inactive.navigation_expanded_width() - inactive.navigation_compact_width()
+        base_stage_two = menu._required_content_width(2) - growth
+        available = base_stage_two + max(1, growth // 2)
+        margins = menu._row.contentsMargins()
+        menu.resize(available + margins.left() + margins.right(), 48)
+        menu.show()
+        qt_app.processEvents()
+        menu._apply_responsive_layout()
+
+        assert not inactive.underMouse()
+        assert menu._compact_stage == 3
+        assert notifications.width() == 34
+
+        # Entering hover should not be what first compacts the notification.
+        previous_stage = menu._compact_stage
+        inactive.enterEvent(None)
+        menu._apply_responsive_layout()
+        assert menu._compact_stage == previous_stage
+        assert notifications.width() == 34
+        inactive.leaveEvent(None)
+    finally:
+        menu.close()
+        menu.deleteLater()
+        qt_app.processEvents()
+
+
 def test_top_menu_reflows_on_parent_resize_without_hover(qt_app):
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
     from ui_.widgets.chrome import TopMenuBar
