@@ -4577,12 +4577,20 @@ def test_connection_status_pill_resizes_for_dynamic_status_text(qt_app):
         assert checking_width > short_width
         assert label.text() == "CHECKING PORTS…"
         assert checking_width == label.width() + 42
+        assert label.property("statusTextElided") is False
+        assert getattr(label, "_torproxy_status_text_elided") is False
+
+        # A diagnostic tooltip must not be mistaken for text clipping.
+        label.setToolTip("Current stage: Checking listener ports")
+        assert getattr(label, "_torproxy_status_text_elided") is False
 
         long_status = "CONNECTED · 123/123 TOR INSTANCES READY"
         pill.set_status_text(label, long_status, 140)
         assert pill.width() <= 140
         assert label.text() != long_status
         assert label.toolTip() == long_status
+        assert label.property("statusTextElided") is True
+        assert getattr(label, "_torproxy_status_text_elided") is True
     finally:
         pill.close()
         pill.deleteLater()

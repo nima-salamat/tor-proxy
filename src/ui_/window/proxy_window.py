@@ -463,7 +463,10 @@ class ConnectionStatusPill(QWidget):
         setattr(label, "_torproxy_i18n_rendered_text", display_text)
         if label.width() != target_label_width:
             label.setFixedWidth(target_label_width)
-        tooltip = full_text if display_text != full_text else ""
+        is_elided = display_text != full_text
+        setattr(label, "_torproxy_status_text_elided", is_elided)
+        label.setProperty("statusTextElided", is_elided)
+        tooltip = full_text if is_elided else ""
         if label.toolTip() != tooltip:
             label.setToolTip(tooltip)
         tooltip_source = source_text if tooltip else ""
@@ -474,6 +477,8 @@ class ConnectionStatusPill(QWidget):
         if geometry_changed:
             self.updateGeometry()
             label.updateGeometry()
+        if layout is not None:
+            layout.invalidate()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -3313,7 +3318,10 @@ class ProxyWindow(QWidget):
             full_text != getattr(self, "_home_status_rendered_text", None)
             or font_key != getattr(self, "_home_status_rendered_font", None)
         )
-        currently_elided = bool(full_text) and bool(self.btn_status.toolTip())
+        currently_elided = bool(
+            full_text
+            and getattr(self.btn_status, "_torproxy_status_text_elided", False)
+        )
         must_shrink = max_frame_width < self.connection_status_frame.width()
         can_expand = (
             currently_elided
@@ -4164,6 +4172,8 @@ class ProxyWindow(QWidget):
             return
         self._runtime_initialization_started = True
         self._runtime_import_started_at = time.perf_counter()
+        self._set_home_status_text("Loading Tor and proxy components…")
+        self.set_btn_status_style("connecting")
         self._set_titlebar_activity(
             "startup.runtime", "Loading Tor and proxy components…", 40
         )
@@ -4276,6 +4286,7 @@ class ProxyWindow(QWidget):
         self._set_titlebar_activity(
             "startup.core", "Preparing connection services…", 55
         )
+        self._set_home_status_text("Loading host rules")
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
@@ -4294,10 +4305,10 @@ class ProxyWindow(QWidget):
         if stage != self._core_preparation_current_stage:
             self._core_preparation_stall_logged = False
         self._core_preparation_current_stage = stage
+        self._set_home_status_text(stage)
         self._set_titlebar_activity("startup.core", stage, 55)
         self._core_preparation_last_progress_at = time.monotonic()
         if self._core_preparation_stall_logged:
-            self._set_home_status_text("PREPARING CORE SERVICES")
             self._core_preparation_stall_logged = False
         self._update_core_preparation_tooltip()
 
@@ -4310,7 +4321,8 @@ class ProxyWindow(QWidget):
             f"{translate_text('Current stage')}: {stage}\n"
             f"{translate_text('Elapsed')}: {elapsed:.0f}s"
         )
-        set_localized_tooltip(self.btn_status, tooltip)
+        set_localized_tooltip(self.connect_btn, tooltip)
+        set_localized_tooltip(self.connection_status_frame, tooltip)
 
     def _tick_core_preparation_watchdog(self) -> None:
         """Expose a stalled startup phase without abandoning a live worker thread."""
@@ -4321,7 +4333,6 @@ class ProxyWindow(QWidget):
         idle_seconds = time.monotonic() - self._core_preparation_last_progress_at
         if idle_seconds >= 20.0 and not self._core_preparation_stall_logged:
             self._core_preparation_stall_logged = True
-            self._set_home_status_text("STARTUP CHECKS TAKING LONGER…")
             message = (
                 f"Core startup has made no phase progress for {idle_seconds:.0f}s; "
                 f"current stage: {self._core_preparation_current_stage}."

@@ -111,6 +111,27 @@ def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
         assert f'changed.emit("{stage}")' in proxy
 
 
+def test_core_startup_phase_is_shown_above_connect_and_watchdog_keeps_the_phase():
+    proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    runtime = proxy[
+        proxy.index("def _start_runtime_controller_import_async"):
+        proxy.index("def _on_runtime_controller_modules_loaded")
+    ]
+    progress = proxy[
+        proxy.index("def _on_core_preparation_progress"):
+        proxy.index("def _update_core_preparation_tooltip")
+    ]
+    watchdog = proxy[
+        proxy.index("def _tick_core_preparation_watchdog"):
+        proxy.index("def _stop_core_preparation_watchdog")
+    ]
+
+    assert 'self._set_home_status_text("Loading Tor and proxy components…")' in runtime
+    assert "self._set_home_status_text(stage)" in progress
+    assert "STARTUP CHECKS TAKING LONGER" not in watchdog
+    assert "current stage: {self._core_preparation_current_stage}" in watchdog
+
+
 def test_listener_port_preflight_does_not_discard_edits_made_during_the_check():
     proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     checked = proxy[proxy.index("def _on_ports_checked") : proxy.index("def _check_ports_worker")]
