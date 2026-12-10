@@ -6237,6 +6237,40 @@ def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
     assert "def newnym_inp_changed" not in settings
     assert 'self.timer.setInterval(int(CONFIG["newnym_interval"] or 0))' not in home
 
+
+def test_notification_button_compacts_to_icon_only_and_restores_count(qt_app):
+    from ui_.widgets.chrome import TopNotificationButton
+
+    button = TopNotificationButton()
+    try:
+        button.setCount("12")
+        assert button.text() == "12"
+        assert button.width() == button.fullWidthHint()
+
+        button.setCompact(True)
+        assert button.property("compact") is True
+        assert button.width() == 34
+        assert button.height() == 34
+        assert button.text() == ""
+        assert button._compact
+
+        button.setCompact(False)
+        assert button.property("compact") is False
+        assert button.width() == button.fullWidthHint()
+        assert button.text() == "12"
+        assert not button._compact
+
+        source = (Path(__file__).resolve().parents[1] / "src" / "ui.py").read_text(
+            encoding="utf-8"
+        )
+        assert 'QPushButton#notificationButton[compact="true"]' in source
+        assert "min-width: 34px; max-width: 34px;" in source
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_top_status_button_spins_only_during_starting_and_bootstrapping(qt_app, monkeypatch):
     import ui_.widgets.chrome as chrome_widgets
     from ui import TopStatusButton

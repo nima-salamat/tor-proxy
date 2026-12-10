@@ -455,9 +455,14 @@ class TopNotificationButton(_ReleaseSafeButton):
         if compact == self._compact:
             return
         self._compact = compact
+        self.setProperty("compact", compact)
         size = self._COMPACT_SIZE if compact else self._FULL_WIDTH
         self.setFixedSize(size, self._HEIGHT)
         self.setText("" if compact else self._count_text)
+        # The dynamic property selects the matching compact QSS rule. Repolish
+        # immediately so the 46px full-width minimum cannot override 34px.
+        self.style().unpolish(self)
+        self.style().polish(self)
         self.updateGeometry()
         self.update()
 

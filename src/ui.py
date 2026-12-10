@@ -2339,6 +2339,10 @@ class Window(DeferredPagesMixin, QMainWindow):
                 border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
+            QWidget#menuBarCorner QPushButton#notificationButton[compact="true"] {{
+                min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+                border-radius: 17px; padding: 0;
+            }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 background: {p.field}; color: {accent};
