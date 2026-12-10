@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from config import IS_WINDOWS
-from ui_.window.theme import system_animations_enabled
+from ui_.window.theme import system_animations_enabled_for_status
 from ui_.window.i18n import translate_text
 
 
@@ -852,19 +852,22 @@ class TopStatusButton(_ReleaseSafeButton):
             self.refresh_full_width()
 
     def set_status_state(self, state_key: str) -> None:
-        """Switch between the normal state glyph and the lifecycle spinner."""
+        """Switch the status glyph and keep its spinner synchronized on every tick."""
         state_key = str(state_key or "initializing")
-        if state_key == self._status_state:
-            return
-        self._status_state = state_key
+        changed = state_key != self._status_state
+        if changed:
+            self._status_state = state_key
+        # Re-evaluate even when the lifecycle state is unchanged: the cached
+        # desktop motion preference may have become available since last tick.
         self._sync_spinner_animation()
-        self.update()
+        if changed:
+            self.update()
 
     def _sync_spinner_animation(self) -> None:
         should_animate = (
             self._status_state in self._SPINNER_STATES
             and self.isVisible()
-            and system_animations_enabled()
+            and system_animations_enabled_for_status()
         )
         if should_animate:
             if not self._spinner_timer.isActive():
