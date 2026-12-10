@@ -131,6 +131,8 @@ class PulseButton(QPushButton):
         )
         self._idle_circle_pixmap = QPixmap()
         self._connected_circle_pixmap = QPixmap()
+        self._idle_circle_backdrop_color = QColor()
+        self._connected_circle_backdrop_color = QColor()
         self._circle_background_dpr = 0.0
         self._refresh_circle_backgrounds()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -324,13 +326,42 @@ class PulseButton(QPushButton):
 
         self._idle_circle_pixmap = fit(self._source_idle_circle_pixmap)
         self._connected_circle_pixmap = fit(self._source_connected_circle_pixmap)
+        self._idle_circle_backdrop_color = self._sample_circle_backdrop(
+            self._source_idle_circle_pixmap
+        )
+        self._connected_circle_backdrop_color = self._sample_circle_backdrop(
+            self._source_connected_circle_pixmap
+        )
         self._circle_background_dpr = dpr
+
+    @staticmethod
+    def _sample_circle_backdrop(source: QPixmap) -> QColor:
+        """Get an opaque edge color to fill transparent rounded-square corners."""
+        if source.isNull():
+            return QColor()
+
+        image = source.toImage()
+        center_x = image.width() // 2
+        # The top-center edge contains only the artwork's dark background.
+        # Walk a little inward to handle antialiased or transparent outer pixels.
+        scan_limit = max(1, int(image.height() * 0.12))
+        for y in range(scan_limit):
+            sample = image.pixelColor(center_x, y)
+            if sample.alpha() >= 250:
+                return QColor(sample.red(), sample.green(), sample.blue(), 255)
+        return QColor()
 
     def _active_circle_background(self) -> QPixmap:
         """Return the original idle/connected artwork for the current lifecycle state."""
         if self.connected and not self._connected_circle_pixmap.isNull():
             return self._connected_circle_pixmap
         return self._idle_circle_pixmap
+
+    def _active_circle_backdrop_color(self) -> QColor:
+        """Return an opaque color behind transparent source-image corners."""
+        if self.connected and self._connected_circle_backdrop_color.isValid():
+            return self._connected_circle_backdrop_color
+        return self._idle_circle_backdrop_color
 
     def set_live_resize_active(self, active: bool) -> None:
         """Keep Connect's visual pulse moving throughout the native resize loop."""
@@ -596,6 +627,14 @@ class PulseButton(QPushButton):
         )
         background = self._active_circle_background()
         if not background.isNull():
+            # The original PNGs have transparent, rounded-square corners. Fill
+            # the complete circular face first so those gaps cannot expose the
+            # rectangular button/page background.
+            backdrop = self._active_circle_backdrop_color()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(backdrop if backdrop.isValid() else fill)
+            painter.drawEllipse(shape_rect)
+
             dpr = max(1.0, float(background.devicePixelRatioF()))
             image_width = background.width() / dpr
             image_height = background.height() / dpr
