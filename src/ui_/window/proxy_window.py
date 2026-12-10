@@ -2387,6 +2387,10 @@ class ProxyWindow(QWidget):
                 color: {muted}; background: transparent; border: none;
                 font-size: 9px; font-weight: 600; letter-spacing: 0.55px;
             }}
+            QLabel#bootstrapDetail {{
+                color: {muted}; background: transparent; border: none;
+                font-size: 10px; font-weight: 520; padding: 0;
+            }}
             QLabel#bootstrapPercent {{
                 color: {accent}; background: transparent; border: none;
                 font-size: 15px; font-weight: 620; padding: 0 2px;
