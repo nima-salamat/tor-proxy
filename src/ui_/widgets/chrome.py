@@ -472,6 +472,10 @@ class TopMenuBar(QWidget):
 
     _NORMAL_GAP = 3
     _HYSTERESIS = 18
+    # Compact the optional notification count before the navigation buttons
+    # lose their full captions. The first 12px cover the button's saved width;
+    # the remaining space is a safety buffer against Qt layout rounding.
+    _NOTIFICATION_EARLY_COMPACT_MARGIN = 28
     _FULL_MARGINS = (8, 5, 8, 5)
     _CORNER_SPACING = 7
 
@@ -599,11 +603,11 @@ class TopMenuBar(QWidget):
             widget = corner.layout().itemAt(index).widget()
             if widget is None:
                 continue
-            if widget is self._status_button:
+            if widget is self._notification_button:
                 width = 34 if stage >= 1 else widget.fullWidthHint()
-            elif widget is self._exit_button:
+            elif widget is self._status_button:
                 width = 34 if stage >= 2 else widget.fullWidthHint()
-            elif widget is self._notification_button:
+            elif widget is self._exit_button:
                 width = 34 if stage >= 3 else widget.fullWidthHint()
             else:
                 width = max(
@@ -715,12 +719,12 @@ class TopMenuBar(QWidget):
         if layout is not None:
             layout.setEnabled(False)
         try:
-            if self._status_button is not None:
-                self._status_button.setCompact(stage >= 1)
-            if self._exit_button is not None:
-                self._exit_button.setCompact(stage >= 2)
             if self._notification_button is not None:
-                self._notification_button.setCompact(stage >= 3)
+                self._notification_button.setCompact(stage >= 1)
+            if self._status_button is not None:
+                self._status_button.setCompact(stage >= 2)
+            if self._exit_button is not None:
+                self._exit_button.setCompact(stage >= 3)
         finally:
             if layout is not None:
                 layout.setEnabled(True)
@@ -745,32 +749,37 @@ class TopMenuBar(QWidget):
                 0, self.width() - margins.left() - margins.right()
             )
             full_required = self._required_content_width(0)
-            status_compact_required = self._required_content_width(1)
-            exit_compact_required = self._required_content_width(2)
-            notification_compact_required = self._required_content_width(3)
+            notification_compact_required = self._required_content_width(1)
+            status_compact_required = self._required_content_width(2)
+            exit_compact_required = self._required_content_width(3)
+            early_compact_required = (
+                full_required + self._NOTIFICATION_EARLY_COMPACT_MARGIN
+            )
             stage = self._compact_stage
 
-            # 0 = full captions, 1 = compact status, 2 = compact status + Exit,
-            # 3 = compact status + Exit + notification count.
+            # 0 = full captions, 1 = icon-only notifications,
+            # 2 = icon-only notifications + status, 3 = all three compact.
+            # The notification count is optional, so surrender it while enough
+            # room remains for every primary navigation caption.
             for _ in range(5):
-                if stage == 0 and available < full_required:
+                if stage == 0 and available < early_compact_required:
                     stage = 1
                     continue
                 if stage == 1:
                     if available < status_compact_required:
                         stage = 2
                         continue
-                    if available >= full_required + self._HYSTERESIS:
+                    if available >= early_compact_required + self._HYSTERESIS:
                         stage = 0
                         continue
                 if stage == 2:
                     if available < exit_compact_required:
                         stage = 3
                         continue
-                    if available >= status_compact_required + self._HYSTERESIS:
+                    if available >= notification_compact_required + self._HYSTERESIS:
                         stage = 1
                         continue
-                if stage == 3 and available >= notification_compact_required + self._HYSTERESIS:
+                if stage == 3 and available >= exit_compact_required + self._HYSTERESIS:
                     stage = 2
                     continue
                 break
