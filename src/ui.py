@@ -3134,11 +3134,18 @@ class Window(DeferredPagesMixin, QMainWindow):
                 local_styles_ms,
             )
 
-        self._apply_local_theme_styles_async(
-            mode,
-            generation=generation,
-            on_complete=finish_theme_apply,
-        )
+        if getattr(self, "_theme_reveal", None) is None:
+            # Reduced-motion mode must update the visible interface in one
+            # synchronous pass. Staggering page styles across event-loop turns
+            # looks like an unintended linear animation even without a reveal.
+            self._apply_local_theme_styles(mode, visible_only=True)
+            finish_theme_apply()
+        else:
+            self._apply_local_theme_styles_async(
+                mode,
+                generation=generation,
+                on_complete=finish_theme_apply,
+            )
         return True
 
     def _set_language(self, language):

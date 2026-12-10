@@ -5234,6 +5234,8 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "logger.info(" in theme_switch
     assert "new_snapshot = self.grab()" in theme_switch
     assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
+    assert 'if getattr(self, "_theme_reveal", None) is None:' in theme_switch
+    assert "_apply_local_theme_styles(mode, visible_only=True)" in theme_switch
     assert "_apply_local_theme_styles_async(" in theme_switch
 
     shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
@@ -5684,6 +5686,8 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
     assert "self._cancel_theme_reveal()" in method
     assert "overlay.start()" in method
     assert "QTimer.singleShot(" in method
+    assert 'if getattr(self, "_theme_reveal", None) is None:' in method
+    assert "_apply_local_theme_styles(mode, visible_only=True)" in method
     assert "def _apply_theme_change(" in source
 
 
