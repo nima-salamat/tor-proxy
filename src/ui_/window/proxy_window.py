@@ -778,13 +778,13 @@ class ProxyWindow(QWidget):
 
         self.lbl_percent = QLabel("0%")
         self.lbl_percent.setObjectName("bootstrapPercent")
-        self.lbl_bootstrap_text = QLabel("Waiting for Tor…", metrics_panel)
+        self.lbl_bootstrap_text = QLabel("", metrics_panel)
         self.lbl_bootstrap_text.setObjectName("bootstrapDetail")
         self.lbl_bootstrap_text.setMinimumWidth(0)
         self.lbl_bootstrap_text.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
-        self._bootstrap_full_text = "Waiting for Tor…"
+        self._bootstrap_full_text = ""
         self._monthly_traffic_worker = None
         self.lbl_data_usage = QLabel("Loading monthly traffic…")
         self.lbl_data_usage.setObjectName("trafficUsage")
@@ -792,6 +792,9 @@ class ProxyWindow(QWidget):
         self.btn_statistics = QPushButton("Statistics", metrics_panel)
         self.btn_statistics.setObjectName("statisticsLink")
         self.btn_statistics.setFlat(True)
+        self.btn_statistics.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_statistics.setAutoDefault(False)
+        self.btn_statistics.setDefault(False)
         self.btn_statistics.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_statistics.setToolTip("Open live proxy traffic statistics and charts")
         self.btn_statistics.clicked.connect(self.open_statistics_page)
@@ -3034,8 +3037,12 @@ class ProxyWindow(QWidget):
             detail, percentage = "", raw_value
         is_progress = percentage.endswith("%") and percentage[:-1].isdigit()
         if not is_progress:
-            # Startup/checking messages belong in the Event Log, never in the
-            # connection-status capsule or the compact bootstrap metric.
+            # Phase messages such as bridge-health checks have no percentage.
+            # Show the current phase in the bootstrap row and leave the
+            # percentage empty until Tor reports a numeric bootstrap value.
+            self._bootstrap_full_text = raw_value
+            self.lbl_percent.setText("")
+            self._refresh_bootstrap_text()
             if raw_value:
                 self.logs_widget.update_log(raw_value, level="info")
             return
@@ -3175,7 +3182,9 @@ class ProxyWindow(QWidget):
         self._stopping = False
         self._disconnect_worker = None
         self._apply_pending_listener_ports()
-        self.lbl_percent.setText("0%")
+        self._bootstrap_full_text = ""
+        self._refresh_bootstrap_text()
+        self.lbl_percent.setText("")
         self._set_home_status_text(self._disconnect_final_status)
         self.set_btn_status_style("disconnected")
         self.connect_btn.set_connected(False)
