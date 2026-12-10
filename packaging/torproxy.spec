@@ -13,8 +13,6 @@ datas = [
     (str(ROOT / "assets" / "icon.ico"), "assets"),
     (str(ROOT / "assets" / "icon-connected.png"), "assets"),
     (str(ROOT / "assets" / "icon-connected.ico"), "assets"),
-    (str(ROOT / "assets" / "icon-circle.png"), "assets"),
-    (str(ROOT / "assets" / "icon-connected-circle.png"), "assets"),
 ]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")
