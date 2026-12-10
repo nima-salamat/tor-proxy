@@ -6167,7 +6167,7 @@ def test_bridges_are_a_lazy_independent_settings_destination():
     assert "self.initialize_tor_bundle_trust_settings()" in tor_page
 
 
-def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
+def test_top_menu_compacts_controls_in_notification_exit_status_order(qt_app):
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
     from ui import TopMenuBar, TopNotificationButton, TopStatusButton
 
@@ -6204,27 +6204,59 @@ def test_top_menu_compacts_the_right_island_during_live_resize(qt_app):
         notification_button=notifications,
     )
     try:
-        menu.resize(220, 48)
+        margins = menu._row.contentsMargins()
+        early = menu._COMPACT_EARLY_MARGIN
+        hysteresis = menu._HYSTERESIS
+        full_required = menu._required_content_width(0)
+        notification_compact_required = menu._required_content_width(1)
+        exit_compact_required = menu._required_content_width(2)
+
+        def set_available_width(width):
+            menu.resize(width + margins.left() + margins.right(), 48)
+            qt_app.processEvents()
+
         menu.show()
         qt_app.processEvents()
         menu.set_live_resize_active(True)
-        menu.resize(220, 48)
-        qt_app.processEvents()
 
+        set_available_width(full_required + early + hysteresis + 20)
+        assert menu._compact_stage == 0
+
+        # First give up the notification count, while Exit and status remain full.
+        set_available_width(full_required + early - 1)
+        assert menu._compact_stage == 1
+        assert notifications.width() == 34
+        assert exit_button.width() == exit_button.fullWidthHint()
+        assert status.width() == status.fullWidthHint()
+
+        # Exit is the second control to become icon-only.
+        set_available_width(notification_compact_required + early - 1)
         assert menu._compact_stage == 2
         assert notifications.width() == 34
-        assert status.width() == 34
-        assert exit_button.width() == exit_button.fullWidthHint()
-
-        # A narrower resize compacts Exit only after notifications and status.
-        menu.resize(185, 48)
-        qt_app.processEvents()
-        assert menu._compact_stage == 3
         assert exit_button.width() == 34
+        assert status.width() == status.fullWidthHint()
 
-        # Widening during the same native size loop restores every caption.
-        menu.resize(700, 48)
-        qt_app.processEvents()
+        # Status is compacted last.
+        set_available_width(exit_compact_required + early - 1)
+        assert menu._compact_stage == 3
+        assert notifications.width() == 34
+        assert exit_button.width() == 34
+        assert status.width() == 34
+
+        # Widening restores the controls in reverse: status, Exit, notifications.
+        set_available_width(exit_compact_required + early + hysteresis)
+        assert menu._compact_stage == 2
+        assert status.width() == status.fullWidthHint()
+        assert exit_button.width() == 34
+        assert notifications.width() == 34
+
+        set_available_width(notification_compact_required + early + hysteresis)
+        assert menu._compact_stage == 1
+        assert status.width() == status.fullWidthHint()
+        assert exit_button.width() == exit_button.fullWidthHint()
+        assert notifications.width() == 34
+
+        set_available_width(full_required + early + hysteresis)
         assert menu._compact_stage == 0
         assert status.width() == status.fullWidthHint()
         assert exit_button.width() == exit_button.fullWidthHint()
@@ -7556,7 +7588,9 @@ def test_top_menu_width_ignores_hover_and_expands_only_selected_page(qt_app):
 
         # Fitting the notification-only compact stage must not force status
         # or Exit to compact merely because an inactive item could expand.
-        available = menu._required_content_width(1)
+        available = (
+            menu._required_content_width(1) + menu._COMPACT_EARLY_MARGIN
+        )
         margins = menu._row.contentsMargins()
         menu.resize(available + margins.left() + margins.right(), 48)
         menu.show()
@@ -7618,7 +7652,7 @@ def test_notifications_compact_before_navigation_captions_can_be_squeezed(qt_app
         full_required = menu._required_content_width(0)
         margins = menu._row.contentsMargins()
         available = (
-            full_required + menu._NOTIFICATION_EARLY_COMPACT_MARGIN - 1
+            full_required + menu._COMPACT_EARLY_MARGIN - 1
         )
         menu.resize(available + margins.left() + margins.right(), 48)
         menu.show()
@@ -7689,13 +7723,13 @@ def test_top_menu_reflows_on_parent_resize_without_hover(qt_app):
 
         # Parent/central-widget resize must update the right island without
         # relying on a mouse hover or any child-button geometry change.
-        root.resize(530, 70)
+        root.resize(580, 70)
         qt_app.processEvents()
-        assert menu.width() == 530
+        assert menu.width() == 580
         assert menu._compact_stage == 2
-        assert status.width() == 34
+        assert status.width() == status.fullWidthHint()
         assert notifications.width() == 34
-        assert exit_button.width() == exit_button.fullWidthHint()
+        assert exit_button.width() == 34
 
         root.resize(900, 70)
         qt_app.processEvents()
