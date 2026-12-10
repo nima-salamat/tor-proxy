@@ -776,7 +776,7 @@ class ProxyWindow(QWidget):
         metrics.setSpacing(0)
         self._home_metrics_layout = metrics
 
-        self.lbl_percent = QLabel("0%")
+        self.lbl_percent = QLabel("")
         self.lbl_percent.setObjectName("bootstrapPercent")
         self.lbl_bootstrap_text = QLabel("", metrics_panel)
         self.lbl_bootstrap_text.setObjectName("bootstrapDetail")
