@@ -7409,9 +7409,8 @@ def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app
 
 
 def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(qt_app):
-    from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
-    from ui_.widgets.chrome import TopMenuBar
+    from ui_.widgets.chrome import TopMenuBar, TopNotificationButton
 
     class HoverAwareButton(QPushButton):
         def __init__(self, base_width, expanded_width, checked=False, parent=None):
@@ -7480,13 +7479,12 @@ def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(q
         assert menu._compact_stage == 3
         assert notifications.width() == 34
 
-        # Entering hover should not be what first compacts the notification.
-        previous_stage = menu._compact_stage
-        inactive.enterEvent(None)
-        menu._apply_responsive_layout()
-        assert menu._compact_stage == previous_stage
-        assert notifications.width() == 34
-        inactive.leaveEvent(None)
+        # The reservation already includes the inactive button's full label;
+        # compaction is complete before the pointer ever enters that button.
+        assert menu._navigation_content_width() >= (
+            selected.navigation_expanded_width()
+            + inactive.navigation_expanded_width()
+        )
     finally:
         menu.close()
         menu.deleteLater()

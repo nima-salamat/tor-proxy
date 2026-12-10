@@ -81,6 +81,17 @@ class GlassButtonSurface:
         self._hovered = False
         self._sync_expanded_state()
 
+    def navigation_compact_width(self):
+        """Return the normal style size without temporary hover expansion."""
+        return super().sizeHint().width()
+
+    def navigation_expanded_width(self):
+        """Return the width needed to show the full icon/caption pair."""
+        required_width = getattr(self, "_required_hover_width", None)
+        if not callable(required_width):
+            return self.navigation_compact_width()
+        return max(self.navigation_compact_width(), int(required_width()))
+
     def _label_font(self):
         """Match the navigation stylesheet's normal and selected font weights."""
         font = QFont(self.font())
