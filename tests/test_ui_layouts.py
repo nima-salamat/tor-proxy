@@ -7409,17 +7409,24 @@ def test_updates_dropdown_chevron_is_visible_outside_label_clip_and_flips(qt_app
 
 
 def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(qt_app):
+    from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
     from ui_.widgets.chrome import TopMenuBar, TopNotificationButton
 
     class HoverAwareButton(QPushButton):
         def __init__(self, base_width, expanded_width, checked=False, parent=None):
-            super().__init__("Navigation", parent)
+            super().__init__("", parent)
             self._base_width = base_width
             self._expanded_width = expanded_width
             self.setCheckable(True)
             self.setChecked(checked)
             self.setFixedHeight(32)
+
+        def sizeHint(self):
+            return QSize(self._base_width, 32)
+
+        def minimumSizeHint(self):
+            return QSize(self._base_width, 32)
 
         def navigation_compact_width(self):
             return self._base_width
@@ -7468,7 +7475,9 @@ def test_top_menu_reserves_one_hover_expansion_before_compacting_notifications(q
         # width would still fit stage 2 and leave Notifications at 46px.
         growth = inactive.navigation_expanded_width() - inactive.navigation_compact_width()
         base_stage_two = menu._required_content_width(2) - growth
-        available = base_stage_two + max(1, growth // 2)
+        # The unreserved layout would fit stage 2. Reserving the hover growth
+        # makes stage 2 fail by 10px while stage 3 still fits with hysteresis.
+        available = base_stage_two + growth - 10
         margins = menu._row.contentsMargins()
         menu.resize(available + margins.left() + margins.right(), 48)
         menu.show()
