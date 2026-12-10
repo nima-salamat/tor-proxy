@@ -417,6 +417,35 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         qt_app.processEvents()
 
 
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_connect_artwork_uses_low_opacity_active_theme_wash(qt_app, monkeypatch, mode):
+    from PySide6.QtGui import QColor
+    from ui_.btn import pulse_button
+    from ui_.window.design import VISUAL_THEMES
+
+    button = pulse_button.PulseButton()
+    try:
+        overlay_colors = set()
+        for theme in VISUAL_THEMES:
+            monkeypatch.setattr(
+                pulse_button, "visual_theme_key", lambda selected=theme: selected
+            )
+            button.set_appearance(mode)
+
+            overlay = button._theme_overlay_color()
+            expected = QColor(button._palette.primary)
+            assert overlay.name() == expected.name()
+            assert overlay.alpha() == 42
+            overlay_colors.add(overlay.name())
+
+        # Every visual theme must tint the artwork with its own palette color.
+        assert len(overlay_colors) == len(VISUAL_THEMES)
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
     from PySide6.QtGui import QColor, QPixmap
