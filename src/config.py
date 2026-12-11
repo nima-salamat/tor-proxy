@@ -31,7 +31,7 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 6
+CURRENT_CONFIG_SCHEMA = 7
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -67,6 +67,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "system_proxy_auto": True,
     "system_proxy_mode": "unchanged",
     "log_level": "INFO",
+    "tor_log_max_mb": 50,
     "verify_tor_signatures": False,
     "kill_switch_enabled": False,
     "confirm_exit": True,
@@ -150,6 +151,9 @@ class Config:
             raise ConfigError("window_border_width must be an integer between 0 and 8.")
         if data.get("system_proxy_mode", "unchanged") not in {"set", "unchanged", "clear"}:
             raise ConfigError("system_proxy_mode must be 'set', 'unchanged', or 'clear'.")
+        tor_log_max_mb = data.get("tor_log_max_mb", 50)
+        if type(tor_log_max_mb) is not int or not 1 <= tor_log_max_mb <= 1024:
+            raise ConfigError("tor_log_max_mb must be an integer between 1 and 1024.")
 
         shortcut = data.get("global_shortcut", "Ctrl+Alt+P")
         try:
