@@ -538,10 +538,7 @@ class Config:
         raw_profiles = source.get("bridge_profiles")
         profiles = {transport: "" for transport in BRIDGE_PROFILE_TYPES}
         if isinstance(raw_profiles, dict):
-            profiles.update({
-                key: value for key, value in raw_profiles.items()
-                if key in BRIDGE_PROFILE_TYPES
-            })
+            profiles.update(raw_profiles)
 
         requested_transport = source.get("bridge_transport")
         if requested_transport not in BRIDGE_PROFILE_TYPES:
