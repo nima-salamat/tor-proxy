@@ -2538,9 +2538,9 @@ def test_statistics_page_is_reachable_from_proxy_traffic_and_uses_live_direction
     assert 'self.btn_statistics.setObjectName("statisticsLink")' in home_source
     assert "self.btn_statistics.clicked.connect(self.open_statistics_page)" in home_source
     assert "PAGE_STATISTICS = 5" in ui_source
-    assert "from ui_.window.statistics_window import StatisticsWindow" in ui_source
-    assert "self._show_page(self.PAGE_STATISTICS)" in ui_source
     deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
+    assert "from ui_.window.statistics_window import StatisticsWindow" in deferred_source
+    assert "self._show_page(self.PAGE_STATISTICS)" in ui_source
     assert "def _create_traffic_session_state(self)" in deferred_source
     assert "def get_traffic_direction_snapshot()" in proxy_source
     assert 'if direction in {"upload", "download"}' in proxy_source
