@@ -49,7 +49,10 @@ from ui_.window.design import (
 from PySide6.QtCore import QEvent, QThread, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import ThemeCrossfade
-from ui_.window.tray_placement import tray_popup_position
+from ui_.window.tray_placement import (
+    tray_popup_position,
+    tray_visibility_action_text,
+)
 from ui_.window.theme import (
     prefetch_system_animations_enabled,
     resolve_system_theme,
@@ -1669,10 +1672,9 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def _sync_tray_toggle_action(self) -> str:
         """Set the tray command from the window's current, real visibility state."""
-        source_text = (
-            "Hide window"
-            if self.isVisible() and not self.isMinimized()
-            else "Show window"
+        source_text = tray_visibility_action_text(
+            self.isVisible(),
+            self.isMinimized(),
         )
         manager = get_language_manager()
         language = (
