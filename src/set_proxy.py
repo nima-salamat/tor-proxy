@@ -1287,8 +1287,10 @@ def inspect_proxy_ownership() -> dict[str, Any]:
         }
 
 
-def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
-    """Apply or restore the system proxy and retain platform-specific diagnostics."""
+def manage_proxy_detailed(
+    host, port, action="clear", *, force: bool = False
+) -> dict[str, Any]:
+    """Apply or restore the system proxy with optional confirmed overwrite."""
     operating_system = get_os_name()
     if action not in {"set", "clear"}:
         raise ValueError("Detailed system-proxy results support only set and clear.")
@@ -1333,11 +1335,11 @@ def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
 
     if operating_system == Os.Windows:
         if action == "set":
-            return handler.set_windows_proxy_detailed()
+            return handler.set_windows_proxy_detailed(force=force)
         return handler.clear_windows_proxy_detailed()
     if operating_system == Os.Linux:
         if action == "set":
-            return handler.set_linux_proxy_detailed()
+            return handler.set_linux_proxy_detailed(force=force)
         return handler.clear_linux_proxy_detailed()
     return {
         "success": False,
