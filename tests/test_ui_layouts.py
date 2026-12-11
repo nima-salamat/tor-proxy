@@ -4087,6 +4087,10 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
 
         def __init__(self):
             self._parent = FakeParent()
+            self.proxy_mode_apply_count = 0
+
+        def _apply_system_proxy_mode(self):
+            self.proxy_mode_apply_count += 1
 
     home = FakeHome()
 
@@ -4096,6 +4100,7 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
     assert ProxyWindow._set_home_connected_feedback(home, True) is False
     assert ProxyWindow._set_home_connected_feedback(home, True) is False
     assert home.connect_btn.transitions == [True]
+    assert home.proxy_mode_apply_count == 1
     assert home._parent.in_app_notifications == [
         ("Connected to Tor", "Tor is connected and ready.", "info")
     ]
@@ -4106,7 +4111,45 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
     assert ProxyWindow._set_home_connected_feedback(home, False) is False
     assert ProxyWindow._set_home_connected_feedback(home, True) is True
     assert home.connect_btn.transitions == [True, False, True]
+    assert home.proxy_mode_apply_count == 2
     assert len(home._parent.in_app_notifications) == 2
+
+
+def test_manual_set_proxy_policy_runs_after_verified_connection(monkeypatch):
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.proxy_window import ProxyWindow
+
+    calls = []
+    home = SimpleNamespace(
+        set_proxy_clicked=lambda *, automatic=False: calls.append(("set", automatic)),
+        _update_proxy_mode_status=lambda: calls.append(("status",)),
+    )
+
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_auto": False, "system_proxy_mode": "set"},
+    )
+    ProxyWindow._apply_system_proxy_mode(home)
+    assert calls == [("set", False)]
+
+    calls.clear()
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_auto": False, "system_proxy_mode": "unchanged"},
+    )
+    ProxyWindow._apply_system_proxy_mode(home)
+    assert calls == [("status",)]
+
+    calls.clear()
+    monkeypatch.setattr(
+        proxy_module,
+        "CONFIG",
+        {"system_proxy_auto": True, "system_proxy_mode": "set"},
+    )
+    ProxyWindow._apply_system_proxy_mode(home)
+    assert calls == [("set", True)]
 
 
 def test_connect_action_adds_one_in_app_start_notification():
