@@ -506,13 +506,17 @@ def _route_for_client(
     # Blocked-host rules remain authoritative even for an excluded application.
     if route == "blocked":
         return route, None
+    is_onion = str(host).rstrip(".").casefold().endswith(".onion")
+    # Onion Services are reachable only through Tor. An app bypass must never
+    # send their hostnames to the operating-system resolver/direct socket path.
     if (
         route == "tor"
+        and not is_onion
         and client_process_path
         and is_app_excluded(client_process_path, "proxy")
     ):
         return "direct", None
-    if route != "tor" or not str(host).rstrip(".").casefold().endswith(".onion"):
+    if route != "tor" or not is_onion:
         return route, None
     try:
         peer = ipaddress.ip_address(str(client_address[0]).split("%", 1)[0])
