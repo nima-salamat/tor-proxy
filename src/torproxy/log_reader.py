@@ -103,3 +103,82 @@ def read_log_page_before(
         return page, start_offset
     except FileNotFoundError:
         return [], 0
+
+
+def read_log_update(
+    path: Path,
+    stream_offset: int,
+    pending_bytes: bytes = b"",
+    pending_start_offset: int = 0,
+    *,
+    chunk_size: int = READ_CHUNK_SIZE * 4,
+) -> dict[str, object]:
+    """Read and decode one bounded live-log chunk for a background worker.
+
+    All filesystem access and UTF-8/line parsing happen before returning to the
+    GUI thread. If the writer compacts or clears the file, the cursor is reset.
+    """
+    target = Path(path)
+    try:
+        file_size = target.stat().st_size
+    except FileNotFoundError:
+        return {
+            "missing": True,
+            "truncated": False,
+            "file_size": 0,
+            "new_lines": [],
+            "stream_offset": 0,
+            "pending_bytes": b"",
+            "pending_start_offset": 0,
+        }
+
+    offset = max(0, int(stream_offset))
+    pending = bytes(pending_bytes or b"")
+    pending_start = max(0, int(pending_start_offset))
+    truncated = file_size < offset
+    if truncated:
+        offset = 0
+        pending = b""
+        pending_start = 0
+
+    try:
+        with target.open("rb") as handle:
+            handle.seek(offset)
+            chunk = handle.read(max(1, int(chunk_size)))
+            new_offset = handle.tell()
+    except FileNotFoundError:
+        return {
+            "missing": True,
+            "truncated": truncated,
+            "file_size": 0,
+            "new_lines": [],
+            "stream_offset": 0,
+            "pending_bytes": b"",
+            "pending_start_offset": 0,
+        }
+
+    initial_offset = pending_start if pending else offset
+    payload = pending + chunk
+    parts = payload.split(b"\\n")
+    next_pending = parts.pop() if parts else b""
+    position = initial_offset
+    new_lines: list[tuple[int, str]] = []
+    for raw_line in parts:
+        new_lines.append(
+            (position, raw_line.rstrip(b"\\r").decode("utf-8", errors="replace"))
+        )
+        position += len(raw_line) + 1
+
+    try:
+        final_size = target.stat().st_size
+    except OSError:
+        final_size = 0
+    return {
+        "missing": False,
+        "truncated": truncated,
+        "file_size": final_size,
+        "new_lines": new_lines,
+        "stream_offset": new_offset,
+        "pending_bytes": next_pending,
+        "pending_start_offset": position,
+    }
