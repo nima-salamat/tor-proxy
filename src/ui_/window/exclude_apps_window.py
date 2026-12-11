@@ -71,7 +71,7 @@ class ExcludeAppsWindow(QWidget):
         root.addLayout(heading)
 
         self.proxy_hint = QLabel(
-            "Proxy: applies to local connections that use TorProxy's HTTP proxy. Apps using their own proxy are unaffected.",
+            "Proxy: applies to local connections that use TorProxy's HTTP or SOCKS5 proxy. Apps using another proxy are unaffected.",
             self,
         )
         self.proxy_hint.setObjectName("excludedAppsHint")
