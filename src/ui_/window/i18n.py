@@ -257,6 +257,7 @@ _FA = {
     "Replace existing system proxy?": "جایگزینی پراکسی فعلی سیستم؟",
     "The current system proxy ({current}) is active. TorProxy wants to use {target}. Replace it? The current settings will be restored when Tor disconnects.": "پراکسی فعلی سیستم ({current}) فعال است. TorProxy می‌خواهد از {target} استفاده کند. آیا جایگزین شود؟ هنگام قطع اتصال Tor، تنظیمات فعلی بازیابی خواهند شد.",
     "Existing system proxy was left unchanged.": "پراکسی فعلی سیستم بدون تغییر باقی ماند.",
+    "Could not save the Do not change system proxy preference. The existing system proxy was left untouched. TorProxy may ask again on the next connection. Details: {error}": "امکان ذخیره ترجیح «پراکسی سیستم تغییر نکند» وجود نداشت. پراکسی فعلی سیستم بدون تغییر باقی ماند. ممکن است TorProxy در اتصال بعدی دوباره سؤال کند. جزئیات: {error}",
     "Set system proxy": "تنظیم پراکسی سیستم",
     "Do not change system proxy": "پراکسی سیستم تغییر نکند",
     "Clear system proxy": "پاک کردن تنظیم پراکسی سیستم",
