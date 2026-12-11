@@ -4282,16 +4282,57 @@ class ProxyWindow(QWidget):
                 )
                 self._start_system_proxy_set_worker(automatic=False, force=True)
             else:
-                self.logs_widget.update_log(
-                    "The user declined to replace the existing system proxy; operating-system settings were left unchanged.",
-                    level="info",
-                )
+                # Declining the replacement is a durable Manual-mode policy
+                # decision, not just a one-time dismissal. Save it before
+                # updating the controls so a later Tor reconnect does not ask
+                # the same question again.
+                try:
+                    CONFIG["system_proxy_mode"] = "unchanged"
+                except (ValueError, OSError, KeyError) as exc:
+                    logger.exception(
+                        "Could not save the manual system proxy policy after the user declined replacement."
+                    )
+                    failure_message = translate_text(
+                        "Could not save the Do not change system proxy preference. "
+                        "The existing system proxy was left untouched. TorProxy may ask again "
+                        "on the next connection. Details: {error}",
+                        language,
+                    ).format(error=exc)
+                    self.logs_widget.update_log(failure_message, level="error")
+                    self._update_proxy_buttons()
+                    QMessageBox.warning(
+                        self,
+                        translate_text("System proxy setting", language),
+                        failure_message,
+                    )
+                    return
+
+                combo = getattr(self, "system_proxy_mode", None)
+                if combo is not None:
+                    unchanged_index = combo.findData("unchanged")
+                    if unchanged_index >= 0 and combo.currentIndex() != unchanged_index:
+                        signals_were_blocked = combo.blockSignals(True)
+                        try:
+                            combo.setCurrentIndex(unchanged_index)
+                        finally:
+                            combo.blockSignals(signals_were_blocked)
+
+                # This also refreshes the selected policy in the system-tray
+                # menu. No OS proxy or restoration snapshot is changed here.
+                self._sync_system_proxy_control_state()
                 if payload.get("proxy_still_points_to_torproxy") is False:
                     # The external route is no longer ours. Release stale cached
                     # ownership without touching the user's current OS settings.
                     self.proxy_set = False
                     self._system_proxy_route_may_use_local_listener = False
+                self.logs_widget.update_log(
+                    "The user declined to replace the existing system proxy; "
+                    "saved the Manual policy as 'unchanged'. Existing operating-system "
+                    "settings and any restoration snapshot were left untouched.",
+                    level="info",
+                )
                 self._update_proxy_buttons()
+                self._update_proxy_mode_status()
                 set_localized_text(
                     self.proxy_status_label,
                     "Existing system proxy was left unchanged.",
