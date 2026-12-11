@@ -40,6 +40,7 @@ from .network import NetworkRouteError, create_session
 from .process import hidden_subprocess_kwargs
 from .paths import user_directories
 from .host_rules import HostRuleError, HostRules, MatchMode
+from .app_exclusions import ApplicationExclusionError, load_app_exclusions
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +186,28 @@ def _build_host_policy_route_rules(config_dir: Path) -> tuple[list[dict[str, Any
         for rule in rules
     )
     return rules, sniff_required
+
+
+def _build_app_bypass_route_rules(config_dir: Path) -> list[dict[str, Any]]:
+    """Build an exact process-path route fragment for selected tunnel exclusions."""
+    try:
+        entries = load_app_exclusions(config_dir)
+    except ApplicationExclusionError as exc:
+        raise SystemTunnelError(
+            f"Saved application exclusions could not be loaded: {exc}"
+        ) from exc
+    paths = sorted({
+        str(Path(entry["path"]).expanduser().resolve(strict=False))
+        for entry in entries
+        if entry["bypass_tunnel"]
+    })
+    if not paths:
+        return []
+    return [{
+        "process_path": paths,
+        "action": "route",
+        "outbound": "direct",
+    }]
 
 
 def _normalize_upstream_asset(
@@ -1037,6 +1060,7 @@ class SystemTunnelManager:
 
         policy_dir = Path(getattr(self.directories, "config", user_directories().config))
         host_policy_rules, sniff_required = _build_host_policy_route_rules(policy_dir)
+        app_bypass_rules = _build_app_bypass_route_rules(policy_dir)
 
         route_rules = [
             {
@@ -1066,11 +1090,15 @@ class SystemTunnelManager:
             # Every non-bypassed TCP connection must explicitly use Tor.
             {"network": "tcp", "action": "route", "outbound": "tor-socks"},
         ]
+        # Process exclusions precede DNS hijacking so selected apps bypass the
+        # TUN for both their application sockets and their DNS traffic.
+        route_rules[2:2] = app_bypass_rules
         if host_policy_rules:
             # Domain metadata is recovered from the FakeIP reverse mapping or
             # sniffed from HTTP/TLS. These rules apply before the catch-all Tor route.
             insertion = [{"network": "tcp", "action": "sniff"}] if sniff_required else []
-            route_rules[4:4] = insertion + host_policy_rules
+            policy_index = 4 + len(app_bypass_rules)
+            route_rules[policy_index:policy_index] = insertion + host_policy_rules
 
         return {
             "log": {"level": "warn", "timestamp": True},
@@ -1833,9 +1861,9 @@ def _helper_start(args: Any) -> dict[str, Any]:
     ):
         raise SystemTunnelError("The privileged helper rejected the routing defaults.")
     route_rules = route.get("rules", [])
-    expected_host_rules, sniff_required = _build_host_policy_route_rules(
-        Path(args.policy_dir).resolve()
-    )
+    policy_dir = Path(args.policy_dir).resolve()
+    expected_app_rules = _build_app_bypass_route_rules(policy_dir)
+    expected_host_rules, sniff_required = _build_host_policy_route_rules(policy_dir)
     policy_prefix = [{"network": "tcp", "action": "sniff"}] if sniff_required else []
     expected_policy_tail = [
         *policy_prefix,
@@ -1843,18 +1871,20 @@ def _helper_start(args: Any) -> dict[str, Any]:
         {"network": "udp", "action": "reject", "method": "default"},
         {"network": "tcp", "action": "route", "outbound": "tor-socks"},
     ]
+    dns_index = 2 + len(expected_app_rules)
     if (
-        len(route_rules) < 6
-        or route_rules[2] != {"port": 53, "action": "hijack-dns"}
-        or route_rules[3] != {
+        len(route_rules) != dns_index + 2 + len(expected_policy_tail)
+        or route_rules[2:dns_index] != expected_app_rules
+        or route_rules[dns_index] != {"port": 53, "action": "hijack-dns"}
+        or route_rules[dns_index + 1] != {
             "ip_cidr": expected_tun_networks,
             "action": "reject",
             "method": "drop",
         }
-        or route_rules[4:] != expected_policy_tail
+        or route_rules[dns_index + 2:] != expected_policy_tail
     ):
         raise SystemTunnelError(
-            "The privileged helper rejected the host-policy, DNS or UDP/TCP route ordering."
+            "The privileged helper rejected the application, host-policy, DNS or UDP/TCP route ordering."
         )
 
     name_rule = route_rules[0]
