@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import qtawesome as qta
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor, QTextFormat
 from PySide6.QtWidgets import (
     QComboBox,
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from config import CONFIG
 from torproxy.tor_manager import TorManagerError
-from torproxy.log_reader import READ_CHUNK_SIZE, read_log_page_before, read_log_tail
+from torproxy.log_reader import read_log_page_before, read_log_tail, read_log_update
 from ui_.window.design import desktop_palette
 from ui_.window.log_highlighting import apply_log_token_highlighting
 from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
@@ -33,6 +33,46 @@ AVAILABLE_LINE_LIMITS = (500, 1000, 2000, 5000)
 PAGE_SIZE = 500
 INITIAL_TAIL_LINES = 500
 POLL_INTERVAL_MS = 400
+
+
+class _LogReadSignals(QObject):
+    finished = Signal(str, object)
+    failed = Signal(str, str)
+
+
+class _LogReadWorker(QRunnable):
+    """Run bounded file reads without touching Qt widgets."""
+
+    def __init__(self, action: str, function, *args):
+        super().__init__()
+        self.action = str(action)
+        self.function = function
+        self.args = args
+        self.signals = _LogReadSignals()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            result = self.function(*self.args)
+        except Exception as exc:
+            logger.exception("Tor log background operation failed (%s).", self.action)
+            self.signals.failed.emit(self.action, f"{type(exc).__name__}: {exc}")
+        else:
+            self.signals.finished.emit(self.action, result)
+
+
+def _clear_tor_log_file(path: Path, manager=None) -> int:
+    """Clear a Tor log on a worker thread and return its resulting size."""
+    if manager is not None and callable(getattr(manager, "clear_log_file", None)):
+        manager.clear_log_file()
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("wb"):
+            pass
+    try:
+        return int(path.stat().st_size)
+    except OSError:
+        return 0
 
 
 class TorLogDialog(_FramelessDialog):
@@ -56,6 +96,14 @@ class TorLogDialog(_FramelessDialog):
         self._pending_start_offset = 0
         self._paused = False
         self._loading_older = False
+        self._file_size = 0
+        self._read_busy = False
+        self._active_action: str | None = None
+        self._read_worker = None
+        self._queued_read = None
+        self._closing = False
+        self._read_pool = QThreadPool(self)
+        self._read_pool.setMaxThreadCount(1)
 
         # _FramelessDialog provides the shared custom title bar and message styling.
         self.setMinimumSize(760, 480)
@@ -173,21 +221,171 @@ class TorLogDialog(_FramelessDialog):
         self._initialize_tail()
 
     def _initialize_tail(self):
-        self._visible_lines, self._older_offset, self._stream_offset = read_log_tail(
-            self.path, INITIAL_TAIL_LINES
-        )
-        # The user should see the most recent entries as soon as the popup opens.
-        self._trim_visible()
-        self._render_all(scroll_to_end=True)
-        self._update_pagination_state()
-        if self.path.exists():
-            set_localized_text(self.status_label, 
-                f"Streaming · {len(self._visible_lines):,} visible lines · "
-                f"{self.max_visible_lines:,} line buffer limit"
-            )
-        else:
-            set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
+        """Schedule the initial tail read; never scan a Tor log on the GUI thread."""
+        set_localized_text(self.status_label, "Opening log file in the background…")
+        self._queue_read("initial", read_log_tail, self.path, INITIAL_TAIL_LINES)
         self._timer.start()
+
+    def _queue_read(self, action: str, function, *args) -> None:
+        if self._closing:
+            return
+        if self._read_busy:
+            if action != "poll":
+                self._queued_read = (action, function, args)
+            return
+        worker = _LogReadWorker(action, function, *args)
+        worker.signals.finished.connect(self._on_read_finished)
+        worker.signals.failed.connect(self._on_read_failed)
+        self._read_busy = True
+        self._active_action = action
+        self._read_worker = worker
+        self._update_pagination_state()
+        self._read_pool.start(worker)
+
+    def _run_queued_read(self) -> None:
+        if self._closing or self._read_busy or self._queued_read is None:
+            return
+        action, function, args = self._queued_read
+        self._queued_read = None
+        self._queue_read(action, function, *args)
+
+    def _on_read_failed(self, action: str, error: str) -> None:
+        self._read_busy = False
+        self._active_action = None
+        self._read_worker = None
+        if action == "older":
+            self._loading_older = False
+        if not self._closing:
+            set_localized_text(self.status_label, f"Could not read the Tor log: {error}")
+            self._update_pagination_state()
+            self._run_queued_read()
+
+    def _on_read_finished(self, action: str, result) -> None:
+        self._read_busy = False
+        self._active_action = None
+        self._read_worker = None
+        if self._closing:
+            return
+
+        if action in {"initial", "latest"}:
+            lines, older_offset, stream_offset = result
+            self._visible_lines = list(lines)
+            self._older_offset = int(older_offset)
+            self._stream_offset = int(stream_offset)
+            self._pending_bytes = b""
+            self._pending_start_offset = self._stream_offset
+            self._file_size = int(result[2])
+            self._trim_visible()
+            self._render_all(scroll_to_end=True)
+            if self._file_size == 0 and not self.path.exists():
+                set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
+            else:
+                self._update_status()
+        elif action == "poll":
+            self._apply_poll_result(result)
+        elif action == "older":
+            self._apply_older_page(result)
+        elif action == "clear":
+            self._visible_lines.clear()
+            self._pending_bytes = b""
+            self._pending_start_offset = 0
+            self._file_size = max(0, int(result or 0))
+            self._stream_offset = self._file_size
+            self._older_offset = 0
+            self._render_all(vertical_value=0, horizontal_value=0)
+            self._update_status("Tor log history cleared · streaming")
+        self._update_pagination_state()
+        if action == "clear":
+            self.clear_button.setEnabled(True)
+        self._run_queued_read()
+
+    def _apply_poll_result(self, result: dict) -> None:
+        if not isinstance(result, dict):
+            return
+        if result.get("missing"):
+            self._file_size = 0
+            set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
+            return
+
+        if result.get("truncated"):
+            old_vertical = self.log_view.verticalScrollBar().value()
+            old_horizontal = self.log_view.horizontalScrollBar().value()
+            self._visible_lines = []
+            self._pending_bytes = b""
+            self._pending_start_offset = 0
+            self._older_offset = 0
+            self._render_all(
+                vertical_value=old_vertical,
+                horizontal_value=old_horizontal,
+                scroll_to_end=False,
+            )
+
+        self._file_size = max(0, int(result.get("file_size", 0) or 0))
+        self._stream_offset = max(0, int(result.get("stream_offset", self._stream_offset) or 0))
+        self._pending_bytes = bytes(result.get("pending_bytes", b"") or b"")
+        self._pending_start_offset = max(
+            0, int(result.get("pending_start_offset", self._pending_start_offset) or 0)
+        )
+        new_lines = list(result.get("new_lines", []) or [])
+        if not new_lines:
+            self._update_status()
+            return
+
+        vertical = self.log_view.verticalScrollBar()
+        horizontal = self.log_view.horizontalScrollBar()
+        old_vertical = vertical.value()
+        old_horizontal = horizontal.value()
+        old_maximum = vertical.maximum()
+        was_at_bottom = old_vertical >= old_maximum - 2
+
+        self._visible_lines.extend(new_lines)
+        removed_lines = max(0, len(self._visible_lines) - self.max_visible_lines)
+        if removed_lines:
+            del self._visible_lines[:removed_lines]
+            if self._visible_lines:
+                self._older_offset = self._visible_lines[0][0]
+        for _line_offset, text in new_lines:
+            self._append_line_widget(text)
+        if removed_lines:
+            self._remove_first_document_lines(removed_lines)
+        line_height = max(1, self.log_view.fontMetrics().lineSpacing())
+        preserved_vertical = max(0, old_vertical - removed_lines * line_height)
+        self._restore_scroll_position(
+            preserved_vertical,
+            old_horizontal,
+            follow_bottom=was_at_bottom,
+        )
+        self._update_status()
+
+    def _apply_older_page(self, result) -> None:
+        older, start_offset = result
+        self._loading_older = False
+        if not older:
+            self._older_offset = 0
+            self._update_pagination_state()
+            set_localized_text(self.status_label, "No older log entries are available.")
+            return
+        scrollbar = self.log_view.verticalScrollBar()
+        horizontal = self.log_view.horizontalScrollBar()
+        old_value = scrollbar.value()
+        old_maximum = scrollbar.maximum()
+        old_horizontal = horizontal.value()
+        self._visible_lines = list(older) + self._visible_lines
+        self._older_offset = int(start_offset)
+        self._trim_visible()
+        self._render_all(restore_scroll=False)
+
+        def preserve_reading_position():
+            new_scrollbar = self.log_view.verticalScrollBar()
+            new_scrollbar.setValue(
+                min(old_value + (new_scrollbar.maximum() - old_maximum), new_scrollbar.maximum())
+            )
+            self.log_view.horizontalScrollBar().setValue(
+                min(old_horizontal, self.log_view.horizontalScrollBar().maximum())
+            )
+
+        QTimer.singleShot(0, preserve_reading_position)
+        self._update_status("Loaded older entries · streaming")
 
     @staticmethod
     def _severity(text: str) -> str:
@@ -330,105 +528,32 @@ class TorLogDialog(_FramelessDialog):
     def _update_pagination_state(self):
         exhausted = self._older_offset <= 0
         full = len(self._visible_lines) >= self.max_visible_lines
-        self.load_older_button.setEnabled(not exhausted and not full)
+        self.load_older_button.setEnabled(
+            not exhausted and not full and not self._loading_older and not self._read_busy
+        )
         set_localized_text(self.load_older_button, 
             "Maximum reached" if full else "No older lines" if exhausted else "Load older (500)"
         )
 
     def _update_status(self, prefix: str = "Streaming"):
         state = "paused" if self._paused else prefix
-        file_size = 0
-        try:
-            file_size = self.path.stat().st_size
-        except OSError:
-            pass
-        set_localized_text(self.status_label, 
+        set_localized_text(self.status_label,
             f"{state} · {len(self._visible_lines):,}/{self.max_visible_lines:,} lines visible · "
-            f"{file_size:,} bytes in file"
+            f"{self._file_size:,} bytes in file"
         )
         self._update_pagination_state()
 
     def _poll_file(self):
-        if self._paused:
+        if self._paused or self._read_busy or self._closing:
             return
-        try:
-            file_size = self.path.stat().st_size
-        except FileNotFoundError:
-            set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
-            return
-        except OSError as exc:
-            set_localized_text(self.status_label, f"Cannot read the Tor log: {exc}")
-            return
-
-        if file_size < self._stream_offset:
-            # The active log was cleared or truncated while this dialog was open.
-            old_vertical = self.log_view.verticalScrollBar().value()
-            old_horizontal = self.log_view.horizontalScrollBar().value()
-            self._visible_lines = []
-            self._pending_bytes = b""
-            self._pending_start_offset = 0
-            self._older_offset = 0
-            self._stream_offset = 0
-            self._render_all(
-                vertical_value=old_vertical,
-                horizontal_value=old_horizontal,
-                scroll_to_end=False,
-            )
-
-        try:
-            with self.path.open("rb") as handle:
-                handle.seek(self._stream_offset)
-                chunk = handle.read(READ_CHUNK_SIZE * 4)
-                new_offset = handle.tell()
-        except OSError as exc:
-            set_localized_text(self.status_label, f"Cannot read the Tor log: {exc}")
-            return
-        if not chunk:
-            self._update_status()
-            return
-
-        initial_offset = self._pending_start_offset if self._pending_bytes else self._stream_offset
-        payload = self._pending_bytes + chunk
-        parts = payload.split(b"\n")
-        self._pending_bytes = parts.pop() if parts else b""
-        position = initial_offset
-        new_lines: list[tuple[int, str]] = []
-        for raw_line in parts:
-            new_lines.append((position, raw_line.rstrip(b"\r").decode("utf-8", errors="replace")))
-            position += len(raw_line) + 1
-        self._pending_start_offset = position
-        self._stream_offset = new_offset
-
-        if new_lines:
-            vertical = self.log_view.verticalScrollBar()
-            horizontal = self.log_view.horizontalScrollBar()
-            old_vertical = vertical.value()
-            old_horizontal = horizontal.value()
-            old_maximum = vertical.maximum()
-            was_at_bottom = old_vertical >= old_maximum - 2
-
-            self._visible_lines.extend(new_lines)
-            removed_lines = max(0, len(self._visible_lines) - self.max_visible_lines)
-            if removed_lines:
-                # Keep the widget live: append fresh rows and delete only the
-                # overflow at the top. Re-rendering the full document on every
-                # saturated poll was causing visible jumps and horizontal shifts.
-                del self._visible_lines[:removed_lines]
-                if self._visible_lines:
-                    self._older_offset = self._visible_lines[0][0]
-            for _line_offset, text in new_lines:
-                self._append_line_widget(text)
-            if removed_lines:
-                self._remove_first_document_lines(removed_lines)
-            line_height = max(1, self.log_view.fontMetrics().lineSpacing())
-            preserved_vertical = max(0, old_vertical - removed_lines * line_height)
-            self._restore_scroll_position(
-                preserved_vertical,
-                old_horizontal,
-                follow_bottom=was_at_bottom,
-            )
-            self._update_pagination_state()
-        self._update_status()
+        self._queue_read(
+            "poll",
+            read_log_update,
+            self.path,
+            self._stream_offset,
+            self._pending_bytes,
+            self._pending_start_offset,
+        )
 
     def load_older(self):
         if self._loading_older or self._older_offset <= 0:
@@ -437,45 +562,12 @@ class TorLogDialog(_FramelessDialog):
         if remaining <= 0:
             self._update_pagination_state()
             return
+        amount = min(PAGE_SIZE, remaining)
         self._loading_older = True
-        try:
-            amount = min(PAGE_SIZE, remaining)
-            older, start_offset = read_log_page_before(self.path, self._older_offset, amount)
-            if not older:
-                self._older_offset = 0
-                self._update_pagination_state()
-                set_localized_text(self.status_label, "No older log entries are available.")
-                return
-            scrollbar = self.log_view.verticalScrollBar()
-            horizontal = self.log_view.horizontalScrollBar()
-            old_value = scrollbar.value()
-            old_maximum = scrollbar.maximum()
-            old_horizontal = horizontal.value()
-            self._visible_lines = older + self._visible_lines
-            self._older_offset = start_offset
-            self._trim_visible()
-            self._render_all(restore_scroll=False)
-            def preserve_reading_position():
-                new_scrollbar = self.log_view.verticalScrollBar()
-                new_scrollbar.setValue(
-                    min(old_value + (new_scrollbar.maximum() - old_maximum), new_scrollbar.maximum())
-                )
-                self.log_view.horizontalScrollBar().setValue(
-                    min(old_horizontal, self.log_view.horizontalScrollBar().maximum())
-                )
-            QTimer.singleShot(0, preserve_reading_position)
-            self._update_status("Loaded older entries · streaming")
-        finally:
-            self._loading_older = False
+        self._queue_read("older", read_log_page_before, self.path, self._older_offset, amount)
 
     def jump_to_latest(self):
-        self._visible_lines, self._older_offset, self._stream_offset = read_log_tail(
-            self.path, self.max_visible_lines
-        )
-        self._pending_bytes = b""
-        self._pending_start_offset = self._stream_offset
-        self._render_all(scroll_to_end=True)
-        self._update_status()
+        self._queue_read("latest", read_log_tail, self.path, self.max_visible_lines)
 
     def toggle_stream(self):
         self._paused = not self._paused
@@ -510,31 +602,12 @@ class TorLogDialog(_FramelessDialog):
         if answer != StandardButton.Yes:
             return
 
-        try:
-            if self.manager is not None and hasattr(self.manager, "clear_log_file"):
-                self.manager.clear_log_file()
-            else:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("wb"):
-                    pass
-        except (OSError, TorManagerError) as exc:
-            logger.exception("Could not clear the active Tor log file.")
-            QMessageBox.warning(self, "Could not clear Tor log", str(exc))
-            return
-
-        self._visible_lines.clear()
-        self._pending_bytes = b""
-        self._pending_start_offset = 0
-        try:
-            self._stream_offset = self.path.stat().st_size
-        except OSError:
-            self._stream_offset = 0
-        self._older_offset = 0
-        self._render_all(vertical_value=0, horizontal_value=0)
-        self._update_status("Tor log history cleared · streaming")
-        self._update_pagination_state()
+        self.clear_button.setEnabled(False)
+        self._queue_read("clear", _clear_tor_log_file, self.path, self.manager)
 
     def done(self, result: int):
+        self._closing = True
+        self._queued_read = None
         if hasattr(self, "_timer"):
             self._timer.stop()
         super().done(result)
