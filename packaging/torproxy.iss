@@ -1,6 +1,6 @@
 #define AppName "TorProxy"
 #ifndef AppVersion
-  #define AppVersion "1.8.1"
+  #define AppVersion "1.8.2"
 #endif
 
 [Setup]
@@ -21,8 +21,9 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\dist
 OutputBaseFilename=TorProxy-Setup-windows-x64
+; Use the current project ICO for the installer executable itself.
 SetupIconFile=..\assets\icon.ico
-UninstallDisplayIcon={app}\assets\icon.ico
+UninstallDisplayIcon={app}\_internal\assets\icon.ico
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -48,8 +49,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "..\dist\TorProxy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"
-Name: "{autodesktop}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Tasks: desktopicon
+Name: "{autoprograms}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"
+Name: "{autodesktop}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\TorProxyLauncher.exe"; Description: "Launch TorProxy"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent

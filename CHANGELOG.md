@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.8.2 — 2026-12-11
+
+### Windows branding and packaging
+- Embed the current application ICO into the native Windows launcher from an explicit build-tree resource, and rebuild that resource whenever the source icon changes.
+- Use the packaged `_internal/assets/icon.ico` path for the lightweight installer's Start menu, desktop, and uninstall icons.
+- Keep both Windows installer executables and installed shortcuts on the current application icon.
+
 ## v1.8.1 — 2026-12-11
 
 ### Appearance

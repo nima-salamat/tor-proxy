@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TorProxyLauncher VERSION 1.8.1 LANGUAGES CXX)
+project(TorProxyLauncher VERSION 1.8.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,10 +25,24 @@ if(WIN32)
     target_link_libraries(TorProxyWfpHelper PRIVATE Fwpuclnt Iphlpapi Ole32)
     install(TARGETS TorProxyWfpHelper RUNTIME DESTINATION .)
 
-    set(TORPROXY_ICON_RESOURCE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../assets/icon.ico")
+    # Copy the current application ICO into the build tree before compiling
+    # the resource script. This keeps the launcher icon in sync with assets/icon.ico
+    # and makes the resource compiler consume a stable, explicit build input.
+    set(TORPROXY_ICON_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../assets/icon.ico")
+    if(NOT EXISTS "${TORPROXY_ICON_SOURCE}")
+        message(FATAL_ERROR "TorProxy application icon was not found: ${TORPROXY_ICON_SOURCE}")
+    endif()
+    set(TORPROXY_ICON_RESOURCE_PATH "${CMAKE_CURRENT_BINARY_DIR}/torproxy-icon.ico")
+    configure_file("${TORPROXY_ICON_SOURCE}" "${TORPROXY_ICON_RESOURCE_PATH}" COPYONLY)
     file(TO_CMAKE_PATH "${TORPROXY_ICON_RESOURCE_PATH}" TORPROXY_ICON_RESOURCE_PATH)
-    configure_file(src/torproxy.rc.in "${CMAKE_CURRENT_BINARY_DIR}/torproxy.rc" @ONLY)
-    target_sources(TorProxyLauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/torproxy.rc")
+    set(TORPROXY_RESOURCE_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/torproxy.rc")
+    configure_file(src/torproxy.rc.in "${TORPROXY_RESOURCE_SCRIPT}" @ONLY)
+    # Resource compilers do not always track files referenced from an RC script.
+    # Make the ICO an explicit dependency so icon changes trigger a fresh embed.
+    set_source_files_properties("${TORPROXY_RESOURCE_SCRIPT}" PROPERTIES
+        OBJECT_DEPENDS "${TORPROXY_ICON_RESOURCE_PATH}"
+    )
+    target_sources(TorProxyLauncher PRIVATE "${TORPROXY_RESOURCE_SCRIPT}")
     install(TARGETS TorProxyLauncher RUNTIME DESTINATION .)
 else()
     # Linux keeps the Qt splash UI, isolated from the PySide6 runtime used by

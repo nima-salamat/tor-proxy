@@ -1,6 +1,6 @@
 #define AppName "TorProxy"
 #ifndef AppVersion
-  #define AppVersion "1.8.1"
+  #define AppVersion "1.8.2"
 #endif
 
 [Setup]
@@ -23,6 +23,7 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\dist
 OutputBaseFilename=TorProxy-Full-Setup-windows-x64
+; Use the same current project ICO for the full installer executable.
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\_internal\assets\icon.ico
 WizardStyle=modern
