@@ -1199,7 +1199,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert ".replaceWidget(" not in ui_source
     assert "self.stack.removeWidget(placeholder)" in deferred_source
     assert "self.stack.insertWidget(index, page)" in deferred_source
-    assert "from ui_.window.shortcuts_window import ShortcutsWindow" in ui_source
+    assert "from ui_.window.shortcuts_window import ShortcutsWindow" in deferred_source
     assert "PAGE_HELP = 4" in ui_source
     assert "def _ensure_page_created(self, index)" in deferred_source
     assert "def _show_tunnel_page(self)" in ui_source
