@@ -42,8 +42,8 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from ui_.window.design import (
-    VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
-    visual_theme_key,
+    VISUAL_THEMES, apply_tooltip_palette, desktop_palette, desktop_stylesheet,
+    desktop_theme_overrides, visual_theme_key,
 )
 from PySide6.QtCore import QEvent, QThread, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
@@ -2210,6 +2210,9 @@ class Window(DeferredPagesMixin, QMainWindow):
         mode = mode or CONFIG["mode"]
         dark = mode == "dark"
         p = desktop_palette(mode)
+        # Native tooltip windows do not always inherit the main window's QSS.
+        # Keep their explicit QPalette colors synchronized with the active theme.
+        apply_tooltip_palette(mode, visual_theme_key())
         border, surface, menu_surface = p.border, p.canvas, p.header
         text, accent, hover = p.text, p.accent, p.hover
 

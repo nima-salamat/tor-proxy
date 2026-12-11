@@ -92,6 +92,32 @@ def desktop_palette(mode: str, visual_theme: str | None = None) -> DesktopPalett
     return theme.dark if str(mode).strip().lower() == "dark" else theme.light
 
 
+def apply_tooltip_palette(mode: str, visual_theme: str | None = None) -> None:
+    """Apply theme colors to Qt's native tooltip palette on every platform.
+
+    QToolTip renders with QPalette's Inactive color group. A stylesheet rule
+    alone is not reliable with every native platform style, so set both
+    tooltip-specific palette roles explicitly as well.
+    """
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QToolTip
+
+    palette_tokens = desktop_palette(mode, visual_theme)
+    tooltip_palette = QToolTip.palette()
+    for group in (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Disabled,
+        QPalette.ColorGroup.Inactive,
+    ):
+        tooltip_palette.setColor(
+            group, QPalette.ColorRole.ToolTipBase, QColor(palette_tokens.surface)
+        )
+        tooltip_palette.setColor(
+            group, QPalette.ColorRole.ToolTipText, QColor(palette_tokens.text)
+        )
+    QToolTip.setPalette(tooltip_palette)
+
+
 def navigation_styles(p: DesktopPalette, selector: str) -> str:
     """Tint the checked state, reserving filled color for primary actions."""
     return f"""

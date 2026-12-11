@@ -684,3 +684,27 @@ def test_connect_animation_remains_live_above_theme_transition(qt_app, monkeypat
         qt_app.processEvents()
 
 
+
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_native_tooltip_palette_tracks_the_active_visual_theme(qt_app, mode, visual_theme):
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QToolTip
+    from ui_.window.design import apply_tooltip_palette, desktop_palette
+
+    previous = QToolTip.palette()
+    expected = desktop_palette(mode, visual_theme)
+    try:
+        apply_tooltip_palette(mode, visual_theme)
+        actual = QToolTip.palette()
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Disabled,
+            QPalette.ColorGroup.Inactive,
+        ):
+            assert actual.color(group, QPalette.ColorRole.ToolTipBase) == QColor(expected.surface)
+            assert actual.color(group, QPalette.ColorRole.ToolTipText) == QColor(expected.text)
+    finally:
+        QToolTip.setPalette(previous)
