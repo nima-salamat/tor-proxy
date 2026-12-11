@@ -4176,6 +4176,11 @@ class ProxyWindow(QWidget):
                     "The user declined to replace the existing system proxy; operating-system settings were left unchanged.",
                     level="info",
                 )
+                if payload.get("proxy_still_points_to_torproxy") is False:
+                    # The external route is no longer ours. Release stale cached
+                    # ownership without touching the user's current OS settings.
+                    self.proxy_set = False
+                    self._system_proxy_route_may_use_local_listener = False
                 self._update_proxy_buttons()
                 set_localized_text(
                     self.proxy_status_label,
