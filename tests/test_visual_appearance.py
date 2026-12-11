@@ -417,6 +417,47 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         qt_app.processEvents()
 
 
+def test_connect_button_labels_have_a_centered_high_contrast_backplate(qt_app):
+    from PySide6.QtGui import QColor
+    from ui_.btn.pulse_button import PulseButton
+
+    button = PulseButton()
+    try:
+        for state_setter, expected_label in (
+            (lambda: button.set_connected(False), "CONNECT"),
+            (button.set_connecting, "CONNECTING"),
+            (button.set_disconnecting, "DISCONNECTING…"),
+            (button.set_disconnect_available, "DISCONNECT"),
+        ):
+            state_setter()
+            button.setEnabled(False)
+            width = button.fontMetrics().horizontalAdvance(expected_label)
+            height = button.fontMetrics().height()
+            rect = button._label_backplate_rect(width, height, 1.0)
+
+            assert rect.center().x() == pytest.approx(button.width() / 2)
+            assert rect.center().y() == pytest.approx(button.height() / 2)
+            assert rect.width() >= width
+            assert rect.height() > height
+            assert button._label_text_color() == QColor("#ffffff")
+
+        # The backplate is dark and partially transparent, with a light edge.
+        button.set_appearance("dark")
+        button.set_connected(False)
+        button.setEnabled(True)
+        rect = button._label_backplate_rect(
+            button.fontMetrics().horizontalAdvance("CONNECT"),
+            button.fontMetrics().height(),
+            1.0,
+        )
+        assert rect.width() < button.width()
+        assert rect.height() < button.height()
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_disconnect_labels_remain_white_when_the_button_is_disabled(qt_app):
     from PySide6.QtGui import QColor
     from ui_.btn.pulse_button import PulseButton
