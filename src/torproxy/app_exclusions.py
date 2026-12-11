@@ -1,4 +1,4 @@
-"""Per-application routing exclusions shared by the HTTP proxy and System Tunnel.
+"""Per-application routing exclusions shared by HTTP/SOCKS proxies and System Tunnel.
 
 The stored executable path is an identity hint only. It is never executed or
 passed to a shell. Missing application binaries are retained so uninstalling an
@@ -351,7 +351,7 @@ def resolve_proxy_client_executable(
     server_address: tuple,
     config_dir: str | os.PathLike[str] | None = None,
 ) -> str | None:
-    """Resolve a loopback HTTP proxy client to one of the selected executables.
+    """Resolve a loopback proxy client to one of the selected executables.
 
     Process enumeration is cached, but the selected processes' live TCP sockets
     are checked for every new proxy connection. This avoids caching stale socket
