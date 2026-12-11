@@ -16,6 +16,12 @@ concurrency:
 
 jobs:
   tests:
+    # Release commits build/package directly; skip the separate test matrix.
+    if: >-
+      github.event_name != 'push' ||
+      github.ref != 'refs/heads/main' ||
+      !startsWith(github.event.head_commit.message, 'Publish TorProxy v') ||
+      !endsWith(github.event.head_commit.message, 'to GitHub Releases')
     name: Python ${{ matrix.python }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
