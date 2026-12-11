@@ -1191,12 +1191,51 @@ def test_navigation_width_transition_does_not_flash_ellipsis_and_exclude_apps_us
     assert "self.proxy_hint" not in app_source
     assert "self.tunnel_hint" not in app_source
     assert "HostSearchLineEdit" in host_support
-    assert "self.addAction(" in host_support
-    assert "LeadingPosition" in host_support
-    assert "QLabel(self)" not in host_support
-    assert "_update_search_icon_geometry" not in host_support
+    assert "self._search_icon.paint(" in host_support
+    assert "self._search_icon_rect()" in host_support
+    assert "QPainter(self)" in host_support
+    assert "self.addAction(" not in host_support
+    assert "setTextMargins(text_inset" in host_support
     assert "HostPolicyTunnelApplier" in host_support
     assert "System Tunnel host rules are now active." in host_support
+
+
+def test_help_page_has_no_empty_trailing_spacer():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+
+    assert "self.content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)" in source
+    assert "self.content_layout.addStretch(1)" not in source
+
+
+def test_host_search_icon_is_centered_and_mirrors_rtl(qt_app):
+    from PySide6.QtCore import Qt
+    from ui_.window.host_policy_support import HostSearchLineEdit
+
+    field = HostSearchLineEdit()
+    field.resize(320, 48)
+    field.show()
+    qt_app.processEvents()
+    try:
+        ltr_rect = field._search_icon_rect()
+        assert ltr_rect.left() == field._ICON_EDGE
+        assert abs(ltr_rect.center().y() - (field.height() - 1) / 2) <= 0.5
+        assert field.textMargins().left() == (
+            field._ICON_EDGE + field._ICON_SIZE + field._TEXT_ICON_GAP
+        )
+
+        field.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        qt_app.processEvents()
+        rtl_rect = field._search_icon_rect()
+        assert rtl_rect.right() == field.width() - field._ICON_EDGE - 1
+        assert abs(rtl_rect.center().y() - (field.height() - 1) / 2) <= 0.5
+        assert field.textMargins().right() == (
+            field._ICON_EDGE + field._ICON_SIZE + field._TEXT_ICON_GAP
+        )
+    finally:
+        field.close()
+        field.deleteLater()
+        qt_app.processEvents()
 
 
 def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
