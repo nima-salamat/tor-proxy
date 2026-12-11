@@ -54,7 +54,7 @@ Source: "..\dist\TorProxy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 [Dirs]
 Name: "{localappdata}\TorProxy"; Flags: uninsneveruninstall
 Name: "{localappdata}\TorProxy\bundles"; Flags: uninsneveruninstall
-Name: "{appdata}\TorProxy"; Flags: uninsneveruninstall
+Name: "{userappdata}\TorProxy"; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"
@@ -321,7 +321,7 @@ begin
   if (CurUninstallStep = usPostUninstall) and DeleteUserDataOnUninstall then
   begin
     LocalDataDir := ExpandConstant('{localappdata}\TorProxy');
-    RoamingDataDir := ExpandConstant('{appdata}\TorProxy');
+    RoamingDataDir := ExpandConstant('{userappdata}\TorProxy');
 
     if DirExists(LocalDataDir) and
        not DelTree(LocalDataDir, True, True, True) then
