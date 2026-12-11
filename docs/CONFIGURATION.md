@@ -78,6 +78,16 @@ The `*` character matches zero or more characters within one DNS label; it does 
 
 Rules accept hostnames/IP literals, not URLs, user-info, paths, or `host:port` authorities. Unicode hostname labels are normalized using IDNA. Block rules take precedence over exclusions. Excluded hosts use a direct connection outside Tor, so only add exclusions when that privacy trade-off is intentional. In System Tunnel, exclusions affect TCP destination routing; DNS remains on the tunnel's configured resolver.
 
+## Application exclusions
+
+Privacy → Excluded Apps stores executable paths in the per-user `exclude_apps.json` file. Each selected application has independent **Bypass Proxy** and **Bypass Tunnel** options.
+
+- **Bypass Proxy** applies to local connections that reach TorProxy's HTTP proxy (including applications using the operating-system HTTP proxy setting). TorProxy identifies the local client process and opens that application's proxied request directly. Applications using their own proxy endpoint, a SOCKS proxy, or another network tunnel are not intercepted by this option. If the operating system does not expose the process/socket identity, TorProxy keeps the normal Tor route rather than guessing.
+- **Bypass Tunnel** adds an exact executable-path route to the System Tunnel configuration. That process's traffic, including its DNS packets, is routed directly outside the TUN. The rule is supported by sing-box process-path matching on Linux and Windows. Changes are loaded the next time System Tunnel starts; stop and start the tunnel after editing this list.
+- Direct application traffic is outside Tor and can expose the application's ordinary network address. An independent OS firewall or security policy may still block direct traffic.
+
+The application list does not change the behavior of other applications and is stored separately from `config.json`.
+
 ## Bridge records
 
 Bridge mode accepts complete records for obfs4, Snowflake, WebTunnel, or meek_lite with an IPv4:port or bracketed IPv6:port authority. The shared parser normalizes spacing, removes an optional `Bridge` prefix, splits recognizable adjacent records into separate lines, and deduplicates exact repeated records. Manual paste, QR import, the individual bridge-card list, and Tor configuration validation use the same rules. Unrecognized or incomplete text is reported without overwriting the last valid saved bridge list. Transport executable lookup is relative to the selected bundle; missing executables remain startup errors.
