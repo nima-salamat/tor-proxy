@@ -1813,10 +1813,12 @@ def test_custom_dialog_keeps_rounded_corners_transparent_and_clamps_to_screen(qt
 def test_tray_menu_is_custom_anchored_above_tray_icon():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    placement_source = (repository / "src/ui_/window/tray_placement.py").read_text(encoding="utf-8")
     assert "self.tray_icon.activated.connect(self._on_tray_activated)" in source
     assert "QSystemTrayIcon.ActivationReason.Context" in source
-    assert "y = anchor.y() - size.height() - 12" in source
-    assert "self.tray_menu.move(QPoint(x, y))" in source
+    assert "tray_popup_position(" in source
+    assert "anchor.top() - size.height() - gap" in placement_source
+    assert "self.tray_menu.move(position)" in source
     assert "self.tray_menu.show()" in source
     assert "self.tray_menu.exec(" not in source
     overlays_source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
