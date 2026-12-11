@@ -83,8 +83,8 @@ var
   Attempt: Integer;
 begin
   Result := True;
-  WindowHandle := FindWindowByWindowName('TorProxy');
-  if WindowHandle = 0 then
+  if (FindWindowByWindowName('TorProxy') = 0) and
+     (FindWindowByClassName('TorProxy.LauncherWindow') = 0) then
     Exit;
 
   ShutdownMessage := RegisterWindowMessage('TorProxy.InstallerShutdown.v1');
@@ -101,14 +101,18 @@ begin
     reaches the Qt window after the splash has handed off READY. }
   for Attempt := 1 to 120 do
   begin
-    WindowHandle := FindWindowByWindowName('TorProxy');
-    if WindowHandle = 0 then
+    { Wait for the native launcher splash to hand off READY. It is not the
+      application window and does not own the asynchronous service shutdown. }
+    if FindWindowByClassName('TorProxy.LauncherWindow') = 0 then
     begin
-      Result := True;
-      Exit;
+      WindowHandle := FindWindowByWindowName('TorProxy');
+      if WindowHandle = 0 then
+      begin
+        Result := True;
+        Exit;
+      end;
+      PostMessage(WindowHandle, ShutdownMessage, 0, 0);
     end;
-
-    PostMessage(WindowHandle, ShutdownMessage, 0, 0);
     Sleep(500);
   end;
 
