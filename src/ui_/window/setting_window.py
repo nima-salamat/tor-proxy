@@ -775,6 +775,37 @@ class SettingWindow(QWidget):
         visual_layout.addWidget(self.visual_theme_selector)
         self.first_page_layout.addWidget(visual_row)
 
+        image_row = QFrame(self)
+        image_row.setObjectName("settingsRowCard")
+        image_layout = QHBoxLayout(image_row)
+        image_layout.setContentsMargins(14, 10, 14, 10)
+        image_layout.setSpacing(12)
+
+        image_copy = QVBoxLayout()
+        image_copy.setSpacing(3)
+        image_title = QLabel("Connect button image", image_row)
+        image_title.setObjectName("settingsFieldLabel")
+        image_description = self._description(
+            "Show the TorProxy icon on the Home Connect and Disconnect button."
+        )
+        image_copy.addWidget(image_title)
+        image_copy.addWidget(image_description)
+        image_layout.addLayout(image_copy, 1)
+
+        self.chk_connect_button_image = QCheckBox("Show image", image_row)
+        self.chk_connect_button_image.setObjectName("connectButtonImagePreference")
+        self.chk_connect_button_image.setChecked(
+            bool(CONFIG.get("connect_button_show_image", False))
+        )
+        image_title.setBuddy(self.chk_connect_button_image)
+        self.chk_connect_button_image.toggled.connect(
+            self._set_connect_button_image_preference
+        )
+        image_layout.addWidget(
+            self.chk_connect_button_image, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.first_page_layout.addWidget(image_row)
+
         border_row = QFrame(self)
         border_row.setObjectName("settingsRowCard")
         border_layout = QHBoxLayout(border_row)
@@ -2556,6 +2587,27 @@ class SettingWindow(QWidget):
             app.setStyleSheet(desktop_stylesheet(mode))
         self.apply_theme(mode)
         self.set_theme_mode(mode)
+
+    def _set_connect_button_image_preference(self, enabled: bool) -> None:
+        """Persist the artwork preference and repaint the live Home Connect button."""
+        enabled = bool(enabled)
+        try:
+            CONFIG["connect_button_show_image"] = enabled
+        except (ValueError, OSError, KeyError) as exc:
+            logger.exception("Could not save the Connect button image preference.")
+            self.chk_connect_button_image.blockSignals(True)
+            self.chk_connect_button_image.setChecked(
+                bool(CONFIG.get("connect_button_show_image", False))
+            )
+            self.chk_connect_button_image.blockSignals(False)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+
+        proxy_widget = getattr(self._parent, "proxyWidget", None)
+        connect_button = getattr(proxy_widget, "connect_btn", None)
+        set_image_enabled = getattr(connect_button, "set_image_enabled", None)
+        if callable(set_image_enabled):
+            set_image_enabled(enabled)
 
     def _set_confirm_exit_preference(self, enabled):
         enabled = bool(enabled)
