@@ -313,8 +313,8 @@ class UpdaterWindow(QWidget):
             QLabel#mutedText {{ color: {muted}; font-size: 10px; background: transparent; }}
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; }}
-            QListWidget#releaseList::item {{ min-height: 42px; padding: 7px 9px; border-radius: 6px; }}
-            QListWidget#releaseList::item:hover {{ background: {p.hover}; }}
+            QListWidget#releaseList::item {{ min-height: 42px; padding: 7px 9px; border-radius: 6px; color: {text}; }}
+            QListWidget#releaseList::item:hover {{ background: {p.hover}; color: {text}; }}
             QListWidget#releaseList::item:selected {{ background: {p.selected}; color: {text}; }}
             QPushButton {{ min-height: 28px; padding: 0 9px; border-radius: 6px; }}
             QPushButton#primaryButton {{ font-weight: 650; color: {text}; }}
