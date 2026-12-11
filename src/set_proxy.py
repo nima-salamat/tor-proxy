@@ -165,9 +165,61 @@ class Handler:
                 value = base64.b64decode(value["base64"], validate=True)
             winreg.SetValueEx(key, name, 0, kind, value)
 
-    def set_windows_proxy_detailed(self) -> dict[str, Any]:
-        """Apply and read back the Windows proxy, safely recovering an older TorProxy snapshot."""
+    @classmethod
+    def _windows_proxy_matches_applied(cls, current, applied) -> bool:
+        if not isinstance(applied, dict):
+            return False
+        enabled = current.get("ProxyEnable", {})
+        server = current.get("ProxyServer", {})
+        return (
+            isinstance(enabled, dict)
+            and enabled.get("value") == applied.get("enabled")
+            and isinstance(server, dict)
+            and cls._windows_proxy_server_matches_applied(
+                server.get("value"), applied.get("server")
+            )
+        )
+
+    @staticmethod
+    def _windows_proxy_is_enabled(current) -> bool:
+        enabled = current.get("ProxyEnable", {})
+        try:
+            return bool(enabled.get("exists")) and int(enabled.get("value", 0) or 0) != 0
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return False
+
+    @staticmethod
+    def _windows_current_proxy_description(current) -> str:
+        enabled = current.get("ProxyEnable", {})
+        server = current.get("ProxyServer", {})
+        if not Handler._windows_proxy_is_enabled(current):
+            return "Windows system proxy is disabled"
+        value = server.get("value") if isinstance(server, dict) else None
+        return "Windows system proxy is enabled at {}".format(
+            str(value or "an unknown endpoint")
+        )
+
+    def set_windows_proxy_detailed(self, *, force: bool = False) -> dict[str, Any]:
+        """Apply Windows proxy, requesting confirmation before replacing an active different proxy."""
         path = _snapshot_path()
+        try:
+            import winreg
+            current = self._windows_values()
+        except Exception as exc:
+            return {
+                "success": False,
+                "reason": "inspection_failed",
+                "detail": (
+                    "TorProxy could not inspect Windows Internet Settings before applying "
+                    f"the proxy ({_exception_detail(exc)})."
+                ),
+                "proxy_still_points_to_torproxy": None,
+                "changed_fields": [],
+            }
+
+        previous = None
+        original = current
+        previous_owned = False
         if path.exists():
             try:
                 previous = json.loads(path.read_text(encoding="utf-8"))
@@ -182,7 +234,6 @@ class Handler:
                     "proxy_still_points_to_torproxy": None,
                     "changed_fields": [],
                 }
-
             if not isinstance(previous, dict) or previous.get("platform") != "Windows":
                 return {
                     "success": False,
@@ -194,81 +245,84 @@ class Handler:
                     "proxy_still_points_to_torproxy": None,
                     "changed_fields": [],
                 }
-
-            if previous.get("applied") == self.applied:
-                try:
-                    current = self._windows_values()
-                except Exception as exc:
+            previous_applied = previous.get("applied", {})
+            previous_owned = self._windows_proxy_matches_applied(current, previous_applied)
+            if self._windows_proxy_matches_applied(current, self.applied):
+                return {
+                    "success": True,
+                    "reason": "already_applied",
+                    "detail": (
+                        f"Windows system proxy already points to {self.applied['server']}."
+                    ),
+                    "proxy_still_points_to_torproxy": True,
+                    "managed": previous_owned and previous_applied == self.applied,
+                    "changed_fields": [],
+                }
+            if previous_owned:
+                previous_original = previous.get("original")
+                if not isinstance(previous_original, dict):
                     return {
                         "success": False,
-                        "reason": "inspection_failed",
-                        "detail": (
-                            "TorProxy found a previous snapshot for this endpoint, but could not "
-                            f"read the Windows Internet Settings registry ({_exception_detail(exc)})."
-                        ),
-                        "proxy_still_points_to_torproxy": None,
-                        "changed_fields": [],
-                    }
-                enabled = current.get("ProxyEnable", {})
-                server = current.get("ProxyServer", {})
-                changed = []
-                if not isinstance(enabled, dict) or enabled.get("value") != self.applied["enabled"]:
-                    changed.append("ProxyEnable")
-                if not isinstance(server, dict) or not self._windows_proxy_server_matches_applied(
-                    server.get("value"), self.applied["server"]
-                ):
-                    changed.append("ProxyServer")
-                if not changed:
-                    return {
-                        "success": True,
-                        "reason": "already_applied",
-                        "detail": (
-                            f"Windows system proxy is already enabled at {self.applied['server']} "
-                            "and the registry values were verified."
-                        ),
+                        "reason": "invalid_snapshot",
+                        "detail": "The original Windows proxy values in the saved snapshot are malformed.",
                         "proxy_still_points_to_torproxy": True,
                         "changed_fields": [],
                     }
+                # The active value is still the previous TorProxy endpoint.
+                # Preserve the true pre-TorProxy settings while moving ports.
+                original = previous_original
+            elif self._windows_proxy_is_enabled(current) and not force:
+                current_description = self._windows_current_proxy_description(current)
                 return {
                     "success": False,
-                    "reason": "existing_snapshot_external_change",
+                    "confirmation_required": True,
+                    "reason": "active_proxy_conflict",
                     "detail": (
-                        "A previous TorProxy snapshot exists for this endpoint, but the live "
-                        "Windows settings no longer match it ("
-                        + ", ".join(changed)
-                        + "). They may have been changed by Windows or another application. "
-                        "TorProxy left them untouched; inspect or restore the existing proxy "
-                        "before applying it again."
+                        current_description
+                        + ". TorProxy wants to use "
+                        + self.applied["server"]
+                        + "."
                     ),
                     "proxy_still_points_to_torproxy": self._windows_proxy_still_points_to_torproxy(
-                        current, self.applied["server"]
+                        current
                     ),
-                    "changed_fields": changed,
+                    "changed_fields": [],
                 }
-
-            # A previous TorProxy session may have used a different local port.
-            # Restore it only if the live registry still exactly matches the
-            # saved TorProxy values; otherwise preserve the external changes.
-            restored = self.clear_windows_proxy_detailed()
-            if not restored.get("success"):
+            # On force, or when the external proxy is disabled, use the live
+            # settings as the new restore target instead of an outdated snapshot.
+        else:
+            if self._windows_proxy_matches_applied(current, self.applied):
+                # The endpoint is already configured but no safe restoration
+                # snapshot proves that TorProxy owns it. Do not claim ownership.
+                return {
+                    "success": True,
+                    "reason": "already_applied",
+                    "detail": (
+                        f"Windows system proxy already points to {self.applied['server']}; "
+                        "no settings were changed because no TorProxy restore snapshot exists."
+                    ),
+                    "proxy_still_points_to_torproxy": True,
+                    "managed": False,
+                    "changed_fields": [],
+                }
+            if self._windows_proxy_is_enabled(current) and not force:
                 return {
                     "success": False,
-                    "reason": "previous_snapshot_not_restored",
+                    "confirmation_required": True,
+                    "reason": "active_proxy_conflict",
                     "detail": (
-                        "TorProxy found an older system-proxy snapshot and could not safely "
-                        "restore it before applying the new endpoint. "
-                        + str(restored.get("detail") or restored.get("reason") or "Unknown restore error.")
+                        self._windows_current_proxy_description(current)
+                        + ". TorProxy wants to use "
+                        + self.applied["server"]
+                        + "."
                     ),
-                    "proxy_still_points_to_torproxy": restored.get(
-                        "proxy_still_points_to_torproxy"
+                    "proxy_still_points_to_torproxy": self._windows_proxy_still_points_to_torproxy(
+                        current
                     ),
-                    "changed_fields": restored.get("changed_fields", []),
+                    "changed_fields": [],
                 }
 
         try:
-            import winreg
-
-            original = self._windows_values()
             snapshot = {
                 "platform": "Windows",
                 "original": original,
@@ -290,20 +344,10 @@ class Handler:
             # A successful registry write is not enough: verify the values
             # Windows now exposes before reporting that the proxy is active.
             current = self._windows_values()
-            enabled = current.get("ProxyEnable", {})
-            server = current.get("ProxyServer", {})
-            failed = []
-            if not isinstance(enabled, dict) or enabled.get("value") != self.applied["enabled"]:
-                failed.append("ProxyEnable")
-            if not isinstance(server, dict) or not self._windows_proxy_server_matches_applied(
-                server.get("value"), self.applied["server"]
-            ):
-                failed.append("ProxyServer")
-            if failed:
+            if not self._windows_proxy_matches_applied(current, self.applied):
                 raise RuntimeError(
-                    "Windows did not retain the requested registry values: "
-                    + ", ".join(failed)
-                    + ". Check Windows policy, registry permissions, or another proxy-management application."
+                    "Windows did not retain the requested ProxyEnable/ProxyServer values. "
+                    "Check Windows policy, registry permissions, or another proxy-management application."
                 )
             return {
                 "success": True,
@@ -313,6 +357,7 @@ class Handler:
                     "and the registry values were read back successfully."
                 ),
                 "proxy_still_points_to_torproxy": True,
+                "managed": True,
                 "changed_fields": [],
             }
         except Exception as exc:
@@ -321,16 +366,16 @@ class Handler:
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
-                    original = failed_snapshot.get("original", {})
+                    saved_original = failed_snapshot.get("original", {})
                     for name in ("ProxyEnable", "ProxyServer"):
                         self._set_windows_value(
-                            name, original.get(name, {"exists": False})
+                            name, saved_original.get(name, {"exists": False})
                         )
                     self._notify_windows()
                     restored = self._windows_values()
                     failed_restore = [
                         name for name in ("ProxyEnable", "ProxyServer")
-                        if restored.get(name) != original.get(name, {"exists": False})
+                        if restored.get(name) != saved_original.get(name, {"exists": False})
                     ]
                     if failed_restore:
                         raise RuntimeError(
@@ -356,6 +401,7 @@ class Handler:
                         current, self.applied["server"]
                     ) if "current" in locals() else None
                 ),
+                "managed": False,
                 "changed_fields": [],
             }
 
