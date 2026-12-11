@@ -1181,12 +1181,14 @@ class TorManager:
                         handle, chunk, self._log_max_bytes
                     )
                     if trimmed:
-                        # File offsets changed during compaction. Re-read the retained
-                        # tail from its new start so a recent bootstrap notice is not lost.
-                        self._log_start_offset = 0
-                        self._bootstrap_log_offset = 0
-                        self._bootstrap_log_pending = b""
-                        self._last_log_bootstrap_report = None
+                        # File offsets changed during compaction. Start incremental
+                        # bootstrap parsing at the beginning of this new output chunk,
+                        # not at byte zero: retained history may contain a stale
+                        # Bootstrapped 100% notice from a previous Tor session.
+                        self._log_start_offset = chunk_start
+                        self._bootstrap_log_offset = chunk_start
+                        if chunk_start == 0:
+                            self._bootstrap_log_pending = b""
         except (OSError, ValueError):
             LOGGER.debug("Tor log pipe closed while its output pump was reading.", exc_info=True)
         except Exception:
