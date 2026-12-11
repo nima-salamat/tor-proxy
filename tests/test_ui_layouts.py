@@ -517,6 +517,24 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert main_source.index("app.processEvents()") < main_source.index("QTimer.singleShot(0, win.start_deferred_startup)")
 
 
+def test_privacy_settings_expose_excluded_apps_and_independent_bypass_options():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    panel = (repository / "src/ui_/window/exclude_apps_window.py").read_text(encoding="utf-8")
+    routing = (repository / "src/torproxy/app_exclusions.py").read_text(encoding="utf-8")
+    tunnel = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
+
+    assert 'tabs.addTab(apps, translate_text("Excluded Apps", language))' in settings
+    assert 'self.exclude_apps_page = apps' in settings
+    assert 'def show_excluded_apps(self):' in settings
+    assert '["Application", "Bypass Proxy", "Bypass Tunnel"]' in panel
+    assert "QFileDialog.getOpenFileNames(" in panel
+    assert "bypass_proxy" in panel and "bypass_tunnel" in panel
+    assert "resolve_proxy_client_executable(" in routing
+    assert "_build_app_bypass_route_rules(policy_dir)" in tunnel
+    assert '"outbound": "direct"' in tunnel
+
+
 def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layout():
     repository = Path(__file__).resolve().parents[1]
     paths = [
