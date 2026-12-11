@@ -202,6 +202,7 @@ class ShortcutsWindow(QWidget):
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(0, 0, 8, 0)
         self.content_layout.setSpacing(2)
+        self.content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self._add_category(
             "NAVIGATION",
@@ -231,7 +232,6 @@ class ShortcutsWindow(QWidget):
                 ),
             ],
         )
-        self.content_layout.addStretch(1)
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
 
