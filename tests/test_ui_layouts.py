@@ -5701,7 +5701,7 @@ def test_settings_tabs_are_preloaded_after_first_settings_show():
     assert "self.initialize_advanced_page()" not in constructor
     assert "self._settings_preload_timer.timeout.connect(" in constructor
     assert "self._start_settings_page_preload()" in show_event
-    assert "self._initialize_next_settings_page()" in show_event
+    assert "def _initialize_next_settings_page(self)" in show_event
     assert "self._settings_preload_timer.start(0)" in show_event
     assert "self._ensure_settings_page_initialized(index)" in show_event
     assert "if index in self._settings_initialized:" in source
