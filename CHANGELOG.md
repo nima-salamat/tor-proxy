@@ -11,6 +11,7 @@ All notable changes are recorded here. Dates and release numbers are added only 
 - Harden System Tunnel process and adapter reconciliation, retain retryable ownership when cleanup cannot be confirmed, and fail closed when process identity or route state is incomplete.
 - Tighten Tor worker, HTTP proxy resolver, and shutdown coordination so listeners are not restarted or released while owned workers or connections remain active.
 - Make worker DNSPort allocation resilient to independent Windows TCP/UDP excluded-port ranges by trying both protocol selection orders while holding the first reservation.
+- Move Tor log tail, polling, pagination and clearing to a background worker so large logs do not block the UI; drain Tor stdout on a dedicated thread and enforce a configurable global per-file cap for Main Tor, Custom Tor and Developer Tor (**Settings → Tor → Tor log storage**, 1–1024 MiB, default 50 MiB).
 
 ### Desktop and startup
 
