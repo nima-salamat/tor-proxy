@@ -320,7 +320,6 @@ def test_socks_gateway_hot_reconnects_only_the_application_whose_rule_changed(mo
     import torproxy.socks_gateway as gateway_module
 
     executable = Path.cwd() / ("browser.exe" if os.name == "nt" else "browser")
-    app_path = os.path.normcase(os.path.realpath(executable))
     disconnected = threading.Event()
     untouched = threading.Event()
 
