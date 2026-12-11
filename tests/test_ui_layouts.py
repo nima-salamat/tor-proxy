@@ -8567,3 +8567,42 @@ def test_host_policy_tunnel_restart_validates_tor_endpoint(tmp_path):
         lyrebird_path=str(tor_binary),
     )
     assert HostPolicyTunnelApplier._resolve_tor_start_args(missing_tor) is None
+
+
+
+def test_notification_menu_is_a_single_rounded_popup_and_toggles_on_button_click(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from ui_.widgets.chrome import TopNotificationButton
+    from ui_.widgets.overlays import RoundedPopupMenu
+
+    button = TopNotificationButton()
+    menu = RoundedPopupMenu(button)
+    menu.addAction("Notification test")
+    menu.aboutToShow.connect(lambda: button.setChecked(True))
+    menu.aboutToHide.connect(lambda: button.setChecked(False))
+    button.setMenu(menu)
+
+    assert button.menu() is menu
+    assert button.popupMode() == button.PopupMode.InstantPopup
+    assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert menu.windowFlags() & Qt.WindowType.FramelessWindowHint
+    assert menu.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
+
+    button.show()
+    qt_app.processEvents()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
+    QTest.qWait(40)
+    assert menu.isVisible()
+    assert button.isChecked()
+
+    # Clicking the same menu button again must dismiss rather than reopen it.
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
+    QTest.qWait(40)
+    assert not menu.isVisible()
+    assert not button.isChecked()
+
+    button.close()
+    button.deleteLater()
+    menu.deleteLater()
+    qt_app.processEvents()
