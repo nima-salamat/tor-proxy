@@ -28,6 +28,8 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `bridge` | Enable bridge mode | `false` |
 | `auto_prune_bridges` | Independently test bridges before connecting and remove confirmed failures only when another bridge works | `false` |
 | `bridges` | User-provided bridge records | empty |
+| `bridge_transport` | Currently selected bridge transport profile | `direct` |
+| `bridge_profiles` | Separate saved bridge lists keyed by transport (`direct`, `obfs4`, `snowflake`, `webtunnel`, `meek_lite`, or `mixed`) | empty profiles |
 | `tor_port` | Stable Main SOCKS gateway port (not a Tor worker listener) | automatically chosen when unset/disabled |
 | `tor_socks_bind_all_interfaces` | Bind the Main SOCKS gateway to `0.0.0.0` and require RFC 1929 authentication for remote clients | `false` |
 | `control_port` | Optional ControlPort override | automatically chosen when unset/disabled |
@@ -92,6 +94,8 @@ The application list does not change the behavior of other applications and is s
 ## Bridge records
 
 Bridge mode accepts complete records for obfs4, Snowflake, WebTunnel, or meek_lite with an IPv4:port or bracketed IPv6:port authority. The shared parser normalizes spacing, removes an optional `Bridge` prefix, splits recognizable adjacent records into separate lines, and deduplicates exact repeated records. Manual paste, QR import, the individual bridge-card list, and Tor configuration validation use the same rules. Unrecognized or incomplete text is reported without overwriting the last valid saved bridge list. Transport executable lookup is relative to the selected bundle; missing executables remain startup errors.
+
+Settings → Bridges keeps a separate bridge list for each detected transport. Pasting a valid bridge record selects its transport automatically; choosing another transport restores that profile without deleting the previous list. The active profile is mirrored into `bridges` for the existing Tor startup path, while `bridge_profiles` retains the other lists. The help menu opens the official [Tor bridges website](https://bridges.torproject.org/) or the official Telegram bot [@GetBridgesBot](https://t.me/GetBridgesBot).
 
 The optional `auto_prune_bridges` preference performs individual, isolated bridge checks before startup, with up to four checks in parallel. Confirmed failures are saved as removed only if another bridge is confirmed working; inconclusive checks and a list with no confirmed success are preserved. This is off by default and can add startup delay.
 
