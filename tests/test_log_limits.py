@@ -49,6 +49,20 @@ def test_large_log_compaction_never_requests_a_large_read():
     assert result.endswith(b"x" * 240 + b"\n")
 
 
+def test_unterminated_oversized_log_line_is_still_trimmed(tmp_path):
+    path = tmp_path / "tor.log"
+    payload = b"unfinished-line-" + b"x" * (3 * MIB)
+    path.write_bytes(payload)
+
+    with path.open("r+b", buffering=0) as handle:
+        changed = trim_log_handle(handle, 1 * MIB)
+
+    result = path.read_bytes()
+    assert changed is True
+    assert len(result) <= MIB
+    assert result.endswith(payload[-64:])
+
+
 def test_append_bounded_log_chunk_compacts_before_exceeding_limit(tmp_path):
     path = tmp_path / "tor.log"
     path.write_bytes(b"".join(f"old-{index}\n".encode() for index in range(8)))
