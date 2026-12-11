@@ -301,6 +301,17 @@ def test_gnome_auto_proxy_configuration_is_treated_as_active_conflict(monkeypatc
     }
     before = dict(current)
     monkeypatch.setattr(Handler, "_gsettings_available_values", lambda self: dict(current))
+    def set_value(key, value):
+        if isinstance(value, str):
+            current[key] = repr(value)
+        elif isinstance(value, bool):
+            current[key] = str(value).lower()
+        else:
+            current[key] = str(value)
+
+    # This is a unit test for GNOME policy decisions; never invoke the real
+    # gsettings service or depend on a user's D-Bus desktop session.
+    monkeypatch.setattr(Handler, "_set_gsettings_value", staticmethod(set_value))
 
     result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
     assert result["success"] is False

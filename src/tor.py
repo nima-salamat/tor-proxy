@@ -1530,9 +1530,9 @@ class TorRunner(QObject):
                 self.app_window.data.value = "100%"
             elif progress >= 100:
                 # A log line can reach 100% before ControlPort identity and the
-                # SOCKS listener are verified. Keep the detail visible with its
-                # percentage until verified readiness is reported.
-                self.app_window.data.value = f"{detail or 'Verifying Tor listeners…'} {progress}%"
+                # SOCKS listener are verified. Keep the UI in a verification
+                # state until the READY event confirms both listeners.
+                self.app_window.data.value = "Verifying Tor listeners…"
             else:
                 self.app_window.data.value = f"{detail or 'Bootstrapping Tor…'} {progress}%"
 
