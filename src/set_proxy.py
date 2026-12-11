@@ -217,6 +217,7 @@ class Handler:
                 "changed_fields": [],
             }
 
+        starting_values = dict(current)
         previous = None
         original = current
         previous_owned = False
@@ -347,8 +348,8 @@ class Handler:
 
             # A successful registry write is not enough: verify the values
             # Windows now exposes before reporting that the proxy is active.
-            current = self._windows_values()
-            if not self._windows_proxy_matches_applied(current, self.applied):
+            current_after_apply = self._windows_values()
+            if not self._windows_proxy_matches_applied(current_after_apply, self.applied):
                 raise RuntimeError(
                     "Windows did not retain the requested ProxyEnable/ProxyServer values. "
                     "Check Windows policy, registry permissions, or another proxy-management application."
@@ -373,19 +374,22 @@ class Handler:
                     saved_original = failed_snapshot.get("original", {})
                     for name in ("ProxyEnable", "ProxyServer"):
                         self._set_windows_value(
-                            name, saved_original.get(name, {"exists": False})
+                            name, starting_values.get(name, {"exists": False})
                         )
                     self._notify_windows()
                     restored = self._windows_values()
                     failed_restore = [
                         name for name in ("ProxyEnable", "ProxyServer")
-                        if restored.get(name) != saved_original.get(name, {"exists": False})
+                        if restored.get(name) != starting_values.get(name, {"exists": False})
                     ]
                     if failed_restore:
                         raise RuntimeError(
                             "Could not verify rollback of " + ", ".join(failed_restore)
                         )
-                    path.unlink(missing_ok=True)
+                    if previous is not None:
+                        _atomic_write(path, previous)
+                    else:
+                        path.unlink(missing_ok=True)
             except Exception as rollback_exc:
                 rollback_detail = (
                     " Automatic rollback also failed; the snapshot was retained for recovery: "
@@ -402,8 +406,8 @@ class Handler:
                 ),
                 "proxy_still_points_to_torproxy": (
                     self._windows_proxy_still_points_to_torproxy(
-                        current, self.applied["server"]
-                    ) if "current" in locals() else None
+                        self._windows_values(), self.applied["server"]
+                    ) if "winreg" in locals() else None
                 ),
                 "managed": False,
                 "changed_fields": [],
@@ -774,6 +778,7 @@ class Handler:
                 "changed_fields": [],
             }
 
+        starting_values = dict(current)
         previous = None
         original = current
         previous_owned = False
@@ -894,10 +899,11 @@ class Handler:
 
             # gsettings can return success while the desktop setting service
             # is unavailable or another manager immediately rewrites a key.
-            current = self._gsettings_available_values()
+            current_after_apply = self._gsettings_available_values()
             failed = [
                 key for key, expected in applied.items()
-                if key not in current or _gvariant_value(current[key]) != expected
+                if key not in current_after_apply
+                or _gvariant_value(current_after_apply[key]) != expected
             ]
             if failed:
                 raise RuntimeError(
@@ -922,26 +928,28 @@ class Handler:
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
-                    saved_original = failed_snapshot.get("original", {})
                     keys = tuple(failed_snapshot.get("applied", {}))
                     for key in keys:
-                        if key in saved_original:
+                        if key in starting_values:
                             self._set_gsettings_value(
-                                key, self._gsettings_value_arg(saved_original[key])
+                                key, self._gsettings_value_arg(starting_values[key])
                             )
                     restored = self._gsettings_available_values()
                     failed_restore = [
                         key for key in keys
-                        if key not in saved_original
+                        if key not in starting_values
                         or key not in restored
                         or _gvariant_value(restored[key])
-                        != _gvariant_value(saved_original[key])
+                        != _gvariant_value(starting_values[key])
                     ]
                     if failed_restore:
                         raise RuntimeError(
                             "Could not verify rollback of " + ", ".join(failed_restore)
                         )
-                    path.unlink(missing_ok=True)
+                    if previous is not None:
+                        _atomic_write(path, previous)
+                    else:
+                        path.unlink(missing_ok=True)
             except Exception as rollback_exc:
                 rollback_detail = (
                     " Automatic rollback also failed; the snapshot was retained for recovery: "
