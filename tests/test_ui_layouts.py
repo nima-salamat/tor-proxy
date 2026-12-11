@@ -746,6 +746,7 @@ def test_system_proxy_manual_overwrite_requires_approval_and_auto_forces():
     assert "QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No" in flow
     assert "self._start_system_proxy_set_worker(automatic=False, force=True)" in flow
     assert "Existing system proxy was left unchanged." in flow
+    assert 'payload.get("proxy_still_points_to_torproxy") is False' in flow
     assert "set_windows_proxy_detailed(self, *, force: bool = False)" in backend
     assert "set_linux_proxy_detailed(self, *, force: bool = False)" in backend
     assert "self._windows_proxy_is_enabled(current) and not force" in backend
