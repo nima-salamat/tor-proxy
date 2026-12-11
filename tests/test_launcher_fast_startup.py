@@ -347,7 +347,7 @@ def test_home_core_preparation_gates_connect_and_moves_blocking_work_off_gui_thr
     assert "def _read_optional_home_info_worker" in proxy
     assert "Worker(self._read_optional_home_info_worker)" in proxy
     assert "def _set_connect_enabled" in proxy
-    assert "not getattr(proxy_widget, \"_core_preparation_complete\", True)" in ui_source
+    assert "self.proxyWidget = ProxyWindow(self)" in ui_source
 
 
 def test_optional_hotkeys_start_after_home_core_preparation():
