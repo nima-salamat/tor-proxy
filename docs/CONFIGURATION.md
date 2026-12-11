@@ -20,7 +20,7 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 
 | Key | Meaning | Default |
 |---|---|---|
-| `schema_version` | Legacy configuration schema version | `1` |
+| `schema_version` | Legacy configuration schema version | `6` |
 | `mode` | Effective appearance, `dark` or `light` | `dark` |
 | `theme_preference` | Appearance choice: `system`, `light`, or `dark` | `system` |
 | `visual_theme` | Color palette and Connect animation: `violet` (ripples), `lagoon` (orbit), `ember` (sparks), or `glacier` (breathing halo). Each works in both appearances; motion follows supported desktop accessibility settings. | `violet` |
