@@ -13,34 +13,28 @@ from ui_.window.i18n import set_localized_text
 from ui_.worker.worker import Worker
 
 
-class HostSearchLineEdit(QLineEdit):
-    """Search field with a precisely centered, theme-independent search glyph."""
+class LeadingIconLineEdit(QLineEdit):
+    """Line edit with a consistently centered leading icon and reserved text space."""
 
     _ICON_SIZE = 16
     _ICON_EDGE = 9
     _TEXT_ICON_GAP = 4
 
-    def __init__(self, parent=None):
+    def __init__(self, icon_name: str, *, color: str = "#8c98a8", parent=None):
         super().__init__(parent)
-        self._search_icon = qta.icon(
-            "fa6s.magnifying-glass",
-            color="#8c98a8",
-        )
-        self.setClearButtonEnabled(True)
+        self._leading_icon = qta.icon(str(icon_name), color=str(color))
         self._update_text_margins()
 
     def _update_text_margins(self) -> None:
-        """Reserve the icon lane without creating a child widget to clip."""
-        text_inset = (
-            self._ICON_EDGE + self._ICON_SIZE + self._TEXT_ICON_GAP
-        )
+        """Reserve the icon lane without relying on QLineEdit action geometry."""
+        text_inset = self._ICON_EDGE + self._ICON_SIZE + self._TEXT_ICON_GAP
         if self.layoutDirection() == Qt.LayoutDirection.RightToLeft:
             self.setTextMargins(9, 0, text_inset, 0)
         else:
             self.setTextMargins(text_inset, 0, 9, 0)
 
-    def _search_icon_rect(self) -> QRect:
-        """Return the icon rectangle centered in the current line-edit height."""
+    def _leading_icon_rect(self) -> QRect:
+        """Center the icon vertically and pin it to the logical leading edge."""
         x = (
             self.width() - self._ICON_EDGE - self._ICON_SIZE
             if self.layoutDirection() == Qt.LayoutDirection.RightToLeft
@@ -52,9 +46,9 @@ class HostSearchLineEdit(QLineEdit):
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         painter = QPainter(self)
-        self._search_icon.paint(
+        self._leading_icon.paint(
             painter,
-            self._search_icon_rect(),
+            self._leading_icon_rect(),
             Qt.AlignmentFlag.AlignCenter,
         )
         painter.end()
@@ -64,6 +58,20 @@ class HostSearchLineEdit(QLineEdit):
         if event.type() == QEvent.Type.LayoutDirectionChange:
             self._update_text_margins()
             self.update()
+
+
+class HostSearchLineEdit(LeadingIconLineEdit):
+    """Search field with a precisely centered, theme-independent search glyph."""
+
+    def __init__(self, parent=None):
+        super().__init__(
+            "fa6s.magnifying-glass",
+            color="#8c98a8",
+            parent=parent,
+        )
+        # Preserve the original attribute for any existing host-page consumers.
+        self._search_icon = self._leading_icon
+        self.setClearButtonEnabled(True)
 
 
 class HostPolicyTunnelApplier:
