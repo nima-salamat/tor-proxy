@@ -3396,18 +3396,19 @@ class Window(DeferredPagesMixin, QMainWindow):
                 local_styles_ms,
             )
 
-        if getattr(self, "_theme_reveal", None) is None:
-            # Reduced-motion mode must update the visible interface in one
-            # synchronous pass. Staggering page styles across event-loop turns
-            # looks like an unintended linear animation even without a reveal.
-            self._apply_local_theme_styles(mode, visible_only=True)
-            finish_theme_apply()
-        else:
+        if self.isVisible():
+            # Keep the GUI event loop responsive even when the cross-fade is
+            # disabled or skipped for a large window. Only the visible stacked
+            # page is themed, one event-loop turn at a time; hidden pages catch
+            # up through _ensure_page_theme when the user opens them.
             self._apply_local_theme_styles_async(
                 mode,
                 generation=generation,
                 on_complete=finish_theme_apply,
             )
+        else:
+            self._apply_local_theme_styles(mode, visible_only=True)
+            finish_theme_apply()
         return True
 
     def _set_language(self, language):
