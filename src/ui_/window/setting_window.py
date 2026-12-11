@@ -282,6 +282,9 @@ class SettingWindow(QWidget):
         }
         self._privacy_build_candidate = None
         self._settings_preload_queue: list[int] = []
+        # Keep the currently requested destination separate from background
+        # warm-up work so a user click always wins the next available build slot.
+        self._settings_requested_page: int | None = None
         self._settings_preload_started = False
         self._settings_preload_timer = QTimer(self)
         self._settings_preload_timer.setSingleShot(True)
@@ -426,26 +429,46 @@ class SettingWindow(QWidget):
             return
 
         self._ensure_settings_preload_queue()
-        if index in self._settings_preload_queue:
-            self._settings_preload_queue.remove(index)
         if prioritize:
-            self._settings_preload_queue.insert(0, index)
-        else:
-            self._settings_preload_queue.append(index)
+            # If the user changes destination before the timer fires, retain
+            # the previous request as ordinary warm-up work, but never let it
+            # delay the newest selection.
+            previous_request = self._settings_requested_page
+            if (
+                previous_request is not None
+                and previous_request != index
+                and previous_request not in self._settings_initialized
+                and previous_request not in self._settings_initializing
+                and previous_request not in self._settings_failed
+                and previous_request not in self._settings_preload_queue
+            ):
+                self._settings_preload_queue.insert(0, previous_request)
 
-        if not self.isVisible() or not self._settings_preload_queue:
+            self._settings_requested_page = index
+            if index in self._settings_preload_queue:
+                self._settings_preload_queue.remove(index)
+        else:
+            if index not in self._settings_preload_queue:
+                self._settings_preload_queue.append(index)
+
+        if not self.isVisible():
             return
-        # A selected page jumps ahead of warm-up immediately. A zero-time Qt
-        # timer yields to current input/paint events without adding a fixed
-        # spinner dwell; automatic warm-up remains deliberately paced.
-        delay_ms = 0 if prioritize else 45
-        self._settings_preload_timer.start(delay_ms)
+        if prioritize:
+            # Restarting the single-shot timer makes the newest user request
+            # the next page built, without imposing an artificial spinner wait.
+            self._settings_preload_timer.start(0)
+        elif self._settings_preload_queue and self._settings_requested_page is None:
+            self._settings_preload_timer.start(45)
 
     def _start_settings_page_preload(self) -> None:
         if not self.isVisible():
             return
         self._ensure_settings_preload_queue()
-        if self._settings_preload_queue and not self._settings_preload_timer.isActive():
+        if self._settings_requested_page is not None:
+            # A request made just before Settings was hidden must resume ahead
+            # of all speculative warm-up work.
+            self._settings_preload_timer.start(0)
+        elif self._settings_preload_queue and not self._settings_preload_timer.isActive():
             # Let the first Settings frame (General) paint before warming anything.
             self._settings_preload_timer.start(65)
 
@@ -491,7 +514,19 @@ class SettingWindow(QWidget):
             return
 
         index = None
-        while self._settings_preload_queue:
+        requested_page = self._settings_requested_page
+        if requested_page is not None:
+            self._settings_requested_page = None
+            if (
+                requested_page not in self._settings_initialized
+                and requested_page not in self._settings_initializing
+                and requested_page not in self._settings_failed
+            ):
+                index = requested_page
+
+        # User demand always gets the next build slot. Speculative preloading
+        # is considered only when there is no pending user request.
+        while index is None and self._settings_preload_queue:
             candidate = self._settings_preload_queue.pop(0)
             if (
                 candidate not in self._settings_initialized
@@ -551,7 +586,10 @@ class SettingWindow(QWidget):
         finally:
             self._settings_initializing.discard(index)
 
-        if self._settings_preload_queue:
+        if self._settings_requested_page is not None:
+            # Do not make a freshly selected tab wait for the warm-up cadence.
+            self._settings_preload_timer.start(0)
+        elif self._settings_preload_queue:
             # Yield to input, paint and other timers between page constructors.
             self._settings_preload_timer.start(35)
 
