@@ -5702,7 +5702,12 @@ def test_settings_tabs_are_preloaded_after_first_settings_show():
     assert "self._settings_preload_timer.timeout.connect(" in constructor
     assert "self._start_settings_page_preload()" in show_event
     assert "def _initialize_next_settings_page(self)" in show_event
-    assert "self._settings_preload_timer.start(0)" in show_event
+    assert "self._settings_preload_timer.start(65)" in source
+    assert "self._settings_preload_timer.start(35)" in source
+    assert "delay_ms = 25 if prioritize else 45" in source
+    assert "self._activate_settings_page(index)" in source
+    assert "loading.set_failed(" in source
+    assert "self._clear_settings_page_layout(layout, keep_widget=loading)" in source
     assert "self._ensure_settings_page_initialized(index)" in show_event
     assert "if index in self._settings_initialized:" in source
     assert "self.page_setting.replaceWidget(" not in source
@@ -5713,14 +5718,25 @@ def test_settings_tabs_are_preloaded_after_first_settings_show():
     assert "self._bridge_normalize_timer" in constructor
 
 
-def test_settings_preload_warms_all_destinations_in_event_loop(qt_app, monkeypatch):
+def test_settings_preload_prioritizes_clicked_page_and_shows_spinner(qt_app, monkeypatch):
     from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
     from ui_.window.setting_window import SettingWindow
 
     initialized = []
 
     def fake_initialize(self, index):
         initialized.append(index)
+        if index == self.PRIVACY_PAGE_INDEX:
+            placeholder = self.page_setting.widget(index)
+            page = QWidget(self.page_setting)
+            page.setObjectName("settingsPrivacyPageTest")
+            self.page_setting.removeWidget(placeholder)
+            self.page_setting.insertWidget(index, page)
+            placeholder.deleteLater()
+            self._remove_settings_loading_widget(index)
+        else:
+            self._remove_settings_loading_widget(index)
         self._settings_initialized.add(index)
 
     monkeypatch.setattr(
@@ -5730,14 +5746,29 @@ def test_settings_preload_warms_all_destinations_in_event_loop(qt_app, monkeypat
     )
     settings = SettingWindow()
     try:
-        # Constructing Settings should still show General first and should not
-        # synchronously build the other destinations before it is displayed.
+        # General is built synchronously; the other destinations remain queued.
         assert initialized == [0]
         assert settings._settings_initialized == {0}
 
         settings.show()
-        QTest.qWait(250)
-        assert initialized == [0, 1, 2, 3, 4, 5]
+        QTest.qWait(8)
+        settings.settings_nav_buttons[3].click()
+
+        loading = settings._settings_loading_widgets[3]
+        assert settings.page_setting.currentIndex() == 3
+        assert loading.isVisible()
+        assert loading.progress.isVisible()
+        assert initialized == [0]
+
+        # A selected destination is moved ahead of the remaining warm-up queue.
+        assert settings._settings_preload_queue[0] == 3
+        QTest.qWait(40)
+        assert initialized[:2] == [0, 3]
+        assert 3 in settings._settings_initialized
+        assert 3 not in settings._settings_loading_widgets
+
+        QTest.qWait(500)
+        assert initialized == [0, 3, 1, 2, 4, 5]
         assert settings._settings_initialized == set(range(6))
     finally:
         settings.close()
