@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import qtawesome as qta
+from pathlib import Path
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QLineEdit
 
@@ -101,20 +102,13 @@ class HostPolicyTunnelApplier:
             return
 
         tor = getattr(home, "tor", None)
-        socks_port = getattr(tor, "socks_port", None)
-        tor_executables = [
-            str(path)
-            for path in (
-                getattr(tor, "tor_path", None),
-                getattr(tor, "lyrebird_path", None),
-            )
-            if path
-        ]
-        if not socks_port or not tor_executables:
+        start_args = self._resolve_tor_start_args(tor)
+        if start_args is None:
             self._status(
                 "Saved, but Tor's verified SOCKS endpoint or executable paths are unavailable. Restart the tunnel manually after Tor is ready."
             )
             return
+        socks_port, tor_executables = start_args
 
         home._system_tunnel_busy = True
         self._home = home
@@ -130,6 +124,34 @@ class HostPolicyTunnelApplier:
         worker.signals.cancelled.connect(self._on_restart_failed)
         self._worker = worker
         self._thread_pool.start(worker)
+
+    @staticmethod
+    def _resolve_tor_start_args(tor):
+        """Return a validated SOCKS port and existing Tor executables, or None."""
+        try:
+            socks_port = int(getattr(tor, "socks_port", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+        tor_path = str(getattr(tor, "tor_path", "") or "")
+        lyrebird_path = str(getattr(tor, "lyrebird_path", "") or "")
+        try:
+            tor_binary_exists = bool(tor_path and Path(tor_path).is_file())
+            tor_executables = [
+                path
+                for path in (tor_path, lyrebird_path)
+                if path and Path(path).is_file()
+            ]
+        except (OSError, ValueError):
+            return None
+
+        if (
+            not 1 <= socks_port <= 65535
+            or not tor_binary_exists
+            or not tor_executables
+        ):
+            return None
+        return socks_port, tor_executables
 
     @staticmethod
     def _restart_system_tunnel_worker(manager, socks_port, tor_executables):
