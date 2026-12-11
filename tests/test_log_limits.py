@@ -4,6 +4,7 @@ import io
 from types import SimpleNamespace
 
 from torproxy.log_limits import (
+    COPY_CHUNK_SIZE,
     MIB,
     append_bounded_log_chunk,
     apply_tor_log_limit,
@@ -24,6 +25,28 @@ def test_trim_open_log_handle_keeps_recent_entries_within_cap(tmp_path):
     assert len(data) <= 96
     assert data.endswith(b"entry-029\n")
     assert b"entry-000" not in data
+
+
+def test_large_log_compaction_never_requests_a_large_read():
+    class TrackingBuffer(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= COPY_CHUNK_SIZE
+            return super().read(size)
+
+        def readline(self, size=-1):
+            assert 0 < size <= COPY_CHUNK_SIZE
+            return super().readline(size)
+
+    payload = (b"log-line-" + b"x" * 240 + b"\\n") * 18000
+    handle = TrackingBuffer(payload)
+
+    changed = trim_log_handle(handle, 2 * MIB)
+
+    result = handle.getvalue()
+    assert changed is True
+    assert len(result) <= 2 * MIB
+    assert result.endswith(b"x" * 240 + b"\\n")
+    assert b"log-line-" not in result[:COPY_CHUNK_SIZE]
 
 
 def test_append_bounded_log_chunk_compacts_before_exceeding_limit(tmp_path):
