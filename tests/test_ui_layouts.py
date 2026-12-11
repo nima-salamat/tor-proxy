@@ -1191,7 +1191,10 @@ def test_navigation_width_transition_does_not_flash_ellipsis_and_exclude_apps_us
     assert "self.proxy_hint" not in app_source
     assert "self.tunnel_hint" not in app_source
     assert "HostSearchLineEdit" in host_support
-    assert "self.height() - self._search_icon.height()" in host_support
+    assert "self.addAction(" in host_support
+    assert "LeadingPosition" in host_support
+    assert "QLabel(self)" not in host_support
+    assert "_update_search_icon_geometry" not in host_support
     assert "HostPolicyTunnelApplier" in host_support
     assert "System Tunnel host rules are now active." in host_support
 
