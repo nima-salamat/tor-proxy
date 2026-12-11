@@ -1,8 +1,9 @@
 """Shared search and live System Tunnel policy-application helpers."""
 from __future__ import annotations
 
-import qtawesome as qta
 from pathlib import Path
+
+import qtawesome as qta
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QLineEdit
 
