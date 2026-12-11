@@ -1287,58 +1287,16 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         register_exclusion_change_listener(self)
 
     def app_exclusions_changed(self, changed_paths) -> None:
-        """Reconnect only selected app sessions whose proxy route just changed.
-
-        An established CONNECT tunnel cannot be moved from Tor to Direct (or
-        back) without rebuilding its TCP stream. Close only sessions belonging
-        to changed executables so clients transparently reconnect under the new
-        policy; unrelated applications keep their existing sessions.
-        """
+        """Reconnect only live sessions belonging to applications whose proxy route changed."""
         paths = tuple(str(path) for path in changed_paths if str(path).strip())
         if not paths:
             return
-
-        def disconnect_changed_clients() -> None:
-            sockets = []
-            with self._client_lock:
-                sockets = tuple(self._active_clients)
-            for client in sockets:
-                try:
-                    executable = resolve_proxy_client_executable(
-                        client.getpeername(),
-                        client.getsockname(),
-                        executable_paths=paths,
-                    )
-                except (OSError, RuntimeError, TypeError, ValueError):
-                    continue
-                if executable is None:
-                    continue
-                normalized = os.path.normcase(os.path.realpath(executable))
-                changed = {
-                    os.path.normcase(os.path.realpath(path))
-                    for path in paths
-                }
-                if normalized not in changed:
-                    continue
-                logger.info(
-                    "Closing an existing proxy session for %s so its updated app exclusion takes effect.",
-                    Path(executable).name,
-                )
-                try:
-                    client.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                try:
-                    client.close()
-                except OSError:
-                    pass
-
-        worker = threading.Thread(
-            target=disconnect_changed_clients,
+        threading.Thread(
+            target=self.close_app_connections,
+            args=(paths,),
             name="torproxy-app-exclusion-refresh",
             daemon=True,
-        )
-        worker.start()
+        ).start()
 
     @property
     def client_metrics(self) -> dict[str, int]:
