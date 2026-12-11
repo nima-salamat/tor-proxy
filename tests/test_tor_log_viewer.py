@@ -7,7 +7,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from torproxy.tor_manager import TorManager, TorSettings
-from torproxy.log_reader import read_log_page_before, read_log_tail
+from torproxy.log_reader import read_log_page_before, read_log_tail, read_log_update
 
 
 def test_bootstrap_log_parser_understands_control_port_and_notice_formats():
@@ -87,6 +87,48 @@ def test_log_tail_and_pagination_are_bounded(tmp_path):
     assert older[0][1] == "entry-4850"
 
 
+def test_read_log_update_preserves_partial_line_between_worker_reads(tmp_path):
+    path = tmp_path / "tor.log"
+    path.write_bytes(b"first line\\npartial")
+
+    first = read_log_update(path, 0)
+    assert first["new_lines"] == [(0, "first line")]
+    assert first["pending_bytes"] == b"partial"
+
+    with path.open("ab") as handle:
+        handle.write(b"-continued\\n")
+
+    second = read_log_update(
+        path,
+        first["stream_offset"],
+        first["pending_bytes"],
+        first["pending_start_offset"],
+        first["file_size"],
+    )
+    assert second["new_lines"] == [(len(b"first line\\n"), "partial-continued")]
+    assert second["pending_bytes"] == b""
+
+
+def test_read_log_update_detects_compaction_when_new_file_is_larger_than_old_cursor(tmp_path):
+    path = tmp_path / "tor.log"
+    path.write_bytes(b"old-" * 300)
+    previous_size = path.stat().st_size
+    cursor = 240
+
+    path.write_bytes(b"new-session\\n" + b"recent\\n" * 20)
+    update = read_log_update(
+        path,
+        cursor,
+        b"old-pending",
+        200,
+        previous_size,
+    )
+
+    assert update["truncated"] is True
+    assert update["new_lines"][0] == (0, "new-session")
+    assert update["stream_offset"] > 0
+
+
 def test_live_log_viewer_has_a_clear_confirmation_and_bounded_buffer():
     from pathlib import Path
     import ast
@@ -102,6 +144,12 @@ def test_live_log_viewer_has_a_clear_confirmation_and_bounded_buffer():
     assert "_poll_file" in names
     assert "QMessageBox.question" in source
     assert "AVAILABLE_LINE_LIMITS = (500, 1000, 2000, 5000)" in source
+    assert "QThreadPool(self)" in source
+    assert "_LogReadWorker" in source
+    assert "read_log_update" in source
+    poll = source[source.index("def _poll_file") : source.index("def load_older")]
+    assert "self.path.open" not in poll
+    assert "self.path.stat" not in poll
 
 
 @pytest.fixture(scope="module")
@@ -165,7 +213,15 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     )
     tor_log = TorLogDialog(None, path)
     try:
+        from PySide6.QtTest import QTest
+        import time
+
+        deadline = time.monotonic() + 3.0
+        while tor_log._read_busy and time.monotonic() < deadline:
+            qt_app.processEvents()
+            QTest.qWait(10)
         qt_app.processEvents()
+        assert not tor_log._read_busy
         assert _selected_color(tor_log.log_view, "Dec  5 13:45:12.123") == (
             tor_log._token_palette()["muted"]
         )
