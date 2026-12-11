@@ -193,9 +193,14 @@ class ShortcutsWindow(QWidget):
         root.addWidget(separator)
 
         scroll = QScrollArea(self)
+        self.scroll_area = scroll
         scroll.setObjectName("shortcutsScroll")
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
+        scroll.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
         # Keep the scrollbar on the physical right edge even when page content is RTL.
         scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -237,6 +242,9 @@ class ShortcutsWindow(QWidget):
             ],
         )
         scroll.setWidget(content)
+        scroll.verticalScrollBar().rangeChanged.connect(
+            lambda _minimum, _maximum: self._schedule_scroll_height_update()
+        )
         # Limit the viewport to the actual shortcut list height. If the list
         # is taller than the page's available space, the scroll area still
         # shrinks naturally and provides a scrollbar; short lists no longer
@@ -318,7 +326,7 @@ class ShortcutsWindow(QWidget):
         self._scroll_height_update_pending = False
         scroll = self.scroll_area
         content = self.scroll_content
-        if scroll is None or content is None or not content.isVisible():
+        if scroll is None or content is None:
             return
 
         layout = content.layout()
