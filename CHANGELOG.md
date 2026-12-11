@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- When the user declines replacing an active external system proxy in Manual mode, persist the policy as **Do not change** and synchronize the Home and system-tray selections; the prompt appears again only after the user explicitly selects Set.
+
 - Keep the custom window outline square on Windows 10 and use DWM rounded corners only on supported Windows 11 builds.
 - Install full-release Tor and sing-box bundles under `%LOCALAPPDATA%\TorProxy\bundles`, while retaining portable-archive discovery.
 - Improve Windows installer upgrade detection, Start menu/App Paths registration, legacy bundle migration, and opt-in user-data cleanup during uninstall.
