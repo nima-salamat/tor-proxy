@@ -1031,7 +1031,46 @@ class SettingWindow(QWidget):
         self.initialize_tor_services_page()
         self.tor_page_layout.addSpacing(10)
         self.initialize_tor_bundle_trust_settings()
+        self.tor_page_layout.addSpacing(10)
+        self.initialize_tor_log_storage_settings()
         self.tor_page_layout.addStretch(1)
+
+    def initialize_tor_log_storage_settings(self):
+        """Configure one shared size limit for every managed Tor runtime log."""
+        self.tor_page_layout.addWidget(self._section_title("Tor log storage"))
+        self.tor_page_layout.addWidget(
+            self._description(
+                "Set the maximum size of each Tor runtime log in megabytes. Oldest entries are trimmed first. "
+                "This shared limit applies to Main Tor, every Custom Tor profile, and Developer Tor."
+            )
+        )
+        log_limit_row = QFrame(self)
+        log_limit_row.setObjectName("settingsRowCard")
+        log_limit_layout = QHBoxLayout(log_limit_row)
+        log_limit_layout.setContentsMargins(14, 10, 14, 10)
+        log_limit_layout.setSpacing(12)
+        log_limit_copy = QVBoxLayout()
+        log_limit_copy.setSpacing(3)
+        log_limit_title = QLabel("Maximum Tor log size")
+        log_limit_title.setObjectName("settingsFieldLabel")
+        self.lbl_tor_log_limit_status = self._description(
+            "The same limit is used by Main Tor, Custom Tor, and Developer Tor."
+        )
+        log_limit_copy.addWidget(log_limit_title)
+        log_limit_copy.addWidget(self.lbl_tor_log_limit_status)
+        log_limit_layout.addLayout(log_limit_copy, 1)
+        self.spin_tor_log_max_mb = QSpinBox(log_limit_row)
+        self.spin_tor_log_max_mb.setObjectName("torLogMaxSize")
+        self.spin_tor_log_max_mb.setRange(1, 1024)
+        self.spin_tor_log_max_mb.setSingleStep(1)
+        self.spin_tor_log_max_mb.setSuffix(" MB")
+        self.spin_tor_log_max_mb.setValue(int(CONFIG.get("tor_log_max_mb", 50)))
+        self.spin_tor_log_max_mb.setToolTip(
+            "Maximum size of each Tor runtime log. Allowed range: 1–1024 MB."
+        )
+        self.spin_tor_log_max_mb.valueChanged.connect(self._tor_log_limit_changed)
+        log_limit_layout.addWidget(self.spin_tor_log_max_mb, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.tor_page_layout.addWidget(log_limit_row)
 
     def initialize_bridges_page(self):
         self.bridges_page_layout.addWidget(self._section_title("Bridge configuration"))
@@ -2039,41 +2078,6 @@ class SettingWindow(QWidget):
         self.tor_page_layout.addWidget(details)
 
     def initialize_advanced_page(self):
-        self.advanced_page_layout.addWidget(self._section_title("Tor log storage"))
-        self.advanced_page_layout.addWidget(
-            self._description(
-                "Set the maximum size of each Tor runtime log in megabytes. Oldest entries are trimmed first. "
-                "This shared limit applies to Main Tor, every Custom Tor profile, and Developer Tor."
-            )
-        )
-        log_limit_row = QFrame(self)
-        log_limit_row.setObjectName("settingsRowCard")
-        log_limit_layout = QHBoxLayout(log_limit_row)
-        log_limit_layout.setContentsMargins(14, 10, 14, 10)
-        log_limit_layout.setSpacing(12)
-        log_limit_copy = QVBoxLayout()
-        log_limit_copy.setSpacing(3)
-        log_limit_title = QLabel("Maximum Tor log size")
-        log_limit_title.setObjectName("settingsFieldLabel")
-        self.lbl_tor_log_limit_status = self._description(
-            "The same limit is used by Main Tor, Custom Tor, and Developer Tor."
-        )
-        log_limit_copy.addWidget(log_limit_title)
-        log_limit_copy.addWidget(self.lbl_tor_log_limit_status)
-        log_limit_layout.addLayout(log_limit_copy, 1)
-        self.spin_tor_log_max_mb = QSpinBox(log_limit_row)
-        self.spin_tor_log_max_mb.setObjectName("torLogMaxSize")
-        self.spin_tor_log_max_mb.setRange(1, 1024)
-        self.spin_tor_log_max_mb.setSingleStep(1)
-        self.spin_tor_log_max_mb.setSuffix(" MB")
-        self.spin_tor_log_max_mb.setValue(int(CONFIG.get("tor_log_max_mb", 50)))
-        self.spin_tor_log_max_mb.setToolTip(
-            "Maximum size of each Tor runtime log. Allowed range: 1–1024 MB."
-        )
-        self.spin_tor_log_max_mb.valueChanged.connect(self._tor_log_limit_changed)
-        log_limit_layout.addWidget(self.spin_tor_log_max_mb, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.advanced_page_layout.addWidget(log_limit_row)
-
         self.advanced_page_layout.addWidget(self._section_title("System tunnel recovery"))
         self.advanced_page_layout.addWidget(
             self._description(
