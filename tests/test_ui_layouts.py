@@ -1342,8 +1342,10 @@ def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     assert "def refresh_localized_geometry(self):" in source
     assert "row.set_persian(is_rtl)" in source
     assert "self._lock_layout_directions(root_layout)" in source
-    assert "refresh_localized_geometry()" in ui_source
-    assert "QTimer.singleShot(0, refresh_localized_geometry)" in ui_source
+    assert "self.refresh_localized_geometry()" in source
+    assert "def _finish_direction_refresh(self)" in source
+    assert "QTimer.singleShot(0, self._finish_direction_refresh)" in source
+    assert "refresh_direction()" in ui_source
 
 
 def test_help_rows_keep_wrapper_backgrounds_transparent_and_reapply_ltr_after_qt_direction_changes():
