@@ -585,14 +585,27 @@ class Handler:
 
     def _gsettings_available_values(self):
         values = {}
+        mode_error = None
         for dotted_key in self.GNOME_KEYS:
-            schema, key = (self.GNOME_SCHEMA + "." + dotted_key.rsplit(".", 1)[0], dotted_key.rsplit(".", 1)[-1]) if "." in dotted_key else (self.GNOME_SCHEMA, dotted_key)
+            schema, key = (
+                self.GNOME_SCHEMA + "." + dotted_key.rsplit(".", 1)[0],
+                dotted_key.rsplit(".", 1)[-1],
+            ) if "." in dotted_key else (self.GNOME_SCHEMA, dotted_key)
             try:
                 values[dotted_key] = _run_gsettings("get", schema, key).stdout.strip()
-            except (subprocess.SubprocessError, RuntimeError):
+            except (subprocess.SubprocessError, RuntimeError) as exc:
+                if dotted_key == "mode":
+                    mode_error = exc
                 continue
         if "mode" not in values:
-            raise RuntimeError("The GNOME system-proxy schema is not available.")
+            detail = (
+                f" ({_exception_detail(mode_error)})"
+                if mode_error is not None else ""
+            )
+            raise RuntimeError(
+                "The GNOME system-proxy schema could not be read from this desktop session."
+                + detail
+            ) from mode_error
         return values
 
     @staticmethod
