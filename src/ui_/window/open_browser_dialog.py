@@ -237,29 +237,29 @@ class OpenBrowserDialog(_FramelessDialog):
         # Search and start-page controls share a single row instead of stacking.
         search_row = QHBoxLayout()
         search_row.setSpacing(8)
-        self.search = QLineEdit(self.body_host)
+        self.search = LeadingIconLineEdit(
+            "fa6s.magnifying-glass",
+            color=self._colors["muted"],
+            parent=self.body_host,
+        )
         self.search.setObjectName("browserSearch")
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText("Search browsers…")
         self.search.setMinimumWidth(120)
-        self.search.addAction(
-            qta.icon("fa6s.magnifying-glass", color=self._colors["muted"]),
-            QLineEdit.ActionPosition.LeadingPosition,
-        )
         self.search.textChanged.connect(self._filter_cards)
         search_row.addWidget(self.search, 3)
 
-        self.start_page_input = QLineEdit(self.body_host)
+        self.start_page_input = LeadingIconLineEdit(
+            "fa6s.globe",
+            color=self._colors["muted"],
+            parent=self.body_host,
+        )
         self.start_page_input.setObjectName("browserStartPage")
         self.start_page_input.setText("https://check.torproject.org/")
         self.start_page_input.setPlaceholderText("Start page URL")
         self.start_page_input.setToolTip("URL to open in the selected browser")
         self.start_page_input.setClearButtonEnabled(True)
         self.start_page_input.setMinimumWidth(150)
-        self.start_page_input.addAction(
-            qta.icon("fa6s.globe", color=self._colors["muted"]),
-            QLineEdit.ActionPosition.LeadingPosition,
-        )
         search_row.addWidget(self.start_page_input, 2)
 
         self.count_label = QLabel(self.body_host)
