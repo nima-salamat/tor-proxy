@@ -795,6 +795,7 @@ class DeferredPagePlaceholder(QWidget):
 
         self.spinner = PageSpinner(self.content)
         self._is_loading = False
+        self._loading_started_at = 0.0
         self._spinner_reveal_timer = QTimer(self)
         self._spinner_reveal_timer.setSingleShot(True)
         self._spinner_reveal_timer.setInterval(110)
@@ -843,7 +844,9 @@ class DeferredPagePlaceholder(QWidget):
         # If the user returns to a page while it is still loading, do not leave
         # the loading surface without an indicator after a hidden interval.
         if self._is_loading and self.spinner.isHidden() and not self._spinner_reveal_timer.isActive():
-            self._spinner_reveal_timer.start(0)
+            elapsed_ms = int((time.monotonic() - self._loading_started_at) * 1000)
+            remaining_ms = max(0, 110 - elapsed_ms)
+            self._spinner_reveal_timer.start(remaining_ms)
 
     def hideEvent(self, event) -> None:
         self._spinner_reveal_timer.stop()
@@ -864,6 +867,7 @@ class DeferredPagePlaceholder(QWidget):
         # Begin the page load immediately; reveal the spinner only if the page
         # is still pending after the short anti-flicker threshold.
         self._is_loading = True
+        self._loading_started_at = time.monotonic()
         self.title_label.hide()
         self.detail_label.hide()
         self.retry_button.hide()
