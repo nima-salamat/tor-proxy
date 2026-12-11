@@ -163,13 +163,13 @@ def read_log_update(
 
     initial_offset = pending_start if pending else offset
     payload = pending + chunk
-    parts = payload.split(b"\\n")
+    parts = payload.split(b"\n")
     next_pending = parts.pop() if parts else b""
     position = initial_offset
     new_lines: list[tuple[int, str]] = []
     for raw_line in parts:
         new_lines.append(
-            (position, raw_line.rstrip(b"\\r").decode("utf-8", errors="replace"))
+            (position, raw_line.rstrip(b"\r").decode("utf-8", errors="replace"))
         )
         position += len(raw_line) + 1
 
