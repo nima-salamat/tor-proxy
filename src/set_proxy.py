@@ -59,7 +59,34 @@ def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
 def _run_gsettings(*args: str) -> subprocess.CompletedProcess[str]:
     if shutil.which("gsettings") is None:
         raise RuntimeError("gsettings is not installed.")
-    return subprocess.run(["gsettings", *args], check=True, capture_output=True, text=True, timeout=5)
+    try:
+        return subprocess.run(
+            ["gsettings", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except subprocess.CalledProcessError as exc:
+        diagnostic = str(exc.stderr or exc.stdout or "").strip()
+        command = " ".join(str(part) for part in (exc.cmd or ()))
+        detail = f"gsettings command failed with exit code {exc.returncode}"
+        if command:
+            detail += f" ({command})"
+        if diagnostic:
+            detail += f": {diagnostic}"
+        raise RuntimeError(detail) from exc
+
+
+def _exception_detail(exc: BaseException) -> str:
+    """Keep useful OS/subprocess diagnostics in the UI instead of hiding them."""
+    detail = str(exc).strip()
+    stderr = getattr(exc, "stderr", None)
+    stdout = getattr(exc, "stdout", None)
+    extra = str(stderr or stdout or "").strip()
+    if extra and extra not in detail:
+        detail = f"{detail}: {extra}" if detail else extra
+    return f"{type(exc).__name__}: {detail or 'No additional diagnostic was provided.'}"
 
 
 def _gvariant_value(raw: str) -> Any:
@@ -138,40 +165,203 @@ class Handler:
                 value = base64.b64decode(value["base64"], validate=True)
             winreg.SetValueEx(key, name, 0, kind, value)
 
-    def set_windows_proxy(self):
-        import winreg
+    def set_windows_proxy_detailed(self) -> dict[str, Any]:
+        """Apply and read back the Windows proxy, safely recovering an older TorProxy snapshot."""
         path = _snapshot_path()
         if path.exists():
             try:
                 previous = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                logger.error("An invalid system proxy snapshot exists; refusing to overwrite it.")
-                return False
-            if previous.get("platform") == "Windows" and previous.get("applied") == self.applied:
-                return self._windows_is_applied()
-            logger.error("An earlier proxy change has not been safely restored; refusing to replace its snapshot.")
-            return False
+            except (OSError, json.JSONDecodeError) as exc:
+                return {
+                    "success": False,
+                    "reason": "invalid_snapshot",
+                    "detail": (
+                        "TorProxy found an unreadable system-proxy restoration snapshot and "
+                        f"left Windows settings unchanged ({_exception_detail(exc)})."
+                    ),
+                    "proxy_still_points_to_torproxy": None,
+                    "changed_fields": [],
+                }
+
+            if not isinstance(previous, dict) or previous.get("platform") != "Windows":
+                return {
+                    "success": False,
+                    "reason": "snapshot_platform_mismatch",
+                    "detail": (
+                        "A system-proxy snapshot exists for another platform or has an invalid "
+                        "format. TorProxy did not overwrite it or change Windows settings."
+                    ),
+                    "proxy_still_points_to_torproxy": None,
+                    "changed_fields": [],
+                }
+
+            if previous.get("applied") == self.applied:
+                try:
+                    current = self._windows_values()
+                except Exception as exc:
+                    return {
+                        "success": False,
+                        "reason": "inspection_failed",
+                        "detail": (
+                            "TorProxy found a previous snapshot for this endpoint, but could not "
+                            f"read the Windows Internet Settings registry ({_exception_detail(exc)})."
+                        ),
+                        "proxy_still_points_to_torproxy": None,
+                        "changed_fields": [],
+                    }
+                enabled = current.get("ProxyEnable", {})
+                server = current.get("ProxyServer", {})
+                changed = []
+                if not isinstance(enabled, dict) or enabled.get("value") != self.applied["enabled"]:
+                    changed.append("ProxyEnable")
+                if not isinstance(server, dict) or not self._windows_proxy_server_matches_applied(
+                    server.get("value"), self.applied["server"]
+                ):
+                    changed.append("ProxyServer")
+                if not changed:
+                    return {
+                        "success": True,
+                        "reason": "already_applied",
+                        "detail": (
+                            f"Windows system proxy is already enabled at {self.applied['server']} "
+                            "and the registry values were verified."
+                        ),
+                        "proxy_still_points_to_torproxy": True,
+                        "changed_fields": [],
+                    }
+                return {
+                    "success": False,
+                    "reason": "existing_snapshot_external_change",
+                    "detail": (
+                        "A previous TorProxy snapshot exists for this endpoint, but the live "
+                        "Windows settings no longer match it ("
+                        + ", ".join(changed)
+                        + "). They may have been changed by Windows or another application. "
+                        "TorProxy left them untouched; inspect or restore the existing proxy "
+                        "before applying it again."
+                    ),
+                    "proxy_still_points_to_torproxy": self._windows_proxy_still_points_to_torproxy(
+                        current, self.applied["server"]
+                    ),
+                    "changed_fields": changed,
+                }
+
+            # A previous TorProxy session may have used a different local port.
+            # Restore it only if the live registry still exactly matches the
+            # saved TorProxy values; otherwise preserve the external changes.
+            restored = self.clear_windows_proxy_detailed()
+            if not restored.get("success"):
+                return {
+                    "success": False,
+                    "reason": "previous_snapshot_not_restored",
+                    "detail": (
+                        "TorProxy found an older system-proxy snapshot and could not safely "
+                        "restore it before applying the new endpoint. "
+                        + str(restored.get("detail") or restored.get("reason") or "Unknown restore error.")
+                    ),
+                    "proxy_still_points_to_torproxy": restored.get(
+                        "proxy_still_points_to_torproxy"
+                    ),
+                    "changed_fields": restored.get("changed_fields", []),
+                }
+
         try:
-            snapshot = {"platform": "Windows", "original": self._windows_values(), "applied": self.applied}
+            import winreg
+
+            original = self._windows_values()
+            snapshot = {
+                "platform": "Windows",
+                "original": original,
+                "applied": self.applied,
+            }
             _atomic_write(path, snapshot)
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.WINDOWS_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                self.WINDOWS_REG_PATH,
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as key:
                 winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 1)
-                winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, self.applied["server"])
+                winreg.SetValueEx(
+                    key, "ProxyServer", 0, winreg.REG_SZ, self.applied["server"]
+                )
             self._notify_windows()
-            return True
-        except Exception:
+
+            # A successful registry write is not enough: verify the values
+            # Windows now exposes before reporting that the proxy is active.
+            current = self._windows_values()
+            enabled = current.get("ProxyEnable", {})
+            server = current.get("ProxyServer", {})
+            failed = []
+            if not isinstance(enabled, dict) or enabled.get("value") != self.applied["enabled"]:
+                failed.append("ProxyEnable")
+            if not isinstance(server, dict) or not self._windows_proxy_server_matches_applied(
+                server.get("value"), self.applied["server"]
+            ):
+                failed.append("ProxyServer")
+            if failed:
+                raise RuntimeError(
+                    "Windows did not retain the requested registry values: "
+                    + ", ".join(failed)
+                    + ". Check Windows policy, registry permissions, or another proxy-management application."
+                )
+            return {
+                "success": True,
+                "reason": "applied",
+                "detail": (
+                    f"Windows system proxy was enabled at {self.applied['server']} "
+                    "and the registry values were read back successfully."
+                ),
+                "proxy_still_points_to_torproxy": True,
+                "changed_fields": [],
+            }
+        except Exception as exc:
             logger.exception("Could not set the Windows system proxy.")
+            rollback_detail = ""
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
                     original = failed_snapshot.get("original", {})
                     for name in ("ProxyEnable", "ProxyServer"):
-                        self._set_windows_value(name, original.get(name, {"exists": False}))
-                    path.unlink(missing_ok=True)
+                        self._set_windows_value(
+                            name, original.get(name, {"exists": False})
+                        )
                     self._notify_windows()
-            except Exception:
+                    restored = self._windows_values()
+                    failed_restore = [
+                        name for name in ("ProxyEnable", "ProxyServer")
+                        if restored.get(name) != original.get(name, {"exists": False})
+                    ]
+                    if failed_restore:
+                        raise RuntimeError(
+                            "Could not verify rollback of " + ", ".join(failed_restore)
+                        )
+                    path.unlink(missing_ok=True)
+            except Exception as rollback_exc:
+                rollback_detail = (
+                    " Automatic rollback also failed; the snapshot was retained for recovery: "
+                    + _exception_detail(rollback_exc)
+                )
                 logger.exception("Automatic rollback of partial Windows proxy changes failed.")
-            return False
+            return {
+                "success": False,
+                "reason": "apply_failed",
+                "detail": (
+                    "Could not apply the Windows system proxy: "
+                    + _exception_detail(exc)
+                    + rollback_detail
+                ),
+                "proxy_still_points_to_torproxy": (
+                    self._windows_proxy_still_points_to_torproxy(
+                        current, self.applied["server"]
+                    ) if "current" in locals() else None
+                ),
+                "changed_fields": [],
+            }
+
+    def set_windows_proxy(self):
+        """Compatibility wrapper retaining the original boolean API."""
+        return bool(self.set_windows_proxy_detailed().get("success"))
 
     @staticmethod
     def _notify_windows():
@@ -424,41 +614,199 @@ class Handler:
     def _gsettings_value_arg(raw_value: str) -> Any:
         return _gvariant_value(raw_value)
 
-    def set_linux_proxy(self):
+    def set_linux_proxy_detailed(self) -> dict[str, Any]:
+        """Apply and verify GNOME proxy settings, recovering only a still-owned snapshot."""
         path = _snapshot_path()
         if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
-            logger.error("No desktop session was detected; cannot change GNOME proxy settings.")
-            return False
+            return {
+                "success": False,
+                "reason": "no_desktop_session",
+                "detail": (
+                    "No DISPLAY or WAYLAND_DISPLAY session variable is available to this "
+                    "process. TorProxy cannot update the GNOME desktop proxy from this launch."
+                ),
+                "proxy_still_points_to_torproxy": None,
+                "changed_fields": [],
+            }
+
+        applied = {
+            "mode": "manual",
+            "use-same-proxy": True,
+            "http.host": self.host,
+            "http.port": self.port,
+            "https.host": self.host,
+            "https.port": self.port,
+        }
         if path.exists():
-            logger.error("A system proxy snapshot already exists; restore it before applying another change.")
-            return False
+            try:
+                previous = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                return {
+                    "success": False,
+                    "reason": "invalid_snapshot",
+                    "detail": (
+                        "TorProxy found an unreadable system-proxy restoration snapshot and "
+                        f"left GNOME settings unchanged ({_exception_detail(exc)})."
+                    ),
+                    "proxy_still_points_to_torproxy": None,
+                    "changed_fields": [],
+                }
+            if not isinstance(previous, dict) or previous.get("platform") != "Linux":
+                return {
+                    "success": False,
+                    "reason": "snapshot_platform_mismatch",
+                    "detail": (
+                        "A system-proxy snapshot exists for another platform or has an invalid "
+                        "format. TorProxy did not overwrite it or change GNOME settings."
+                    ),
+                    "proxy_still_points_to_torproxy": None,
+                    "changed_fields": [],
+                }
+
+            if previous.get("applied") == applied:
+                try:
+                    current = self._gsettings_available_values()
+                    changed = [
+                        key for key, expected in applied.items()
+                        if key not in current or _gvariant_value(current[key]) != expected
+                    ]
+                except Exception as exc:
+                    return {
+                        "success": False,
+                        "reason": "inspection_failed",
+                        "detail": (
+                            "TorProxy found a previous snapshot for this endpoint, but could "
+                            f"not read GNOME proxy settings ({_exception_detail(exc)})."
+                        ),
+                        "proxy_still_points_to_torproxy": None,
+                        "changed_fields": [],
+                    }
+                if not changed:
+                    return {
+                        "success": True,
+                        "reason": "already_applied",
+                        "detail": (
+                            f"GNOME system proxy is already enabled at {self.host}:{self.port} "
+                            "and all managed settings were verified."
+                        ),
+                        "proxy_still_points_to_torproxy": True,
+                        "changed_fields": [],
+                    }
+                return {
+                    "success": False,
+                    "reason": "existing_snapshot_external_change",
+                    "detail": (
+                        "A previous TorProxy snapshot exists for this endpoint, but GNOME "
+                        "settings no longer match it ("
+                        + ", ".join(changed)
+                        + "). They may have been changed by the user or another application. "
+                        "TorProxy left them untouched; inspect or restore the existing proxy "
+                        "before applying it again."
+                    ),
+                    "proxy_still_points_to_torproxy": self._linux_proxy_still_points_to_torproxy(
+                        current,
+                        expected_host=self.host,
+                        expected_port=self.port,
+                    ),
+                    "changed_fields": changed,
+                }
+
+            restored = self.clear_linux_proxy_detailed()
+            if not restored.get("success"):
+                return {
+                    "success": False,
+                    "reason": "previous_snapshot_not_restored",
+                    "detail": (
+                        "TorProxy found an older system-proxy snapshot and could not safely "
+                        "restore it before applying the new endpoint. "
+                        + str(restored.get("detail") or restored.get("reason") or "Unknown restore error.")
+                    ),
+                    "proxy_still_points_to_torproxy": restored.get(
+                        "proxy_still_points_to_torproxy"
+                    ),
+                    "changed_fields": restored.get("changed_fields", []),
+                }
+
         try:
             original = self._gsettings_available_values()
-            snapshot = {"platform": "Linux", "original": original,
-                        "applied": {"mode": "manual", "use-same-proxy": True,
-                                    "http.host": self.host, "http.port": self.port,
-                                    "https.host": self.host, "https.port": self.port}}
+            snapshot = {
+                "platform": "Linux",
+                "original": original,
+                "applied": applied,
+            }
             _atomic_write(path, snapshot)
-            self._set_gsettings_value("mode", "manual")
-            self._set_gsettings_value("use-same-proxy", True)
-            self._set_gsettings_value("http.host", self.host)
-            self._set_gsettings_value("http.port", self.port)
-            self._set_gsettings_value("https.host", self.host)
-            self._set_gsettings_value("https.port", self.port)
-            return True
-        except Exception:
+            for key, value in applied.items():
+                self._set_gsettings_value(key, value)
+
+            # gsettings can return success while the desktop setting service
+            # is unavailable or another manager immediately rewrites a key.
+            current = self._gsettings_available_values()
+            failed = [
+                key for key, expected in applied.items()
+                if key not in current or _gvariant_value(current[key]) != expected
+            ]
+            if failed:
+                raise RuntimeError(
+                    "GNOME did not retain these requested proxy keys after the update: "
+                    + ", ".join(failed)
+                    + ". Check the desktop session, dconf policy, or another proxy manager."
+                )
+            return {
+                "success": True,
+                "reason": "applied",
+                "detail": (
+                    f"GNOME system proxy was enabled at {self.host}:{self.port} "
+                    "and all managed keys were read back successfully."
+                ),
+                "proxy_still_points_to_torproxy": True,
+                "changed_fields": [],
+            }
+        except Exception as exc:
             logger.exception("Could not set GNOME system proxy.")
+            rollback_detail = ""
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
                     original = failed_snapshot.get("original", {})
-                    for key in failed_snapshot.get("applied", {}):
+                    keys = tuple(failed_snapshot.get("applied", {}))
+                    for key in keys:
                         if key in original:
-                            self._set_gsettings_value(key, self._gsettings_value_arg(original[key]))
+                            self._set_gsettings_value(
+                                key, self._gsettings_value_arg(original[key])
+                            )
+                    restored = self._gsettings_available_values()
+                    failed_restore = [
+                        key for key in keys
+                        if key not in original
+                        or key not in restored
+                        or _gvariant_value(restored[key]) != _gvariant_value(original[key])
+                    ]
+                    if failed_restore:
+                        raise RuntimeError(
+                            "Could not verify rollback of " + ", ".join(failed_restore)
+                        )
                     path.unlink(missing_ok=True)
-            except Exception:
+            except Exception as rollback_exc:
+                rollback_detail = (
+                    " Automatic rollback also failed; the snapshot was retained for recovery: "
+                    + _exception_detail(rollback_exc)
+                )
                 logger.exception("Automatic rollback of partial GNOME proxy changes failed.")
-            return False
+            return {
+                "success": False,
+                "reason": "apply_failed",
+                "detail": (
+                    "Could not apply the GNOME system proxy: "
+                    + _exception_detail(exc)
+                    + rollback_detail
+                ),
+                "proxy_still_points_to_torproxy": None,
+                "changed_fields": [],
+            }
+
+    def set_linux_proxy(self):
+        """Compatibility wrapper retaining the original boolean API."""
+        return bool(self.set_linux_proxy_detailed().get("success"))
 
     def disable_linux_proxy(self):
         """Explicitly select direct mode in GNOME when the user chooses Clear."""
@@ -791,41 +1139,37 @@ def inspect_proxy_ownership() -> dict[str, Any]:
 
 
 def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
-    """Restore using the exact endpoint saved when TorProxy applied the OS proxy.
-
-    The currently configured TorProxy listener port may have changed since the
-    snapshot was created. It is only a fallback when no readable snapshot exists;
-    a saved proxy is always inspected and restored using its own recorded endpoint.
-    """
-    if action != "clear":
-        raise ValueError("Detailed system-proxy results are available only for clear.")
-
+    """Apply or restore the system proxy and retain platform-specific diagnostics."""
     operating_system = get_os_name()
-    path = _snapshot_path()
+    if action not in {"set", "clear"}:
+        raise ValueError("Detailed system-proxy results support only set and clear.")
+
     endpoint_host, endpoint_port = host, port
-    if path.is_file():
-        try:
-            snapshot = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(snapshot, dict) and snapshot.get("platform") == operating_system:
-                applied = snapshot.get("applied", {})
-                if operating_system == Os.Linux and isinstance(applied, dict):
-                    endpoint_host = applied.get("http.host", endpoint_host)
-                    endpoint_port = applied.get("http.port", endpoint_port)
-                elif operating_system == Os.Windows and isinstance(applied, dict):
-                    # Windows stores its single applied endpoint as ProxyServer.
-                    # Parse that saved endpoint rather than using the current app port.
-                    server = applied.get("server")
-                    endpoints = Handler._windows_proxy_server_endpoints(server)
-                    if endpoints:
-                        saved_endpoint = endpoints[0]
-                        saved_host, separator, saved_port = saved_endpoint.rpartition(":")
-                        if separator and saved_port.isdecimal():
-                            endpoint_host = saved_host or endpoint_host
-                            endpoint_port = int(saved_port)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            # Let the platform-specific detailed restore produce the structured
-            # invalid-snapshot diagnostic; do not mutate settings here.
-            pass
+    if action == "clear":
+        # A saved snapshot is authoritative: the app's current listener may have
+        # moved since the proxy was originally applied.
+        path = _snapshot_path()
+        if path.is_file():
+            try:
+                snapshot = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(snapshot, dict) and snapshot.get("platform") == operating_system:
+                    applied = snapshot.get("applied", {})
+                    if operating_system == Os.Linux and isinstance(applied, dict):
+                        endpoint_host = applied.get("http.host", endpoint_host)
+                        endpoint_port = applied.get("http.port", endpoint_port)
+                    elif operating_system == Os.Windows and isinstance(applied, dict):
+                        server = applied.get("server")
+                        endpoints = Handler._windows_proxy_server_endpoints(server)
+                        if endpoints:
+                            saved_endpoint = endpoints[0]
+                            saved_host, separator, saved_port = saved_endpoint.rpartition(":")
+                            if separator and saved_port.isdecimal():
+                                endpoint_host = saved_host or endpoint_host
+                                endpoint_port = int(saved_port)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                # The platform-specific restorer returns the structured
+                # invalid-snapshot diagnostic without mutating OS settings.
+                pass
 
     try:
         handler = Handler(endpoint_host, endpoint_port)
@@ -833,42 +1177,45 @@ def manage_proxy_detailed(host, port, action="clear") -> dict[str, Any]:
         return {
             "success": False,
             "reason": "invalid_endpoint",
-            "detail": f"The saved TorProxy proxy endpoint is invalid: {exc}",
+            "detail": f"The system-proxy endpoint is invalid: {_exception_detail(exc)}",
             "proxy_still_points_to_torproxy": None,
             "changed_fields": [],
         }
 
     if operating_system == Os.Windows:
+        if action == "set":
+            return handler.set_windows_proxy_detailed()
         return handler.clear_windows_proxy_detailed()
     if operating_system == Os.Linux:
+        if action == "set":
+            return handler.set_linux_proxy_detailed()
         return handler.clear_linux_proxy_detailed()
     return {
         "success": False,
         "reason": "unsupported_platform",
-        "detail": f"System proxy restoration is not supported on {operating_system}.",
+        "detail": f"System proxy integration is not supported on {operating_system}.",
         "proxy_still_points_to_torproxy": None,
         "changed_fields": [],
     }
 
 
 def manage_proxy(host, port, action="set"):
-    """Apply the system proxy only after explicit user action, or restore our snapshot."""
-    if action not in {"set", "clear", "disable"}:
-        logger.error("Unsupported system proxy action: %s", action)
+    """Compatibility boolean wrapper around the detailed system-proxy operation."""
+    if action == "disable":
+        try:
+            handler = Handler(host, port)
+            operating_system = get_os_name()
+            if operating_system == Os.Windows:
+                return bool(handler.disable_windows_proxy())
+            if operating_system == Os.Linux:
+                return bool(handler.disable_linux_proxy())
+            logger.error("System proxy integration is not supported on %s.", operating_system)
+            return False
+        except Exception:
+            logger.exception("Could not disable the system proxy.")
+            return False
+    try:
+        return bool(manage_proxy_detailed(host, port, action).get("success"))
+    except Exception:
+        logger.exception("Could not manage the system proxy.")
         return False
-    handler = Handler(host, port)
-    operating_system = get_os_name()
-    if operating_system == Os.Windows:
-        if action == "set":
-            return handler.set_windows_proxy()
-        if action == "disable":
-            return handler.disable_windows_proxy()
-        return handler.clear_windows_proxy()
-    if operating_system == Os.Linux:
-        if action == "set":
-            return handler.set_linux_proxy()
-        if action == "disable":
-            return handler.disable_linux_proxy()
-        return handler.clear_linux_proxy()
-    logger.error("System proxy integration is not supported on %s.", operating_system)
-    return False
