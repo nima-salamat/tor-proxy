@@ -160,6 +160,45 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
+def test_event_log_only_auto_scrolls_when_reader_is_near_tail(qt_app):
+    from ui_.window.log_window import LogWindow
+
+    event_log = LogWindow()
+    event_log.resize(440, 260)
+    event_log.show()
+    try:
+        for index in range(120):
+            event_log.update_log(f"Older event {index:03d}")
+        qt_app.processEvents()
+
+        scroll_bar = event_log.text_edit.verticalScrollBar()
+        assert scroll_bar.maximum() > 0
+
+        # A reader who has moved well above the tail must stay at that position
+        # while new events arrive.
+        scroll_bar.setValue(0)
+        qt_app.processEvents()
+        previous_position = scroll_bar.value()
+        event_log.update_log("New event while reading older entries")
+        qt_app.processEvents()
+        assert scroll_bar.value() == previous_position
+
+        # A reader within two visible lines of the tail should continue following.
+        near_tail = max(
+            0,
+            scroll_bar.maximum() - event_log.text_edit.fontMetrics().lineSpacing(),
+        )
+        scroll_bar.setValue(near_tail)
+        qt_app.processEvents()
+        event_log.update_log("New event while following the tail")
+        qt_app.processEvents()
+        assert scroll_bar.value() == scroll_bar.maximum()
+    finally:
+        event_log.close()
+        event_log.deleteLater()
+        qt_app.processEvents()
+
+
 def _selected_color(editor, token: str) -> str:
     from PySide6.QtGui import QTextCursor
 
