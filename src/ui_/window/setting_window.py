@@ -1831,7 +1831,7 @@ class SettingWindow(QWidget):
 
         set_localized_text(
             self.bridge_status_label,
-            f"Loaded the saved {selected_transport} bridge profile. It will be used the next time Tor starts.",
+            "Loaded the selected bridge profile. It will be used the next time Tor starts.",
         )
 
     def _refresh_bridge_cards(self, records, *, removable=True):
