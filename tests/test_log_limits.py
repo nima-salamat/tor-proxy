@@ -15,7 +15,7 @@ from torproxy.tor_manager import TorManager, TorSettings
 
 def test_trim_open_log_handle_keeps_recent_entries_within_cap(tmp_path):
     path = tmp_path / "tor.log"
-    path.write_bytes(b"".join(f"entry-{index:03d}\\n".encode() for index in range(30)))
+    path.write_bytes(b"".join(f"entry-{index:03d}\n".encode() for index in range(30)))
 
     with path.open("r+b", buffering=0) as handle:
         changed = trim_log_handle(handle, 96)
@@ -23,17 +23,17 @@ def test_trim_open_log_handle_keeps_recent_entries_within_cap(tmp_path):
     data = path.read_bytes()
     assert changed is True
     assert len(data) <= 96
-    assert data.endswith(b"entry-029\\n")
+    assert data.endswith(b"entry-029\n")
     assert b"entry-000" not in data
 
 
 def test_append_bounded_log_chunk_compacts_before_exceeding_limit(tmp_path):
     path = tmp_path / "tor.log"
-    path.write_bytes(b"".join(f"old-{index}\\n".encode() for index in range(8)))
+    path.write_bytes(b"".join(f"old-{index}\n".encode() for index in range(8)))
 
     with path.open("a+b", buffering=0) as handle:
         trimmed, chunk_start = append_bounded_log_chunk(
-            handle, b"new-one\\nnew-two\\nnew-three\\n", 64
+            handle, b"new-one\nnew-two\nnew-three\n", 64
         )
         handle.seek(0, 2)
         size = handle.tell()
@@ -41,7 +41,7 @@ def test_append_bounded_log_chunk_compacts_before_exceeding_limit(tmp_path):
     data = path.read_bytes()
     assert trimmed is True
     assert 0 <= chunk_start <= size <= 64
-    assert data.endswith(b"new-three\\n")
+    assert data.endswith(b"new-three\n")
     assert b"old-0" not in data
 
 
@@ -54,13 +54,13 @@ def test_tor_manager_log_pump_bounds_subprocess_output(tmp_path):
     manager._log_max_bytes = 128
     manager.log_path.parent.mkdir(parents=True, exist_ok=True)
     manager._log_handle = manager.log_path.open("a+b", buffering=0)
-    stream = io.BytesIO(b"".join(f"[notice] entry-{index:03d}\\n".encode() for index in range(20)))
+    stream = io.BytesIO(b"".join(f"[notice] entry-{index:03d}\n".encode() for index in range(20)))
 
     try:
         manager._pump_log_stream(stream, stream.read)
         data = manager.log_path.read_bytes()
         assert len(data) <= 128
-        assert data.endswith(b"[notice] entry-019\\n")
+        assert data.endswith(b"[notice] entry-019\n")
         assert b"entry-000" not in data
     finally:
         if manager._log_handle is not None:
@@ -77,7 +77,7 @@ def test_global_cap_includes_main_workers_custom_developer_and_custom_manager_pa
     external_custom = tmp_path / "external-profile" / "custom.log"
     ignored_app_log = logs / "system-tunnel.log"
     paths = (main, worker, custom, developer, external_custom, ignored_app_log)
-    large_payload = b"".join(f"[notice] entry-{index:06d}\\n".encode() for index in range(70000))
+    large_payload = b"".join(f"[notice] entry-{index:06d}\n".encode() for index in range(70000))
     for path in paths:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(large_payload)
