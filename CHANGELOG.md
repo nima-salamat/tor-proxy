@@ -1,6 +1,7 @@
 # Changelog
 
 - Before upgrade, the Windows installers request TorProxy's own verified asynchronous shutdown and abort without replacing files if its owned services or system tunnel cannot be stopped safely.
+- Keep the PySide6 dependency below Qt 6.13 so future dependency resolution retains the last Qt release with Windows 10 support.
 
 ## Unreleased
 
