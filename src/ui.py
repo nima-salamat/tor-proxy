@@ -1,6 +1,7 @@
 from collections import deque
 from contextlib import contextmanager
 import ctypes
+import sys
 import time
 from ctypes import wintypes
 
@@ -48,6 +49,7 @@ from ui_.window.design import (
 from PySide6.QtCore import QEvent, QThread, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
 from ui_.window.theme_transition import ThemeCrossfade
+from ui_.window.tray_placement import tray_popup_position
 from ui_.window.theme import (
     prefetch_system_animations_enabled,
     resolve_system_theme,
@@ -190,6 +192,9 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
         self.setWindowTitle("TorProxy")
+        # Set the native window icon explicitly; some Linux shells do not use
+        # QApplication's fallback icon when grouping an unregistered app window.
+        self.setWindowIcon(QIcon(resource_path("assets/icon.png")))
         self._activity_statuses = {}
         self._activity_status_sequence = 0
         self.resize(1080, 720)
@@ -461,6 +466,27 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.tray_exit_button.clicked.connect(self.tray_exit_action.trigger)
         self.tray_exit_button.clicked.connect(self.tray_menu.hide)
         self.tray_menu_layout.addWidget(self.tray_exit_button)
+
+        # Ubuntu/GNOME and other Linux panels expose a native StatusNotifier
+        # menu. Let the shell anchor that menu to the real tray item instead of
+        # trying to position a custom top-level QWidget relative to the cursor.
+        self.tray_native_menu = None
+        self.tray_native_section_action = None
+        if sys.platform.startswith("linux"):
+            self.tray_native_menu = QMenu(self)
+            self.tray_native_menu.setObjectName("trayNativeContextMenu")
+            self.tray_native_menu.addAction(self.tray_toggle_action)
+            self.tray_native_menu.addSeparator()
+            self.tray_native_section_action = self.tray_native_menu.addSection(
+                "SYSTEM PROXY"
+            )
+            for mode, _label in tray_proxy_modes:
+                action = self.tray_system_proxy_mode_actions[mode]
+                action.setCheckable(True)
+                self.tray_native_menu.addAction(action)
+            self.tray_native_menu.addSeparator()
+            self.tray_native_menu.addAction(self.tray_exit_action)
+            self.tray_icon.setContextMenu(self.tray_native_menu)
 
         proxy_mode_combo = getattr(self.proxyWidget, "system_proxy_mode", None)
         if proxy_mode_combo is not None:
@@ -1739,6 +1765,21 @@ class Window(DeferredPagesMixin, QMainWindow):
         
     
     def _on_tray_activated(self, reason):
+        if sys.platform.startswith("linux"):
+            if reason in (
+                QSystemTrayIcon.ActivationReason.Context,
+                QSystemTrayIcon.ActivationReason.Trigger,
+            ):
+                # A context menu assigned to QSystemTrayIcon is normally opened
+                # by the shell for Context. Trigger covers Ubuntu panels that
+                # use a single left click for the application indicator menu.
+                # Defer one event turn so we do not open a second copy if the
+                # native tray host has already displayed it.
+                QTimer.singleShot(0, self._ensure_native_tray_menu_visible)
+            elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+                self._toggle_visibility()
+            return
+
         if reason == QSystemTrayIcon.ActivationReason.Context:
             self._show_tray_context_menu()
         elif reason in (
@@ -1746,6 +1787,50 @@ class Window(DeferredPagesMixin, QMainWindow):
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
             self._toggle_visibility()
+
+    def _tray_icon_anchor_rect(self) -> QRect:
+        """Return the shell-reported tray icon geometry, with a pointer fallback."""
+        geometry = self.tray_icon.geometry()
+        if geometry.isValid() and not geometry.isEmpty():
+            return QRect(geometry)
+        pointer = QCursor.pos()
+        return QRect(pointer.x(), pointer.y(), 1, 1)
+
+    def _tray_menu_screen(self, anchor_rect: QRect):
+        center = anchor_rect.center()
+        return (
+            QGuiApplication.screenAt(center)
+            or QGuiApplication.screenAt(QCursor.pos())
+            or QGuiApplication.primaryScreen()
+        )
+
+    def _ensure_native_tray_menu_visible(self) -> None:
+        menu = getattr(self, "tray_native_menu", None)
+        if menu is None or menu.isVisible():
+            return
+        self._show_native_tray_menu()
+
+    def _show_native_tray_menu(self) -> None:
+        """Show Linux's native tray menu using the actual icon geometry."""
+        menu = getattr(self, "tray_native_menu", None)
+        if menu is None:
+            return
+        hidden = self.isHidden() or self.isMinimized()
+        self.tray_toggle_action.setText("Show window" if hidden else "Hide window")
+        self._sync_tray_menu_theme()
+        menu.ensurePolished()
+        menu.adjustSize()
+        anchor_rect = self._tray_icon_anchor_rect()
+        screen = self._tray_menu_screen(anchor_rect)
+        if screen is None:
+            position = QCursor.pos()
+        else:
+            position = tray_popup_position(
+                anchor_rect,
+                menu.sizeHint(),
+                screen.availableGeometry(),
+            )
+        menu.popup(position)
 
     def show_window(self, reason):
         # Retain the old signal-handler name for integrations and tests.
@@ -1786,6 +1871,8 @@ class Window(DeferredPagesMixin, QMainWindow):
             row["button"].setEnabled(not automatic)
             action = self.tray_system_proxy_mode_actions.get(mode)
             if action is not None:
+                action.setCheckable(True)
+                action.setChecked(mode == current_mode)
                 action.setEnabled(not automatic)
             check = row["check"]
             check.setText("✓" if mode == current_mode else "")
@@ -1794,7 +1881,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             )
 
     def _show_tray_context_menu(self):
-        """Open the app menu just above its tray icon, inside the work area."""
+        """Open the custom popup toward the nearest screen edge, not always upward."""
         if not hasattr(self, "tray_menu"):
             return
         hidden = self.isHidden() or self.isMinimized()
@@ -1804,26 +1891,17 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._sync_tray_menu_theme()
         self.tray_menu.ensurePolished()
         self.tray_menu.adjustSize()
-        size = self.tray_menu.sizeHint()
-        anchor = QCursor.pos()
-        screen = QGuiApplication.screenAt(anchor) or QGuiApplication.primaryScreen()
+        anchor_rect = self._tray_icon_anchor_rect()
+        screen = self._tray_menu_screen(anchor_rect)
         if screen is None:
-            self.tray_menu.move(anchor)
-            self.tray_menu.show()
-            self.tray_menu.raise_()
-            self.tray_menu.activateWindow()
-            return
-
-        area = screen.availableGeometry()
-        x = anchor.x() - size.width() // 2
-        y = anchor.y() - size.height() - 12
-        # Prefer opening above the icon. Use below only if the work area really
-        # has insufficient vertical room, and clamp both positions to the screen.
-        if y < area.top():
-            y = anchor.y() + 12
-        x = min(max(x, area.left()), area.right() - size.width() + 1)
-        y = min(max(y, area.top()), area.bottom() - size.height() + 1)
-        self.tray_menu.move(QPoint(x, y))
+            position = anchor_rect.topLeft()
+        else:
+            position = tray_popup_position(
+                anchor_rect,
+                self.tray_menu.sizeHint(),
+                screen.availableGeometry(),
+            )
+        self.tray_menu.move(position)
         self.tray_menu.show()
         self.tray_menu.raise_()
         self.tray_menu.activateWindow()
@@ -2602,11 +2680,17 @@ class Window(DeferredPagesMixin, QMainWindow):
             if callable(set_connected):
                 set_connected(connected)
 
+        extension = "ico" if IS_WINDOWS else "png"
+        asset_name = "icon-connected" if connected else "icon"
+        icon = QIcon(resource_path(f"assets/{asset_name}.{extension}"))
+        # Keep the native taskbar/dock icon synchronized as well as the tray.
+        self.setWindowIcon(icon)
+        application = QApplication.instance()
+        if application is not None:
+            application.setWindowIcon(icon)
         tray_icon = getattr(self, "tray_icon", None)
         if tray_icon is not None:
-            extension = "ico" if IS_WINDOWS else "png"
-            asset_name = "icon-connected" if connected else "icon"
-            tray_icon.setIcon(QIcon(resource_path(f"assets/{asset_name}.{extension}")))
+            tray_icon.setIcon(icon)
 
     def _refresh_global_state_button_text(self) -> None:
         """Keep the full localized caption; the chip elides only when painting."""
@@ -2922,6 +3006,38 @@ class Window(DeferredPagesMixin, QMainWindow):
                 max-height: 1px;
             }}
         """)
+
+        native_menu = getattr(self, "tray_native_menu", None)
+        if native_menu is not None:
+            native_menu.setStyleSheet(f"""
+                QMenu#trayNativeContextMenu {{
+                    background: {surface};
+                    color: {text};
+                    border: 1px solid {border};
+                    border-radius: 10px;
+                    padding: 6px;
+                }}
+                QMenu#trayNativeContextMenu::item {{
+                    color: {text};
+                    background: transparent;
+                    padding: 7px 22px 7px 10px;
+                    margin: 1px 3px;
+                    min-height: 20px;
+                    border-radius: 7px;
+                }}
+                QMenu#trayNativeContextMenu::item:selected {{
+                    color: {text};
+                    background: {hover};
+                }}
+                QMenu#trayNativeContextMenu::item:disabled {{
+                    color: {muted};
+                }}
+                QMenu#trayNativeContextMenu::separator {{
+                    height: 1px;
+                    background: {divider};
+                    margin: 4px 8px;
+                }}
+            """)
 
         icon_color = p.text
         hidden = self.isHidden() or self.isMinimized()

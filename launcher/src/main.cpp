@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -638,6 +639,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName(QStringLiteral("TorProxy"));
     QCoreApplication::setOrganizationName(QStringLiteral("TorProxy"));
     application.setApplicationDisplayName(QStringLiteral("TorProxy"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("torproxy"));
     QApplication::setQuitOnLastWindowClosed(false);
 
     // Parse the small appearance snapshot once. Three independent file opens

@@ -219,6 +219,21 @@ def main() -> int:
     notify_launcher("starting", "Preparing TorProxy settings…")
     app.setApplicationName("TorProxy")
     app.setApplicationDisplayName("TorProxy")
+    if sys.platform.startswith("linux"):
+        # Wayland/GNOME uses the desktop-entry ID to group windows and choose
+        # their taskbar icon. Register a user-local entry for source and frozen
+        # launches, and set the matching app ID before creating the first window.
+        try:
+            from torproxy.desktop_integration import ensure_linux_desktop_entry
+
+            app.setDesktopFileName("torproxy")
+            desktop_entry = ensure_linux_desktop_entry(
+                icon_path=resource_path("assets/icon.png")
+            )
+            if desktop_entry is not None:
+                LOGGER.info("Linux desktop integration entry: %s", desktop_entry)
+        except (AttributeError, OSError, RuntimeError):
+            LOGGER.debug("Could not register Linux desktop identity.", exc_info=True)
     if sys.platform == "win32":
         try:
             import ctypes
