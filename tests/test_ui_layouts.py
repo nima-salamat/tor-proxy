@@ -2590,6 +2590,9 @@ def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     tor_source = (repository / "src" / "tor.py").read_text(encoding="utf-8")
     tunnel_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
     shell_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_pages_source = (
+        repository / "src/ui_/window/mixins/deferred_pages.py"
+    ).read_text(encoding="utf-8")
 
     assert "Kill Switch" not in settings_source
     assert "killSwitch" not in settings_source
@@ -2603,7 +2606,12 @@ def test_legacy_kill_switch_ui_and_tunnel_dependency_are_removed():
     assert "Kill Switch" not in tunnel_source
     assert "systemTunnelCard" not in home_source
     assert "systemTunnelHint" in home_source
-    assert "TunnelManagerWindow" in shell_source
+    # Deferred pages are imported only when requested; keep the tunnel
+    # manager out of the eagerly loaded main-window module.
+    assert "DeferredPagesMixin" in shell_source
+    assert "TunnelManagerWindow" not in shell_source
+    assert "from ui_.window.tunnel_window import TunnelManagerWindow" in deferred_pages_source
+    assert "page = TunnelManagerWindow(self)" in deferred_pages_source
     assert '("Tunnel"' not in shell_source
     assert "updates_nav_button" in shell_source
     assert "self.page_nav_group.setExclusive(False)" in shell_source
