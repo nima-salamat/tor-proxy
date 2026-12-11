@@ -615,6 +615,16 @@ class UpdaterWindow(QWidget):
             CONFIG["tor_path"] = path
             set_localized_text(self.lbl_status, "Default bundle saved. Restart Tor if a process is already running.")
             self.refresh_version()
+
+            # A first-run Home screen may still be gated on the missing bundle.
+            # Re-run its local prerequisites as soon as the user selects a
+            # verified/default executable; no manual retry is needed.
+            proxy_widget = getattr(self.parent_, "proxyWidget", None)
+            retry_preparation = getattr(
+                proxy_widget, "_start_core_preparation_async", None
+            )
+            if callable(retry_preparation):
+                retry_preparation()
         except (OSError, ValueError, KeyError) as exc:
             logger.exception("Could not select the default Tor bundle.")
             QMessageBox.warning(self, "Could not select bundle", str(exc))

@@ -531,3 +531,23 @@ def test_core_startup_waits_for_deferred_runtime_import_and_qobject_construction
     worker = source[source.index("def _load_runtime_controller_modules") : source.index("def _start_runtime_controller_import_async")]
     assert "import tor" in worker
     assert "import proxy" in worker
+
+
+
+def test_missing_tor_bundle_uses_a_separate_install_action_above_connect():
+    repository = Path(__file__).resolve().parents[1]
+    proxy = (repository / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    updater = (repository / "src" / "ui_" / "window" / "updater_window.py").read_text(encoding="utf-8")
+
+    assert "self.connection_status_frame = ConnectionStatusPill(self._home_status_row)" in proxy
+    assert "self.btn_retry_startup = QToolButton(self._home_status_action_slot)" in proxy
+    assert "status_frame_layout.addWidget(self.btn_retry_startup)" not in proxy
+    assert 'self._set_startup_action_mode(\n                "install_bundle" if not self.tor.path_set else "retry",' in proxy
+
+    action = proxy[proxy.index("def _on_startup_action_clicked"):proxy.index("def _update_home_connection_status_icon")]
+    assert 'getattr(self._parent, "_show_updater", None)' in action
+    assert "self._start_core_preparation_async()" in action
+
+    selection = updater[updater.index("def set_default_version"):updater.index("def delete_version")]
+    assert 'CONFIG["tor_path"] = path' in selection
+    assert 'retry_preparation()' in selection

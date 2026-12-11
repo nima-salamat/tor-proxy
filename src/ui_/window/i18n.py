@@ -291,6 +291,7 @@ _FA = {
     "Monthly traffic unavailable": "آمار ترافیک ماهانه در دسترس نیست",
     "TorProxy is preparing the connection services.": "TorProxy در حال آماده‌سازی سرویس‌های اتصال است.",
     "Connect to the verified Tor service.": "اتصال به سرویس تأییدشدهٔ Tor",
+    "Install a Tor Expert Bundle from Updates": "نصب بستهٔ Tor از بخش نسخه‌ها",
     "Retry startup checks": "تلاش دوباره برای بررسی‌های شروع برنامه",
     "System tunnel information is loading in the background.": "اطلاعات تونل سیستم در پس‌زمینه در حال بارگذاری است.",
     "Startup needs attention": "شروع برنامه به بررسی نیاز دارد",
