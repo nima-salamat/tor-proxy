@@ -312,19 +312,6 @@ class TorLogDialog(_FramelessDialog):
             set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
             return
 
-        if result.get("truncated"):
-            old_vertical = self.log_view.verticalScrollBar().value()
-            old_horizontal = self.log_view.horizontalScrollBar().value()
-            self._visible_lines = []
-            self._pending_bytes = b""
-            self._pending_start_offset = 0
-            self._older_offset = 0
-            self._render_all(
-                vertical_value=old_vertical,
-                horizontal_value=old_horizontal,
-                scroll_to_end=False,
-            )
-
         self._file_size = max(0, int(result.get("file_size", 0) or 0))
         self._stream_offset = max(0, int(result.get("stream_offset", self._stream_offset) or 0))
         self._pending_bytes = bytes(result.get("pending_bytes", b"") or b"")
@@ -333,6 +320,16 @@ class TorLogDialog(_FramelessDialog):
         )
         self._stream_anchor = bytes(result.get("stream_anchor", self._stream_anchor) or b"")
         new_lines = list(result.get("new_lines", []) or [])
+        if result.get("truncated"):
+            self._visible_lines = new_lines
+            self._older_offset = max(0, int(result.get("older_offset", 0) or 0))
+            self._trim_visible()
+            # A compacted file contains the newest retained history. Show that
+            # tail immediately rather than replaying old bytes or preserving a
+            # scroll position from the previous file generation.
+            self._render_all(scroll_to_end=True)
+            self._update_status()
+            return
         if not new_lines:
             self._update_status()
             return
