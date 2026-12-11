@@ -110,6 +110,7 @@ from ui_.window.native_geometry import (
     _WM_MOVING,
     _WM_NCCALCSIZE,
     _WM_NCHITTEST,
+    _WM_APP_TORPROXY_INSTALLER_SHUTDOWN,
     _WM_NCLBUTTONDBLCLK,
     _WM_NCLBUTTONDOWN,
     _WM_NCLBUTTONUP,
@@ -894,6 +895,12 @@ class Window(DeferredPagesMixin, QMainWindow):
                 if system_command == _SC_KEYMENU and int(native_message.lParam) == _VK_SPACE:
                     self._queue_window_system_menu(keyboard=True)
                     return True, 0
+
+            if native_message.message == _WM_APP_TORPROXY_INSTALLER_SHUTDOWN:
+                # The installer uses a private message instead of WM_CLOSE:
+                # ordinary window close intentionally hides TorProxy in the tray.
+                QTimer.singleShot(0, self._begin_installer_shutdown)
+                return True, 0
 
             if (
                 native_message.message == _WM_NCLBUTTONDOWN
@@ -3567,6 +3574,16 @@ class Window(DeferredPagesMixin, QMainWindow):
             QSystemTrayIcon.Information,
             2000,
         )
+
+    def _begin_installer_shutdown(self) -> None:
+        """Run the same verified asynchronous shutdown path used by tray Exit."""
+        if (
+            getattr(self, "_shutdown_in_progress", False)
+            or getattr(self, "_shutdown_complete", False)
+        ):
+            return
+        self._exit_authorized = True
+        self.close()
 
     def closeEvent(self, event):
         # Ordinary window closes only hide to the tray. Explicit Exit performs

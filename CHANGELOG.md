@@ -1,5 +1,7 @@
 # Changelog
 
+- Before upgrade, the Windows installers request TorProxy's own verified asynchronous shutdown and abort without replacing files if its owned services or system tunnel cannot be stopped safely.
+
 ## Unreleased
 
 - Keep the custom window outline square on Windows 10 and use DWM rounded corners only on supported Windows 11 builds.

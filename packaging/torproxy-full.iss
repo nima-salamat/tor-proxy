@@ -50,7 +50,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 ; This staged tree contains the frozen app plus the verified Tor Expert Bundle
 ; and the pinned sing-box archive under bundles/.
-Source: "..\dist\TorProxy-Full\*"; DestDir: "{app}"; Excludes: "bundles\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\TorProxy-Full\*"; DestDir: "{app}"; Excludes: "\bundles\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\TorProxy-Full\bundles\*"; DestDir: "{localappdata}\TorProxy\bundles"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 
 
@@ -72,9 +72,44 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\TorProx
 Filename: "{app}\TorProxyLauncher.exe"; Description: "Launch TorProxy"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
 
 [Code]
+const
+  WM_TORPROXY_INSTALLER_SHUTDOWN = $84D2;
+
 var
   DeleteUserDataOnUninstall: Boolean;
   LegacyBundlesToRemove: String;
+
+function RequestTorProxyShutdown(): Boolean;
+var
+  WindowHandle: HWND;
+  Attempt: Integer;
+begin
+  Result := True;
+  WindowHandle := FindWindowByWindowName('TorProxy');
+  if WindowHandle = 0 then
+    Exit;
+
+  Log('Requesting a safe TorProxy shutdown before replacing application files.');
+  if not PostMessage(WindowHandle, WM_TORPROXY_INSTALLER_SHUTDOWN, 0, 0) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  { Service shutdown is asynchronous and identity-checked by TorProxy itself.
+    Wait for its top-level window to disappear; never terminate the process. }
+  for Attempt := 1 to 120 do
+  begin
+    Sleep(500);
+    if FindWindowByWindowName('TorProxy') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+
+  Result := False;
+end;
 
 function FindPreviousInstallDir(): String;
 var
@@ -179,6 +214,15 @@ var
   PreviousDir, LegacyBundles, UserBundles: String;
 begin
   Result := '';
+  if not RequestTorProxyShutdown() then
+  begin
+    Result :=
+      'TorProxy could not complete its safe shutdown. No application files were replaced. ' +
+      'Resolve any active connection or system-tunnel operation, choose Exit from the TorProxy ' +
+      'tray menu, and retry the installation. The installer never force-terminates TorProxy.';
+    Exit;
+  end;
+
   PreviousDir := FindPreviousInstallDir();
   if PreviousDir = '' then
     PreviousDir := ExpandConstant('{localappdata}\Programs\TorProxy');
