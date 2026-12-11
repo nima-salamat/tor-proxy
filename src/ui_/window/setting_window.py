@@ -122,8 +122,9 @@ class SettingWindow(QWidget):
         self._tor_log_limit_timer.setSingleShot(True)
         self._tor_log_limit_timer.setInterval(300)
         self._tor_log_limit_timer.timeout.connect(self._apply_tor_log_limit_async)
-        # The Proxy page is lazy-loaded, but connection startup can sync
-        # resolved listener ports before that page has ever been opened.
+        # The Proxy page is populated during the first Settings warm-up.
+        # Connection startup can publish resolved listener ports before that
+        # page has finished being constructed.
         self._listener_port_inputs: dict[str, QLineEdit] = {}
         self._listener_port_status_labels: dict[str, QLabel] = {}
         main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
@@ -184,8 +185,8 @@ class SettingWindow(QWidget):
         self.bridges_page, self.bridges_page_layout = self._create_scroll_page()
         self.proxy_page, self.proxy_page_layout = self._create_scroll_page()
 
-        # Privacy is one destination with two focused rule views. The host
-        # widgets are still lazy-created together when Privacy is first opened.
+        # Privacy is one destination with two focused rule views. Its three
+        # widgets are constructed together during the first Settings warm-up.
         self._privacy_placeholder = QWidget(self.page_setting)
         self._privacy_placeholder.setObjectName("deferredPrivacyPage")
         self.page_setting.addWidget(self._privacy_placeholder)
@@ -235,9 +236,9 @@ class SettingWindow(QWidget):
         self._bridge_normalize_timer.setInterval(650)
         self._bridge_normalize_timer.timeout.connect(self._canonicalize_bridge_editor)
 
-        # General is the only Settings page built on first navigation. Tor
-        # controls, Proxy listeners, Privacy rule lists and Recovery actions
-        # are created when their own destination is selected.
+        # Build General immediately, then warm every other destination when
+        # Settings first becomes visible. They remain independent page contents
+        # and are never rebuilt when the user switches between destinations.
         self._ensure_settings_page_initialized(0)
         self.apply_theme(CONFIG["mode"])
         self.refresh_localized_geometry()
