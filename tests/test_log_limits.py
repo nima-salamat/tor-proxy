@@ -77,7 +77,7 @@ def test_global_cap_includes_main_workers_custom_developer_and_custom_manager_pa
     external_custom = tmp_path / "external-profile" / "custom.log"
     ignored_app_log = logs / "system-tunnel.log"
     paths = (main, worker, custom, developer, external_custom, ignored_app_log)
-    large_payload = b"".join(f"[notice] entry-{index:06d}\\n".encode() for index in range(18000))
+    large_payload = b"".join(f"[notice] entry-{index:06d}\\n".encode() for index in range(70000))
     for path in paths:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(large_payload)
