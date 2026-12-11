@@ -4059,15 +4059,40 @@ class ProxyWindow(QWidget):
 
     @staticmethod
     def _manage_system_proxy_detailed(
-        host: str, port: int, action: str = "clear"
+        host: str,
+        port: int,
+        action: str = "clear",
+        *,
+        force: bool = False,
     ) -> dict:
         """Apply or restore the OS proxy and retain platform-specific diagnostics."""
         from set_proxy import manage_proxy_detailed
 
-        return manage_proxy_detailed(host, port, action)
+        return manage_proxy_detailed(host, port, action, force=force)
+
+    def _start_system_proxy_set_worker(
+        self, *, automatic: bool, force: bool
+    ) -> None:
+        """Start the OS proxy worker; force is used only for automatic mode or explicit approval."""
+        self._system_proxy_set_automatic = bool(automatic)
+        self._system_proxy_action_busy = True
+        self._sync_system_proxy_control_state()
+        worker = Worker(
+            lambda: json.dumps(
+                self._manage_system_proxy_detailed(
+                    "127.0.0.1",
+                    self.proxy.port,
+                    "set",
+                    force=bool(force),
+                )
+            )
+        )
+        worker.signals.finished.connect(self._on_set_proxy_finished)
+        worker.signals.error.connect(self._on_set_proxy_error)
+        self.thread_pool.start(worker)
 
     def set_proxy_clicked(self, *, automatic: bool = False):
-        """Set the operating-system proxy now, either for auto mode or a manual action."""
+        """Set the operating-system proxy now, either automatically or manually."""
         automatic = bool(automatic)
         if not automatic and bool(CONFIG.get("system_proxy_auto", True)):
             self._sync_system_proxy_control_state()
@@ -4096,30 +4121,72 @@ class ProxyWindow(QWidget):
             return
         if getattr(self, "_system_proxy_action_busy", False):
             return
-        self._system_proxy_set_automatic = automatic
-        self._system_proxy_action_busy = True
-        self._sync_system_proxy_control_state()
-        worker = Worker(
-            lambda: json.dumps(
-                self._manage_system_proxy_detailed(
-                    "127.0.0.1", self.proxy.port, "set"
-                )
-            )
+
+        # Automatic mode always replaces a different active proxy without a
+        # dialog. Manual mode lets the OS adapter request explicit approval.
+        self._start_system_proxy_set_worker(
+            automatic=automatic,
+            force=automatic,
         )
-        worker.signals.finished.connect(self._on_set_proxy_finished)
-        worker.signals.error.connect(self._on_set_proxy_error)
-        self.thread_pool.start(worker)
 
     def _on_set_proxy_finished(self, result):
         automatic = bool(self._system_proxy_set_automatic)
-        self._system_proxy_action_busy = False
-        self._system_proxy_set_automatic = False
-        self._sync_system_proxy_control_state()
-
         try:
             payload = json.loads(str(result))
         except (TypeError, ValueError, json.JSONDecodeError):
             payload = None
+
+        if isinstance(payload, dict) and payload.get("confirmation_required"):
+            current_proxy = str(payload.get("current_proxy") or payload.get("detail") or "an existing system proxy")
+            target_proxy = str(payload.get("target_proxy") or "127.0.0.1:{}".format(self.proxy.port))
+            if automatic:
+                # The automatic path should already be force-enabled. Keep this
+                # defensive branch silent if a backend/provider reports otherwise.
+                self.logs_widget.update_log(
+                    "Automatic system proxy replacement was retried without prompting.",
+                    level="warning",
+                )
+                self._start_system_proxy_set_worker(automatic=True, force=True)
+                return
+
+            self._system_proxy_action_busy = False
+            self._system_proxy_set_automatic = False
+            self._sync_system_proxy_control_state()
+            language = str(CONFIG.get("language", "en"))
+            title = translate_text("Replace existing system proxy?", language)
+            template = translate_text(
+                "The current system proxy ({current}) is active. TorProxy wants to use {target}. "
+                "Replace it? The current settings will be restored when Tor disconnects.",
+                language,
+            )
+            prompt = template.format(current=current_proxy, target=target_proxy)
+            answer = QMessageBox.question(
+                self,
+                title,
+                prompt,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self.logs_widget.update_log(
+                    "The user approved replacing the existing system proxy; preserving it for restoration."
+                )
+                self._start_system_proxy_set_worker(automatic=False, force=True)
+            else:
+                self.logs_widget.update_log(
+                    "The user declined to replace the existing system proxy; operating-system settings were left unchanged.",
+                    level="info",
+                )
+                self._update_proxy_buttons()
+                set_localized_text(
+                    self.proxy_status_label,
+                    "Existing system proxy was left unchanged.",
+                )
+            return
+
+        self._system_proxy_action_busy = False
+        self._system_proxy_set_automatic = False
+        self._sync_system_proxy_control_state()
 
         if isinstance(payload, dict):
             success = bool(payload.get("success"))
@@ -4140,10 +4207,26 @@ class ProxyWindow(QWidget):
             self._on_set_proxy_error(detail)
             return
 
-        self.proxy_set = True
+        managed = bool(payload.get("managed", True)) if isinstance(payload, dict) else True
+        self.proxy_set = managed
         self._system_proxy_route_may_use_local_listener = True
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
+
+        self._update_proxy_buttons()
+        if not managed:
+            # The exact endpoint was already active but no TorProxy snapshot
+            # proves ownership. Keep the route guard enabled rather than risk
+            # stopping the local listener underneath an un-restorable OS route.
+            set_localized_text(
+                self.proxy_status_label,
+                "System proxy already points to TorProxy; no restoration snapshot is available.",
+            )
+            self.logs_widget.update_log(
+                detail + " TorProxy did not claim ownership because it cannot safely restore an unknown previous value.",
+                level="warning",
+            )
+            return
 
         still_connected = bool(self.running and self.connected and not self._stopping)
         automatic_still_enabled = bool(CONFIG.get("system_proxy_auto", True))
@@ -4170,7 +4253,6 @@ class ProxyWindow(QWidget):
             "System proxy enabled automatically." if automatic_still_enabled
             else "System proxy enabled manually at 127.0.0.1:{}.".format(self.proxy.port)
         )
-        self._update_proxy_buttons()
 
     def _on_set_proxy_error(self, err):
         self._system_proxy_action_busy = False
