@@ -173,9 +173,21 @@ def read_log_update(
         or anchor_changed
     )
     if truncated:
-        offset = 0
-        pending = b""
-        pending_start = 0
+        # A compacted/cleared log is a new visible history. Jump to its recent
+        # tail instead of replaying tens or hundreds of MiB from byte zero.
+        lines, older_offset, stream_offset = read_log_tail(target, 500)
+        stream_anchor = read_log_anchor(target, stream_offset)
+        return {
+            "missing": False,
+            "truncated": True,
+            "file_size": stream_offset,
+            "new_lines": lines,
+            "older_offset": older_offset,
+            "stream_offset": stream_offset,
+            "pending_bytes": b"",
+            "pending_start_offset": stream_offset,
+            "stream_anchor": stream_anchor,
+        }
 
     try:
         with target.open("rb") as handle:
