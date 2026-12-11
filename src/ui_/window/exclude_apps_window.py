@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import qtawesome as qta
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QThreadPool
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -30,6 +30,7 @@ from torproxy.app_exclusions import (
 from ui_.window.design import desktop_palette
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text
+from ui_.worker.worker import Worker
 
 
 class ExcludeAppsWindow(QWidget):
@@ -39,6 +40,11 @@ class ExcludeAppsWindow(QWidget):
         super().__init__(parent)
         self._parent = parent
         self._loading = False
+        self._saved_entries: list[dict[str, object]] = []
+        self._tunnel_restart_pool = QThreadPool(self)
+        self._tunnel_restart_pool.setMaxThreadCount(1)
+        self._tunnel_restart_worker = None
+        self._tunnel_restart_home = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 10, 14, 12)
@@ -79,7 +85,7 @@ class ExcludeAppsWindow(QWidget):
         root.addWidget(self.proxy_hint)
 
         self.tunnel_hint = QLabel(
-            "Tunnel: matches the executable path and takes effect the next time System Tunnel starts. A separate firewall policy may still block direct traffic.",
+            "Tunnel: matches the executable path. When System Tunnel is active, TorProxy can restart only the tunnel to apply changes now. A separate firewall policy may still block direct traffic.",
             self,
         )
         self.tunnel_hint.setObjectName("excludedAppsHint")
@@ -199,10 +205,12 @@ class ExcludeAppsWindow(QWidget):
             self._loading = True
             self.table.setRowCount(0)
             self._loading = False
+            self._saved_entries = []
             self.app_count.setText("Unavailable")
             set_localized_text(self.status_label, str(exc))
             return
 
+        self._saved_entries = [dict(entry) for entry in entries]
         self._loading = True
         self.table.setRowCount(0)
         for entry in entries:
@@ -259,18 +267,19 @@ class ExcludeAppsWindow(QWidget):
         if not paths:
             return
 
-        added = 0
-        existing = 0
-        errors = []
         try:
-            known_paths = {
-                os.path.normcase(os.path.realpath(entry["path"]))
-                for entry in load_app_exclusions()
-            }
+            previous_entries = load_app_exclusions()
         except ApplicationExclusionError as exc:
             QMessageBox.warning(self, "Could not load application exclusions", str(exc))
             return
 
+        known_paths = {
+            os.path.normcase(os.path.realpath(entry["path"]))
+            for entry in previous_entries
+        }
+        added = 0
+        existing = 0
+        errors = []
         for path in paths:
             try:
                 key = os.path.normcase(os.path.realpath(path))
@@ -287,7 +296,16 @@ class ExcludeAppsWindow(QWidget):
             except (ApplicationExclusionError, OSError, ValueError) as exc:
                 errors.append(f"{Path(path).name}: {exc}")
 
+        try:
+            current_entries = load_app_exclusions()
+        except ApplicationExclusionError as exc:
+            QMessageBox.warning(self, "Could not reload application exclusions", str(exc))
+            self.refresh()
+            return
+
         self.refresh()
+        if added:
+            self._apply_policy_change(previous_entries, current_entries)
         if errors:
             QMessageBox.warning(
                 self,
@@ -322,15 +340,188 @@ class ExcludeAppsWindow(QWidget):
                 "bypass_proxy": proxy_option.checkState() == Qt.CheckState.Checked,
                 "bypass_tunnel": tunnel_option.checkState() == Qt.CheckState.Checked,
             })
+        previous_entries = [dict(entry) for entry in self._saved_entries]
         try:
-            save_app_exclusions(entries)
+            current_entries = save_app_exclusions(entries)
         except (ApplicationExclusionError, OSError, ValueError) as exc:
             QMessageBox.warning(self, "Could not save application exclusions", str(exc))
             self.refresh()
             return
-        self.status_label.setText(
-            "Saved. Existing proxy sessions for the changed app are disconnected so it reconnects using the new route. Restart System Tunnel to load tunnel exclusions."
+        self._saved_entries = [dict(entry) for entry in current_entries]
+        self._apply_policy_change(previous_entries, current_entries)
+
+    @staticmethod
+    def _entries_by_path(entries):
+        return {
+            os.path.normcase(os.path.realpath(entry["path"])): dict(entry)
+            for entry in entries
+        }
+
+    def _apply_policy_change(self, previous_entries, current_entries):
+        """Apply changed app routes to live proxy sessions and, with approval, the TUN."""
+        previous = self._entries_by_path(previous_entries)
+        current = self._entries_by_path(current_entries)
+        tunnel_changed = False
+
+        for key in set(previous) | set(current):
+            old = previous.get(key)
+            new = current.get(key)
+            old_proxy = bool(old and old.get("bypass_proxy"))
+            new_proxy = bool(new and new.get("bypass_proxy"))
+            old_tunnel = bool(old and old.get("bypass_tunnel"))
+            new_tunnel = bool(new and new.get("bypass_tunnel"))
+            if old_proxy != new_proxy:
+                entry = old or new
+                # save_app_exclusions() notifies the live HTTP and SOCKS listeners;
+                # those listeners close only this application's existing sessions.
+                self.status_label.setText(
+                    f"Saved. Existing proxy sessions for {Path(entry['path']).name} are being reconnected using the new route."
+                )
+            if old_tunnel != new_tunnel:
+                tunnel_changed = True
+
+        if tunnel_changed:
+            self._offer_live_tunnel_restart()
+
+    def _offer_live_tunnel_restart(self):
+        settings_window = self._parent
+        application_window = getattr(settings_window, "_parent", None)
+        home = getattr(application_window, "proxyWidget", None)
+        manager = getattr(home, "system_tunnel_manager", None)
+        if manager is None:
+            self.status_label.setText(
+                "Saved. System Tunnel will load the new application exclusions the next time it starts."
+            )
+            return
+
+        try:
+            state = manager.status()
+        except Exception as exc:
+            self.status_label.setText(
+                f"Saved, but the active tunnel state could not be checked: {exc}"
+            )
+            return
+
+        if not state.get("active"):
+            if not state.get("verified", True):
+                self.status_label.setText(
+                    "Saved, but System Tunnel state is not verified. Inspect tunnel recovery before restarting it."
+                )
+            else:
+                self.status_label.setText(
+                    "Saved. System Tunnel will load the new application exclusions the next time it starts."
+                )
+            return
+
+        if (
+            getattr(home, "_system_tunnel_busy", False)
+            or getattr(home, "_stopping", False)
+            or getattr(home, "_connect_operation_busy", False)
+            or self._tunnel_restart_worker is not None
+        ):
+            self.status_label.setText(
+                "Saved. A Tor or tunnel operation is already running; restart System Tunnel after it finishes to apply this change."
+            )
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Apply application exclusions to System Tunnel now?",
+            "System Tunnel is active. Restart only the tunnel now to apply the updated application rules? Existing tunnel connections will be interrupted briefly; Tor and the HTTP proxy will stay running.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
+        if reply != QMessageBox.StandardButton.Yes:
+            self.status_label.setText(
+                "Saved. The new Tunnel exclusions will apply the next time System Tunnel starts."
+            )
+            return
+
+        tor = getattr(home, "tor", None)
+        socks_port = getattr(tor, "socks_port", None)
+        tor_executables = [
+            str(path)
+            for path in (
+                getattr(tor, "tor_path", None),
+                getattr(tor, "lyrebird_path", None),
+            )
+            if path
+        ]
+        if not socks_port or not tor_executables:
+            self.status_label.setText(
+                "Saved, but Tor's verified SOCKS endpoint or executable paths are unavailable. Restart the tunnel manually after Tor is ready."
+            )
+            return
+
+        home._system_tunnel_busy = True
+        self._tunnel_restart_home = home
+        self.status_label.setText(
+            "Restarting System Tunnel to apply the new application exclusions…"
+        )
+        worker = Worker(
+            self._restart_system_tunnel_worker,
+            manager,
+            int(socks_port),
+            tor_executables,
+        )
+        worker.signals.finished.connect(self._on_tunnel_restart_finished)
+        worker.signals.error.connect(self._on_tunnel_restart_failed)
+        worker.signals.cancelled.connect(self._on_tunnel_restart_failed)
+        self._tunnel_restart_worker = worker
+        self._tunnel_restart_pool.start(worker)
+
+    @staticmethod
+    def _restart_system_tunnel_worker(manager, socks_port, tor_executables):
+        state = manager.status()
+        if not state.get("active") or not state.get("verified"):
+            raise RuntimeError(
+                str(state.get("detail") or "System Tunnel is no longer active and verified.")
+            )
+
+        stop_detail = manager.stop()
+        try:
+            start_detail = manager.start(
+                socks_port,
+                tor_executables=tor_executables,
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "System Tunnel was stopped, but could not be restarted with the new application rules. "
+                f"Tor and the HTTP proxy remain running. Details: {exc}"
+            ) from exc
+        return f"{stop_detail} {start_detail} Application exclusions are now active."
+
+    def _finish_tunnel_restart(self):
+        home = self._tunnel_restart_home
+        self._tunnel_restart_home = None
+        self._tunnel_restart_worker = None
+        if home is not None:
+            home._system_tunnel_busy = False
+            refresh_hint = getattr(home, "_update_tunnel_hint", None)
+            if callable(refresh_hint):
+                refresh_hint()
+
+    def _on_tunnel_restart_finished(self, result):
+        self._finish_tunnel_restart()
+        self.status_label.setText(str(result))
+        settings_window = self._parent
+        application_window = getattr(settings_window, "_parent", None)
+        home = getattr(application_window, "proxyWidget", None)
+        logs = getattr(home, "logs_widget", None)
+        if logs is not None:
+            logs.update_log(str(result), level="success")
+
+    def _on_tunnel_restart_failed(self, detail):
+        self._finish_tunnel_restart()
+        message = f"System Tunnel could not apply the new application rules: {detail}"
+        self.status_label.setText(message)
+        settings_window = self._parent
+        application_window = getattr(settings_window, "_parent", None)
+        home = getattr(application_window, "proxyWidget", None)
+        logs = getattr(home, "logs_widget", None)
+        if logs is not None:
+            logs.update_log(message, level="error")
+        QMessageBox.warning(self, "System Tunnel restart failed", message)
 
     def remove_selected(self):
         row = self.table.currentRow()
@@ -349,9 +540,11 @@ class ExcludeAppsWindow(QWidget):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
+        previous_entries = [dict(entry) for entry in self._saved_entries]
         try:
-            remove_app_exclusion(path)
+            current_entries = remove_app_exclusion(path)
         except (ApplicationExclusionError, OSError, ValueError) as exc:
             QMessageBox.warning(self, "Could not remove application", str(exc))
             return
         self.refresh()
+        self._apply_policy_change(previous_entries, current_entries)
