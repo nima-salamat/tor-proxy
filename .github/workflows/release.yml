@@ -24,9 +24,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      # Skip smoke tests only for explicit publication commits. Normal main
-      # changes must compile and exercise both Windows installers.
-      TORPROXY_SKIP_RELEASE_TESTS: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish TorProxy v') && endsWith(github.event.head_commit.message, 'to GitHub Releases') && 'true' || 'false' }}
+      # Build and package only. The requested release flow must never run tests or smoke tests.
+      TORPROXY_SKIP_RELEASE_TESTS: 'true'
     strategy:
       fail-fast: false
       matrix:

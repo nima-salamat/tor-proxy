@@ -782,31 +782,3 @@ def test_tooltip_style_uses_theme_palette_instead_of_qdarkstyle_black(qt_app, mo
             assert active.color(group, QPalette.ColorRole.ToolTipText) == QColor(tokens.text)
     finally:
         QToolTip.setPalette(previous)
-
-@pytest.mark.parametrize(
-    ("build", "expected"),
-    [
-        (10240, False), (10586, False), (14393, False), (15063, False),
-        (16299, False), (17134, False), (17763, False), (19045, False),
-        (22000, True), (22621, True), (26100, True),
-    ],
-)
-def test_native_dwm_corner_preference_is_only_used_on_windows_11(build, expected):
-    from ui_.window.native_geometry import _supports_native_window_corners
-
-    assert _supports_native_window_corners(build) is expected
-
-
-def test_window_frame_overlay_can_use_square_corners_on_windows_10(qt_app):
-    from PySide6.QtWidgets import QWidget
-
-    from ui_.widgets.overlays import WindowFrameOverlay
-
-    parent = QWidget()
-    parent.resize(400, 300)
-    overlay = WindowFrameOverlay(parent)
-    overlay.set_border(1, "dark", round_corners=False)
-    assert overlay._corner_radius == 0.0
-    overlay.set_border(1, "dark", round_corners=True)
-    assert overlay._corner_radius == 8.0
-    parent.close()

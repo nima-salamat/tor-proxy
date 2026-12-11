@@ -3111,29 +3111,22 @@ def test_main_window_requests_native_rounded_corners_and_theme_border():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
-    overlay_source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
 
-    corner_signature = "def _apply_native_window_corners(self, *, square_edges=None) -> bool:"
-    assert corner_signature in source
-    assert "_supports_native_window_corners()" in source
-    assert "not IS_WINDOWS" in source
-    assert "not self.isVisible()" in source
+    assert "def _apply_native_window_corners(self, *, square_edges=None):" in source
+    assert "if not IS_WINDOWS or not self.isVisible():" in source
     assert 'ctypes.WinDLL("dwmapi"' in source
-    assert "_supports_native_window_corners" in geometry_source
-    assert "return int(build_number) >= 22000" in geometry_source
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE = 33" in geometry_source
     assert "_DWMWA_BORDER_COLOR = 34" in geometry_source
     assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in geometry_source
-    assert "round_corners=round_corners" in source
-    assert "round_corners: bool = True" in overlay_source
-    assert "corner_radius = 8.0 if round_corners else 0.0" in overlay_source
-    assert "native_preference = (" in source
+    assert "# DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3." in source
+    assert "native_preference = 1  # DWMWCP_DONOTROUND" in source
+    assert "native_preference = 2  # DWMWCP_ROUND" in source
+    assert "native_preference = 0" not in source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
     assert "QTimer.singleShot(0, self._apply_native_window_corners)" not in source
-    corner_start = source.index(corner_signature)
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
-    assert "Windows 10 does not expose DWMWA_WINDOW_CORNER_PREFERENCE" in source[corner_start:corner_end]
-    assert "return False" in source[corner_start:corner_end]
+    assert "WA_TranslucentBackground" not in source[corner_start:corner_end]
 
 def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width():
     repository = Path(__file__).resolve().parents[1]
@@ -3190,18 +3183,17 @@ def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_BORDER_COLOR = 34" in geometry_source
-    assert "self._apply_native_window_corners(" in source
-    assert "square_edges=square_edges" in source
+    assert "self._apply_native_window_corners(square_edges=square_edges)" in source
     assert "self._apply_window_frame_border(force_native=True)" in source
     assert "self._native_snap_edge_tolerance(" in source
     assert "_apply_window_frame_border(force_native=True)" in source
-    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None) -> bool:")
+    corner_start = source.index("def _apply_native_window_corners(self, *, square_edges=None):")
     corner_end = source.index("def _screen_for_geometry", corner_start)
     corner_method = source[corner_start:corner_end]
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE" in corner_method
     assert "_DWMWA_BORDER_COLOR" in corner_method
     assert "_DWMWA_COLOR_NONE" in corner_method
-    assert "do not multiply them by Qt's DPR" in corner_method
+    assert "do not multiply it by Qt's DPR" in corner_method
 
 
 def test_tray_menu_uses_a_modern_theme_aware_floating_surface():

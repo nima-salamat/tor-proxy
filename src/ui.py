@@ -1443,9 +1443,7 @@ class Window(DeferredPagesMixin, QMainWindow):
                 if force_native or native_corner_mode != previous_native_mode:
                     self._native_window_corner_mode = native_corner_mode
                     self._native_window_corners_applied = bool(
-                        self._apply_native_window_corners(
-                            square_edges=square_edges
-                        )
+                        self._apply_native_window_corners(square_edges=square_edges)
                     )
             else:
                 self._native_window_corner_mode = None
@@ -1553,16 +1551,14 @@ class Window(DeferredPagesMixin, QMainWindow):
                 self._resume_deferred_page_loading()
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
-    def _apply_native_window_corners(self, *, square_edges=None) -> bool:
-        """Apply DWM corner preference on Windows 11 and report whether it succeeded."""
-        # Keep DWM metrics in logical pixels; do not multiply them by Qt's DPR.
-        # Windows 10 does not expose DWMWA_WINDOW_CORNER_PREFERENCE. Do not make
-        # an unsupported API call there; its custom frame is painted square too.
-        if (
-            not IS_WINDOWS
-            or not self.isVisible()
-            or not _supports_native_window_corners()
-        ):
+    def _apply_native_window_corners(self, *, square_edges=None):
+        """Keep DWM's whole-window corner mode aligned with the custom frame."""
+        # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
+        if not IS_WINDOWS or not self.isVisible():
+            return False
+        # DWMWA_WINDOW_CORNER_PREFERENCE was introduced with Windows 11.
+        # Keep Windows 10 on its native square corner policy.
+        if not _supports_native_window_corners():
             return False
 
         try:
@@ -1581,10 +1577,12 @@ class Window(DeferredPagesMixin, QMainWindow):
 
             if square_edges is None:
                 square_edges = self._window_frame_square_edges()
-            native_preference = (
-                1 if (self.isMaximized() or self.isFullScreen() or square_edges)
-                else 2
-            )
+            # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
+            # DWMWA_WINDOW_CORNER_PREFERENCE is whole-HWND, not per-corner.
+            if self.isMaximized() or self.isFullScreen() or square_edges:
+                native_preference = 1  # DWMWCP_DONOTROUND
+            else:
+                native_preference = 2  # DWMWCP_ROUND
             preference = ctypes.c_int(native_preference)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
@@ -1599,7 +1597,7 @@ class Window(DeferredPagesMixin, QMainWindow):
                 )
                 return False
 
-            # The custom overlay is the only visible border. Clear DWM's
+                # The custom overlay is the only visible border. Clear DWM's
             # independently painted border to avoid a second outline.
             border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)
             border_result = set_window_attribute(
