@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
-from torproxy.tor_manager import TorManagerError
 from torproxy.log_reader import read_log_page_before, read_log_tail, read_log_update
 from ui_.window.design import desktop_palette
 from ui_.window.log_highlighting import apply_log_token_highlighting
