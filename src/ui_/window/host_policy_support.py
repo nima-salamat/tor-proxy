@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import qtawesome as qta
-from PySide6.QtCore import QEvent, QSize, Qt, QThreadPool
-from PySide6.QtWidgets import QLabel, QLineEdit
+from PySide6.QtCore import QThreadPool
+from PySide6.QtWidgets import QLineEdit
 
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text
@@ -11,37 +11,16 @@ from ui_.worker.worker import Worker
 
 
 class HostSearchLineEdit(QLineEdit):
-    """Search field with a manually centered leading icon in LTR and RTL layouts."""
+    """Search field using QLineEdit's native, vertically centered action slot."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._search_icon = QLabel(self)
-        self._search_icon.setFixedSize(16, 16)
-        self._search_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._search_icon.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        self._search_action = self.addAction(
+            qta.icon("fa6s.magnifying-glass", color="#8c98a8"),
+            QLineEdit.ActionPosition.LeadingPosition,
         )
-        self._search_icon.setPixmap(
-            qta.icon("fa6s.magnifying-glass", color="#8c98a8").pixmap(QSize(16, 16))
-        )
-        self._update_search_icon_geometry()
-
-    def _update_search_icon_geometry(self) -> None:
-        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        self.setTextMargins(8 if rtl else 31, 0, 31 if rtl else 8, 0)
-        x = self.width() - 25 if rtl else 9
-        y = max(0, (self.height() - self._search_icon.height()) // 2)
-        self._search_icon.move(x, y)
-        self._search_icon.raise_()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._update_search_icon_geometry()
-
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.LayoutDirectionChange:
-            self._update_search_icon_geometry()
+        self._search_action.setToolTip("Search")
+        self.setClearButtonEnabled(True)
 
 
 class HostPolicyTunnelApplier:
