@@ -28,9 +28,75 @@ from torproxy.app_exclusions import (
     upsert_app_exclusion,
 )
 from ui_.window.design import desktop_palette
-from ui_.window.dialogs import QMessageBox
+from ui_.window.dialogs import QMessageBox, _FramelessDialog
 from ui_.window.i18n import set_localized_text
 from ui_.worker.worker import Worker
+
+
+class ExcludeAppsHelpDialog(_FramelessDialog):
+    """Compact, theme-aware explanation of the two independent routing options."""
+
+    def __init__(self, parent=None):
+        palette = desktop_palette(CONFIG["mode"])
+        super().__init__(
+            parent,
+            "Exclude Apps Help",
+            "fa6s.circle-question",
+            palette.accent,
+            width=520,
+        )
+        sections = (
+            (
+                "Bypass Proxy",
+                "Only connections using TorProxy's local HTTP or SOCKS5 proxy are affected. TorProxy checks the selected process against the live local socket; if it cannot verify the process, it keeps the normal Tor route. A different proxy endpoint is not affected. Existing proxy sessions are closed when the rule changes so the app reconnects with the selected policy.",
+            ),
+            (
+                "Bypass Tunnel",
+                "The selected executable path is added to System Tunnel's direct route. Changes are saved immediately; when the tunnel is active, TorProxy asks before restarting only the tunnel. Tor and the HTTP proxy remain running, but active tunnel connections are interrupted briefly.",
+            ),
+            (
+                "Important",
+                "Blocked Hosts always take priority. Onion destinations remain on Tor even when Exclude Hosts or Bypass Proxy would otherwise select direct routing. A separate OS firewall or VPN policy may still block direct access.",
+            ),
+        )
+        for heading, description in sections:
+            section = QFrame(self.body_host)
+            section.setObjectName("excludeAppsHelpSection")
+            layout = QVBoxLayout(section)
+            layout.setContentsMargins(11, 9, 11, 9)
+            layout.setSpacing(4)
+            title = QLabel(heading, section)
+            title.setObjectName("excludeAppsHelpHeading")
+            detail = QLabel(description, section)
+            detail.setObjectName("excludeAppsHelpText")
+            detail.setWordWrap(True)
+            detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            layout.addWidget(title)
+            layout.addWidget(detail)
+            self.body_layout.addWidget(section)
+
+        self.setStyleSheet(self.styleSheet() + f"""
+            QFrame#excludeAppsHelpSection {{
+                background: {palette.field};
+                border: 1px solid {palette.border};
+                border-radius: 8px;
+            }}
+            QLabel#excludeAppsHelpHeading {{
+                color: {palette.accent};
+                background: transparent;
+                font-size: 9pt;
+                font-weight: 750;
+            }}
+            QLabel#excludeAppsHelpText {{
+                color: {palette.text};
+                background: transparent;
+                font-size: 8.5pt;
+            }}
+        """)
+        self.add_footer_spacer()
+        self.add_button("Done", primary=True, callback=self.accept)
+        self.adjustSize()
+        self._remember_preferred_size()
 
 
 class ExcludeAppsWindow(QWidget):
@@ -58,39 +124,25 @@ class ExcludeAppsWindow(QWidget):
         heading.addWidget(self.page_icon)
 
         heading_text = QVBoxLayout()
-        heading_text.setSpacing(3)
+        heading_text.setSpacing(0)
         self.title_label = QLabel("Exclude Apps", self)
         self.title_label.setProperty("desktopRole", "title")
-        self.subtitle_label = QLabel(
-            "Choose which applications should connect directly instead of using TorProxy routing.",
-            self,
-        )
-        self.subtitle_label.setProperty("desktopRole", "subtitle")
-        self.subtitle_label.setWordWrap(True)
         heading_text.addWidget(self.title_label)
-        heading_text.addWidget(self.subtitle_label)
         heading.addLayout(heading_text, 1)
+
+        self.help_button = QPushButton(self)
+        self.help_button.setObjectName("excludedAppsHelpButton")
+        self.help_button.setFixedSize(30, 30)
+        self.help_button.setIconSize(QSize(16, 16))
+        self.help_button.setToolTip("Explain application exclusions")
+        self.help_button.setAccessibleName("Exclude Apps Help")
+        self.help_button.clicked.connect(self._show_help)
+        heading.addWidget(self.help_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.app_count = QLabel("0 apps", self)
         self.app_count.setObjectName("excludedAppsCount")
         heading.addWidget(self.app_count, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(heading)
-
-        self.proxy_hint = QLabel(
-            "Proxy: applies to local connections that use TorProxy's HTTP or SOCKS5 proxy. Apps using another proxy are unaffected.",
-            self,
-        )
-        self.proxy_hint.setObjectName("excludedAppsHint")
-        self.proxy_hint.setWordWrap(True)
-        root.addWidget(self.proxy_hint)
-
-        self.tunnel_hint = QLabel(
-            "Tunnel: matches the executable path. When System Tunnel is active, TorProxy can restart only the tunnel to apply changes now. A separate firewall policy may still block direct traffic.",
-            self,
-        )
-        self.tunnel_hint.setObjectName("excludedAppsHint")
-        self.tunnel_hint.setWordWrap(True)
-        root.addWidget(self.tunnel_hint)
 
         self.table = QTableWidget(0, 3, self)
         self.table.setObjectName("excludedAppsTable")
@@ -149,10 +201,14 @@ class ExcludeAppsWindow(QWidget):
                 border: 1px solid {palette.border}; border-radius: 7px;
                 padding: 4px 8px; font-size: 9px; font-weight: 750;
             }}
-            QLabel#excludedAppsHint {{
+            QPushButton#excludedAppsHelpButton {{
                 color: {palette.muted}; background: {palette.surface};
-                border: 1px solid {palette.border}; border-radius: 7px;
-                padding: 8px 10px; font-size: 9px;
+                border: 1px solid {palette.border}; border-radius: 15px;
+                padding: 0;
+            }}
+            QPushButton#excludedAppsHelpButton:hover {{
+                color: {palette.accent}; background: {palette.hover};
+                border-color: {palette.accent};
             }}
             QLabel#excludedAppsStatus {{
                 color: {palette.muted}; background: transparent;
@@ -195,8 +251,13 @@ class ExcludeAppsWindow(QWidget):
         self.page_icon.setPixmap(
             qta.icon("fa6s.list-check", color=palette.accent).pixmap(QSize(20, 20))
         )
+        self.help_button.setIcon(qta.icon("fa6s.circle-question", color=palette.muted))
         self.add_button.setIcon(qta.icon("fa6s.plus", color=palette.accent))
         self.remove_button.setIcon(qta.icon("fa6s.trash", color=palette.muted))
+
+    def _show_help(self):
+        """Show routing details in the application's shared frameless dialog."""
+        ExcludeAppsHelpDialog(self).exec()
 
     def refresh(self):
         try:
@@ -246,7 +307,7 @@ class ExcludeAppsWindow(QWidget):
         self.remove_button.setEnabled(self.table.currentRow() >= 0)
         if entries:
             self.status_label.setText(
-                "Saved. Existing proxy sessions for the changed app are disconnected so it reconnects using the new route. Restart System Tunnel to load tunnel exclusions."
+                "Saved. Existing proxy sessions for changed apps are disconnected to use the new route. Tunnel exclusions are applied after an accepted tunnel restart or its next start."
             )
         else:
             self.status_label.setText(
