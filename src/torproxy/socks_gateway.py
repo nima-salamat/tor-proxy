@@ -11,6 +11,10 @@ import time
 from collections.abc import Callable, Iterable
 
 from torproxy.host_rules import HostRuleError, normalize_hostname
+from torproxy.app_exclusions import (
+    is_app_excluded,
+    resolve_proxy_client_executable,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -661,6 +665,21 @@ class SocksFailoverGateway:
                 LOGGER.exception("Could not evaluate SOCKS destination host policy; rejecting the connection.")
                 client.sendall(self._failure_reply(1))
                 return
+
+            # Per-app proxy exclusions also cover applications that explicitly
+            # use TorProxy's SOCKS5 gateway. Host blocks remain authoritative,
+            # and Onion Services must always continue through Tor.
+            is_onion = destination_host.rstrip(".").casefold().endswith(".onion")
+            if destination_route == "tor" and not is_onion:
+                try:
+                    executable = resolve_proxy_client_executable(
+                        client.getpeername(),
+                        client.getsockname(),
+                    )
+                except OSError:
+                    executable = None
+                if executable and is_app_excluded(executable, "proxy"):
+                    destination_route = "direct"
 
             if destination_route == "blocked":
                 LOGGER.debug("Rejected SOCKS CONNECT because the destination matches a blocked-host rule.")
