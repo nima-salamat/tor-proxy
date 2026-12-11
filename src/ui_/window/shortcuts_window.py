@@ -148,6 +148,9 @@ class ShortcutsWindow(QWidget):
         self._global_shortcut_key_layout = None
         self._global_shortcut_key_caps = []
         self._direction_refresh_pending = False
+        self._scroll_height_update_pending = False
+        self.scroll_area = None
+        self.scroll_content = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 12)
@@ -197,6 +200,7 @@ class ShortcutsWindow(QWidget):
         scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(scroll)
+        self.scroll_content = content
         content.setObjectName("shortcutsContent")
         content.setLayoutDirection(self._page_layout_direction())
         self.content_layout = QVBoxLayout(content)
@@ -233,7 +237,11 @@ class ShortcutsWindow(QWidget):
             ],
         )
         scroll.setWidget(content)
-        root.addWidget(scroll, 1)
+        # Limit the viewport to the actual shortcut list height. If the list
+        # is taller than the page's available space, the scroll area still
+        # shrinks naturally and provides a scrollbar; short lists no longer
+        # leave an empty pane below their final row.
+        root.addWidget(scroll)
 
         self.footer_label = QLabel(
             "Navigation shortcuts work while TorProxy is focused.  {} is global on Windows.".format(
@@ -294,6 +302,48 @@ class ShortcutsWindow(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._schedule_direction_refresh()
+        self._schedule_scroll_height_update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._schedule_scroll_height_update()
+
+    def _schedule_scroll_height_update(self):
+        if self._scroll_height_update_pending:
+            return
+        self._scroll_height_update_pending = True
+        QTimer.singleShot(0, self._update_scroll_height)
+
+    def _update_scroll_height(self):
+        self._scroll_height_update_pending = False
+        scroll = self.scroll_area
+        content = self.scroll_content
+        if scroll is None or content is None or not content.isVisible():
+            return
+
+        layout = content.layout()
+        if layout is None:
+            return
+
+        width = max(1, scroll.viewport().width())
+        if layout.hasHeightForWidth():
+            content_height = layout.totalHeightForWidth(width)
+            if content_height <= 0:
+                content_height = layout.heightForWidth(width)
+        else:
+            content_height = layout.sizeHint().height()
+
+        if content_height <= 0:
+            content_height = content.sizeHint().height()
+
+        # QScrollArea has no frame, but include it for platform style safety.
+        desired_height = max(1, int(content_height) + 2 * scroll.frameWidth())
+        if scroll.maximumHeight() != desired_height:
+            scroll.setMaximumHeight(desired_height)
+            scroll.updateGeometry()
+            root_layout = self.layout()
+            if root_layout is not None:
+                root_layout.invalidate()
 
     def _lock_layout_directions(self, layout):
         """Mirror Help page layouts while keeping keyboard shortcuts LTR."""
@@ -399,6 +449,7 @@ class ShortcutsWindow(QWidget):
             if isinstance(row, ShortcutRowFrame):
                 row.set_persian(is_rtl)
         self.updateGeometry()
+        self._schedule_scroll_height_update()
 
     def _add_category(self, heading, entries):
         category = QLabel(heading, self)
@@ -579,6 +630,7 @@ class ShortcutsWindow(QWidget):
             )
         )
         self.updateGeometry()
+        self._schedule_scroll_height_update()
 
     def apply_theme(self, mode):
         p = desktop_palette(mode)
