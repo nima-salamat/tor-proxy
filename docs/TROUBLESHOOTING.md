@@ -84,9 +84,15 @@ Release discovery recognizes stable and supported alpha names separately. A visi
 
 Open Settings → Advanced and enable “Verify Tor bundle signatures with OpenPGP (GnuPG)” if you want publisher-signature verification. In that mode, TorProxy looks for GnuPG using `PATH`, common platform installation locations, then `TORPROXY_GPG_EXECUTABLE`. On Windows, install GnuPG from its official download page (https://gnupg.org/download/) and either add its `bin` directory to `PATH` or set `TORPROXY_GPG_EXECUTABLE` to the full `gpg.exe` path before restarting TorProxy. The chosen executable is smoke-tested with `--version`; verification subprocesses have timeouts and do not use a shell. The exact archive and detached `.asc` sidecar are required, and the signing key must match the independently pinned full fingerprint. Missing runtime, missing sidecar, wrong signer, invalid signature and timeout stop signed installation. When OpenPGP is disabled, the updater labels bundles `HTTPS ONLY · UNSIGNED`; HTTPS does not authenticate the publisher's signature.
 
-## System proxy will not restore
+## System proxy will not apply or restore
 
-The app restores Windows/GNOME settings only when current values still match those it applied. If you changed proxy settings in another app or OS settings panel while TorProxy was active, restoration is refused to avoid overwriting your changes. Review the operating system's proxy settings and select the desired values manually. The stored snapshot remains available for investigation.
+Tor connectivity and the operating-system proxy are separate states. Tor can be connected while applying the system proxy fails. The Set operation now reports the platform-specific cause in its error dialog and Event Log instead of collapsing every failure into a generic message.
+
+On Linux, TorProxy uses the current GNOME desktop session through `gsettings`. Check that the app was launched inside the graphical session, that the `org.gnome.system.proxy` schema is available, and that no dconf policy or other proxy manager is rewriting those keys. The error detail includes the failed `gsettings` command and stderr when the command itself fails.
+
+On Windows, TorProxy writes the current user's Internet Settings registry values and reads them back. A registry access error, policy restriction, or a concurrent proxy-management utility can prevent the requested values from being retained; the error detail identifies the failed stage.
+
+When a previous TorProxy snapshot uses an older local listener port, Set first restores that snapshot only if the live OS values still match what TorProxy applied. If the user or another application changed the settings, TorProxy refuses to overwrite those external changes and keeps the snapshot for inspection. A same-endpoint snapshot is treated as already applied only after the live values are verified.
 
 On unsupported platforms, the system-proxy action fails closed. It does not claim success or run a shell command as a fallback.
 
