@@ -255,6 +255,8 @@ class TorLogDialog(_FramelessDialog):
         self._read_worker = None
         if action == "older":
             self._loading_older = False
+        if action == "clear":
+            self.clear_button.setEnabled(True)
         if not self._closing:
             set_localized_text(self.status_label, f"Could not read the Tor log: {error}")
             self._update_pagination_state()
@@ -277,7 +279,7 @@ class TorLogDialog(_FramelessDialog):
             self._file_size = int(result[2])
             self._trim_visible()
             self._render_all(scroll_to_end=True)
-            if self._file_size == 0 and not self.path.exists():
+            if self._file_size == 0:
                 set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
             else:
                 self._update_status()
