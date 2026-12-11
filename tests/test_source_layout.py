@@ -74,7 +74,7 @@ def test_reusable_ui_widgets_are_split_into_focused_modules_and_reexported():
     assert ui._native_titlebar_hit_test is native_geometry._native_titlebar_hit_test
 
     source = (ROOT / "src" / "ui.py").read_text(encoding="utf-8")
-    assert "class Window(QMainWindow):" in source
+    assert "class Window(DeferredPagesMixin, QMainWindow):" in source
     assert "class TopMenuBar" not in source
     assert "class TopStatusButton" not in source
     assert "class GlassNavigationButton" not in source
