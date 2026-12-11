@@ -375,7 +375,7 @@ class ExcludeAppsWindow(QWidget):
                 # save_app_exclusions() notifies the live HTTP and SOCKS listeners;
                 # those listeners close only this application's existing sessions.
                 self.status_label.setText(
-                    f"Saved. Existing proxy sessions for {Path(entry['path']).name} are being reconnected using the new route."
+                    "Saved. Existing proxy sessions for the changed app are being reconnected using the new route."
                 )
             if old_tunnel != new_tunnel:
                 tunnel_changed = True
@@ -443,16 +443,22 @@ class ExcludeAppsWindow(QWidget):
             return
 
         tor = getattr(home, "tor", None)
-        socks_port = getattr(tor, "socks_port", None)
+        try:
+            socks_port = int(getattr(tor, "socks_port", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            socks_port = 0
+        tor_path = str(getattr(tor, "tor_path", "") or "")
+        lyrebird_path = str(getattr(tor, "lyrebird_path", "") or "")
         tor_executables = [
-            str(path)
-            for path in (
-                getattr(tor, "tor_path", None),
-                getattr(tor, "lyrebird_path", None),
-            )
-            if path
+            path for path in (tor_path, lyrebird_path)
+            if path and Path(path).is_file()
         ]
-        if not socks_port or not tor_executables:
+        if (
+            not 1 <= socks_port <= 65535
+            or not tor_path
+            or not Path(tor_path).is_file()
+            or not tor_executables
+        ):
             self.status_label.setText(
                 "Saved, but Tor's verified SOCKS endpoint or executable paths are unavailable. Restart the tunnel manually after Tor is ready."
             )
