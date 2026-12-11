@@ -135,6 +135,7 @@ class PulseButton(QPushButton):
         self._connected_circle_backdrop_color = QColor()
         self._circle_background_dpr = 0.0
         self._refresh_circle_backgrounds()
+        self._show_image_artwork = bool(CONFIG.get("connect_button_show_image", False))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setProperty("buttonOwnsFocusRing", True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -362,6 +363,19 @@ class PulseButton(QPushButton):
         if self.connected and self._connected_circle_backdrop_color.isValid():
             return self._connected_circle_backdrop_color
         return self._idle_circle_backdrop_color
+
+    @property
+    def image_enabled(self) -> bool:
+        """Whether the original TorProxy artwork is shown on the button face."""
+        return self._show_image_artwork
+
+    def set_image_enabled(self, enabled: bool) -> None:
+        """Show or hide the button artwork without changing its lifecycle state."""
+        enabled = bool(enabled)
+        if enabled == self._show_image_artwork:
+            return
+        self._show_image_artwork = enabled
+        self.update()
 
     def _theme_overlay_color(self) -> QColor:
         """Return a low-opacity wash using the currently selected theme color."""
@@ -660,7 +674,11 @@ class PulseButton(QPushButton):
             center.x() - main_radius, center.y() - main_radius,
             main_radius * 2, main_radius * 2,
         )
-        background = self._active_circle_background()
+        background = (
+            self._active_circle_background()
+            if self._show_image_artwork
+            else QPixmap()
+        )
         if not background.isNull():
             # The original PNGs have transparent, rounded-square corners. Fill
             # the complete circular face first so those gaps cannot expose the
