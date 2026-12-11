@@ -79,12 +79,20 @@ var
 function RequestTorProxyShutdown(): Boolean;
 var
   WindowHandle: HWND;
+  ShutdownMessage: Cardinal;
   Attempt: Integer;
 begin
   Result := True;
   WindowHandle := FindWindowByWindowName('TorProxy');
   if WindowHandle = 0 then
     Exit;
+
+  ShutdownMessage := RegisterWindowMessage('TorProxy.InstallerShutdown.v1');
+  if ShutdownMessage = 0 then
+  begin
+    Result := False;
+    Exit;
+  end;
 
   Log('Requesting a safe TorProxy shutdown before replacing application files.');
 
@@ -100,7 +108,7 @@ begin
       Exit;
     end;
 
-    PostMessage(WindowHandle, WM_TORPROXY_INSTALLER_SHUTDOWN, 0, 0);
+    PostMessage(WindowHandle, ShutdownMessage, 0, 0);
     Sleep(500);
   end;
 

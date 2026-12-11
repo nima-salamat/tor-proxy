@@ -22,7 +22,21 @@ _HTBOTTOMLEFT = 16
 _HTBOTTOMRIGHT = 17
 _WM_NCCALCSIZE = 0x0083
 _WM_NCHITTEST = 0x0084
-_WM_APP_TORPROXY_INSTALLER_SHUTDOWN = 0x84D2
+def _register_torproxy_installer_message() -> int:
+    """Register a process-independent private Windows message for the installer."""
+    if sys.platform != "win32":
+        return 0
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        register_message = user32.RegisterWindowMessageW
+        register_message.argtypes = (wintypes.LPCWSTR,)
+        register_message.restype = wintypes.UINT
+        return int(register_message("TorProxy.InstallerShutdown.v1"))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return 0
+
+
+_WM_APP_TORPROXY_INSTALLER_SHUTDOWN = _register_torproxy_installer_message()
 _WM_SYSKEYDOWN = 0x0104
 _WM_SYSCOMMAND = 0x0112
 _WM_NCRBUTTONUP = 0x00A5
