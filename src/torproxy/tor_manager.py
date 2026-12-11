@@ -1167,32 +1167,46 @@ class TorManager:
         thread.start()
 
     def _pump_log_stream(self, stream, reader) -> None:
-        """Copy subprocess output into the bounded log file without blocking the GUI."""
+        """Drain Tor stdout even when a log write fails, so the child pipe cannot fill."""
         try:
             while True:
-                chunk = reader(64 * 1024)
+                try:
+                    chunk = reader(64 * 1024)
+                except (OSError, ValueError):
+                    LOGGER.debug("Tor log pipe closed while its output pump was reading.", exc_info=True)
+                    break
                 if not chunk:
                     break
-                with self._log_lock:
-                    handle = self._log_handle
-                    if handle is None or handle.closed:
-                        break
-                    trimmed, chunk_start = append_bounded_log_chunk(
-                        handle, chunk, self._log_max_bytes
+
+                try:
+                    with self._log_lock:
+                        handle = self._log_handle
+                        if handle is None or handle.closed:
+                            break
+                        trimmed, chunk_start = append_bounded_log_chunk(
+                            handle, chunk, self._log_max_bytes
+                        )
+                        if trimmed:
+                            # File offsets changed during compaction. Start incremental
+                            # bootstrap parsing at the beginning of this new output chunk,
+                            # not at byte zero: retained history may contain a stale
+                            # Bootstrapped 100% notice from a previous Tor session.
+                            self._log_start_offset = chunk_start
+                            self._bootstrap_log_offset = chunk_start
+                            if chunk_start == 0:
+                                self._bootstrap_log_pending = b""
+                except (OSError, ValueError):
+                    # Do not stop consuming stdout when storage is temporarily
+                    # unavailable (for example, a full disk). Tor must not block
+                    # because its diagnostic pipe stopped being drained.
+                    LOGGER.error(
+                        "Could not persist a Tor log chunk; continuing to drain stdout.",
+                        exc_info=True,
                     )
-                    if trimmed:
-                        # File offsets changed during compaction. Start incremental
-                        # bootstrap parsing at the beginning of this new output chunk,
-                        # not at byte zero: retained history may contain a stale
-                        # Bootstrapped 100% notice from a previous Tor session.
-                        self._log_start_offset = chunk_start
-                        self._bootstrap_log_offset = chunk_start
-                        if chunk_start == 0:
-                            self._bootstrap_log_pending = b""
-        except (OSError, ValueError):
-            LOGGER.debug("Tor log pipe closed while its output pump was reading.", exc_info=True)
-        except Exception:
-            LOGGER.exception("Unexpected error while copying Tor process output to its log.")
+                except Exception:
+                    LOGGER.exception(
+                        "Unexpected Tor log write error; continuing to drain stdout."
+                    )
         finally:
             try:
                 stream.close()
