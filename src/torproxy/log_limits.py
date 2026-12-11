@@ -56,11 +56,13 @@ def _compact_seekable_handle(handle, start_offset: int, file_size: int) -> int:
     handle.seek(start)
     if start:
         # Discard a partial first line without reading a very long line at once.
+        # If no newline exists before EOF, retain the bounded suffix anyway:
+        # an unfinished line must not make an oversized log impossible to trim.
         while True:
             part = handle.readline(COPY_CHUNK_SIZE)
             if not part:
-                handle.seek(0, 2)
-                return 0
+                handle.seek(start)
+                break
             if part.endswith(b"\n"):
                 break
 
