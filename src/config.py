@@ -31,7 +31,7 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 5
+CURRENT_CONFIG_SCHEMA = 6
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -43,6 +43,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "mode": "dark",
     "theme_preference": "system",
     "visual_theme": "violet",
+    "connect_button_show_image": False,
     "window_border_width": 1,
     "language": "en",
     "tor_port": None,
@@ -158,7 +159,8 @@ class Config:
         data["global_shortcut"] = parsed_shortcut.text
         for name in ("bridge", "proxy_port_checked", "tor_port_checked", "control_port_checked",
                      "dns_port_checked", "system_proxy_auto", "verify_tor_signatures", "confirm_exit",
-                     "auto_prune_bridges", "kill_switch_enabled", "http_proxy_enabled", "http_proxy_bind_all_interfaces",
+                     "auto_prune_bridges", "kill_switch_enabled", "connect_button_show_image",
+                     "http_proxy_enabled", "http_proxy_bind_all_interfaces",
                      "tor_socks_bind_all_interfaces",
                       "webtunnel_use_default_tls"):
             if name in data and type(data[name]) is not bool:
