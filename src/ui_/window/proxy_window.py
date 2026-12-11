@@ -313,9 +313,55 @@ class SystemProxyModeComboBox(QComboBox):
         # Auto mode is a mouse-toggle, but keep the selector keyboard-accessible.
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._popup_open = False
+        # The selector must remain keyboard-accessible, but a mouse click on
+        # another Home control (or empty Home space) should release its focus.
+        # A QApplication filter is needed because many surrounding Home widgets
+        # intentionally use NoFocus and therefore cannot take focus themselves.
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
         self._indicator = SystemProxyDropdownIndicator(self)
         self._sync_indicator_geometry()
         self._indicator.raise_()
+
+    @staticmethod
+    def _contains_global_point(widget, point) -> bool:
+        if widget is None or not widget.isVisible():
+            return False
+        rect = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+        return rect.contains(point)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() != QEvent.Type.MouseButtonPress or not self.hasFocus():
+            return False
+
+        global_pos_getter = getattr(event, "globalPosition", None)
+        global_pos = (
+            global_pos_getter().toPoint()
+            if callable(global_pos_getter)
+            else QCursor.pos()
+        )
+        if self._contains_global_point(self, global_pos):
+            return False
+
+        # Do not steal focus while the user is selecting from the native
+        # manual-mode list or interacting with the automatic-mode hint popup.
+        view = self.view()
+        if view is not None and view.isVisible():
+            if self._contains_global_point(view.window(), global_pos):
+                return False
+
+        ancestor = self.parentWidget()
+        while ancestor is not None:
+            hint_popup = getattr(ancestor, "_system_proxy_auto_hint_popup", None)
+            if self._contains_global_point(hint_popup, global_pos):
+                return False
+            ancestor = ancestor.parentWidget()
+
+        # Clear only pointer-retained focus. Keyboard navigation can still
+        # focus and operate the selector normally until the next outside click.
+        self.clearFocus()
+        return False
 
     @property
     def popup_open(self) -> bool:
