@@ -87,7 +87,7 @@ def test_tor_log_pump_keeps_draining_when_a_file_write_fails(tmp_path):
 
     class ChunkStream:
         def __init__(self):
-            self.chunks = [b"first chunk\\n", b"second chunk\\n"]
+            self.chunks = [b"first chunk\n", b"second chunk\n"]
             self.closed = False
 
         def read1(self, _size):
@@ -108,7 +108,7 @@ def test_tor_log_pump_keeps_draining_when_a_file_write_fails(tmp_path):
     try:
         manager._pump_log_stream(stream, stream.read1)
         assert stream.closed is True
-        assert handle.getvalue() == b"second chunk\\n"
+        assert handle.getvalue() == b"second chunk\n"
     finally:
         handle.close()
         manager._log_handle = None
