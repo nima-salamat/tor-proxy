@@ -4105,10 +4105,9 @@ class ProxyWindow(QWidget):
             )
             set_localized_text(self.proxy_status_label, message)
             return
-        if automatic and self.proxy_set:
-            self._system_proxy_set_automatic = True
-            self._update_proxy_mode_status()
-            return
+        # Do not trust the cached proxy_set flag as proof that the OS still
+        # uses our endpoint. The worker verifies live settings; automatic mode
+        # can then silently re-apply if another application changed them.
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
             set_localized_text(
                 self.proxy_status_label,
