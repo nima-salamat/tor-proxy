@@ -44,6 +44,27 @@ def _starts_on_line_boundary(path: Path, offset: int) -> bool:
         return handle.read(1) == b"\n"
 
 
+def read_log_anchor(path: Path, offset: int, *, anchor_bytes: int = 64) -> bytes:
+    """Return a short content marker immediately before a stream cursor."""
+    target = Path(path)
+    end = max(0, int(offset))
+    start = max(0, end - max(1, int(anchor_bytes)))
+    try:
+        with target.open("rb") as handle:
+            handle.seek(start)
+            return handle.read(end - start)
+    except FileNotFoundError:
+        return b""
+
+
+def read_log_snapshot(
+    path: Path, line_count: int
+) -> tuple[list[tuple[int, str]], int, int, bytes]:
+    """Read the initial/latest tail and its cursor marker as one worker operation."""
+    lines, older_offset, stream_offset = read_log_tail(path, line_count)
+    return lines, older_offset, stream_offset, read_log_anchor(path, stream_offset)
+
+
 def read_log_tail(path: Path, line_count: int) -> tuple[list[tuple[int, str]], int, int]:
     """Return at most line_count tail lines, their starting offset, and file size."""
     count = max(1, int(line_count))
@@ -116,6 +137,7 @@ def read_log_update(
     pending_bytes: bytes = b"",
     pending_start_offset: int = 0,
     previous_file_size: int | None = None,
+    previous_anchor: bytes = b"",
     *,
     chunk_size: int = READ_CHUNK_SIZE * 4,
 ) -> dict[str, object]:
@@ -136,14 +158,19 @@ def read_log_update(
             "stream_offset": 0,
             "pending_bytes": b"",
             "pending_start_offset": 0,
+            "stream_anchor": b"",
         }
 
     offset = max(0, int(stream_offset))
     pending = bytes(pending_bytes or b"")
     pending_start = max(0, int(pending_start_offset))
     previous_size = None if previous_file_size is None else max(0, int(previous_file_size))
-    truncated = file_size < offset or (
-        previous_size is not None and file_size < previous_size
+    anchor = bytes(previous_anchor or b"")
+    anchor_changed = bool(anchor) and read_log_anchor(target, offset) != anchor
+    truncated = (
+        file_size < offset
+        or (previous_size is not None and file_size < previous_size)
+        or anchor_changed
     )
     if truncated:
         offset = 0
@@ -164,6 +191,7 @@ def read_log_update(
             "stream_offset": 0,
             "pending_bytes": b"",
             "pending_start_offset": 0,
+            "stream_anchor": b"",
         }
 
     initial_offset = pending_start if pending else offset
@@ -190,4 +218,5 @@ def read_log_update(
         "stream_offset": new_offset,
         "pending_bytes": next_pending,
         "pending_start_offset": position,
+        "stream_anchor": read_log_anchor(target, new_offset),
     }
