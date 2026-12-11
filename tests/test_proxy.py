@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import select
 import socket
 import socketserver
@@ -55,6 +56,53 @@ def test_http_proxy_caps_concurrent_client_handlers(monkeypatch):
         while server.client_metrics["active_clients"] and time.monotonic() < deadline:
             time.sleep(0.01)
     assert server.client_metrics["active_clients"] == 0
+
+
+def test_proxy_server_hot_reconnects_only_the_application_whose_rule_changed(tmp_path, monkeypatch):
+    executable = tmp_path / ("browser.exe" if os.name == "nt" else "browser")
+    executable.write_text("test", encoding="utf-8")
+    app_path = str(executable.resolve())
+    disconnected = threading.Event()
+    untouched = threading.Event()
+
+    class FakeClient:
+        def __init__(self, source_port, event):
+            self.source_port = source_port
+            self.event = event
+
+        def getpeername(self):
+            return ("127.0.0.1", self.source_port)
+
+        def getsockname(self):
+            return ("127.0.0.1", 18080)
+
+        def shutdown(self, _how):
+            self.event.set()
+
+        def close(self):
+            self.event.set()
+
+    selected_client = FakeClient(43123, disconnected)
+    other_client = FakeClient(43124, untouched)
+    monkeypatch.setattr(
+        proxy_module,
+        "resolve_proxy_client_executable",
+        lambda peer, _local, **_kwargs: app_path if peer[1] == 43123 else None,
+    )
+
+    server = proxy_module.ThreadedHTTPServer(
+        ("127.0.0.1", 0), proxy_module.ProxyHandler, 9050
+    )
+    with server._client_lock:
+        server._active_clients.update({selected_client, other_client})
+    try:
+        server.app_exclusions_changed((app_path,))
+        assert disconnected.wait(2)
+        assert not untouched.is_set()
+    finally:
+        with server._client_lock:
+            server._active_clients.clear()
+        server.server_close()
 
 
 def test_proxy_server_allows_wildcard_bind_only_with_explicit_lan_opt_in():
