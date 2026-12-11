@@ -5,8 +5,9 @@ Tor may hold the log file open for the entire process lifetime on every platform
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, Any
+from typing import Any
 
 DEFAULT_TOR_LOG_MAX_MB = 50
 MIN_TOR_LOG_MAX_MB = 1
