@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QGridLayout,
     QPushButton,
-    QCheckBox,
     QComboBox,
     QTextEdit,
     QLineEdit,
@@ -28,6 +27,7 @@ import qtawesome as qta
 from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
 )
+from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
 
 import logging
 from functools import partial
@@ -1068,6 +1068,7 @@ class SettingWindow(QWidget):
             }}
             QPushButton#settingsActionButton:hover {{ background: {hover}; border-color: {accent}; }}
             QCheckBox {{ spacing: 7px; color: {text}; background: transparent; }}
+            QCheckBox::indicator {{ width: 16px; height: 16px; margin-left: 1px; }}
             QCheckBox:disabled {{ color: {disabled}; }}
         """)
         # Qt stylesheets don't expose a portable ::placeholder selector. Set the
@@ -1091,6 +1092,8 @@ class SettingWindow(QWidget):
             if widget.autoFillBackground():
                 widget.setAutoFillBackground(False)
         self._sync_settings_nav_icons(mode)
+        for checkbox in self.findChildren(ThemeAwareCheckBox):
+            checkbox.set_theme_palette(p)
         tor_services_panel = getattr(self, "tor_services_panel", None)
         if tor_services_panel is not None:
             apply_tor_theme = getattr(tor_services_panel, "apply_theme", None)
@@ -1210,7 +1213,7 @@ class SettingWindow(QWidget):
         image_copy.addWidget(image_description)
         image_layout.addLayout(image_copy, 1)
 
-        self.chk_connect_button_image = QCheckBox("Show image", image_row)
+        self.chk_connect_button_image = ThemeAwareCheckBox("Show image", image_row)
         self.chk_connect_button_image.setObjectName("connectButtonImagePreference")
         self.chk_connect_button_image.setChecked(
             bool(CONFIG.get("connect_button_show_image", False))
@@ -1324,7 +1327,7 @@ class SettingWindow(QWidget):
         exit_copy.addWidget(exit_title)
         exit_copy.addWidget(exit_description)
         exit_layout.addLayout(exit_copy, 1)
-        self.chk_confirm_exit = QCheckBox("Ask before exit", self)
+        self.chk_confirm_exit = ThemeAwareCheckBox("Ask before exit", self)
         self.chk_confirm_exit.setObjectName("confirmExitPreference")
         self.chk_confirm_exit.setChecked(bool(CONFIG["confirm_exit"]))
         self.chk_confirm_exit.toggled.connect(self._set_confirm_exit_preference)
@@ -1548,7 +1551,7 @@ class SettingWindow(QWidget):
         self.webtunnel_sni_status.setWordWrap(True)
         sni_layout.addWidget(self.webtunnel_sni_status)
 
-        self.chk_webtunnel_default_tls = QCheckBox(
+        self.chk_webtunnel_default_tls = ThemeAwareCheckBox(
             "Use Go's native TLS fingerprint (WebTunnel compatibility mode)", sni_row
         )
         self.chk_webtunnel_default_tls.setObjectName("webtunnelDefaultTlsPreference")
@@ -1561,7 +1564,7 @@ class SettingWindow(QWidget):
         sni_layout.addWidget(self.chk_webtunnel_default_tls)
         self.bridges_page_layout.addWidget(sni_row)
 
-        self.btn_bridge = QCheckBox("Use Tor bridges", self)
+        self.btn_bridge = ThemeAwareCheckBox("Use Tor bridges", self)
         self.btn_bridge.setChecked(bool(CONFIG["bridge"]))
         self.btn_bridge.stateChanged.connect(self.bridge_state_changed)
         self.bridges_page_layout.addWidget(self.btn_bridge)
@@ -1609,7 +1612,7 @@ class SettingWindow(QWidget):
         self.btn_qrcode.clicked.connect(self.show_qrcode)
         self.bridges_page_layout.addWidget(self.btn_qrcode)
 
-        self.chk_auto_prune_bridges = QCheckBox(
+        self.chk_auto_prune_bridges = ThemeAwareCheckBox(
             "Automatically remove confirmed-unreachable bridges", self
         )
         self.chk_auto_prune_bridges.setObjectName("autoPruneBridgesPreference")
@@ -1902,7 +1905,7 @@ class SettingWindow(QWidget):
         system_proxy_auto_copy.addWidget(system_proxy_auto_description)
         system_proxy_auto_layout.addLayout(system_proxy_auto_copy, 1)
 
-        self.chk_system_proxy_auto = QCheckBox("Manage automatically", self)
+        self.chk_system_proxy_auto = ThemeAwareCheckBox("Manage automatically", self)
         self.chk_system_proxy_auto.setObjectName("systemProxyAutomaticPreference")
         self.chk_system_proxy_auto.setChecked(
             bool(CONFIG.get("system_proxy_auto", True))
@@ -1923,7 +1926,7 @@ class SettingWindow(QWidget):
                 "HTTPS and raw TCP applications use HTTP CONNECT; the listener is not a direct Internet proxy."
             )
         )
-        self.chk_http_proxy_enabled = QCheckBox("Enable local HTTP proxy", self)
+        self.chk_http_proxy_enabled = ThemeAwareCheckBox("Enable local HTTP proxy", self)
         self.chk_http_proxy_enabled.setObjectName("httpProxyEnabledPreference")
         self.chk_http_proxy_enabled.setToolTip(
             "Enabled by default. The listener routes requests through Tor's verified SOCKS gateway; LAN exposure is a separate opt-in."
@@ -1932,7 +1935,7 @@ class SettingWindow(QWidget):
         self.chk_http_proxy_enabled.toggled.connect(self.http_proxy_enabled_changed)
         self.second_page_layout.addWidget(self.chk_http_proxy_enabled)
 
-        self.chk_http_proxy_lan_access = QCheckBox(
+        self.chk_http_proxy_lan_access = ThemeAwareCheckBox(
             "Allow HTTP proxy connections from the local network (0.0.0.0)", self
         )
         self.chk_http_proxy_lan_access.setObjectName("httpProxyLanAccessPreference")
@@ -2015,7 +2018,7 @@ class SettingWindow(QWidget):
                 CORRECT if enabled_initial and self._is_valid_port(current_val)
                 else ("AUTO" if self._is_valid_port(current_val) else WRONG)
             )
-            check_port = QCheckBox("Fixed")
+            check_port = ThemeAwareCheckBox("Fixed")
             check_port.setToolTip(
                 "Pin the value above as a manual port. When unchecked, TorProxy chooses and remembers an available port."
             )
@@ -2045,7 +2048,7 @@ class SettingWindow(QWidget):
                 "LAN mode binds the gateway to 0.0.0.0 and requires SOCKS5 username/password authentication for non-local clients."
             )
         )
-        self.chk_tor_socks_lan_access = QCheckBox(
+        self.chk_tor_socks_lan_access = ThemeAwareCheckBox(
             "Allow Main SOCKS connections from the local network (0.0.0.0)", self
         )
         self.chk_tor_socks_lan_access.setObjectName("mainSocksLanAccessPreference")
@@ -2078,7 +2081,7 @@ class SettingWindow(QWidget):
         self.inp_tor_socks_password.setObjectName("mainSocksPassword")
         self.inp_tor_socks_password.setEchoMode(QLineEdit.EchoMode.Password)
         self.inp_tor_socks_password.setPlaceholderText("Stored outside config.json")
-        self.chk_show_tor_socks_password = QCheckBox("Show")
+        self.chk_show_tor_socks_password = ThemeAwareCheckBox("Show")
         self.chk_show_tor_socks_password.toggled.connect(
             lambda visible: self.inp_tor_socks_password.setEchoMode(
                 QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
@@ -2469,7 +2472,7 @@ class SettingWindow(QWidget):
         self.tor_page_layout.addWidget(
             self._description("OpenPGP verification is OFF by default. Enable it only when you explicitly want the additional publisher-signature check.")
         )
-        self.chk_verify_tor_signatures = QCheckBox(
+        self.chk_verify_tor_signatures = ThemeAwareCheckBox(
             "Verify Tor bundle signatures with OpenPGP (GnuPG)", self
         )
         self.chk_verify_tor_signatures.setChecked(bool(CONFIG["verify_tor_signatures"]))
