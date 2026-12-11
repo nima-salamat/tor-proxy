@@ -20,6 +20,12 @@ from pathlib import Path
 
 
 from .paths import user_directories
+from .log_limits import (
+    append_bounded_log_chunk,
+    trim_log_file,
+    trim_log_handle,
+    tor_log_max_bytes_from_config,
+)
 from .process import hidden_subprocess_kwargs
 from .bridges import SUPPORTED_BRIDGE_TRANSPORTS, normalize_sni_hostname, parse_bridge_text
 
@@ -160,6 +166,7 @@ class TorManager:
         self._run_factory = run_factory
         self._controller_factory = controller_factory
         self._lock = threading.RLock()
+        self._log_lock = threading.RLock()
         self._start_lock = threading.Lock()
         self._termination_lock = threading.Lock()
         self._stop_requests = 0
@@ -180,6 +187,8 @@ class TorManager:
         self.torrc_path = self.data_directory / "torrc"
         self.process_state_path = self.data_directory / ".torproxy-process.json"
         self.log_path = Path(settings.log_path) if settings.log_path is not None else dirs.logs / "tor.log"
+        self._log_max_bytes = tor_log_max_bytes_from_config()
+        self._log_pump_thread: threading.Thread | None = None
         self._data_directory_lock_path = self.data_directory / ".torproxy-data-directory.lock"
         self._data_directory_lock_handle = None
         self._locked_data_directory: str | None = None
@@ -1062,14 +1071,15 @@ class TorManager:
     def _recent_tor_log_detail(self, *, max_lines: int = 5) -> str:
         """Return bounded recent Tor diagnostics for early process-exit errors."""
         try:
-            with self.log_path.open("rb") as handle:
-                handle.seek(0, os.SEEK_END)
-                size = handle.tell()
-                start = max(self._log_start_offset, size - 8192)
-                handle.seek(start)
-                if start > self._log_start_offset:
-                    handle.readline()  # Skip a partial first line from the bounded tail.
-                recent_text = handle.read().decode("utf-8", errors="replace")
+            with self._log_lock:
+                with self.log_path.open("rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    size = handle.tell()
+                    start = max(self._log_start_offset, size - 8192)
+                    handle.seek(start)
+                    if start > self._log_start_offset:
+                        handle.readline()  # Skip a partial first line from the bounded tail.
+                    recent_text = handle.read().decode("utf-8", errors="replace")
             lines = [line.strip() for line in recent_text.splitlines() if line.strip()]
         except OSError as exc:
             return f"Tor log unavailable at {self.log_path}: {exc}"
@@ -1111,38 +1121,106 @@ class TorManager:
 
     def _read_bootstrap_log_updates(self) -> list[tuple[int, str]]:
         """Read newly appended Tor log lines and extract real bootstrap progress."""
-        try:
-            with self.log_path.open("rb") as handle:
-                handle.seek(0, os.SEEK_END)
-                size = handle.tell()
-                if size < self._bootstrap_log_offset:
-                    # A user cleared/rotated the log while Tor was running.
-                    self._bootstrap_log_offset = size
-                    self._bootstrap_log_pending = b""
-                    return []
-                handle.seek(self._bootstrap_log_offset)
-                chunk = handle.read()
-                self._bootstrap_log_offset = handle.tell()
-        except OSError:
-            return []
-        if not chunk:
-            return []
+        with self._log_lock:
+            try:
+                with self.log_path.open("rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    size = handle.tell()
+                    if size < self._bootstrap_log_offset:
+                        # The active log was cleared or compacted by another owner.
+                        self._bootstrap_log_offset = size
+                        self._bootstrap_log_pending = b""
+                        return []
+                    handle.seek(self._bootstrap_log_offset)
+                    chunk = handle.read()
+                    self._bootstrap_log_offset = handle.tell()
+            except OSError:
+                return []
+            if not chunk:
+                return []
 
-        payload = self._bootstrap_log_pending + chunk
-        lines = payload.split(b"\n")
-        self._bootstrap_log_pending = lines.pop() if lines else b""
-        updates: list[tuple[int, str]] = []
-        for raw_line in lines:
-            parsed = self._parse_bootstrap_log_line(raw_line.decode("utf-8", errors="replace").strip())
-            if parsed is None or parsed == self._last_log_bootstrap_report:
-                continue
-            self._last_log_bootstrap_report = parsed
-            updates.append(parsed)
-        return updates
+            payload = self._bootstrap_log_pending + chunk
+            lines = payload.split(b"\n")
+            self._bootstrap_log_pending = lines.pop() if lines else b""
+            updates: list[tuple[int, str]] = []
+            for raw_line in lines:
+                parsed = self._parse_bootstrap_log_line(raw_line.decode("utf-8", errors="replace").strip())
+                if parsed is None or parsed == self._last_log_bootstrap_report:
+                    continue
+                self._last_log_bootstrap_report = parsed
+                updates.append(parsed)
+            return updates
+
+    def _start_log_pump(self, process) -> None:
+        """Drain Tor stdout on a dedicated thread and persist it with a size cap."""
+        stream = getattr(process, "stdout", None)
+        reader = getattr(stream, "read1", None) or getattr(stream, "read", None)
+        if not callable(reader):
+            return
+        thread = threading.Thread(
+            target=self._pump_log_stream,
+            args=(stream, reader),
+            name=f"tor-log-{getattr(process, 'pid', 'worker')}",
+            daemon=True,
+        )
+        self._log_pump_thread = thread
+        thread.start()
+
+    def _pump_log_stream(self, stream, reader) -> None:
+        """Copy subprocess output into the bounded log file without blocking the GUI."""
+        try:
+            while True:
+                chunk = reader(64 * 1024)
+                if not chunk:
+                    break
+                with self._log_lock:
+                    handle = self._log_handle
+                    if handle is None or handle.closed:
+                        break
+                    trimmed, chunk_start = append_bounded_log_chunk(
+                        handle, chunk, self._log_max_bytes
+                    )
+                    if trimmed:
+                        # File offsets changed during compaction. Re-read the retained
+                        # tail from its new start so a recent bootstrap notice is not lost.
+                        self._log_start_offset = 0
+                        self._bootstrap_log_offset = 0
+                        self._bootstrap_log_pending = b""
+                        self._last_log_bootstrap_report = None
+        except (OSError, ValueError):
+            LOGGER.debug("Tor log pipe closed while its output pump was reading.", exc_info=True)
+        except Exception:
+            LOGGER.exception("Unexpected error while copying Tor process output to its log.")
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
+    def set_log_max_bytes(self, max_bytes: int) -> bool:
+        """Change this manager's live log cap and immediately trim its current file."""
+        if type(max_bytes) is not int or max_bytes < 1024 * 1024:
+            raise TorManagerError("Tor log size limit must be at least 1 MiB.")
+        with self._log_lock:
+            self._log_max_bytes = max_bytes
+            try:
+                handle = self._log_handle
+                if handle is not None and not handle.closed:
+                    trimmed = trim_log_handle(handle, max_bytes)
+                else:
+                    trimmed = trim_log_file(self.log_path, max_bytes)
+                if trimmed:
+                    self._log_start_offset = 0
+                    self._bootstrap_log_offset = 0
+                    self._bootstrap_log_pending = b""
+                    self._last_log_bootstrap_report = None
+                return trimmed
+            except OSError as exc:
+                raise TorManagerError(f"Could not enforce the Tor log size limit for {self.log_path}: {exc}") from exc
 
     def clear_log_file(self) -> None:
-        """Clear the current Tor log while retaining the active stdout handle."""
-        with self._lock:
+        """Clear the current Tor log while retaining the active output pump."""
+        with self._log_lock:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             handle = self._log_handle
             try:
@@ -1334,7 +1412,8 @@ class TorManager:
                     + (details or "unknown validation error")
                 )
 
-            self._log_handle = self.log_path.open("ab", buffering=0)
+            self._log_handle = self.log_path.open("a+b", buffering=0)
+            trim_log_handle(self._log_handle, self._log_max_bytes)
             self._log_handle.seek(0, os.SEEK_END)
             self._log_start_offset = self._log_handle.tell()
             self._bootstrap_log_offset = self._log_start_offset
@@ -1342,8 +1421,11 @@ class TorManager:
             self._last_log_bootstrap_report = None
             kwargs = {
                 "stdin": subprocess.DEVNULL,
-                "stdout": self._log_handle,
+                # Drain the child pipe on a separate thread. A GUI/log reader never
+                # competes with Tor for stdout and a full pipe cannot stall Tor.
+                "stdout": subprocess.PIPE,
                 "stderr": subprocess.STDOUT,
+                "bufsize": 0,
                 "close_fds": True,
             }
             child_environment = self._child_process_environment()
@@ -1372,6 +1454,7 @@ class TorManager:
                     raise TorManagerError("Tor startup was cancelled before the child process was launched.")
                 self.process = self._popen_factory(launch_command, **kwargs)
                 launched_process = self.process
+            self._start_log_pump(launched_process)
             if not self.settings.isolate_in_cgroup:
                 self._persist_process_identity(int(launched_process.pid))
             deadline = time.monotonic() + self.settings.startup_timeout_seconds
@@ -1745,6 +1828,21 @@ class TorManager:
             except Exception:
                 LOGGER.exception("Could not remove the stale Tor cgroup firewall exception; the default-drop policy remains active.")
         self._stop_recorded_process(force=force)
+        pump = self._log_pump_thread
+        if pump is not None and pump is not threading.current_thread():
+            pump.join(timeout=3.0)
+            if pump.is_alive():
+                stream = getattr(process, "stdout", None) if process is not None else None
+                try:
+                    if stream is not None:
+                        stream.close()
+                except (OSError, ValueError):
+                    pass
+                pump.join(timeout=1.0)
+            if not pump.is_alive():
+                self._log_pump_thread = None
+            else:
+                LOGGER.warning("Tor log output pump is still unwinding after process shutdown.")
         self._tor_pid = None
         self._tor_cgroup_id = None
         self._tor_cgroup_level = None
@@ -1752,12 +1850,14 @@ class TorManager:
         with self._lock:
             if process is not None and self.process is process:
                 self.process = None
-            if self._log_handle is not None:
-                try:
-                    self._log_handle.close()
-                except OSError:
-                    pass
-                self._log_handle = None
+        if self._log_pump_thread is None:
+            with self._log_lock:
+                if self._log_handle is not None:
+                    try:
+                        self._log_handle.close()
+                    except OSError:
+                        pass
+                    self._log_handle = None
 
     def _stop_serialized(self, *, force: bool) -> None:
         """Cancel startup, wait for its owner to unwind, then reconcile the child once."""
