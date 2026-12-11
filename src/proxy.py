@@ -1347,8 +1347,6 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         clients reconnect and use the newly saved policy without restarting
         TorProxy's HTTP listener or disturbing unrelated applications.
         """
-        from torproxy.app_exclusions import resolve_proxy_client_executable
-
         paths = tuple(str(path) for path in executable_paths if str(path).strip())
         if not paths:
             return 0
