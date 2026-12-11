@@ -44,6 +44,7 @@ from ui_.worker.utils import Data
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
+from ui_.widgets.status_tooltip import StatusTooltipBubble
 import ipaddress
 import json
 import logging
@@ -450,6 +451,7 @@ class ConnectionStatusPill(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setAutoFillBackground(False)
+        self._status_tooltip = StatusTooltipBubble(self)
         self.set_theme_mode(CONFIG.get("mode", "dark"))
 
     def set_theme_mode(self, mode: str) -> None:
@@ -457,6 +459,39 @@ class ConnectionStatusPill(QWidget):
         if dark != self._dark:
             self._dark = dark
             self.update()
+        tooltip = getattr(self, "_status_tooltip", None)
+        if tooltip is not None:
+            tooltip.set_theme_mode(mode)
+
+    def _show_status_tooltip(self, widget: QWidget) -> bool:
+        """Handle this capsule's tooltip with our own antialiased popup."""
+        tooltip_text = str(widget.toolTip() or "").strip()
+        if not tooltip_text:
+            self._status_tooltip.hide()
+            return True
+        self._status_tooltip.set_theme_mode(
+            "dark" if self._dark else "light"
+        )
+        self._status_tooltip.show_for(widget, tooltip_text)
+        return True
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            self._show_status_tooltip(self)
+            event.accept()
+            return True
+        if event.type() in (QEvent.Type.Leave, QEvent.Type.Hide):
+            self._status_tooltip.hide()
+        return super().event(event)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.ToolTip and isinstance(watched, QWidget):
+            self._show_status_tooltip(watched)
+            event.accept()
+            return True
+        if event.type() in (QEvent.Type.Leave, QEvent.Type.Hide):
+            self._status_tooltip.hide()
+        return super().eventFilter(watched, event)
 
     def set_connection_state(self, state: str) -> None:
         normalized = str(state or "disconnected").strip().lower()
@@ -798,6 +833,9 @@ class ProxyWindow(QWidget):
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
         )
         status_frame_layout.addWidget(self.btn_status)
+        # The status text can have its own tooltip when elided. Route both the
+        # capsule's and the child label's help events to the same rounded bubble.
+        self.btn_status.installEventFilter(self.connection_status_frame)
         self._home_status_action_slot = QWidget(self._home_status_row)
         self._home_status_action_slot.setFixedSize(QSize(36, 36))
         self._home_status_action_layout = QHBoxLayout(self._home_status_action_slot)
