@@ -310,7 +310,7 @@ _FA = {
     "Exclude Apps": "استثنای برنامه‌ها",
     "Choose which applications should connect directly instead of using TorProxy routing.": "مشخص کنید کدام برنامه‌ها به‌جای استفاده از مسیر TorProxy مستقیماً به اینترنت وصل شوند.",
     "Proxy: applies to local connections that use TorProxy's HTTP proxy. Apps using their own proxy are unaffected.": "پراکسی: برای اتصال‌های محلی از طریق پراکسی HTTP خود TorProxy اعمال می‌شود؛ برنامه‌هایی که پراکسی مستقل دارند تحت‌تأثیر قرار نمی‌گیرند.",
-    "Tunnel: matches the executable path and takes effect the next time System Tunnel starts. The Kill Switch can still block direct traffic.": "تونل: مسیر فایل اجرایی را شناسایی می‌کند و از اجرای بعدی System Tunnel اعمال می‌شود. قابلیت Kill Switch همچنان می‌تواند ترافیک مستقیم را مسدود کند.",
+    "Tunnel: matches the executable path and takes effect the next time System Tunnel starts. A separate firewall policy may still block direct traffic.": "تونل: مسیر فایل اجرایی را شناسایی می‌کند و از اجرای بعدی System Tunnel اعمال می‌شود. ممکن است سیاست جداگانهٔ دیوارهٔ آتش همچنان ترافیک مستقیم را مسدود کند.",
     "Application": "برنامه",
     "Bypass Proxy": "عبور از پراکسی",
     "Bypass Tunnel": "عبور از تونل",
