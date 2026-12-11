@@ -3132,13 +3132,15 @@ def test_native_dwm_border_is_disabled_so_the_overlay_owns_the_configured_width(
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
+    overlay_source = (repository / "src/ui_/widgets/overlays.py").read_text(encoding="utf-8")
     settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_COLOR_NONE = 0xFFFFFFFE" in geometry_source
     assert "border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)" in source
-    assert "self._border_width = width" in source
-    assert "elif not self.isHidden():" in source
-    assert "self.hide()" in source
+    assert "overlay.set_border(" in source
+    assert "self._border_width = width" in overlay_source
+    assert "elif not self.isHidden():" in overlay_source
+    assert "self.hide()" in overlay_source
     assert 'self.window_border_width_input.setRange(0, 8)' in settings
 
 
