@@ -28,8 +28,9 @@ _cache: dict[str, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
 
 _proxy_scan_lock = threading.Lock()
 _proxy_scan_expires_at = 0.0
-_proxy_connection_paths: dict[tuple[str, int, str, int], str] = {}
-_PROXY_SCAN_TTL_SECONDS = 0.20
+_proxy_selected_paths: frozenset[str] = frozenset()
+_proxy_selected_processes: list[tuple[Any, str, float]] = []
+_PROXY_PROCESS_SCAN_TTL_SECONDS = 1.0
 
 
 class ApplicationExclusionError(ValueError):
@@ -288,49 +289,61 @@ def _endpoint_key(address: Any) -> tuple[str, int] | None:
 
 
 def _invalidate_proxy_process_cache() -> None:
-    global _proxy_scan_expires_at, _proxy_connection_paths
+    global _proxy_scan_expires_at, _proxy_selected_paths, _proxy_selected_processes
     with _proxy_scan_lock:
         _proxy_scan_expires_at = 0.0
-        _proxy_connection_paths = {}
+        _proxy_selected_paths = frozenset()
+        _proxy_selected_processes = []
 
 
-def _scan_selected_proxy_connections(
+def _scan_selected_proxy_processes(
     wanted_paths: set[str],
-) -> dict[tuple[str, int, str, int], str]:
-    """Inspect only selected applications, avoiding a privileged system-wide scan."""
+) -> list[tuple[Any, str, float]]:
+    """Cache process handles for selected executables, not all system sockets."""
     try:
         import psutil
     except ImportError:
         LOGGER.debug("psutil is unavailable; per-application HTTP proxy exclusions are inactive.")
-        return {}
+        return []
 
-    found: dict[tuple[str, int, str, int], str] = {}
+    found: list[tuple[Any, str, float]] = []
     try:
-        processes = psutil.process_iter(["exe"])
-        for process in processes:
+        for process in psutil.process_iter(["exe", "create_time"]):
             try:
                 executable = process.info.get("exe")
-                if not executable:
+                if not executable or _path_key(executable) not in wanted_paths:
                     continue
-                normalized = _path_key(executable)
-                if normalized not in wanted_paths:
-                    continue
-                for connection in process.net_connections(kind="tcp"):
-                    if str(connection.status).upper() != "ESTABLISHED":
-                        continue
-                    local = _endpoint_key(connection.laddr)
-                    remote = _endpoint_key(connection.raddr)
-                    if local is None or remote is None:
-                        continue
-                    found[(local[0], local[1], remote[0], remote[1])] = str(
-                        Path(executable).resolve(strict=False)
-                    )
+                created = process.info.get("create_time")
+                if created is None:
+                    created = process.create_time()
+                found.append((
+                    process,
+                    str(Path(executable).resolve(strict=False)),
+                    float(created),
+                ))
             except (psutil.Error, OSError, RuntimeError, TypeError, ValueError):
-                # Access-denied or short-lived processes fail closed to the Tor route.
+                # Unreadable or short-lived processes are not treated as bypasses.
                 continue
     except (psutil.Error, OSError, RuntimeError, TypeError):
-        LOGGER.debug("Could not inspect selected application sockets for HTTP proxy bypass.")
+        LOGGER.debug("Could not enumerate selected application processes.")
     return found
+
+
+def _selected_proxy_processes(
+    wanted_paths: set[str],
+) -> list[tuple[Any, str, float]]:
+    global _proxy_scan_expires_at, _proxy_selected_paths, _proxy_selected_processes
+    signature = frozenset(wanted_paths)
+    now = time.monotonic()
+    with _proxy_scan_lock:
+        if (
+            now >= _proxy_scan_expires_at
+            or signature != _proxy_selected_paths
+        ):
+            _proxy_selected_processes = _scan_selected_proxy_processes(wanted_paths)
+            _proxy_selected_paths = signature
+            _proxy_scan_expires_at = now + _PROXY_PROCESS_SCAN_TTL_SECONDS
+        return list(_proxy_selected_processes)
 
 
 def resolve_proxy_client_executable(
@@ -338,11 +351,12 @@ def resolve_proxy_client_executable(
     server_address: tuple,
     config_dir: str | os.PathLike[str] | None = None,
 ) -> str | None:
-    """Resolve a loopback HTTP proxy client to a selected app executable.
+    """Resolve a loopback HTTP proxy client to one of the selected executables.
 
-    Process socket inspection is restricted to the explicitly selected apps.
-    If the OS does not expose a process identity, the caller gets None and keeps
-    the normal Tor route rather than guessing.
+    Process enumeration is cached, but the selected processes' live TCP sockets
+    are checked for every new proxy connection. This avoids caching stale socket
+    snapshots that can miss connections opened just after a scan. If the OS does
+    not expose a process identity, the caller keeps the normal Tor route.
     """
     try:
         import ipaddress
@@ -373,10 +387,31 @@ def resolve_proxy_client_executable(
     if not wanted:
         return None
 
-    global _proxy_scan_expires_at, _proxy_connection_paths
-    now = time.monotonic()
-    with _proxy_scan_lock:
-        if now >= _proxy_scan_expires_at:
-            _proxy_connection_paths = _scan_selected_proxy_connections(wanted)
-            _proxy_scan_expires_at = now + _PROXY_SCAN_TTL_SECONDS
-        return _proxy_connection_paths.get(key)
+    try:
+        import psutil
+    except ImportError:
+        return None
+
+    for process, executable, created in _selected_proxy_processes(wanted):
+        try:
+            # Prevent a reused PID from inheriting an old selected application's bypass.
+            if abs(float(process.create_time()) - created) > 0.000001:
+                continue
+            for connection in process.net_connections(kind="tcp"):
+                if str(connection.status).upper() != "ESTABLISHED":
+                    continue
+                local = _endpoint_key(connection.laddr)
+                remote = _endpoint_key(connection.raddr)
+                if local is None or remote is None:
+                    continue
+                if (
+                    local[0] == key[0]
+                    and local[1] == key[1]
+                    and remote[0] == key[2]
+                    and remote[1] == key[3]
+                ):
+                    return executable
+        except (psutil.Error, OSError, RuntimeError, TypeError, ValueError):
+            # Access-denied or short-lived processes fail closed to the Tor route.
+            continue
+    return None
