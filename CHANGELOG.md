@@ -5,6 +5,7 @@
 
 ## Unreleased
 
+- Add an **Open application log** action beside the application Log level selector, and apply the configured severity to root and named child-logger handlers so DEBUG records from Stem are filtered consistently from both console and rotating file output.
 - Make the Recovery cleanup icon follow the active light/dark palette, align Open Browser's leading search and URL icons with the shared Blocked/Excluded Hosts line-edit renderer, and retain readable foreground text when bundle/release rows are hovered.
 - Avoid expensive full-window theme captures on large/high-DPI displays and apply visible-page theme styles one event-loop turn at a time to keep the interface responsive.
 - When the user declines replacing an active external system proxy in Manual mode, persist the policy as **Do not change** and synchronize the Home and system-tray selections; the prompt appears again only after the user explicitly selects Set.
