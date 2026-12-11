@@ -1380,6 +1380,17 @@ class SettingWindow(QWidget):
             "DEBUG records more diagnostic information. INFO is the recommended default."
         )
         logging_layout.addWidget(self.log_level_selector, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.btn_open_application_log = QPushButton("Open application log", logging_row)
+        self.btn_open_application_log.setObjectName("settingsActionButton")
+        self.btn_open_application_log.setIcon(
+            qta.icon("fa6s.file-lines", color=desktop_palette(CONFIG["mode"]).text)
+        )
+        self.btn_open_application_log.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open_application_log.clicked.connect(self.open_application_log)
+        logging_layout.addWidget(
+            self.btn_open_application_log, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         self.first_page_layout.addWidget(logging_row)
 
         self.first_page_layout.addStretch(1)
