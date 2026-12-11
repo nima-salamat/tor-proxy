@@ -534,6 +534,11 @@ def test_privacy_settings_expose_excluded_apps_and_independent_bypass_options():
     assert "resolve_proxy_client_executable(" in routing
     assert "_build_app_bypass_route_rules(policy_dir)" in tunnel
     assert '"outbound": "direct"' in tunnel
+    assert "save_app_exclusions() notifies the live HTTP and SOCKS listeners" in panel
+    assert "def _offer_live_tunnel_restart(self):" in panel
+    assert "QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No" in panel
+    assert "Worker(" in panel and "manager.stop()" in panel and "manager.start(" in panel
+    assert "Tor and the HTTP proxy remain running." in panel
 
 
 def test_layout_source_has_one_owner_per_root_and_no_widget_parented_nested_layout():
