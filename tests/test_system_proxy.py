@@ -123,7 +123,50 @@ def test_windows_apply_recovers_old_torproxy_port_before_applying_new_port(monke
     }
 
 
-def test_windows_apply_refuses_to_replace_snapshot_after_external_change(monkeypatch, tmp_path):
+def test_windows_manual_apply_requests_confirmation_before_overwriting_active_proxy(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    values["ProxyEnable"] = (1, FakeWinReg.REG_DWORD)
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+    before = dict(values)
+
+    result = Handler("127.0.0.1", 8888).set_windows_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["confirmation_required"] is True
+    assert result["reason"] == "active_proxy_conflict"
+    assert result["current_proxy"] == "Windows system proxy is enabled at external.example:8080"
+    assert result["target_proxy"] == "127.0.0.1:8888"
+    assert values == before
+    assert not (tmp_path / "snapshot.json").exists()
+
+    # Explicit approval (force=True) overwrites the active value but captures
+    # that exact external proxy as the restoration target.
+    accepted = Handler("127.0.0.1", 8888).set_windows_proxy_detailed(force=True)
+    assert accepted["success"] is True
+    assert accepted["managed"] is True
+    assert values["ProxyServer"] == ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+    restored = Handler("127.0.0.1", 8888).clear_windows_proxy_detailed()
+    assert restored["success"] is True
+    assert values["ProxyEnable"] == (1, FakeWinReg.REG_DWORD)
+    assert values["ProxyServer"] == ("external.example:8080", FakeWinReg.REG_SZ)
+
+
+def test_windows_auto_force_replaces_active_proxy_without_confirmation(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    values["ProxyEnable"] = (1, FakeWinReg.REG_DWORD)
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+
+    result = Handler("127.0.0.1", 8888).set_windows_proxy_detailed(force=True)
+
+    assert result["success"] is True
+    assert result["reason"] == "applied"
+    assert result["managed"] is True
+    assert values["ProxyServer"] == ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+    saved = __import__("json").loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert saved["original"]["ProxyServer"]["value"] == "external.example:8080"
+
+
+def test_windows_manual_apply_with_stale_snapshot_prompts_before_external_overwrite(monkeypatch, tmp_path):
     values = _fake_windows(monkeypatch, tmp_path)
     assert Handler("127.0.0.1", 8888).set_windows_proxy() is True
     values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
@@ -132,10 +175,17 @@ def test_windows_apply_refuses_to_replace_snapshot_after_external_change(monkeyp
     result = Handler("127.0.0.1", 9999).set_windows_proxy_detailed()
 
     assert result["success"] is False
-    assert result["reason"] == "previous_snapshot_not_restored"
-    assert "changed outside TorProxy" in result["detail"]
+    assert result["confirmation_required"] is True
     assert values == before
-    assert (tmp_path / "snapshot.json").exists()
+
+    accepted = Handler("127.0.0.1", 9999).set_windows_proxy_detailed(force=True)
+    assert accepted["success"] is True
+    saved = __import__("json").loads((tmp_path / "snapshot.json").read_text(encoding="utf-8"))
+    assert saved["original"]["ProxyServer"]["value"] == "external.example:8080"
+    assert Handler("127.0.0.1", 9999).clear_windows_proxy_detailed()["success"] is True
+    assert values["ProxyServer"] == ("external.example:8080", FakeWinReg.REG_SZ)
+
+
 
 
 def test_gnome_apply_verifies_all_managed_keys_and_recovers_old_endpoint(monkeypatch, tmp_path):
@@ -178,6 +228,128 @@ def test_gnome_apply_verifies_all_managed_keys_and_recovers_old_endpoint(monkeyp
     saved = __import__("json").loads(path.read_text(encoding="utf-8"))
     assert saved["applied"]["http.port"] == 9999
     assert saved["original"] == original
+
+
+def test_gnome_manual_apply_requests_confirmation_before_overwriting_active_proxy(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    path = tmp_path / "snapshot.json"
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    original = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "autoconfig-url": "''",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    current = {
+        **original,
+        "mode": "'manual'",
+        "use-same-proxy": "true",
+        "http.host": "'external.example'",
+        "http.port": "8080",
+    }
+    before = dict(current)
+
+    def set_value(key, value):
+        if isinstance(value, str):
+            current[key] = repr(value)
+        elif isinstance(value, bool):
+            current[key] = str(value).lower()
+        else:
+            current[key] = str(value)
+
+    monkeypatch.setattr(Handler, "_gsettings_available_values", lambda self: dict(current))
+    monkeypatch.setattr(Handler, "_set_gsettings_value", staticmethod(set_value))
+
+    result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
+    assert result["success"] is False
+    assert result["confirmation_required"] is True
+    assert result["reason"] == "active_proxy_conflict"
+    assert result["current_proxy"] == "GNOME manual system proxy is active at external.example:8080"
+    assert result["target_proxy"] == "127.0.0.1:8888"
+    assert current == before
+    assert not path.exists()
+
+    accepted = Handler("127.0.0.1", 8888).set_linux_proxy_detailed(force=True)
+    assert accepted["success"] is True
+    assert accepted["managed"] is True
+    assert current["http.host"] == "'127.0.0.1'"
+    assert current["http.port"] == "8888"
+    restored = Handler("127.0.0.1", 8888).clear_linux_proxy_detailed()
+    assert restored["success"] is True
+    assert current["mode"] == "'manual'"
+    assert current["http.host"] == "'external.example'"
+    assert current["http.port"] == "8080"
+
+
+def test_gnome_auto_proxy_configuration_is_treated_as_active_conflict(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    path = tmp_path / "snapshot.json"
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    current = {
+        "mode": "'auto'",
+        "autoconfig-url": "'https://pac.example/proxy.pac'",
+        "use-same-proxy": "false",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    before = dict(current)
+    monkeypatch.setattr(Handler, "_gsettings_available_values", lambda self: dict(current))
+
+    result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
+    assert result["success"] is False
+    assert result["confirmation_required"] is True
+    assert "automatic proxy configuration is active" in result["current_proxy"]
+    assert current == before
+    assert not path.exists()
+
+    forced = Handler("127.0.0.1", 8888).set_linux_proxy_detailed(force=True)
+    assert forced["success"] is True
+    assert current["mode"] == "'manual'"
+    saved = __import__("json").loads(path.read_text(encoding="utf-8"))
+    assert saved["original"]["mode"] == "'auto'"
+    assert saved["original"]["autoconfig-url"] == "'https://pac.example/proxy.pac'"
+
+
+def test_gnome_disabled_proxy_is_applied_without_confirmation_even_if_saved_values_differ(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    path = tmp_path / "snapshot.json"
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+    current = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "http.host": "'external.example'",
+        "http.port": "8080",
+        "https.host": "'different.example'",
+        "https.port": "3128",
+    }
+
+    def set_value(key, value):
+        if isinstance(value, str):
+            current[key] = repr(value)
+        elif isinstance(value, bool):
+            current[key] = str(value).lower()
+        else:
+            current[key] = str(value)
+
+    monkeypatch.setattr(Handler, "_gsettings_available_values", lambda self: dict(current))
+    monkeypatch.setattr(Handler, "_set_gsettings_value", staticmethod(set_value))
+
+    result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
+    assert result["success"] is True
+    assert result["reason"] == "applied"
+    assert current["mode"] == "'manual'"
+    assert current["http.host"] == "'127.0.0.1'"
+    saved = __import__("json").loads(path.read_text(encoding="utf-8"))
+    assert saved["original"]["mode"] == "'none'"
+    assert saved["original"]["http.host"] == "'external.example'"
 
 
 def test_gnome_settings_reader_preserves_dbus_failure_detail(monkeypatch):
