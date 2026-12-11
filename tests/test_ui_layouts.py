@@ -4299,6 +4299,9 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
         def _apply_system_proxy_mode(self):
             self.proxy_mode_apply_count += 1
 
+        def _notify_in_app(self, title, message, level="info"):
+            return ProxyWindow._notify_in_app(self, title, message, level)
+
     home = FakeHome()
 
     assert ProxyWindow._set_home_connected_feedback(home, True) is True
