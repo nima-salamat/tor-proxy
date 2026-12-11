@@ -305,16 +305,11 @@ class GlassNavigationButton(GlassButtonSurface, QPushButton):
             else 0
         )
         font_metrics = QFontMetrics(self._label_font())
-        max_text_width = max(
-            0,
-            label_area.width() - icon_size.width() - spacing,
-        )
-        shown_text = (
-            font_metrics.elidedText(
-                self.text(),
-                Qt.TextElideMode.ElideRight,
-                max_text_width,
-            )
+        font_metrics = QFontMetrics(self._label_font())
+        # Keep the full caption while the capsule grows. The painter clips it
+        # to the current label area, so no temporary ellipsis flashes during
+        # the selected-state width animation.
+        shown_text = self.text() if has_text else ""
             if has_text
             else ""
         )
@@ -474,17 +469,11 @@ class UpdatesMenuButton(GlassButtonSurface, QToolButton):
             if has_icon and has_text
             else 0
         )
-        max_text_width = max(
-            0,
-            label_area.width() - icon_size.width() - spacing,
-        )
         font_metrics = QFontMetrics(self._label_font())
-        shown_text = (
-            font_metrics.elidedText(
-                self.text(),
-                Qt.TextElideMode.ElideRight,
-                max_text_width,
-            )
+        # Keep the full caption while the capsule grows. The painter clips it
+        # to the current label area, so no temporary ellipsis flashes during
+        # the selected-state width animation.
+        shown_text = self.text() if has_text else ""
             if has_text
             else ""
         )
