@@ -4181,6 +4181,7 @@ class ProxyWindow(QWidget):
             "Error setting proxy: {}".format(err),
             level="error",
         )
+        self._update_proxy_buttons()
         set_localized_text(
             self.proxy_status_label,
             "System proxy could not be applied: {}".format(err),
@@ -4188,7 +4189,6 @@ class ProxyWindow(QWidget):
         QMessageBox.warning(self, "Proxy Error", "Failed to set proxy: {}".format(err))
         if self._proxy_clear_waiting_for_shutdown:
             self._complete_proxy_shutdown_after_clear(False, str(err))
-        self._update_proxy_buttons()
 
     def clear_proxy_clicked(self, *, automatic: bool = False):
         """Restore the pre-Tor operating-system proxy snapshot if TorProxy owns one."""
