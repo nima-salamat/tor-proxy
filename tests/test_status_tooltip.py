@@ -62,7 +62,7 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
 
 
 def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
-    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtCore import QEvent
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtWidgets import QMenu
     from ui_.widgets.status_tooltip import StatusTooltipController
