@@ -528,6 +528,7 @@ def test_privacy_settings_expose_excluded_apps_and_independent_bypass_options():
     assert 'self.exclude_apps_page = apps' in settings
     assert 'def show_excluded_apps(self):' in settings
     assert '["Application", "Bypass Proxy", "Bypass Tunnel"]' in panel
+    assert "HTTP or SOCKS5 proxy" in panel
     assert "QFileDialog.getOpenFileNames(" in panel
     assert "bypass_proxy" in panel and "bypass_tunnel" in panel
     assert "resolve_proxy_client_executable(" in routing
