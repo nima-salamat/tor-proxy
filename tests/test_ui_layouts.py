@@ -447,6 +447,7 @@ def test_deferred_page_failure_keeps_retry_available(qt_app, monkeypatch):
 
 def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app):
     try:
+        from PySide6.QtTest import QTest
         from ui import DeferredPagePlaceholder
     except (ImportError, OSError) as exc:
         pytest.skip(f"Desktop UI native dependencies are unavailable in this environment: {exc}")
