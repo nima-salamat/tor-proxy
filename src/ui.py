@@ -2779,7 +2779,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.setWindowIcon(icon)
         application = QApplication.instance()
         if application is not None:
-            application.setWindowIcon(icon)
+            try:
+                application.setWindowIcon(icon)
+            except (TypeError, RuntimeError):
+                # The application-level icon is cosmetic. A platform/plugin
+                # rejection must not block tray/title-bar state synchronization.
+                logger.debug("Could not update the application window icon.", exc_info=True)
         tray_icon = getattr(self, "tray_icon", None)
         if tray_icon is not None:
             tray_icon.setIcon(icon)
