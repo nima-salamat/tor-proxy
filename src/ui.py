@@ -1555,6 +1555,7 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def _apply_native_window_corners(self, *, square_edges=None) -> bool:
         """Apply DWM corner preference on Windows 11 and report whether it succeeded."""
+        # Keep DWM metrics in logical pixels; do not multiply them by Qt's DPR.
         # Windows 10 does not expose DWMWA_WINDOW_CORNER_PREFERENCE. Do not make
         # an unsupported API call there; its custom frame is painted square too.
         if (
