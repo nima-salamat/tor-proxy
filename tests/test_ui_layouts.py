@@ -20,6 +20,28 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
+def test_connect_button_image_preference_is_available_in_appearance_settings():
+    repository = Path(__file__).resolve().parents[1]
+    config = (repository / "src" / "config.py").read_text(encoding="utf-8")
+    settings = (
+        repository / "src" / "ui_" / "window" / "setting_window.py"
+    ).read_text(encoding="utf-8")
+    button = (
+        repository / "src" / "ui_" / "btn" / "pulse_button.py"
+    ).read_text(encoding="utf-8")
+
+    assert '"connect_button_show_image": False' in config
+    assert '"connect_button_show_image"' in config
+    assert "connectButtonImagePreference" in settings
+    assert 'CONFIG.get("connect_button_show_image", False)' in settings
+    assert "_set_connect_button_image_preference" in settings
+    assert 'CONFIG["connect_button_show_image"] = enabled' in settings
+    assert "connect_button.set_image_enabled(enabled)" in settings
+    assert 'CONFIG.get("connect_button_show_image", False)' in button
+    assert "self.set_image_enabled" not in button  # Settings owns live preference updates.
+    assert "if self._show_image_artwork" in button
+
+
 def test_http_proxy_settings_expose_safe_opt_in_lan_binding():
     repository = Path(__file__).resolve().parents[1]
     settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
