@@ -126,7 +126,8 @@ class _SettingsPageLoadingWidget(QWidget):
         self.error_label.hide()
         layout.addWidget(self.error_label, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self.retry_button = QPushButton("Retry", self)
+        self.retry_button = QPushButton(self)
+        set_localized_text(self.retry_button, "Retry")
         self.retry_button.setObjectName("settingsPageRetryButton")
         self.retry_button.clicked.connect(self._retry)
         self.retry_button.hide()
@@ -135,14 +136,17 @@ class _SettingsPageLoadingWidget(QWidget):
 
     def set_loading(self) -> None:
         self._retry_callback = None
-        self.message_label.setText("Loading this settings page…")
+        set_localized_text(self.message_label, "Loading this settings page…")
         self.progress.show()
         self.error_label.hide()
         self.retry_button.hide()
 
     def set_failed(self, detail: str, retry_callback) -> None:
         self._retry_callback = retry_callback
-        self.message_label.setText("This settings page could not be loaded.")
+        set_localized_text(
+            self.message_label,
+            "This settings page could not be loaded.",
+        )
         self.progress.hide()
         self.error_label.setText(str(detail or "An unknown initialization error occurred."))
         self.error_label.show()
