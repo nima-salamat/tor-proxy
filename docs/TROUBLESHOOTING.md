@@ -92,7 +92,9 @@ On Linux, TorProxy uses the current GNOME desktop session through `gsettings`. C
 
 On Windows, TorProxy writes the current user's Internet Settings registry values and reads them back. A registry access error, policy restriction, or a concurrent proxy-management utility can prevent the requested values from being retained; the error detail identifies the failed stage.
 
-When a previous TorProxy snapshot uses an older local listener port, Set first restores that snapshot only if the live OS values still match what TorProxy applied. If the user or another application changed the settings, TorProxy refuses to overwrite those external changes and keeps the snapshot for inspection. A same-endpoint snapshot is treated as already applied only after the live values are verified.
+In Manual mode, Set asks before replacing a different proxy that is currently active. Choosing No leaves the OS settings and any existing snapshot untouched. Choosing Yes saves the currently active settings as the restore target, then applies TorProxy. If the system proxy is disabled, no prompt is shown even when dormant host/port values differ. Automatic mode always applies TorProxy without prompting and saves the values that were active immediately before it changed them.
+
+When a previous TorProxy snapshot uses an older local listener port, TorProxy recognizes it as its own only if the live OS values still match the saved endpoint; it then preserves the original pre-TorProxy settings while moving to the new port. If the live settings changed externally after TorProxy applied them, automatic restoration is refused to avoid overwriting those newer changes, and the snapshot is retained for inspection. A same-endpoint snapshot is treated as already applied only after the live values are verified.
 
 On unsupported platforms, the system-proxy action fails closed. It does not claim success or run a shell command as a fallback.
 
