@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import weakref
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen, QGuiApplication
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QObject, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
 
 from ui_.window.design import desktop_palette
 
