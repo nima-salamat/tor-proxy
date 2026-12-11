@@ -7,7 +7,7 @@ Developer Tor is a separate Tor client owned by TorProxy's Home controller. It i
 The dedicated runtime has its own:
 
 - Tor process and `DataDirectory` at the per-user `developer-tor` data directory;
-- torrc, ControlPort, authentication cookie and `tor.log`;
+- torrc, ControlPort, authentication cookie and `tor.log` (subject to the global Tor runtime log-size limit in **Settings → Tor**);
 - ControlPort bound only to `127.0.0.1`, with cookie authentication;
 - lifecycle, bootstrap status and process cleanup.
 
@@ -28,7 +28,7 @@ Open **Home → Developer Tor → Settings** to configure this runtime independe
 
 The runtime card reports the selected connection mode, configured bridge transports, first-hop identities observed on built circuits, enabled address families and upstream proxy type. First-hop verification is based on authenticated ControlPort circuit data; configured bridge records alone are not presented as proof of an active bridge.
 
-Changing network preferences while Developer Tor is running does not mutate the live process. Restart the Developer Tor runtime to apply them. The current version does not automatically prune Developer Tor bridges; bridge failures remain visible in its own Tor log and the saved list is preserved.
+Developer Tor uses the same global per-file log-size cap as Main Tor and all Custom Tor profiles; changing the setting trims its current log in the background and limits subsequent output. Changing network preferences while Developer Tor is running does not mutate the live process. Restart the Developer Tor runtime to apply them. The current version does not automatically prune Developer Tor bridges; bridge failures remain visible in its own Tor log and the saved list is preserved.
 
 When a configured bridge list includes WebTunnel, TorProxy adds `utls=none` to each WebTunnel Bridge record by default. The WebTunnel client documentation defines this option as using Go's native TLS fingerprint instead of uTLS ClientHello impersonation. TorProxy also adds the Go-documented `tlssecpmlkem=0` compatibility setting to the Tor child-process environment. This disables only the two SecP/ML-KEM groups enabled by Go 1.26 by default, restoring the pre-Go-1.26 default key-exchange set for Lyrebird. Other `GODEBUG` entries are preserved, the application environment is not modified, and the setting is not added for direct/obfs4-only runtimes. TorProxy does not disable the older X25519/ML-KEM group or classical TLS curves.
 
