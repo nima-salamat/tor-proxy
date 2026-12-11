@@ -932,6 +932,23 @@ class SettingWindow(QWidget):
             }}
             QStackedWidget#settingsPages {{ border: none; background: transparent; }}
             QScrollArea#settingsScrollArea {{ background: transparent; border: none; }}
+            QWidget#settingsPageLoading {{ background: transparent; }}
+            QLabel#settingsPageLoadingLabel {{ color: {muted}; font-size: 10pt; font-weight: 650; }}
+            QLabel#settingsPageLoadingError {{ color: {p.danger}; font-size: 9pt; }}
+            QProgressBar#settingsPageLoadingProgress {{
+                background: {border}; border: none; border-radius: 3px;
+            }}
+            QProgressBar#settingsPageLoadingProgress::chunk {{
+                background: {accent}; border-radius: 3px; width: 28px;
+            }}
+            QPushButton#settingsPageRetryButton {{
+                min-height: 28px; padding: 0 12px; color: {text};
+                background: {field}; border: 1px solid {border}; border-radius: 7px;
+                font-weight: 650;
+            }}
+            QPushButton#settingsPageRetryButton:hover {{
+                background: {hover}; border-color: {accent};
+            }}
             QFrame#settingsRowCard {{
                 background: transparent; border: none; border-bottom: 1px solid {border}; border-radius: 0;
             }}
