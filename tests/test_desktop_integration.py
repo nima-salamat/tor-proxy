@@ -5,12 +5,13 @@ from pathlib import Path
 
 import pytest
 
+import torproxy.desktop_integration as integration
+
+
 pytestmark = pytest.mark.skipif(
     os.name != "posix",
     reason="Linux desktop-entry paths require POSIX filesystem semantics.",
 )
-
-import torproxy.desktop_integration as integration
 
 
 def _write_icon(path: Path) -> None:
