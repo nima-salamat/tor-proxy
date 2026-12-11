@@ -288,7 +288,18 @@ end;
 
 function InitializeUninstall(): Boolean;
 begin
-  Result := True;
+  Result := RequestTorProxyShutdown();
+  if not Result then
+  begin
+    MsgBox(
+      'TorProxy could not complete its safe shutdown. Uninstallation has been cancelled ' +
+      'without deleting application files or user data. Resolve any active connection ' +
+      'or system-tunnel operation, choose Exit from the TorProxy tray menu, and retry.',
+      mbError, MB_OK
+    );
+    Exit;
+  end;
+
   DeleteUserDataOnUninstall := False;
 
   if HasUninstallParameter('/REMOVEUSERDATA') then
