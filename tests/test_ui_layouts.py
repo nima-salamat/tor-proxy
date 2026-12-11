@@ -8573,20 +8573,25 @@ def test_host_policy_tunnel_restart_validates_tor_endpoint(tmp_path):
 def test_notification_menu_is_a_single_rounded_popup_and_toggles_on_button_click(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QToolButton
+    from PySide6.QtWidgets import QPushButton
+    from ui import Window
     from ui_.widgets.chrome import TopNotificationButton
     from ui_.widgets.overlays import RoundedPopupMenu
 
     button = TopNotificationButton()
     menu = RoundedPopupMenu(button)
     menu.addAction("Notification test")
+    owner = SimpleNamespace(
+        notification_btn=button,
+        notifications_menu=menu,
+    )
     menu.aboutToShow.connect(lambda: button.setChecked(True))
     menu.aboutToHide.connect(lambda: button.setChecked(False))
-    button.setMenu(menu)
+    button.clicked.connect(lambda: Window._show_notifications(owner))
 
-    assert button.menu() is menu
-    assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
+    assert isinstance(button, QPushButton)
     assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert menu.testAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)
     assert menu.windowFlags() & Qt.WindowType.FramelessWindowHint
     assert menu.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
 
@@ -8597,7 +8602,7 @@ def test_notification_menu_is_a_single_rounded_popup_and_toggles_on_button_click
     assert menu.isVisible()
     assert button.isChecked()
 
-    # Clicking the same menu button again must dismiss rather than reopen it.
+    # The same button click hides an open menu instead of opening it again.
     QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
     QTest.qWait(40)
     assert not menu.isVisible()

@@ -2156,10 +2156,8 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.notification_btn.setToolTip("Notifications")
         self.notification_btn.setAccessibleName(translate_text("Notifications"))
         self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.notification_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.notification_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.notification_btn.setCheckable(True)
-        self.notification_btn.setMenu(self.notifications_menu)
+        self.notification_btn.clicked.connect(self._show_notifications)
 
         self.toggle_btn = _ReleaseSafeButton(self)
         self.toggle_btn.setObjectName("themeToggle")
@@ -2515,33 +2513,33 @@ class Window(DeferredPagesMixin, QMainWindow):
             }}
             QWidget#menuBarCorner QPushButton:hover,
             QWidget#menuBarCorner QToolButton:hover {{ background: {hover}; }}
-            QWidget#menuBarCorner QToolButton#notificationButton {{
+            QWidget#menuBarCorner QPushButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
                 background: {notification_surface}; color: {accent};
                 border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
-            QWidget#menuBarCorner QToolButton#notificationButton[compact="true"] {{
+            QWidget#menuBarCorner QPushButton#notificationButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 border-radius: 17px; padding: 0;
             }}
-            QWidget#menuBarCorner QToolButton#notificationButton::menu-indicator {{ image: none; width: 0; }}
+            QWidget#menuBarCorner QPushButton#notificationButton::menu-indicator {{ image: none; width: 0; }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 background: {p.field}; color: {accent};
                 border: none; border-radius: 17px;
                 padding: 0;
             }}
-            QWidget#menuBarCorner QToolButton#notificationButton:hover,
-            QWidget#menuBarCorner QToolButton#notificationButton:checked,
+            QWidget#menuBarCorner QPushButton#notificationButton:hover,
+            QWidget#menuBarCorner QPushButton#notificationButton:checked,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
                 background: {p.selected}; border: none;
             }}
-            QWidget#menuBarCorner QToolButton#notificationButton:pressed,
+            QWidget#menuBarCorner QPushButton#notificationButton:pressed,
             QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
                 background: {p.pressed}; border: none;
             }}
-            QWidget#menuBarCorner QToolButton#notificationButton[keyboardFocus="true"],
+            QWidget#menuBarCorner QPushButton#notificationButton[keyboardFocus="true"],
             QWidget#menuBarCorner QPushButton#themeToggle[keyboardFocus="true"] {{
                 border: none;
                 background: {p.selected};
@@ -2567,9 +2565,8 @@ class Window(DeferredPagesMixin, QMainWindow):
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
             QMenu::item:selected {{ background: {hover}; }}
             QMenu#updatesMenu, QMenu#notificationsMenu {{
-                /* RoundedPopupMenu paints one transparent, antialiased surface. */
-                background: transparent; color: {text};
-                border: none;
+                background: {p.surface}; color: {text};
+                border: 1px solid {border};
                 border-radius: 11px;
                 padding: 6px;
                 margin: 0;

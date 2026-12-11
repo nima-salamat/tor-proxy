@@ -9,14 +9,7 @@ from PySide6.QtWidgets import QFrame, QMenu, QWidget
 
 
 class RoundedPopupMenu(QMenu):
-    """Frameless popup menu with one explicitly painted rounded surface.
-
-    Native popup frames and stylesheet borders can otherwise create two
-    concentric corner radii. This menu owns the complete surface and lets the
-    stylesheet handle only the action content.
-    """
-
-    _CORNER_RADIUS = 11.0
+    """Frameless popup menu whose single rounded surface is painted by QSS."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -25,40 +18,18 @@ class RoundedPopupMenu(QMenu):
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.NoDropShadowWindowHint
         )
-        self._surface_color = QColor("#ffffff")
-        self._border_color = QColor("#d8dee8")
+        # When the user clicks the owning toolbar button, dismiss the popup
+        # without replaying that same mouse event to the button and reopening it.
+        self.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        self.setAutoFillBackground(False)
 
     def set_surface_colors(self, surface: str, border: str) -> None:
-        surface_color = QColor(surface)
-        border_color = QColor(border)
-        if not surface_color.isValid() or not border_color.isValid():
-            return
-        if (
-            surface_color == self._surface_color
-            and border_color == self._border_color
-        ):
-            return
-        self._surface_color = surface_color
-        self._border_color = border_color
+        """Synchronize the native palette with the active application theme."""
+        palette = self.palette()
+        palette.setColor(palette.ColorRole.Window, QColor(surface))
+        palette.setColor(palette.ColorRole.Mid, QColor(border))
+        self.setPalette(palette)
         self.update()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        if painter.isActive():
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            if rect.width() > 0 and rect.height() > 0:
-                painter.setPen(QPen(self._border_color, 1.0))
-                painter.setBrush(self._surface_color)
-                painter.drawRoundedRect(
-                    rect, self._CORNER_RADIUS, self._CORNER_RADIUS
-                )
-            painter.end()
-        super().paintEvent(event)
 
 
 class TrayPopupFrame(QFrame):
