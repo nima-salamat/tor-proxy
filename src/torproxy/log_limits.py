@@ -47,6 +47,69 @@ def _drop_partial_prefix(data: bytes, *, started_at_file_start: bool) -> bytes:
     return data[newline + 1:] if newline >= 0 else data
 
 
+COPY_CHUNK_SIZE = 1024 * 1024
+
+
+def _compact_seekable_handle(handle, start_offset: int, file_size: int) -> int:
+    """Move a retained tail to byte zero using bounded-memory forward copies."""
+    start = max(0, min(int(start_offset), int(file_size)))
+    handle.seek(start)
+    if start:
+        # Discard a partial first line without reading a very long line at once.
+        while True:
+            part = handle.readline(COPY_CHUNK_SIZE)
+            if not part:
+                handle.seek(0, 2)
+                return 0
+            if part.endswith(b"\n"):
+                break
+
+    source = handle.tell()
+    if source >= file_size:
+        handle.seek(0)
+        handle.truncate(0)
+        handle.flush()
+        return 0
+
+    write_offset = 0
+    read_offset = source
+    # Keep the source at least one chunk ahead of the destination so the
+    # forward copy cannot overwrite data that has not been read yet.
+    while read_offset < file_size:
+        amount = min(COPY_CHUNK_SIZE, source, file_size - read_offset)
+        if amount <= 0:
+            break
+        handle.seek(read_offset)
+        chunk = handle.read(amount)
+        if not chunk:
+            break
+        handle.seek(write_offset)
+        handle.write(chunk)
+        read_offset += len(chunk)
+        write_offset += len(chunk)
+
+    handle.truncate(write_offset)
+    handle.flush()
+    handle.seek(0, 2)
+    return write_offset
+
+
+def _compact_log_handle(handle, start_offset: int, file_size: int) -> int:
+    """Compact an active log through a non-append descriptor when available.
+
+    Tor's live log handle is opened in append mode. A second read/write handle
+    is required because writes through an O_APPEND descriptor ignore seek().
+    The caller holds the manager's log lock while this function runs.
+    """
+    name = getattr(handle, "name", None)
+    if isinstance(name, (str, Path)):
+        with Path(name).open("r+b", buffering=0) as compact:
+            return _compact_seekable_handle(compact, start_offset, file_size)
+    # This fallback is for small in-memory test doubles only. Production Tor
+    # logs are always regular files and use the bounded-memory path above.
+    return _compact_seekable_handle(handle, start_offset, file_size)
+
+
 def trim_log_handle(handle, max_bytes: int) -> bool:
     """Trim an open seekable binary handle in place, retaining its newest whole lines."""
     maximum = max(1, int(max_bytes))
@@ -59,17 +122,7 @@ def trim_log_handle(handle, max_bytes: int) -> bool:
 
     keep_bytes = max(1, maximum * 3 // 4)
     start = max(0, size - keep_bytes)
-    handle.seek(start)
-    tail = handle.read(keep_bytes)
-    tail = _drop_partial_prefix(tail, started_at_file_start=(start == 0))
-    if len(tail) > maximum:
-        tail = tail[-maximum:]
-        tail = _drop_partial_prefix(tail, started_at_file_start=False)
-
-    handle.seek(0)
-    handle.truncate(0)
-    handle.write(tail)
-    handle.flush()
+    _compact_log_handle(handle, start, size)
     handle.seek(0, 2)
     return True
 
@@ -105,17 +158,7 @@ def append_bounded_log_chunk(handle, chunk: bytes, max_bytes: int) -> tuple[bool
     if size + len(payload) > maximum:
         keep_limit = max(0, min(maximum - len(payload), maximum * 3 // 4))
         start = max(0, size - keep_limit)
-        handle.seek(start)
-        tail = handle.read(keep_limit) if keep_limit else b""
-        tail = _drop_partial_prefix(tail, started_at_file_start=(start == 0))
-        if len(tail) > maximum - len(payload):
-            tail = tail[-(maximum - len(payload)):]
-            tail = _drop_partial_prefix(tail, started_at_file_start=False)
-        handle.seek(0)
-        handle.truncate(0)
-        handle.write(tail)
-        handle.flush()
-        chunk_start = len(tail)
+        chunk_start = _compact_log_handle(handle, start, size)
         trimmed = True
 
     handle.seek(0, 2)
