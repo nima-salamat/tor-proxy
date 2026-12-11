@@ -369,6 +369,12 @@ class PulseButton(QPushButton):
         overlay.setAlpha(42)
         return overlay
 
+    def _label_text_color(self) -> QColor:
+        """Keep Disconnect labels white over the red stopping/disconnect face."""
+        if self._state in {"disconnect", "stopping"}:
+            return QColor("#ffffff")
+        return QColor("#ffffff" if self.isEnabled() else self._palette.disabled)
+
     def set_live_resize_active(self, active: bool) -> None:
         """Keep Connect's visual pulse moving throughout the native resize loop."""
         self._live_resize_active = bool(active)
@@ -677,7 +683,7 @@ class PulseButton(QPushButton):
             focus_rect = shape_rect.adjusted(-2.5, -2.5, 2.5, 2.5)
             painter.drawEllipse(focus_rect)
 
-        painter.setPen(QColor("#ffffff" if self.isEnabled() else p.disabled))
+        painter.setPen(self._label_text_color())
         font = painter.font()
         font.setBold(True)
         base_font_size = 13 if self._state in {"connecting", "reconnecting", "stopping"} else 14
