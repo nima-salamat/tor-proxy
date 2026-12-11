@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 from torproxy.host_rules import HostRuleError, normalize_hostname
 from torproxy.app_exclusions import (
     is_app_excluded,
+    register_exclusion_change_listener,
     resolve_proxy_client_executable,
 )
 
@@ -104,8 +105,56 @@ class SocksFailoverGateway:
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self._clients: set[socket.socket] = set()
+        self._session_clients: set[socket.socket] = set()
         self._cursor = 0
         self._backend_stats: dict[tuple[str, int], dict[str, float | int]] = {}
+        register_exclusion_change_listener(self)
+
+    def app_exclusions_changed(self, changed_paths) -> None:
+        """Reconnect only live SOCKS sessions for applications with changed routing."""
+        paths = tuple(str(path) for path in changed_paths if str(path).strip())
+        if not paths:
+            return
+
+        def disconnect_changed_clients() -> None:
+            with self._lock:
+                clients = tuple(self._session_clients)
+            normalized_paths = {
+                os.path.normcase(os.path.realpath(path))
+                for path in paths
+            }
+            for client in clients:
+                try:
+                    executable = resolve_proxy_client_executable(
+                        client.getpeername(),
+                        client.getsockname(),
+                        executable_paths=paths,
+                    )
+                except (OSError, RuntimeError, TypeError, ValueError):
+                    continue
+                if executable is None:
+                    continue
+                normalized = os.path.normcase(os.path.realpath(executable))
+                if normalized not in normalized_paths:
+                    continue
+                LOGGER.info(
+                    "Closing an existing SOCKS proxy session for %s so its updated app exclusion takes effect.",
+                    executable,
+                )
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    client.close()
+                except OSError:
+                    pass
+
+        threading.Thread(
+            target=disconnect_changed_clients,
+            name="torproxy-socks-app-exclusion-refresh",
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _validate_selection_mode(mode: str) -> str:
@@ -204,10 +253,14 @@ class SocksFailoverGateway:
             if not self._track(client, True):
                 client.close()
                 return
+            with self._lock:
+                self._session_clients.add(client)
             if not self._session_slots.acquire(blocking=False):
                 with self._lock:
                     self._rejected_sessions += 1
                 self._track(client, False)
+                with self._lock:
+                    self._session_clients.discard(client)
                 client.close()
                 continue
 
@@ -227,6 +280,8 @@ class SocksFailoverGateway:
                     self._rejected_sessions += 1
                 self._session_slots.release()
                 self._track(client, False)
+                with self._lock:
+                    self._session_clients.discard(client)
                 try:
                     client.close()
                 except OSError:
@@ -241,6 +296,7 @@ class SocksFailoverGateway:
         finally:
             self._track(client, False)
             with self._lock:
+                self._session_clients.discard(client)
                 self._session_threads.discard(current)
             self._session_slots.release()
 
