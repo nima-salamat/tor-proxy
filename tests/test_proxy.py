@@ -622,6 +622,44 @@ def test_excluded_http_proxy_request_uses_direct_connection_not_tor(monkeypatch)
         target.server_close()
         target_thread.join(timeout=2)
 
+def test_selected_application_bypasses_http_proxy_without_overriding_blocked_hosts(monkeypatch):
+    monkeypatch.setattr(proxy_module, "_blocked_rules", HostRules.from_values(["blocked.example"]))
+    monkeypatch.setattr(proxy_module, "_excluded_rules", HostRules())
+    monkeypatch.setattr(
+        proxy_module,
+        "is_app_excluded",
+        lambda executable, mode: executable == "/apps/browser" and mode == "proxy",
+    )
+
+    route, target = proxy_module._route_for_client(
+        "allowed.example",
+        443,
+        ("127.0.0.1", 43123),
+        client_process_path="/apps/browser",
+    )
+    assert route == "direct"
+    assert target is None
+
+    # Host blocks remain higher priority than per-app bypass rules.
+    route, target = proxy_module._route_for_client(
+        "blocked.example",
+        443,
+        ("127.0.0.1", 43123),
+        client_process_path="/apps/browser",
+    )
+    assert route == "blocked"
+    assert target is None
+
+    # An unknown process identity never receives an accidental direct route.
+    route, target = proxy_module._route_for_client(
+        "allowed.example",
+        443,
+        ("127.0.0.1", 43123),
+    )
+    assert route == "tor"
+    assert target is None
+
+
 def test_legacy_kill_switch_preference_does_not_change_direct_exclusion_routing(monkeypatch):
     monkeypatch.setattr(proxy_module, "_blocked_rules", HostRules())
     monkeypatch.setattr(
