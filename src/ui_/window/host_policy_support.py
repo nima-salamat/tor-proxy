@@ -4,7 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import qtawesome as qta
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import QEvent, QRect, QThreadPool, Qt
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QLineEdit
 
 from ui_.window.dialogs import QMessageBox
@@ -13,16 +14,56 @@ from ui_.worker.worker import Worker
 
 
 class HostSearchLineEdit(QLineEdit):
-    """Search field using QLineEdit's native, vertically centered action slot."""
+    """Search field with a precisely centered, theme-independent search glyph."""
+
+    _ICON_SIZE = 16
+    _ICON_EDGE = 9
+    _TEXT_ICON_GAP = 4
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._search_action = self.addAction(
-            qta.icon("fa6s.magnifying-glass", color="#8c98a8"),
-            QLineEdit.ActionPosition.LeadingPosition,
+        self._search_icon = qta.icon(
+            "fa6s.magnifying-glass",
+            color="#8c98a8",
         )
-        self._search_action.setToolTip("Search")
         self.setClearButtonEnabled(True)
+        self._update_text_margins()
+
+    def _update_text_margins(self) -> None:
+        """Reserve the icon lane without creating a child widget to clip."""
+        text_inset = (
+            self._ICON_EDGE + self._ICON_SIZE + self._TEXT_ICON_GAP
+        )
+        if self.layoutDirection() == Qt.LayoutDirection.RightToLeft:
+            self.setTextMargins(9, 0, text_inset, 0)
+        else:
+            self.setTextMargins(text_inset, 0, 9, 0)
+
+    def _search_icon_rect(self) -> QRect:
+        """Return the icon rectangle centered in the current line-edit height."""
+        x = (
+            self.width() - self._ICON_EDGE - self._ICON_SIZE
+            if self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            else self._ICON_EDGE
+        )
+        y = max(0, (self.height() - self._ICON_SIZE) // 2)
+        return QRect(x, y, self._ICON_SIZE, self._ICON_SIZE)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        self._search_icon.paint(
+            painter,
+            self._search_icon_rect(),
+            Qt.AlignmentFlag.AlignCenter,
+        )
+        painter.end()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.LayoutDirectionChange:
+            self._update_text_margins()
+            self.update()
 
 
 class HostPolicyTunnelApplier:
