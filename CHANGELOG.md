@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- Prevent mouse-wheel gestures over closed drop-down selectors from changing their selected value anywhere in the application; preserve scrolling inside open lists and forward wheel input to the surrounding page scroll area.
+
 - Add an **Open application log** action beside the application Log level selector, and apply the configured severity to root and named child-logger handlers so DEBUG records from Stem are filtered consistently from both console and rotating file output.
 - Add official Tor bridge retrieval links for the Bridges website and `@GetBridgesBot`, automatically detect pasted bridge transports, and retain separate saved bridge lists for Direct, obfs4, Snowflake, WebTunnel, meek_lite, and mixed profiles.
 - Make the Recovery cleanup icon follow the active light/dark palette, align Open Browser's leading search and URL icons with the shared Blocked/Excluded Hosts line-edit renderer, and retain readable foreground text when bundle/release rows are hovered.
