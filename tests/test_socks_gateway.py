@@ -314,6 +314,53 @@ def test_selected_application_bypasses_socks_gateway_but_onion_stays_on_tor(monk
     assert onion_backend_calls == [True]
 
 
+def test_socks_gateway_hot_reconnects_only_the_application_whose_rule_changed(monkeypatch):
+    import os
+    from pathlib import Path
+    import torproxy.socks_gateway as gateway_module
+
+    executable = Path.cwd() / ("browser.exe" if os.name == "nt" else "browser")
+    app_path = os.path.normcase(os.path.realpath(executable))
+    disconnected = threading.Event()
+    untouched = threading.Event()
+
+    class FakeClient:
+        def __init__(self, source_port, event):
+            self.source_port = source_port
+            self.event = event
+
+        def getpeername(self):
+            return ("127.0.0.1", self.source_port)
+
+        def getsockname(self):
+            return ("127.0.0.1", 19080)
+
+        def shutdown(self, _how):
+            self.event.set()
+
+        def close(self):
+            self.event.set()
+
+    selected_client = FakeClient(43223, disconnected)
+    other_client = FakeClient(43224, untouched)
+    monkeypatch.setattr(
+        gateway_module,
+        "resolve_proxy_client_executable",
+        lambda peer, _local, **_kwargs: str(executable.resolve()) if peer[1] == 43223 else None,
+    )
+
+    gateway = SocksFailoverGateway(_free_port(), lambda: [])
+    with gateway._lock:
+        gateway._session_clients.update({selected_client, other_client})
+    try:
+        gateway.app_exclusions_changed((str(executable.resolve()),))
+        assert disconnected.wait(2)
+        assert not untouched.is_set()
+    finally:
+        with gateway._lock:
+            gateway._session_clients.clear()
+
+
 def test_gateway_fails_over_to_next_ready_backend_before_connect_reply():
     # Reserve then release a local port so the first backend is guaranteed to
     # refuse the connection; the second backend is a tiny SOCKS5 test server.
