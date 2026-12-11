@@ -7,7 +7,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from torproxy.tor_manager import TorManager, TorSettings
-from torproxy.log_reader import read_log_page_before, read_log_tail, read_log_update
+from torproxy.log_reader import read_log_anchor, read_log_page_before, read_log_tail, read_log_update
 
 
 def test_bootstrap_log_parser_understands_control_port_and_notice_formats():
@@ -107,6 +107,36 @@ def test_read_log_update_preserves_partial_line_between_worker_reads(tmp_path):
     )
     assert second["new_lines"] == [(len(b"first line\n"), "partial-continued")]
     assert second["pending_bytes"] == b""
+
+
+def test_read_log_update_detects_compaction_from_cursor_anchor_when_file_grew(tmp_path):
+    path = tmp_path / "tor.log"
+    path.write_bytes(b"old-session\\n" + b"old-entry\\n" * 40)
+    cursor = 180
+    previous_size = path.stat().st_size
+    previous_anchor = read_log_anchor(path, cursor)
+    assert previous_anchor
+
+    # Compaction/clear followed by a burst can make the new file larger than
+    # both the old cursor and the previous file size before the next poll.
+    path.write_bytes(b"new-session\\n" + b"new-entry\\n" * 80)
+    assert path.stat().st_size > previous_size
+    assert path.stat().st_size > cursor
+
+    update = read_log_update(
+        path,
+        cursor,
+        b"stale-partial-line",
+        cursor - 18,
+        previous_size,
+        previous_anchor,
+    )
+
+    assert update["truncated"] is True
+    assert update["new_lines"][0] == (0, "new-session")
+    assert update["pending_bytes"] == b""
+    assert update["stream_offset"] == path.stat().st_size
+    assert update["stream_anchor"] == read_log_anchor(path, path.stat().st_size)
 
 
 def test_read_log_update_detects_compaction_when_new_file_is_larger_than_old_cursor(tmp_path):
