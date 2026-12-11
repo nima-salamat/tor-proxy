@@ -212,6 +212,7 @@ def main() -> int:
     from ui_.window.dialogs import QMessageBox
     from ui_.window.theme import resolve_system_theme
     from ui_.window.i18n import install_language_support
+    from ui_.window.combo_wheel_guard import install_combo_box_wheel_guard
     from ui_.widgets.status_tooltip import install_status_tooltip_controller
     from utils import resource_path
     startup_import_timings.append(
@@ -238,6 +239,7 @@ def main() -> int:
     language_started = time.perf_counter()
     install_button_focus_policy(app)
     install_language_support(app, CONFIG.get("language", "en"))
+    install_combo_box_wheel_guard(app)
     language_finished = time.perf_counter()
 
     # Resolve System before the first stylesheet is installed, so first-run
