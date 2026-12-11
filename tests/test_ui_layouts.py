@@ -2148,6 +2148,7 @@ def test_global_hotkey_is_configurable_and_uses_native_session_recovery():
     config_source = (repository / "src" / "config.py").read_text(encoding="utf-8")
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     hotkeys_source = (repository / "src/torproxy/hotkeys.py").read_text(encoding="utf-8")
 
     dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
@@ -2162,8 +2163,9 @@ def test_global_hotkey_is_configurable_and_uses_native_session_recovery():
     assert "def change_global_shortcut(self)" in shortcuts_source
     assert 'self.change_shortcut_button.clicked.connect(self.change_global_shortcut)' in shortcuts_source
     assert "QKeySequenceEdit" not in shortcuts_source
-    assert 'HotkeyManager(on_error=self.hotkey_error_signal.emit)' in ui_source
-    assert 'self.hotkey_manager.register(' in ui_source
+    assert 'HotkeyManager(on_error=self.hotkey_error_signal.emit)' in deferred_source
+    assert 'self.hotkey_manager.register(' in deferred_source
+    assert 'self._ensure_hotkey_manager()' in ui_source
     assert 'self.hotkey_manager.update_shortcut("window_visibility", normalized)' in ui_source
     assert 'CONFIG["global_shortcut"] = normalized' in ui_source
     assert 'self.hotkey_manager.stop()' in ui_source
