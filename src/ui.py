@@ -3208,7 +3208,29 @@ class Window(DeferredPagesMixin, QMainWindow):
         motion_check_started = time.perf_counter()
         motion_allowed = system_animations_enabled() if transition_requested else False
         motion_preference_ms = (time.perf_counter() - motion_check_started) * 1000.0
-        should_animate = transition_requested and motion_allowed
+        # Capturing and blending two full-window pixmaps is expensive on
+        # high-resolution displays. Keep the animation on modest surfaces, but
+        # switch to a responsive non-capture update for large windows.
+        device_scale = max(1.0, float(self.devicePixelRatioF()))
+        snapshot_pixels = int(self.width() * device_scale) * int(
+            self.height() * device_scale
+        )
+        snapshot_budget = 2_500_000
+        should_animate = (
+            transition_requested
+            and motion_allowed
+            and snapshot_pixels <= snapshot_budget
+        )
+        if transition_requested and motion_allowed and snapshot_pixels > snapshot_budget:
+            logger.info(
+                "Skipping full-window theme cross-fade for a large surface "
+                "(%dx%d logical, DPR %.2f, approximately %d pixels; budget %d).",
+                self.width(),
+                self.height(),
+                device_scale,
+                snapshot_pixels,
+                snapshot_budget,
+            )
 
         generation = getattr(self, "_theme_change_generation", 0) + 1
         self._theme_change_generation = generation
