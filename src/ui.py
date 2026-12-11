@@ -2533,6 +2533,7 @@ class Window(DeferredPagesMixin, QMainWindow):
                 padding: 0;
             }}
             QWidget#menuBarCorner QToolButton#notificationButton:hover,
+            QWidget#menuBarCorner QToolButton#notificationButton:checked,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
                 background: {p.selected}; border: none;
             }}
