@@ -1860,3 +1860,27 @@ def test_sing_box_identity_record_is_removed_only_after_process_and_adapter_stop
 
     assert removed is True
     assert not state_path.exists()
+
+def test_bundled_sing_box_archive_prefers_user_data_and_falls_back_to_portable(
+    tmp_path, monkeypatch
+):
+    import sys
+
+    manager = _manager(tmp_path)
+    monkeypatch.setattr(system_tunnel.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    portable_root = tmp_path / "portable"
+    portable_root.mkdir()
+    monkeypatch.setattr(sys, "executable", str(portable_root / "TorProxy.exe"))
+
+    filename = f"sing-box-{manager.version}-windows.archive"
+    portable_archive = portable_root / "bundles" / "sing-box" / filename
+    portable_archive.parent.mkdir(parents=True)
+    portable_archive.write_bytes(b"portable archive")
+    assert manager._bundled_engine_archive_path() == portable_archive
+
+    user_archive = manager.directories.data / "bundles" / "sing-box" / filename
+    user_archive.parent.mkdir(parents=True)
+    user_archive.write_bytes(b"installed archive")
+    assert manager._bundled_engine_archive_path() == user_archive

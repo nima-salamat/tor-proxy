@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 from ctypes import wintypes
 
 from PySide6.QtCore import QPoint, QRect
@@ -155,6 +156,20 @@ def _clamp_window_rect_to_work_area(
     left = min(max(window_rect.left(), min_x), max_x)
     top = min(max(window_rect.top(), min_y), max_y)
     return QRect(left, top, width, height)
+
+
+
+def _supports_native_window_corners(build_number: int | None = None) -> bool:
+    """Return whether this build supports DWM's Windows 11 corner preference."""
+    if build_number is None:
+        try:
+            build_number = sys.getwindowsversion().build
+        except (AttributeError, OSError, TypeError, ValueError):
+            return False
+    try:
+        return int(build_number) >= 22000
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _native_main_window_style(style):

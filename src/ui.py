@@ -132,6 +132,7 @@ from ui_.window.native_geometry import (
     _native_resize_border,
     _native_resize_hit_test,
     _native_titlebar_hit_test,
+    _supports_native_window_corners,
 )
 from ui_.widgets.chrome import (
     GlassIsland,
@@ -233,6 +234,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._native_max_button_pressed = False
         self._native_max_button_hovered = False
         self._native_window_corner_mode = None
+        self._native_window_corners_applied = False
         self.proxyWidget = ProxyWindow(self)
         self.stack.addWidget(self.proxyWidget)
         self._page_titles = {
@@ -1413,7 +1415,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             timer.start()
 
     def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
-        """Apply one coherent rounded/fixed-edge policy to DWM and the custom outline."""
+        """Keep the custom frame pixel-aligned with the native Windows corner policy."""
         overlay = getattr(self, "window_frame_overlay", None)
         if overlay is None:
             return
@@ -1429,21 +1431,36 @@ class Window(DeferredPagesMixin, QMainWindow):
             maximized=maximized,
         )
         square_edges = self._window_frame_square_edges()
-        changed = overlay.set_border(
+        # DWM's corner preference is available only on Windows 11. Calling it
+        # on Windows 10 leaves the OS frame square, so the custom painter must
+        # also be square instead of drawing a curved outline over hard edges.
+        native_corner_mode = 1 if (maximized or full_screen or square_edges) else 2
+        if IS_WINDOWS:
+            if _supports_native_window_corners():
+                previous_native_mode = getattr(
+                    self, "_native_window_corner_mode", None
+                )
+                if force_native or native_corner_mode != previous_native_mode:
+                    self._native_window_corner_mode = native_corner_mode
+                    self._native_window_corners_applied = bool(
+                        self._apply_native_window_corners(
+                            square_edges=square_edges
+                        )
+                    )
+            else:
+                self._native_window_corner_mode = None
+                self._native_window_corners_applied = False
+
+        round_corners = not IS_WINDOWS or (
+            bool(getattr(self, "_native_window_corners_applied", False))
+            and native_corner_mode == 2
+        )
+        overlay.set_border(
             width,
             CONFIG.get("mode", "dark"),
             square_edges=square_edges,
+            round_corners=round_corners,
         )
-        # DWM exposes one corner policy per HWND. Keep it and the custom
-        # painter in the same two states: all-square on Snap/Maximize, all-round
-        # for a floating window.
-        native_corner_mode = 1 if (maximized or full_screen or square_edges) else 2
-        previous_native_mode = getattr(self, "_native_window_corner_mode", None)
-        if IS_WINDOWS and (
-            force_native or changed or native_corner_mode != previous_native_mode
-        ):
-            self._native_window_corner_mode = native_corner_mode
-            self._apply_native_window_corners(square_edges=square_edges)
 
     def _refresh_layout_after_restore(self):
         if self.isMinimized() or not hasattr(self, "stack"):
@@ -1536,18 +1553,21 @@ class Window(DeferredPagesMixin, QMainWindow):
                 self._resume_deferred_page_loading()
                 QTimer.singleShot(0, self._refresh_layout_after_restore)
 
-    def _apply_native_window_corners(self, *, square_edges=None):
-        """Keep DWM's whole-window corner mode aligned with the custom frame."""
-        # Keep native DWM metrics in logical pixels; do not multiply it by Qt's DPR.
-        if not IS_WINDOWS or not self.isVisible():
-            return
+    def _apply_native_window_corners(self, *, square_edges=None) -> bool:
+        """Apply DWM corner preference on Windows 11 and report whether it succeeded."""
+        # Windows 10 does not expose DWMWA_WINDOW_CORNER_PREFERENCE. Do not make
+        # an unsupported API call there; its custom frame is painted square too.
+        if (
+            not IS_WINDOWS
+            or not self.isVisible()
+            or not _supports_native_window_corners()
+        ):
+            return False
 
-        # Windows 11 exposes both attributes through DwmSetWindowAttribute.
-        # Older Windows builds reject unsupported attributes; that is a no-op.
         try:
             hwnd = int(self.winId())
             if not hwnd:
-                return
+                return False
             dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
             set_window_attribute = dwmapi.DwmSetWindowAttribute
             set_window_attribute.argtypes = (
@@ -1558,17 +1578,12 @@ class Window(DeferredPagesMixin, QMainWindow):
             )
             set_window_attribute.restype = ctypes.c_long
 
-            # DWMWA_WINDOW_CORNER_PREFERENCE = 33
-            # DWMWCP_DONOTROUND = 1; DWMWCP_ROUND = 2; DWMWCP_ROUNDSMALL = 3.
-            # DWMWA_WINDOW_CORNER_PREFERENCE is whole-HWND, not per-corner.
-            # Use one explicit decision shared by the custom frame: square all
-            # corners for Snap/Maximize/Fullscreen, otherwise round all four.
             if square_edges is None:
                 square_edges = self._window_frame_square_edges()
-            if self.isMaximized() or self.isFullScreen() or square_edges:
-                native_preference = 1  # DWMWCP_DONOTROUND
-            else:
-                native_preference = 2  # DWMWCP_ROUND
+            native_preference = (
+                1 if (self.isMaximized() or self.isFullScreen() or square_edges)
+                else 2
+            )
             preference = ctypes.c_int(native_preference)
             result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
@@ -1581,10 +1596,10 @@ class Window(DeferredPagesMixin, QMainWindow):
                     "Windows DWM rounded-corner preference is unavailable (HRESULT 0x%08X).",
                     result & 0xFFFFFFFF,
                 )
+                return False
 
-            # The custom overlay is the only visible border. Leaving DWM's
-            # independently painted border enabled created a second line and
-            # ignored the user's border-width=0 setting.
+            # The custom overlay is the only visible border. Clear DWM's
+            # independently painted border to avoid a second outline.
             border_none = ctypes.c_uint(_DWMWA_COLOR_NONE)
             border_result = set_window_attribute(
                 ctypes.c_void_p(hwnd),
@@ -1597,8 +1612,10 @@ class Window(DeferredPagesMixin, QMainWindow):
                     "Windows DWM border color is unavailable (HRESULT 0x%08X).",
                     border_result & 0xFFFFFFFF,
                 )
+            return True
         except (AttributeError, OSError, TypeError, ValueError):
             logger.debug("Could not apply the native Windows window frame.", exc_info=True)
+            return False
 
     def _screen_for_geometry(self, geometry):
         center = geometry.center()

@@ -542,13 +542,23 @@ class SystemTunnelManager:
         return TUN_INTERFACE_WINDOWS if os.name == "nt" else TUN_INTERFACE_LINUX
 
     def _bundled_engine_archive_path(self) -> Path:
-        """Locate the release-only sing-box archive beside the portable application."""
+        """Find the release archive in per-user data or beside a portable build."""
+        filename = f"sing-box-{self.version}-{platform.system().lower()}.archive"
+        user_data_archive = (
+            Path(self.directories.data) / "bundles" / "sing-box" / filename
+        )
         if getattr(sys, "frozen", False):
             application_root = Path(sys.executable).resolve().parent
         else:
             application_root = Path(__file__).resolve().parents[2]
-        filename = f"sing-box-{self.version}-{platform.system().lower()}.archive"
-        return application_root / "bundles" / "sing-box" / filename
+        portable_archive = application_root / "bundles" / "sing-box" / filename
+
+        # Installed full builds keep mutable/runtime content out of Program Files.
+        # Portable ZIP builds still carry their archives beside the executable.
+        for candidate in (user_data_archive, portable_archive):
+            if candidate.is_file() and not candidate.is_symlink():
+                return candidate
+        return user_data_archive
 
     def _install_bundled_engine(self) -> bool:
         """Import the release-bundled pinned engine into per-user storage without networking."""

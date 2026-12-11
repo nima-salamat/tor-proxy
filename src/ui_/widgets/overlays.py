@@ -160,17 +160,21 @@ class WindowFrameOverlay(QWidget):
         elif force_update:
             self.update()
 
-    def set_border(self, width: int, mode: str, *, square_edges=()) -> bool:
-        """Update frame appearance without masking or covering the page surface."""
+    def set_border(
+        self, width: int, mode: str, *, square_edges=(), round_corners: bool = True
+    ) -> bool:
+        """Update the decorative frame to match the native window-corner policy."""
         width = max(0, min(8, int(width)))
         dark = str(mode).strip().lower() == "dark"
         color = QColor("#66768b" if dark else "#78869a")
         edges = self._normalize_square_edges(square_edges)
-        style = (width, color.rgba(), edges, self._corner_radius)
+        corner_radius = 8.0 if round_corners else 0.0
+        style = (width, color.rgba(), edges, corner_radius)
         changed = style != self._last_frame_style
         self._border_width = width
         self._border_color = color
         self._square_edges = edges
+        self._corner_radius = corner_radius
         self._last_frame_style = style
         self._sync_parent_geometry()
 
