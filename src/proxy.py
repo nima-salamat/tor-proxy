@@ -1381,6 +1381,50 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         with self._client_lock:
             self._active_upstreams.discard(remote)
 
+    def close_app_connections(self, executable_paths) -> int:
+        """Close active local proxy clients belonging to selected executables.
+
+        Policy edits cannot move an already established HTTP CONNECT stream to
+        another route. Closing only matching application sockets makes those
+        clients reconnect and use the newly saved policy without restarting
+        TorProxy's HTTP listener or disturbing unrelated applications.
+        """
+        from torproxy.app_exclusions import resolve_proxy_client_executable
+
+        paths = tuple(str(path) for path in executable_paths if str(path).strip())
+        if not paths:
+            return 0
+        with self._client_lock:
+            clients = tuple(self._active_clients)
+
+        closed = 0
+        for client in clients:
+            try:
+                executable = resolve_proxy_client_executable(
+                    client.getpeername(),
+                    client.getsockname(),
+                    executable_paths=paths,
+                )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                executable = None
+            if not executable:
+                continue
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                client.close()
+                closed += 1
+            except OSError:
+                pass
+        if closed:
+            logger.info(
+                "Closed %d active HTTP proxy connection(s) after an application routing policy change.",
+                closed,
+            )
+        return closed
+
     def begin_shutdown(self) -> None:
         """Signal handlers and close both sides of every in-flight tunnel."""
         self.shutdown_event.set()
