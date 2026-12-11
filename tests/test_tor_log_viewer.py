@@ -184,10 +184,7 @@ def test_event_log_only_auto_scrolls_when_reader_is_near_tail(qt_app):
         assert scroll_bar.value() == previous_position
 
         # A reader within two visible lines of the tail should continue following.
-        near_tail = max(
-            0,
-            scroll_bar.maximum() - event_log.text_edit.fontMetrics().lineSpacing(),
-        )
+        near_tail = max(0, scroll_bar.maximum() - max(1, scroll_bar.singleStep()))
         scroll_bar.setValue(near_tail)
         qt_app.processEvents()
         event_log.update_log("New event while following the tail")
