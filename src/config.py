@@ -20,7 +20,11 @@ if SRC_ROOT.is_dir() and str(SRC_ROOT) not in sys.path:
 from set_proxy import get_os_name, Os  # noqa: E402
 from torproxy.paths import user_directories  # noqa: E402
 from torproxy.hotkeys import parse_hotkey  # noqa: E402
-from torproxy.bridges import normalize_sni_hostname, parse_bridge_text  # noqa: E402
+from torproxy.bridges import (  # noqa: E402
+    SUPPORTED_BRIDGE_TRANSPORTS,
+    normalize_sni_hostname,
+    parse_bridge_text,
+)
 
 IS_WINDOWS = get_os_name() == Os.Windows
 IS_LINUX = get_os_name() == Os.Linux
@@ -31,11 +35,30 @@ BUNDLE_DIR = str(user_directories().data / "bundles")
 CHECKSUM_FILE = "sha256sums.txt"
 TOR_BUNDLE_BASE_URL = "https://dist.torproject.org/torbrowser/"
 TOR_BUNDLE_FALLBACK_URL = "https://archive.torproject.org/tor-package-archive/torbrowser/"
-CURRENT_CONFIG_SCHEMA = 7
+BRIDGE_PROFILE_TYPES = ("direct", *SUPPORTED_BRIDGE_TRANSPORTS, "mixed")
+
+
+def _bridge_transport_for_text(text: str) -> str:
+    """Infer the one transport used by a bridge list, or mixed when ambiguous."""
+    parsed = parse_bridge_text(str(text or ""))
+    if parsed.invalid_records:
+        return "mixed"
+    transports = set()
+    for record in parsed.records:
+        first = record.split(maxsplit=1)[0].casefold()
+        transports.add(first if first in SUPPORTED_BRIDGE_TRANSPORTS else "direct")
+    if not transports:
+        return "direct"
+    return next(iter(transports)) if len(transports) == 1 else "mixed"
+
+
+CURRENT_CONFIG_SCHEMA = 8
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
     "bridges": "",
+    "bridge_transport": "direct",
+    "bridge_profiles": {transport: "" for transport in BRIDGE_PROFILE_TYPES},
     "bridge": False,
     "auto_prune_bridges": False,
     "webtunnel_sni_imitation": "",
@@ -120,7 +143,15 @@ class Config:
             raise KeyError(f"Unsupported configuration setting: {name}")
         with self._lock:
             new_data = dict(self.data)
-            new_data[name] = value
+            if name == "bridge_transport":
+                profiles = dict(new_data.get("bridge_profiles") or {})
+                previous_transport = new_data.get("bridge_transport", "direct")
+                profiles[previous_transport] = str(new_data.get("bridges") or "")
+                new_data["bridge_profiles"] = profiles
+                new_data["bridge_transport"] = value
+                new_data["bridges"] = str(profiles.get(value, "") or "")
+            else:
+                new_data[name] = value
             self._validate(new_data)
             self._save_data(new_data)
             self.data = new_data
@@ -180,8 +211,28 @@ class Config:
                 ports.append(value)
         if len(ports) != len(set(ports)):
             raise ConfigError("Enabled listener ports must be distinct.")
-        if not isinstance(data.get("bridges", ""), str):
-            raise ConfigError("bridges must be text.")
+        active_bridges = data.get("bridges", "")
+        if not isinstance(active_bridges, str) or len(active_bridges) > 65536:
+            raise ConfigError("bridges must be text of at most 65536 characters.")
+        bridge_transport = data.get("bridge_transport", "direct")
+        if bridge_transport not in BRIDGE_PROFILE_TYPES:
+            raise ConfigError("bridge_transport must be a supported transport, direct, or mixed.")
+        raw_bridge_profiles = data.get("bridge_profiles", {})
+        if not isinstance(raw_bridge_profiles, dict):
+            raise ConfigError("bridge_profiles must be an object.")
+        unknown_bridge_profiles = set(raw_bridge_profiles).difference(BRIDGE_PROFILE_TYPES)
+        if unknown_bridge_profiles:
+            raise ConfigError(
+                "Unsupported bridge profile types: " + ", ".join(sorted(unknown_bridge_profiles))
+            )
+        bridge_profiles = {transport: "" for transport in BRIDGE_PROFILE_TYPES}
+        for transport, bridge_text in raw_bridge_profiles.items():
+            if not isinstance(bridge_text, str) or len(bridge_text) > 65536:
+                raise ConfigError(f"bridge_profiles.{transport} must be text of at most 65536 characters.")
+            bridge_profiles[transport] = bridge_text
+        # Keep the active Tor list and the selected transport's saved profile in sync.
+        bridge_profiles[bridge_transport] = active_bridges
+        data["bridge_profiles"] = bridge_profiles
         try:
             data["webtunnel_sni_imitation"] = normalize_sni_hostname(
                 data.get("webtunnel_sni_imitation", "") or ""
@@ -480,6 +531,36 @@ class Config:
             ):
                 raise ConfigError(f"Onion Service '{service_id}' has an invalid v3 address identifier.")
 
+    @staticmethod
+    def _prepare_bridge_profiles(data: dict[str, Any], source: dict[str, Any]) -> None:
+        """Seed per-transport history while migrating older single-list configs."""
+        active_text = data.get("bridges", "")
+        raw_profiles = source.get("bridge_profiles")
+        profiles = {transport: "" for transport in BRIDGE_PROFILE_TYPES}
+        if isinstance(raw_profiles, dict):
+            profiles.update({
+                key: value for key, value in raw_profiles.items()
+                if key in BRIDGE_PROFILE_TYPES
+            })
+
+        requested_transport = source.get("bridge_transport")
+        if requested_transport not in BRIDGE_PROFILE_TYPES:
+            requested_transport = _bridge_transport_for_text(active_text)
+        elif "bridge_transport" not in source and active_text:
+            requested_transport = _bridge_transport_for_text(active_text)
+
+        if not isinstance(raw_profiles, dict):
+            profiles[requested_transport] = str(active_text or "")
+        elif active_text:
+            # The legacy bridges field is still the exact list used by Tor at
+            # startup, so it remains authoritative for the active profile.
+            profiles[requested_transport] = str(active_text)
+        elif profiles.get(requested_transport):
+            data["bridges"] = profiles[requested_transport]
+
+        data["bridge_transport"] = requested_transport
+        data["bridge_profiles"] = profiles
+
     def _save_data(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = dict(data)
@@ -509,6 +590,19 @@ class Config:
         with self._lock:
             new_data = dict(self.data)
             new_data.update(values)
+            if "bridge_transport" in values and "bridges" not in values:
+                profiles = dict(values.get("bridge_profiles", new_data.get("bridge_profiles") or {}))
+                previous_transport = self.data.get("bridge_transport", "direct")
+                if "bridge_profiles" not in values:
+                    profiles[previous_transport] = str(self.data.get("bridges") or "")
+                selected_transport = values["bridge_transport"]
+                new_data["bridge_profiles"] = profiles
+                new_data["bridges"] = str(profiles.get(selected_transport, "") or "")
+            elif "bridges" in values and "bridge_profiles" not in values:
+                profiles = dict(new_data.get("bridge_profiles") or {})
+                selected_transport = new_data.get("bridge_transport", "direct")
+                profiles[selected_transport] = str(values["bridges"] or "")
+                new_data["bridge_profiles"] = profiles
             self._validate(new_data)
             self._save_data(new_data)
             self.data = new_data
@@ -541,6 +635,7 @@ class Config:
                     # explicitly selected pool sizes.
                     if merged.get("primary_tor_instances") == 2:
                         merged["primary_tor_instances"] = 1
+                self._prepare_bridge_profiles(merged, payload)
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -591,6 +686,7 @@ class Config:
                     if type(legacy_schema) is not int or legacy_schema < 5:
                         if merged.get("primary_tor_instances") == 2:
                             merged["primary_tor_instances"] = 1
+                self._prepare_bridge_profiles(merged, raw if source is not None else {})
                 self._validate(merged)
                 self._save_data(merged)
                 self.data = merged
@@ -619,6 +715,7 @@ class Config:
                 if merged.get("primary_tor_instances") == 2:
                     merged["primary_tor_instances"] = 1
                 migrated = True
+            self._prepare_bridge_profiles(merged, raw)
             if migrated or type(schema_version) is not int or schema_version < CURRENT_CONFIG_SCHEMA:
                 self._validate(merged)
                 self._save_data(merged)
