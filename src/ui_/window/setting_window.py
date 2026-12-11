@@ -3234,8 +3234,39 @@ class SettingWindow(QWidget):
             QMessageBox.warning(self, "Settings could not be saved", str(exc))
             return
 
-        logging.getLogger().setLevel(getattr(logging, level))
+        from torproxy.application import apply_logging_level
+
+        apply_logging_level(level)
         logger.info("Application log level changed to %s.", level)
+
+    def open_application_log(self) -> None:
+        """Open TorProxy's own rotating application log in the system viewer."""
+        from torproxy.paths import user_directories
+
+        log_path = user_directories().logs / "torproxy.log"
+        if not log_path.is_file():
+            QMessageBox.information(
+                self,
+                translate_text("Application log", "Application log"),
+                translate_text(
+                    "The application log file has not been created yet.",
+                    "The application log file has not been created yet.",
+                ),
+            )
+            return
+
+        opened = QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(log_path.resolve()))
+        )
+        if not opened:
+            QMessageBox.warning(
+                self,
+                translate_text("Application log", "Application log"),
+                translate_text(
+                    "Could not open the application log file.",
+                    "Could not open the application log file.",
+                ),
+            )
 
     def _set_system_proxy_auto_preference(self, enabled: bool) -> None:
         """Save automatic/manual mode and hand the transition to Home."""
