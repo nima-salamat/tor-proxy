@@ -863,6 +863,7 @@ _FA = {
     "CONNECTED · {ready}/{total} TOR INSTANCES READY": "متصل · {ready}/{total} نمونهٔ Tor آماده‌اند",
     "TOR INSTANCES RECONNECTING…": "نمونه‌های Tor در حال اتصال مجدد هستند…",
     "TOR STARTUP FAILED · SEE EVENT LOG": "شروع Tor ناموفق بود · گزارش رویدادها را ببینید",
+    "TOR BUNDLE REQUIRED": "بستهٔ Tor لازم است",
     "CHECKING PORTS…": "در حال بررسی درگاه‌ها…",
     "CONNECTION CANCELLED": "اتصال لغو شد",
     "CONNECTION PREFLIGHT FAILED": "بررسی‌های پیش از اتصال ناموفق بود",

@@ -551,3 +551,13 @@ def test_missing_tor_bundle_uses_a_separate_install_action_above_connect():
     selection = updater[updater.index("def set_default_version"):updater.index("def delete_version")]
     assert 'CONFIG["tor_path"] = path' in selection
     assert 'retry_preparation()' in selection
+
+
+
+def test_missing_tor_bundle_is_named_in_the_home_status_capsule():
+    repository = Path(__file__).resolve().parents[1]
+    proxy = (repository / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
+    i18n = (repository / "src" / "ui_" / "window" / "i18n.py").read_text(encoding="utf-8")
+
+    assert '"TOR BUNDLE REQUIRED" if not self.tor.path_set else "NOT CONNECTED"' in proxy
+    assert '"TOR BUNDLE REQUIRED":' in i18n

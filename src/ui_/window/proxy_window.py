@@ -4978,7 +4978,9 @@ class ProxyWindow(QWidget):
                 "install_bundle" if not self.tor.path_set else "retry",
                 self._startup_block_reason,
             )
-            self._set_home_status_text("NOT CONNECTED")
+            self._set_home_status_text(
+                "TOR BUNDLE REQUIRED" if not self.tor.path_set else "NOT CONNECTED"
+            )
             self.set_btn_status_style("disconnected")
             for message in blockers:
                 self.logs_widget.update_log(message, level="warning")
