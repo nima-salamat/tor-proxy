@@ -117,6 +117,8 @@ Get the latest portable build from **[GitHub Releases](https://github.com/nima-s
 
 The **Windows x64 Full Installer** includes the frozen application, the latest Tor Expert Bundle (signature-verified during the release build), and the pinned sing-box engine archive. It is designed for offline installation after download. The **Windows x64 Installer** is the lightweight edition and does not include either bundle. The **With Tor** portable packages also include Tor and sing-box. Portable packages include the application runtime; a separate Python installation is not required.
 
+**Windows compatibility:** the current Windows builds require Windows 10 version 1809 (build 17763) or later, or Windows 11. Earlier Windows 10 releases are below the supported baseline of the Qt 6 framework used by TorProxy.
+
 - **Windows:** extract the complete archive and run \`TorProxyLauncher.exe\`.
 - **Linux:** extract the archive and run \`./TorProxy/TorProxyLauncher\`.
 
