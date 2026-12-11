@@ -51,6 +51,50 @@ def qt_app():
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_settings_checkbox_indicator_uses_the_active_visual_theme(qt_app, mode, visual_theme):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage
+    from ui_.window.design import desktop_palette
+    from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
+
+    tokens = desktop_palette(mode, visual_theme)
+    checkbox = ThemeAwareCheckBox("Enable option")
+    checkbox.set_theme_palette(tokens)
+    checkbox.setStyleSheet(
+        "QCheckBox { background: transparent; spacing: 7px; } "
+        "QCheckBox::indicator { width: 16px; height: 16px; margin-left: 1px; }"
+    )
+    checkbox.resize(180, 32)
+    checkbox.show()
+    qt_app.processEvents()
+    indicator = checkbox._indicator_rect()
+    assert indicator.isValid()
+
+    def center_color():
+        image = QImage(
+            checkbox.size(), QImage.Format.Format_ARGB32_Premultiplied
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        checkbox.render(image)
+        return image.pixelColor(indicator.center())
+
+    checkbox.setChecked(False)
+    qt_app.processEvents()
+    assert center_color() == QColor(tokens.field)
+
+    checkbox.setChecked(True)
+    qt_app.processEvents()
+    assert center_color() == QColor(tokens.primary)
+
+    checkbox.set_theme_palette(desktop_palette(mode, "ember" if visual_theme != "ember" else "lagoon"))
+    qt_app.processEvents()
+    changed_tokens = checkbox._theme_palette
+    assert center_color() == QColor(changed_tokens.primary)
+    checkbox.close()
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
 def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_app, mode):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
