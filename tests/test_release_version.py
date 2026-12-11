@@ -6,7 +6,7 @@ from pathlib import Path
 
 def test_release_version_is_consistent_across_python_and_native_launchers():
     repository = Path(__file__).resolve().parents[1]
-    expected = "1.8.0"
+    expected = "1.8.1"
 
     pyproject = (repository / "pyproject.toml").read_text(encoding="utf-8")
     package_init = (repository / "src/torproxy/__init__.py").read_text(encoding="utf-8")
