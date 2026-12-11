@@ -1827,7 +1827,16 @@ def test_tray_menu_is_custom_anchored_above_tray_icon():
     assert "Qt.WindowType.Popup" in overlays_source
     assert "Qt.WindowType.FramelessWindowHint" in overlays_source
     assert "Qt.WindowType.NoDropShadowWindowHint" in overlays_source
-    assert "QMenu(self)" not in source[source.index("self.tray_icon = QSystemTrayIcon"):source.index("def _create_window_system_menu")]
+    tray_setup = source[
+        source.index("self.tray_icon = QSystemTrayIcon"):
+        source.index("def _create_window_system_menu")
+    ]
+    # The desktop environment receives a native context menu, while the
+    # activation callback opens the separate custom popup. Never attach the
+    # custom popup to QSystemTrayIcon.setContextMenu().
+    assert "self.tray_native_menu = QMenu(self)" in tray_setup
+    assert "self.tray_icon.setContextMenu(self.tray_native_menu)" in tray_setup
+    assert "self.tray_icon.setContextMenu(self.tray_menu)" not in tray_setup
 
     # All policies derive their icon colors from the active shared palette.
     theme_start = source.index("def _sync_tray_menu_theme(self, mode=None):")
