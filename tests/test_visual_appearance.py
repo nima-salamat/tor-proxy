@@ -452,6 +452,55 @@ def test_connect_button_image_preference_defaults_off_and_switches_artwork(qt_ap
         qt_app.processEvents()
 
 
+def test_connect_label_style_is_separate_for_image_and_no_image_modes(qt_app, monkeypatch):
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "CONFIG", {
+        "mode": "dark",
+        "connect_button_show_image": False,
+    })
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: False)
+
+    button = pulse_button.PulseButton()
+    button.show()
+    qt_app.processEvents()
+    backplates = []
+    button._paint_label_backplate = lambda *args: backplates.append(args)
+    try:
+        # Without artwork all four labels keep the original text-only styling.
+        for set_state in (
+            lambda: button.set_connected(False),
+            button.set_connecting,
+            button.set_disconnect_available,
+            button.set_disconnecting,
+        ):
+            set_state()
+            button.grab()
+        assert backplates == []
+
+        # Enabling artwork switches to the dedicated high-contrast style.
+        button.set_image_enabled(True)
+        for set_state in (
+            lambda: button.set_connected(False),
+            button.set_connecting,
+            button.set_disconnect_available,
+            button.set_disconnecting,
+        ):
+            set_state()
+            button.grab()
+        assert len(backplates) == 4
+
+        # Turning artwork off immediately restores the original text-only style.
+        button.set_image_enabled(False)
+        button.set_connected(False)
+        button.grab()
+        assert len(backplates) == 4
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_connect_button_labels_have_a_centered_high_contrast_backplate(qt_app):
     from PySide6.QtGui import QColor
     from ui_.btn.pulse_button import PulseButton
