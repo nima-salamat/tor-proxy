@@ -8,6 +8,9 @@ All notable changes are recorded here. Dates and release numbers are added only 
 - Replace fixed-color Settings checkbox artwork with palette-driven indicators that follow all four visual themes in light and dark appearances.
 - Keep checkbox checked, unchecked, hover, pressed, partial, and disabled states legible while switching themes.
 
+### Packaging
+- Synchronize the Python package, native launcher, splash screen, and Windows installer metadata to version 1.8.1.
+
 
 ## v1.8.0 — 2026-12-11
 
