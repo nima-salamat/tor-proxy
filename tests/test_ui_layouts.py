@@ -2686,10 +2686,14 @@ def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_ma
 def test_tunnel_manager_is_a_versioned_updates_page_with_explicit_network_routes():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_pages_source = (
+        repository / "src/ui_/window/mixins/deferred_pages.py"
+    ).read_text(encoding="utf-8")
     tunnel_source = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
     engine_source = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
 
-    assert "TunnelManagerWindow(self)" in ui_source
+    assert "DeferredPagesMixin" in ui_source
+    assert "TunnelManagerWindow(self)" in deferred_pages_source
     assert "updates_nav_button" in ui_source
     assert "bundles_update_action" in ui_source
     assert "tunnel_update_action" in ui_source
