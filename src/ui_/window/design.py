@@ -103,6 +103,14 @@ def apply_tooltip_palette(mode: str, visual_theme: str | None = None) -> None:
     from PySide6.QtWidgets import QToolTip
 
     palette_tokens = desktop_palette(mode, visual_theme)
+    # The current dark QDarkStyle tooltip reads almost black. Use the theme's
+    # tinted selection surface instead, which remains distinct from Home while
+    # preserving the theme's high-contrast foreground.
+    tooltip_surface = (
+        palette_tokens.selected
+        if str(mode).strip().lower() == "dark"
+        else palette_tokens.surface
+    )
     tooltip_palette = QToolTip.palette()
     for group in (
         QPalette.ColorGroup.Active,
@@ -110,7 +118,7 @@ def apply_tooltip_palette(mode: str, visual_theme: str | None = None) -> None:
         QPalette.ColorGroup.Inactive,
     ):
         tooltip_palette.setColor(
-            group, QPalette.ColorRole.ToolTipBase, QColor(palette_tokens.surface)
+            group, QPalette.ColorRole.ToolTipBase, QColor(tooltip_surface)
         )
         tooltip_palette.setColor(
             group, QPalette.ColorRole.ToolTipText, QColor(palette_tokens.text)
@@ -185,7 +193,6 @@ def _cached_theme_overrides(mode: str, visual_theme: str) -> str:
     return f"""
         QWidget {{ background-color: {p.canvas}; color: {p.text}; }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
-        QToolTip {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; padding: 5px 8px; }}
         QPushButton, QToolButton {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; border-radius: 7px; padding: 4px 9px; min-height: 20px; }}
         QPushButton:hover, QToolButton:hover {{ background: {p.hover}; border-color: {p.border}; }}
         QPushButton:pressed, QToolButton:pressed {{ background: {p.pressed}; }}
@@ -259,4 +266,19 @@ def _cached_stylesheet(mode: str, visual_theme: str) -> str:
         return ", ".join(selectors) + " {" + match[2] + "}\n" if selectors else ""
 
     base = re.sub(r"([^{}]+)\{([^{}]*)\}", button_focus_rule, base)
+
+    # QToolTip is a native top-level popup on Linux. An application-wide
+    # QDarkStyle selector overrides QToolTip.setPalette(), and the main-window
+    # stylesheet cannot reach that popup. Remove only tooltip selectors so the
+    # explicit palette above can control all color groups without replacing or
+    # repolishing the application-wide stylesheet when the theme changes.
+    def remove_tooltip_rule(match):
+        selectors = [selector.strip() for selector in match[1].split(",")]
+        selectors = [
+            selector for selector in selectors
+            if not re.search(r"\bQToolTip\b", selector)
+        ]
+        return ", ".join(selectors) + " {" + match[2] + "}\n" if selectors else ""
+
+    base = re.sub(r"([^{}]+)\{([^{}]*)\}", remove_tooltip_rule, base)
     return base + _cached_theme_overrides(mode, visual_theme)

@@ -708,3 +708,31 @@ def test_native_tooltip_palette_tracks_the_active_visual_theme(qt_app, mode, vis
             assert actual.color(group, QPalette.ColorRole.ToolTipText) == QColor(expected.text)
     finally:
         QToolTip.setPalette(previous)
+
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_tooltip_style_uses_theme_palette_instead_of_qdarkstyle_black(qt_app, mode, visual_theme):
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QToolTip
+    from ui_.window.design import apply_tooltip_palette, desktop_palette, desktop_stylesheet
+
+    stylesheet = desktop_stylesheet(mode, visual_theme)
+    assert "QToolTip" not in stylesheet
+
+    previous = QToolTip.palette()
+    tokens = desktop_palette(mode, visual_theme)
+    expected_background = tokens.selected if mode == "dark" else tokens.surface
+    try:
+        apply_tooltip_palette(mode, visual_theme)
+        active = QToolTip.palette()
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Disabled,
+            QPalette.ColorGroup.Inactive,
+        ):
+            assert active.color(group, QPalette.ColorRole.ToolTipBase) == QColor(expected_background)
+            assert active.color(group, QPalette.ColorRole.ToolTipText) == QColor(tokens.text)
+    finally:
+        QToolTip.setPalette(previous)
