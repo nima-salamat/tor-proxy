@@ -4044,6 +4044,9 @@ def test_disconnect_shutdown_keeps_tor_alive_when_http_listener_is_still_owned()
 def test_tor_tools_use_top_navigation_without_home_or_back_buttons():
     repository = Path(__file__).resolve().parents[1]
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
+    deferred_pages_source = (
+        repository / "src/ui_/window/mixins/deferred_pages.py"
+    ).read_text(encoding="utf-8")
     home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     custom_page_source = (repository / "src/ui_/window/tor_services_page.py").read_text(encoding="utf-8")
     developer_page_source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
@@ -4060,7 +4063,8 @@ def test_tor_tools_use_top_navigation_without_home_or_back_buttons():
     assert "Back to Home" not in developer_page_source
     assert "def _go_home(" not in custom_page_source
     assert "def _back_home(" not in developer_page_source
-    assert "TorServicesPage(self, app_window=self, management_only=True)" in ui_source
+    assert "DeferredPagesMixin" in ui_source
+    assert "TorServicesPage(self, app_window=self, management_only=True)" in deferred_pages_source
     assert "TorServicesSettingsPage(self, app_window=self._parent)" in settings_source
     assert "def refresh_health(self)" in custom_page_source
     assert "QFrame#customTorHero" in custom_page_source
