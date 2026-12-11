@@ -209,6 +209,9 @@ def test_webtunnel_handshake_errors_do_not_abort_other_bridge_attempts(tmp_path,
 
     assert manager.state is TorState.READY
     assert manager.bootstrap_progress == 100
+    assert launched_kwargs["stdout"] is tor_manager_module.subprocess.PIPE
+    assert launched_kwargs["stderr"] is tor_manager_module.subprocess.STDOUT
+    assert launched_kwargs["bufsize"] == 0
     child_environment = launched_kwargs["env"]
     assert "tlssecpmlkem=0" in child_environment["GODEBUG"].split(",")
     manager.stop()
