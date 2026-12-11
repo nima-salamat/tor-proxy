@@ -729,6 +729,30 @@ def test_system_proxy_apply_uses_structured_os_diagnostics():
     assert 'level="error"' in apply_flow
 
 
+def test_system_proxy_manual_overwrite_requires_approval_and_auto_forces():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    backend = (repository / "src/set_proxy.py").read_text(encoding="utf-8")
+    translations = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
+
+    start = source.index("    def _start_system_proxy_set_worker(")
+    end = source.index("    def _on_set_proxy_error(", start)
+    flow = source[start:end]
+
+    assert "force=automatic" in flow
+    assert 'payload.get("confirmation_required")' in flow
+    assert "QMessageBox.question(" in flow
+    assert "QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No" in flow
+    assert "self._start_system_proxy_set_worker(automatic=False, force=True)" in flow
+    assert "Existing system proxy was left unchanged." in flow
+    assert "set_windows_proxy_detailed(self, *, force: bool = False)" in backend
+    assert "set_linux_proxy_detailed(self, *, force: bool = False)" in backend
+    assert "self._windows_proxy_is_enabled(current) and not force" in backend
+    assert "self._linux_proxy_is_enabled(current) and not force" in backend
+    assert '"Replace existing system proxy?":' in translations
+    assert '"Existing system proxy was left unchanged.":' in translations
+
+
 def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     repository = Path(__file__).resolve().parents[1]
     home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
