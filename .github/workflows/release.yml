@@ -98,7 +98,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           ruff check src/torproxy tests scripts --select E,F,UP --ignore E501
-          pytest --tb=line --cov=torproxy.host_rules --cov=torproxy.ip_check --cov-report=term-missing --cov-fail-under=75
+          pytest --maxfail=1 --tb=short --cov=torproxy.host_rules --cov=torproxy.ip_check --cov-report=term-missing --cov-fail-under=75
 
       - name: Download and verify the newest supported Tor Expert Bundle
         run: python scripts/prepare_release_bundle.py --output-dir release-bundle
