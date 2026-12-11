@@ -1104,6 +1104,10 @@ class SettingWindow(QWidget):
             exclude_apps_page.apply_theme(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
+        if hasattr(self, "btn_open_application_log"):
+            self.btn_open_application_log.setIcon(
+                qta.icon("fa6s.file-lines", color=icon_color)
+            )
         if hasattr(self, "btn_tunnel_recovery"):
             self.btn_tunnel_recovery.setIcon(
                 qta.icon("fa6s.broom", color=icon_color)
