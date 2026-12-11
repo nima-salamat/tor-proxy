@@ -1,6 +1,14 @@
 """Offline tests for Linux desktop-entry and hicolor icon registration."""
 
+import os
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="Linux desktop-entry paths require POSIX filesystem semantics.",
+)
 
 import torproxy.desktop_integration as integration
 
