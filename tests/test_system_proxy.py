@@ -316,6 +316,11 @@ def test_gnome_auto_proxy_configuration_is_treated_as_active_conflict(monkeypatc
     assert saved["original"]["mode"] == "'auto'"
     assert saved["original"]["autoconfig-url"] == "'https://pac.example/proxy.pac'"
 
+    restored = Handler("127.0.0.1", 8888).clear_linux_proxy_detailed()
+    assert restored["success"] is True
+    assert current["mode"] == "'auto'"
+    assert current["autoconfig-url"] == "'https://pac.example/proxy.pac'"
+
 
 def test_gnome_disabled_proxy_is_applied_without_confirmation_even_if_saved_values_differ(monkeypatch, tmp_path):
     monkeypatch.setenv("DISPLAY", ":0")
