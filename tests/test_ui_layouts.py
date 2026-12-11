@@ -6370,7 +6370,7 @@ def test_global_tor_log_limit_is_configurable_and_covers_every_runtime():
     assert "append_bounded_log_chunk" in manager
     assert '"stdout": subprocess.PIPE' in manager
     assert "QThreadPool(self)" in dialog
-    assert 'self._queue_read("initial", read_log_tail' in dialog
+    assert 'self._queue_read("initial", read_log_snapshot' in dialog
 
 
 def test_bridges_are_a_lazy_independent_settings_destination():
