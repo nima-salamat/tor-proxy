@@ -315,6 +315,37 @@ def test_block_and_bypass_rules_are_consistent_and_block_takes_precedence(monkey
     assert proxy_module._route_for_host("other.net") == "tor"
 
 
+def test_persisted_host_rule_edits_are_hot_for_http_and_socks_host_router(tmp_path, monkeypatch):
+    previous_blocked = proxy_module._blocked_rules
+    previous_excluded = proxy_module._excluded_rules
+    monkeypatch.setattr(
+        proxy_module, "_rules_path", lambda filename: tmp_path / filename
+    )
+    try:
+        proxy_module.load_blocked()
+        proxy_module.load_exclude()
+        assert proxy_module.route_host("blocked.example") == "tor"
+        assert proxy_module.route_host("direct.example") == "tor"
+
+        assert proxy_module.add_to_blocked_hosts("blocked.example") is True
+        assert proxy_module.route_host("blocked.example") == "blocked"
+        assert proxy_module._route_for_host("blocked.example") == "blocked"
+        proxy_module.remove_blocked("blocked.example")
+        assert proxy_module.route_host("blocked.example") == "tor"
+
+        assert proxy_module.add_to_exclude_hosts("direct.example") is True
+        assert proxy_module.route_host("direct.example") == "direct"
+        assert proxy_module._route_for_host("direct.example") == "direct"
+        proxy_module.remove_exclude("direct.example")
+        assert proxy_module.route_host("direct.example") == "tor"
+
+        assert (tmp_path / proxy_module.BLOCKED_FILE).read_text(encoding="utf-8").strip() == "[]"
+        assert (tmp_path / proxy_module.EXCLUDE_FILE).read_text(encoding="utf-8").strip() == "[]"
+    finally:
+        proxy_module._blocked_rules = previous_blocked
+        proxy_module._excluded_rules = previous_excluded
+
+
 
 @pytest.mark.parametrize(
     ("rules_attribute", "remove_rule", "host"),
