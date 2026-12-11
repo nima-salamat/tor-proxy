@@ -6250,6 +6250,46 @@ def test_automatic_proxy_settings_link_targets_the_proxy_section_not_general():
     assert "select_general(0)" not in home
 
 
+def test_global_tor_log_limit_is_configurable_and_covers_every_runtime():
+    repository = Path(__file__).resolve().parents[1]
+    settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    config = (repository / "src/config.py").read_text(encoding="utf-8")
+    limits = (repository / "src/torproxy/log_limits.py").read_text(encoding="utf-8")
+    manager = (repository / "src/torproxy/tor_manager.py").read_text(encoding="utf-8")
+    dialog = (repository / "src/ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
+
+    assert '"tor_log_max_mb": 50' in config
+    assert "CURRENT_CONFIG_SCHEMA = 7" in config
+    assert "not 1 <= tor_log_max_mb <= 1024" in config
+    tor_page = settings[
+        settings.index("    def initialize_tor_page(self):"):
+        settings.index("    def initialize_bridges_page(self):")
+    ]
+    assert "self.initialize_tor_log_storage_settings()" in tor_page
+    storage = settings[
+        settings.index("    def initialize_tor_log_storage_settings(self):"):
+        settings.index("    def initialize_bridges_page(self):")
+    ]
+    assert 'setObjectName("torLogMaxSize")' in storage
+    assert "setRange(1, 1024)" in storage
+    assert 'setSuffix(" MB")' in storage
+    assert "def _collect_tor_log_managers" in settings
+    collect = settings[
+        settings.index("    def _collect_tor_log_managers"):
+        settings.index("    @staticmethod\n    def _apply_tor_log_limit_worker")
+    ]
+    assert 'getattr(runner, "_backend_managers"' in collect
+    assert "pool.service_ids" in collect
+    assert "pool.get(service_id)" in collect
+    assert "onion_hosting_manager" in collect
+    assert "def apply_tor_log_limit" in limits
+    assert "tor-workers" in limits and "tor-services" in limits and "developer-tor" in limits
+    assert "append_bounded_log_chunk" in manager
+    assert '"stdout": subprocess.PIPE' in manager
+    assert "QThreadPool(self)" in dialog
+    assert 'self._queue_read("initial", read_log_tail' in dialog
+
+
 def test_bridges_are_a_lazy_independent_settings_destination():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
