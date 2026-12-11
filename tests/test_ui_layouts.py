@@ -8342,3 +8342,40 @@ def test_bootstrap_runtime_text_cannot_be_replaced_by_stale_persian_source():
     assert 'setattr(label, "_torproxy_i18n_source_text", full_text)' in refresh_method
     assert 'setattr(label, "_torproxy_i18n_rendered_text", rendered)' in refresh_method
     assert 'watched.objectName() == "bootstrapDetail"' in paint_filter
+
+def test_host_policy_tunnel_restart_validates_tor_endpoint(tmp_path):
+    from ui_.window.host_policy_support import HostPolicyTunnelApplier
+
+    tor_binary = tmp_path / "tor"
+    tor_binary.write_bytes(b"test executable")
+
+    valid = SimpleNamespace(
+        socks_port="9050",
+        tor_path=str(tor_binary),
+        lyrebird_path=str(tmp_path / "missing-lyrebird"),
+    )
+    assert HostPolicyTunnelApplier._resolve_tor_start_args(valid) == (
+        9050,
+        [str(tor_binary)],
+    )
+
+    invalid_port = SimpleNamespace(
+        socks_port="not-a-port",
+        tor_path=str(tor_binary),
+        lyrebird_path="",
+    )
+    assert HostPolicyTunnelApplier._resolve_tor_start_args(invalid_port) is None
+
+    out_of_range_port = SimpleNamespace(
+        socks_port="70000",
+        tor_path=str(tor_binary),
+        lyrebird_path="",
+    )
+    assert HostPolicyTunnelApplier._resolve_tor_start_args(out_of_range_port) is None
+
+    missing_tor = SimpleNamespace(
+        socks_port=9050,
+        tor_path=str(tmp_path / "missing-tor"),
+        lyrebird_path=str(tor_binary),
+    )
+    assert HostPolicyTunnelApplier._resolve_tor_start_args(missing_tor) is None
