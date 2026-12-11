@@ -733,7 +733,30 @@ class SettingWindow(QWidget):
             self._schedule_settings_page_initialization(index, prioritize=True)
             return
 
+        # A move back to an already-ready page cancels any not-yet-started
+        # demand request. Keep that page eligible for normal warm-up, but do
+        # not build it ahead of the page the user is currently viewing.
+        self._demote_pending_settings_request()
         self._activate_settings_page(index)
+
+    def _demote_pending_settings_request(self) -> None:
+        pending_index = self._settings_requested_page
+        if pending_index is None:
+            return
+
+        self._settings_requested_page = None
+        if (
+            pending_index not in self._settings_initialized
+            and pending_index not in self._settings_initializing
+            and pending_index not in self._settings_failed
+            and pending_index not in self._settings_preload_queue
+        ):
+            self._settings_preload_queue.insert(0, pending_index)
+
+        if self.isVisible() and self._settings_preload_queue:
+            # Resume as paced warm-up rather than immediately running a
+            # request that the user has just navigated away from.
+            self._settings_preload_timer.start(35)
 
     def _activate_settings_page(self, index: int) -> None:
         """Refresh page-specific state after a destination is ready and selected."""
