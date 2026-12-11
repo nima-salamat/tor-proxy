@@ -87,6 +87,128 @@ def test_windows_proxy_does_not_overwrite_external_changes(monkeypatch, tmp_path
     assert (tmp_path / "snapshot.json").exists()
 
 
+def test_windows_apply_is_idempotent_when_snapshot_and_registry_match(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    handler = Handler("127.0.0.1", 8888)
+
+    first = handler.set_windows_proxy_detailed()
+    second = handler.set_windows_proxy_detailed()
+
+    assert first["success"] is True
+    assert first["reason"] == "applied"
+    assert second["success"] is True
+    assert second["reason"] == "already_applied"
+    assert values["ProxyServer"] == ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+
+
+def test_windows_apply_recovers_old_torproxy_port_before_applying_new_port(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    original = dict(values)
+    snapshot_path = tmp_path / "snapshot.json"
+
+    assert Handler("127.0.0.1", 8888).set_windows_proxy() is True
+    result = Handler("127.0.0.1", 9999).set_windows_proxy_detailed()
+
+    assert result["success"] is True
+    assert result["reason"] == "applied"
+    assert values["ProxyEnable"] == (1, FakeWinReg.REG_DWORD)
+    assert values["ProxyServer"] == ("127.0.0.1:9999", FakeWinReg.REG_SZ)
+    saved = __import__("json").loads(snapshot_path.read_text(encoding="utf-8"))
+    assert saved["applied"]["server"] == "127.0.0.1:9999"
+    assert saved["original"]["ProxyEnable"] == {
+        "exists": True, "value": original["ProxyEnable"][0], "kind": FakeWinReg.REG_DWORD
+    }
+    assert saved["original"]["ProxyServer"] == {
+        "exists": True, "value": original["ProxyServer"][0], "kind": FakeWinReg.REG_SZ
+    }
+
+
+def test_windows_apply_refuses_to_replace_snapshot_after_external_change(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    assert Handler("127.0.0.1", 8888).set_windows_proxy() is True
+    values["ProxyServer"] = ("external.example:8080", FakeWinReg.REG_SZ)
+    before = dict(values)
+
+    result = Handler("127.0.0.1", 9999).set_windows_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["reason"] == "previous_snapshot_not_restored"
+    assert "changed outside TorProxy" in result["detail"]
+    assert values == before
+    assert (tmp_path / "snapshot.json").exists()
+
+
+def test_gnome_apply_verifies_all_managed_keys_and_recovers_old_endpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    path = tmp_path / "snapshot.json"
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+
+    original = {
+        "mode": "'none'",
+        "use-same-proxy": "false",
+        "http.host": "''",
+        "http.port": "0",
+        "https.host": "''",
+        "https.port": "0",
+    }
+    current = dict(original)
+
+    def set_value(key, value):
+        if isinstance(value, str):
+            current[key] = repr(value)
+        elif isinstance(value, bool):
+            current[key] = str(value).lower()
+        else:
+            current[key] = str(value)
+
+    monkeypatch.setattr(Handler, "_gsettings_available_values", lambda self: dict(current))
+    monkeypatch.setattr(Handler, "_set_gsettings_value", staticmethod(set_value))
+
+    first = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
+    assert first["success"] is True
+    assert first["reason"] == "applied"
+
+    second = Handler("127.0.0.1", 9999).set_linux_proxy_detailed()
+    assert second["success"] is True
+    assert second["reason"] == "applied"
+    assert current["http.port"] == "9999"
+    assert current["https.port"] == "9999"
+
+    saved = __import__("json").loads(path.read_text(encoding="utf-8"))
+    assert saved["applied"]["http.port"] == 9999
+    assert saved["original"] == original
+
+
+def test_gnome_apply_returns_actionable_diagnostic_when_settings_cannot_be_read(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    path = tmp_path / "snapshot.json"
+    monkeypatch.setattr(set_proxy, "_snapshot_path", lambda: path)
+
+    def unavailable(_self):
+        raise RuntimeError("GNOME system proxy schema is unavailable")
+
+    monkeypatch.setattr(Handler, "_gsettings_available_values", unavailable)
+    result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
+
+    assert result["success"] is False
+    assert result["reason"] == "apply_failed"
+    assert "GNOME system proxy schema is unavailable" in result["detail"]
+    assert not path.exists()
+
+
+def test_detailed_set_api_returns_platform_diagnostic(monkeypatch, tmp_path):
+    values = _fake_windows(monkeypatch, tmp_path)
+    monkeypatch.setattr(set_proxy, "get_os_name", lambda: "Windows")
+
+    result = set_proxy.manage_proxy_detailed("127.0.0.1", 8888, "set")
+
+    assert result["success"] is True
+    assert result["reason"] == "applied"
+    assert values["ProxyServer"] == ("127.0.0.1:8888", FakeWinReg.REG_SZ)
+
+
 def test_unsupported_system_proxy_platform_fails_closed(monkeypatch):
     monkeypatch.setattr(set_proxy.platform, "system", lambda: "Darwin")
     assert set_proxy.manage_proxy("127.0.0.1", 8888, "set") is False
