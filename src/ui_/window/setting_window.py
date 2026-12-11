@@ -194,6 +194,7 @@ class SettingWindow(QWidget):
         self._privacy_target = "blocked"
         self.block_hosts_page = None
         self.exclude_hosts_page = None
+        self.exclude_apps_page = None
         self.advanced_page, self.advanced_page_layout = self._create_scroll_page()
 
         # Preserve feature aliases while keeping Bridges physically separate
@@ -325,6 +326,7 @@ class SettingWindow(QWidget):
             from PySide6.QtWidgets import QTabWidget
             from ui_.window.block_host_window import BlcokHostsWindow
             from ui_.window.exclude_host_window import ExcludeHostsWindow
+            from ui_.window.exclude_apps_window import ExcludeAppsWindow
 
             page = QWidget(self.page_setting)
             page.setObjectName("settingsPrivacyPage")
@@ -341,12 +343,17 @@ class SettingWindow(QWidget):
             blocked.setObjectName("settingsBlockedHostsPage")
             excluded = ExcludeHostsWindow(self)
             excluded.setObjectName("settingsExcludedHostsPage")
+            apps = ExcludeAppsWindow(self)
+            apps.setObjectName("settingsExcludedAppsPage")
             language = str(CONFIG.get("language", "en"))
             tabs.addTab(blocked, translate_text("Blocked Hosts", language))
             tabs.addTab(excluded, translate_text("Excluded Hosts", language))
+            tabs.addTab(apps, translate_text("Excluded Apps", language))
             tabs.currentChanged.connect(
                 lambda tab: setattr(
-                    self, "_privacy_target", "excluded" if tab == 1 else "blocked"
+                    self,
+                    "_privacy_target",
+                    ("blocked", "excluded", "apps")[max(0, min(2, int(tab)))],
                 )
             )
             page_layout.addWidget(tabs, 1)
@@ -362,11 +369,14 @@ class SettingWindow(QWidget):
             self.privacy_tabs = tabs
             self.block_hosts_page = blocked
             self.exclude_hosts_page = excluded
+            self.exclude_apps_page = apps
             if self._parent is not None:
                 self._parent.block_host_window = blocked
                 self._parent.exclude_host_window = excluded
+                self._parent.exclude_apps_window = apps
             blocked.apply_theme(CONFIG["mode"])
             excluded.apply_theme(CONFIG["mode"])
+            apps.apply_theme(CONFIG["mode"])
         else:
             return
 
@@ -380,7 +390,7 @@ class SettingWindow(QWidget):
     def _set_settings_page(self, index, *, privacy_target: str | None = None):
         if not 0 <= index < self.page_setting.count():
             return
-        if index == self.PRIVACY_PAGE_INDEX and privacy_target in {"blocked", "excluded"}:
+        if index == self.PRIVACY_PAGE_INDEX and privacy_target in {"blocked", "excluded", "apps"}:
             self._privacy_target = privacy_target
 
         ensure_page = getattr(self, "_ensure_settings_page_initialized", None)
@@ -388,13 +398,20 @@ class SettingWindow(QWidget):
             ensure_page(index)
 
         if index == self.PRIVACY_PAGE_INDEX and self.privacy_tabs is not None:
-            privacy_index = 1 if self._privacy_target == "excluded" else 0
+            privacy_index = {
+                "blocked": 0,
+                "excluded": 1,
+                "apps": 2,
+            }.get(self._privacy_target, 0)
             self.privacy_tabs.setCurrentIndex(privacy_index)
             ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
             if callable(ensure_theme):
-                ensure_theme(
-                    self.exclude_hosts_page if privacy_index else self.block_hosts_page
+                privacy_page = (
+                    self.block_hosts_page if privacy_index == 0
+                    else self.exclude_hosts_page if privacy_index == 1
+                    else self.exclude_apps_page
                 )
+                ensure_theme(privacy_page)
 
         self.page_setting.setCurrentIndex(index)
         if index == self.PROXY_PAGE_INDEX and hasattr(self, "chk_http_proxy_enabled"):
@@ -411,6 +428,8 @@ class SettingWindow(QWidget):
         elif index == self.PRIVACY_PAGE_INDEX:
             if self._privacy_target == "excluded":
                 self.exclude_hosts_page._update_hosts_list()
+            elif self._privacy_target == "apps":
+                self.exclude_apps_page.refresh()
             else:
                 self.block_hosts_page._update_hosts_list()
 
@@ -424,6 +443,12 @@ class SettingWindow(QWidget):
         self._set_settings_page(
             self.PRIVACY_PAGE_INDEX,
             privacy_target="excluded",
+        )
+
+    def show_excluded_apps(self):
+        self._set_settings_page(
+            self.PRIVACY_PAGE_INDEX,
+            privacy_target="apps",
         )
 
     def refresh_localized_geometry(self) -> None:
@@ -442,8 +467,10 @@ class SettingWindow(QWidget):
         self._settings_navigation.setLayoutDirection(direction)
         self.page_setting.setLayoutDirection(direction)
         if getattr(self, "privacy_tabs", None) is not None:
-            self.privacy_tabs.setTabText(0, translate_text("Blocked Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
-            self.privacy_tabs.setTabText(1, translate_text("Excluded Hosts", "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"))
+            language = "fa" if direction == Qt.LayoutDirection.RightToLeft else "en"
+            self.privacy_tabs.setTabText(0, translate_text("Blocked Hosts", language))
+            self.privacy_tabs.setTabText(1, translate_text("Excluded Hosts", language))
+            self.privacy_tabs.setTabText(2, translate_text("Excluded Apps", language))
 
         timer = getattr(self, "_settings_navigation_reflow_timer", None)
         if timer is not None:
@@ -689,6 +716,9 @@ class SettingWindow(QWidget):
             apply_tor_theme = getattr(tor_services_panel, "apply_theme", None)
             if callable(apply_tor_theme):
                 apply_tor_theme(mode)
+        exclude_apps_page = getattr(self, "exclude_apps_page", None)
+        if exclude_apps_page is not None:
+            exclude_apps_page.apply_theme(mode)
         if hasattr(self, "btn_qrcode"):
             self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
 
