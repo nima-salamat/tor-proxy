@@ -19,7 +19,7 @@ def _exec_argument(value: str | Path) -> str:
         .replace("\n", " ")
         .replace("\r", " ")
     )
-    return '"{}"'.format(escaped)
+    return f'"{escaped}"'
 
 
 def ensure_linux_desktop_entry(
@@ -53,10 +53,7 @@ def ensure_linux_desktop_entry(
             return None
         if not script.is_file():
             return None
-        command = "{} {}".format(
-            _exec_argument(executable_path),
-            _exec_argument(script),
-        )
+        command = f"{_exec_argument(executable_path)} {_exec_argument(script)}"
 
     if data_home is None:
         configured_home = os.environ.get("XDG_DATA_HOME", "").strip()
@@ -76,9 +73,9 @@ def ensure_linux_desktop_entry(
             "Type=Application",
             "Name=TorProxy",
             "Comment=Manage the local Tor connection and system proxy",
-            "Exec={}".format(command),
-            "TryExec={}".format(_exec_argument(executable_path)),
-            "Icon={}".format(icon_value),
+            f"Exec={command}",
+            f"TryExec={_exec_argument(executable_path)}",
+            f"Icon={icon_value}",
             "Terminal=false",
             "StartupNotify=true",
             "StartupWMClass=TorProxy",
@@ -101,7 +98,7 @@ def ensure_linux_desktop_entry(
                 return desktop_file
 
         temporary_file = desktop_file.with_name(
-            ".torproxy.desktop.{}.tmp".format(os.getpid())
+            f".torproxy.desktop.{os.getpid()}.tmp"
         )
         temporary_file.write_text(content, encoding="utf-8")
         try:

@@ -1,7 +1,5 @@
 """Offline tests for Linux desktop-entry registration."""
 
-from pathlib import Path
-
 import torproxy.desktop_integration as integration
 
 
@@ -20,8 +18,8 @@ def test_linux_desktop_entry_registers_a_frozen_application(monkeypatch, tmp_pat
 
     assert result == tmp_path / "xdg" / "applications" / "torproxy.desktop"
     content = result.read_text(encoding="utf-8")
-    assert 'Exec="{}"'.format(tmp_path / "TorProxy") in content
-    assert "Icon={}".format(icon.resolve()) in content
+    assert f'Exec="{tmp_path / "TorProxy"}"' in content
+    assert f"Icon={icon.resolve()}" in content
     assert "StartupWMClass=TorProxy" in content
     assert "X-TorProxy-Generated=true" in content
 
@@ -42,7 +40,7 @@ def test_linux_desktop_entry_uses_the_source_interpreter_and_script(monkeypatch,
     )
 
     content = result.read_text(encoding="utf-8")
-    assert 'Exec="/venv/bin/python" "{}"'.format(script) in content
+    assert f'Exec="/venv/bin/python" "{script}"' in content
 
 
 def test_linux_desktop_entry_does_not_overwrite_a_user_authored_launcher(monkeypatch, tmp_path):
