@@ -3244,13 +3244,15 @@ class SettingWindow(QWidget):
         from torproxy.paths import user_directories
 
         log_path = user_directories().logs / "torproxy.log"
+        language = str(CONFIG.get("language", "en") or "en")
+        title = translate_text("Application log", language)
         if not log_path.is_file():
             QMessageBox.information(
                 self,
-                translate_text("Application log", "Application log"),
+                title,
                 translate_text(
                     "The application log file has not been created yet.",
-                    "The application log file has not been created yet.",
+                    language,
                 ),
             )
             return
@@ -3261,11 +3263,8 @@ class SettingWindow(QWidget):
         if not opened:
             QMessageBox.warning(
                 self,
-                translate_text("Application log", "Application log"),
-                translate_text(
-                    "Could not open the application log file.",
-                    "Could not open the application log file.",
-                ),
+                title,
+                translate_text("Could not open the application log file.", language),
             )
 
     def _set_system_proxy_auto_preference(self, enabled: bool) -> None:
