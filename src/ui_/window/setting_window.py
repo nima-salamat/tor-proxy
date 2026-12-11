@@ -435,9 +435,10 @@ class SettingWindow(QWidget):
 
         if not self.isVisible() or not self._settings_preload_queue:
             return
-        # A selected, still-unbuilt page jumps ahead of background warm-up.
-        # The short delay gives Qt time to paint the in-page spinner first.
-        delay_ms = 25 if prioritize else 45
+        # A selected page jumps ahead of warm-up immediately. A zero-time Qt
+        # timer yields to current input/paint events without adding a fixed
+        # spinner dwell; automatic warm-up remains deliberately paced.
+        delay_ms = 0 if prioritize else 45
         self._settings_preload_timer.start(delay_ms)
 
     def _start_settings_page_preload(self) -> None:

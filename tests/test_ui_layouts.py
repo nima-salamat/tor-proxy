@@ -266,7 +266,9 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         window._show_setting()
         settings_placeholder = window._page_placeholders[ui.Window.PAGE_SETTINGS]
         assert window.stack.currentWidget() is settings_placeholder
-        assert not settings_placeholder.spinner.isHidden()
+        assert settings_placeholder._is_loading
+        assert settings_placeholder.spinner.isHidden()
+        assert settings_placeholder._spinner_reveal_timer.isActive()
         assert window._page_states[ui.Window.PAGE_SETTINGS] in {"queued", "loading"}
         window._show_setting()
         assert window._page_placeholders[ui.Window.PAGE_SETTINGS] is settings_placeholder
@@ -459,6 +461,10 @@ def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app)
         assert placeholder.title_label.isHidden()
         assert placeholder.detail_label.isHidden()
         assert placeholder.retry_button.isHidden()
+        assert placeholder.spinner.isHidden()
+        assert placeholder._spinner_reveal_timer.isActive()
+        QTest.qWait(135)
+        qt_app.processEvents()
         assert not placeholder.spinner.isHidden()
         assert placeholder.spinner.size().width() == 38
         assert placeholder.spinner.size().height() == 38
@@ -478,6 +484,13 @@ def test_deferred_page_loading_placeholder_shows_only_a_centered_spinner(qt_app)
         assert not placeholder.detail_label.isHidden()
         assert placeholder.spinner.isHidden()
         assert not placeholder.retry_button.isHidden()
+
+        # A page that finishes before the reveal threshold never flashes a spinner.
+        placeholder.set_loading()
+        placeholder.set_ready()
+        QTest.qWait(135)
+        qt_app.processEvents()
+        assert placeholder.spinner.isHidden()
     finally:
         placeholder.close()
         placeholder.deleteLater()
@@ -498,7 +511,9 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "def _resume_deferred_page_loading(self)" in deferred_source
     assert "def _start_deferred_page_preloading(self)" in deferred_source
     assert "def _can_preload_deferred_page(self)" in deferred_source
-    assert "self._page_build_timer.start(90 if not is_preload else 35)" in deferred_source
+    assert "self._page_build_timer.start(0 if not is_preload else 35)" in deferred_source
+    demand_request = deferred_source[deferred_source.index("def _request_deferred_page") : deferred_source.index("def _schedule_deferred_page_load")]
+    assert "self._schedule_deferred_page_load(0)" in demand_request
     assert "_PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9" in source
     assert "_PAGE_PRELOAD_GAP_MS = 1100" in source
     assert "while self._page_load_queue" in deferred_source
@@ -5704,7 +5719,7 @@ def test_settings_tabs_are_preloaded_after_first_settings_show():
     assert "def _initialize_next_settings_page(self)" in show_event
     assert "self._settings_preload_timer.start(65)" in source
     assert "self._settings_preload_timer.start(35)" in source
-    assert "delay_ms = 25 if prioritize else 45" in source
+    assert "delay_ms = 0 if prioritize else 45" in source
     assert "self._activate_settings_page(index)" in source
     assert "loading.set_failed(" in source
     assert "self._clear_settings_page_layout(layout, keep_widget=loading)" in source

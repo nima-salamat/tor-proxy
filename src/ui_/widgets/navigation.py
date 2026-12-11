@@ -794,6 +794,11 @@ class DeferredPagePlaceholder(QWidget):
         self.detail_label.setMaximumWidth(440)
 
         self.spinner = PageSpinner(self.content)
+        self._is_loading = False
+        self._spinner_reveal_timer = QTimer(self)
+        self._spinner_reveal_timer.setSingleShot(True)
+        self._spinner_reveal_timer.setInterval(110)
+        self._spinner_reveal_timer.timeout.connect(self._reveal_spinner_if_loading)
 
         self.retry_button = QPushButton("Try again", self.content)
         self.retry_button.setObjectName("deferredPageRetry")
@@ -829,7 +834,26 @@ class DeferredPagePlaceholder(QWidget):
         )
         self._torproxy_theme_signature = (mode, visual_theme_key())
 
+    def _reveal_spinner_if_loading(self) -> None:
+        if self._is_loading and self.isVisible():
+            self.spinner.start()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # If the user returns to a page while it is still loading, do not leave
+        # the loading surface without an indicator after a hidden interval.
+        if self._is_loading and self.spinner.isHidden() and not self._spinner_reveal_timer.isActive():
+            self._spinner_reveal_timer.start(0)
+
+    def hideEvent(self, event) -> None:
+        self._spinner_reveal_timer.stop()
+        self.spinner.stop()
+        self.spinner.hide()
+        super().hideEvent(event)
+
     def set_queued(self) -> None:
+        self._is_loading = False
+        self._spinner_reveal_timer.stop()
         self.title_label.hide()
         self.detail_label.hide()
         self.spinner.stop()
@@ -837,14 +861,22 @@ class DeferredPagePlaceholder(QWidget):
         self.retry_button.hide()
 
     def set_loading(self) -> None:
-        # Keep the transient loading surface intentionally silent: the spinner
-        # is the only visible element while a deferred page is being created.
+        # Begin the page load immediately; reveal the spinner only if the page
+        # is still pending after the short anti-flicker threshold.
+        self._is_loading = True
         self.title_label.hide()
         self.detail_label.hide()
         self.retry_button.hide()
-        self.spinner.start()
+        self._spinner_reveal_timer.start()
+        self.spinner.stop()
+        self.spinner.hide()
+
+    def set_ready(self) -> None:
+        self.set_queued()
 
     def set_error(self, error: Exception | str) -> None:
+        self._is_loading = False
+        self._spinner_reveal_timer.stop()
         detail = " ".join(str(error or "Unknown error").split())
         if len(detail) > 260:
             detail = detail[:257] + "..."

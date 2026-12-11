@@ -244,7 +244,7 @@ class DeferredPagesMixin:
                 self._page_load_timer.stop()
         elif index not in self._page_load_queue:
             self._page_load_queue.append(index)
-        self._schedule_deferred_page_load(90)
+        self._schedule_deferred_page_load(0)
 
     def _schedule_deferred_page_load(self, delay_ms=180):
         """Schedule demand immediately, or warm one page only during idle time."""
@@ -412,7 +412,7 @@ class DeferredPagesMixin:
         )
         if self._page_load_timer.isActive():
             self._page_load_timer.stop()
-        self._schedule_deferred_page_load(90)
+        self._schedule_deferred_page_load(0)
 
     def _load_next_deferred_page(self):
         proxy_widget = getattr(self, "proxyWidget", None)
@@ -472,7 +472,7 @@ class DeferredPagesMixin:
         # Importing page modules is ordinary Python work, so it runs on the
         # dedicated low-priority pool. QWidget constructors stay on the GUI
         # thread and are scheduled only after the module is ready.
-        self._page_build_timer.start(90 if not is_preload else 35)
+        self._page_build_timer.start(0 if not is_preload else 35)
 
     def _deferred_page_module_spec(self, index):
         """Return the import target for a deferred page without constructing UI."""
@@ -709,6 +709,7 @@ class DeferredPagesMixin:
                     QTimer.singleShot(0, refresh_localized_geometry)
                 self._page_placeholders.pop(index, None)
                 self._page_states[index] = "ready"
+                placeholder.set_ready()
                 placeholder.deleteLater()
                 if was_current:
                     self.stack.setCurrentWidget(page)
@@ -742,6 +743,7 @@ class DeferredPagesMixin:
             if isinstance(page, QWidget) and self.stack.indexOf(page) >= 0:
                 self._page_placeholders.pop(index, None)
                 self._page_states[index] = "ready"
+                placeholder.set_ready()
                 placeholder.deleteLater()
                 if was_current:
                     self.stack.setCurrentWidget(page)
@@ -803,4 +805,4 @@ class DeferredPagesMixin:
                     priority=100,
                 )
             self._update_global_state()
-            self._schedule_deferred_page_load(220 if self._page_load_queue else 500)
+            self._schedule_deferred_page_load(0 if self._page_load_queue else 500)
