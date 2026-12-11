@@ -540,10 +540,13 @@ class Config:
         if isinstance(raw_profiles, dict):
             profiles.update(raw_profiles)
 
-        requested_transport = source.get("bridge_transport")
-        if requested_transport not in BRIDGE_PROFILE_TYPES:
-            requested_transport = _bridge_transport_for_text(active_text)
-        elif "bridge_transport" not in source and active_text:
+        if "bridge_profiles" in source and not isinstance(raw_profiles, dict):
+            raise ConfigError("bridge_profiles must be an object.")
+        if "bridge_transport" in source:
+            requested_transport = source["bridge_transport"]
+            if requested_transport not in BRIDGE_PROFILE_TYPES:
+                raise ConfigError("bridge_transport must be a supported transport, direct, or mixed.")
+        else:
             requested_transport = _bridge_transport_for_text(active_text)
 
         if not isinstance(raw_profiles, dict):
@@ -587,14 +590,17 @@ class Config:
         with self._lock:
             new_data = dict(self.data)
             new_data.update(values)
-            if "bridge_transport" in values and "bridges" not in values:
-                profiles = dict(values.get("bridge_profiles", new_data.get("bridge_profiles") or {}))
+            if "bridge_transport" in values:
                 previous_transport = self.data.get("bridge_transport", "direct")
-                if "bridge_profiles" not in values:
-                    profiles[previous_transport] = str(self.data.get("bridges") or "")
                 selected_transport = values["bridge_transport"]
+                profiles = dict(values.get("bridge_profiles", new_data.get("bridge_profiles") or {}))
+                if "bridge_profiles" not in values and selected_transport != previous_transport:
+                    profiles[previous_transport] = str(self.data.get("bridges") or "")
+                if "bridges" not in values:
+                    new_data["bridges"] = str(profiles.get(selected_transport, "") or "")
+                elif "bridge_profiles" not in values:
+                    profiles[selected_transport] = str(values.get("bridges") or "")
                 new_data["bridge_profiles"] = profiles
-                new_data["bridges"] = str(profiles.get(selected_transport, "") or "")
             elif "bridges" in values and "bridge_profiles" not in values:
                 profiles = dict(new_data.get("bridge_profiles") or {})
                 selected_transport = new_data.get("bridge_transport", "direct")
