@@ -150,6 +150,7 @@ from ui_.widgets.navigation import (
     UpdatesMenuButton,
 )
 from ui_.widgets.overlays import (
+    RoundedPopupMenu,
     TrayPopupFrame,
     WindowFrameOverlay,
     _DeferredPageActivityFilter,
@@ -2042,7 +2043,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.updates_nav_button.setCheckable(True)
         self.updates_nav_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.updates_nav_button.setToolTip("Manage Tor bundles and the system tunnel")
-        self.updates_menu = QMenu(self.updates_nav_button)
+        self.updates_menu = RoundedPopupMenu(self.updates_nav_button)
         self.updates_menu.setObjectName("updatesMenu")
         self.updates_menu.setMinimumWidth(268)
         self.updates_menu.setSeparatorsCollapsible(False)
@@ -2107,10 +2108,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.global_state.clicked.connect(self._open_event_log)
         self.global_state.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._notification_entries = []
-        self.notifications_menu = QMenu(self)
+        self.notifications_menu = RoundedPopupMenu(self)
         self.notifications_menu.setObjectName("notificationsMenu")
         self.notifications_menu.setMinimumWidth(344)
         self.notifications_menu.setSeparatorsCollapsible(False)
+        self.notifications_menu.aboutToShow.connect(self._on_notifications_menu_about_to_show)
+        self.notifications_menu.aboutToHide.connect(self._on_notifications_menu_about_to_hide)
 
         self.notifications_menu_header = QWidget(self.notifications_menu)
         self.notifications_menu_header.setObjectName("notificationsMenuHeader")
@@ -2153,7 +2156,10 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.notification_btn.setToolTip("Notifications")
         self.notification_btn.setAccessibleName(translate_text("Notifications"))
         self.notification_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.notification_btn.clicked.connect(self._show_notifications)
+        self.notification_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.notification_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.notification_btn.setCheckable(True)
+        self.notification_btn.setMenu(self.notifications_menu)
 
         self.toggle_btn = _ReleaseSafeButton(self)
         self.toggle_btn.setObjectName("themeToggle")
@@ -2201,9 +2207,21 @@ class Window(DeferredPagesMixin, QMainWindow):
             app.installEventFilter(self._home_island_mouse_guard)
 
     def _show_notifications(self):
-        self.notifications_menu.exec(
+        """Open or dismiss the non-blocking notification menu explicitly."""
+        if self.notifications_menu.isVisible():
+            self.notifications_menu.hide()
+            return
+        self.notifications_menu.popup(
             self.notification_btn.mapToGlobal(self.notification_btn.rect().bottomLeft())
         )
+
+    def _on_notifications_menu_about_to_show(self):
+        """Keep the bell button selected only while its menu is visible."""
+        self.notification_btn.setChecked(True)
+
+    def _on_notifications_menu_about_to_hide(self):
+        """Restore the bell button after the notification menu closes."""
+        self.notification_btn.setChecked(False)
 
     def notify_user(self, title, message, level="info"):
         """Add a persistent, user-openable notification to the top-bar bell."""
@@ -2354,6 +2372,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         island = getattr(self, "menu_corner_widget", None)
         if island is not None:
             island.set_palette(p.surface, p.header, p.border)
+        for popup_menu in (
+            getattr(self, "updates_menu", None),
+            getattr(self, "notifications_menu", None),
+        ):
+            if popup_menu is not None:
+                popup_menu.set_surface_colors(p.surface, p.border)
 
         def tinted(color: str, alpha: int) -> QColor:
             value = QColor(color)
@@ -2485,35 +2509,38 @@ class Window(DeferredPagesMixin, QMainWindow):
                 background: {p.selected};
                 border: none;
             }}
-            QWidget#menuBarCorner QPushButton {{
+            QWidget#menuBarCorner QPushButton,
+            QWidget#menuBarCorner QToolButton {{
                 background: transparent; color: {text}; border: none; border-radius: 17px;
             }}
-            QWidget#menuBarCorner QPushButton:hover {{ background: {hover}; }}
-            QWidget#menuBarCorner QPushButton#notificationButton {{
+            QWidget#menuBarCorner QPushButton:hover,
+            QWidget#menuBarCorner QToolButton:hover {{ background: {hover}; }}
+            QWidget#menuBarCorner QToolButton#notificationButton {{
                 min-width: 46px; max-width: 46px; min-height: 34px; max-height: 34px;
                 background: {notification_surface}; color: {accent};
                 border: none; border-radius: 17px;
                 padding: 0 7px; font-size: 9pt; font-weight: 750;
             }}
-            QWidget#menuBarCorner QPushButton#notificationButton[compact="true"] {{
+            QWidget#menuBarCorner QToolButton#notificationButton[compact="true"] {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 border-radius: 17px; padding: 0;
             }}
+            QWidget#menuBarCorner QToolButton#notificationButton::menu-indicator {{ image: none; width: 0; }}
             QWidget#menuBarCorner QPushButton#themeToggle {{
                 min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
                 background: {p.field}; color: {accent};
                 border: none; border-radius: 17px;
                 padding: 0;
             }}
-            QWidget#menuBarCorner QPushButton#notificationButton:hover,
+            QWidget#menuBarCorner QToolButton#notificationButton:hover,
             QWidget#menuBarCorner QPushButton#themeToggle:hover {{
                 background: {p.selected}; border: none;
             }}
-            QWidget#menuBarCorner QPushButton#notificationButton:pressed,
+            QWidget#menuBarCorner QToolButton#notificationButton:pressed,
             QWidget#menuBarCorner QPushButton#themeToggle:pressed {{
                 background: {p.pressed}; border: none;
             }}
-            QWidget#menuBarCorner QPushButton#notificationButton[keyboardFocus="true"],
+            QWidget#menuBarCorner QToolButton#notificationButton[keyboardFocus="true"],
             QWidget#menuBarCorner QPushButton#themeToggle[keyboardFocus="true"] {{
                 border: none;
                 background: {p.selected};
@@ -2539,8 +2566,9 @@ class Window(DeferredPagesMixin, QMainWindow):
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
             QMenu::item:selected {{ background: {hover}; }}
             QMenu#updatesMenu, QMenu#notificationsMenu {{
-                background: {p.surface}; color: {text};
-                border: 1px solid {border};
+                /* RoundedPopupMenu paints one transparent, antialiased surface. */
+                background: transparent; color: {text};
+                border: none;
                 border-radius: 11px;
                 padding: 6px;
                 margin: 0;
