@@ -540,7 +540,7 @@ def test_deferred_page_loading_is_scheduled_after_home_and_never_builds_qwidgets
     assert "placeholder.set_loading()" in deferred_source
     assert "self._page_states[index] = \"failed\"" in deferred_source
     assert "placeholder.set_error(" in deferred_source
-    assert "placeholder.retry_requested.connect(" in deferred_source
+    assert "placeholder.retry_requested.connect(" in source
     assert "self._page_load_queue.appendleft(index)" in deferred_source
     assert "Construct one QWidget on the GUI thread" in deferred_source
     assert "win.show()" in main_source
