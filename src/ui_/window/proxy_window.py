@@ -2676,6 +2676,9 @@ class ProxyWindow(QWidget):
             qta.icon("fa6s.arrow-up-right-from-square", color=icon_color)
         )
         self.btn_system_tunnel_action.set_theme_colors(text=text, muted=muted)
+        self.btn_system_tunnel_manage.setIcon(
+            qta.icon("fa6s.arrow-right", color=text)
+        )
         self.btn_statistics.setIcon(qta.icon("fa6s.chart-line", color=accent))
         for controls in getattr(self, "_home_endpoint_controls", {}).values():
             controls["copy"].setIcon(qta.icon("fa6s.copy", color=muted))
