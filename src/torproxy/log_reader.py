@@ -35,13 +35,12 @@ def _line_records(
     ]
 
 
-def _starts_on_line_boundary(path: Path, offset: int) -> bool:
+def _handle_starts_on_line_boundary(handle, offset: int) -> bool:
     """Return whether offset is at file start or immediately after a newline."""
     if offset <= 0:
         return True
-    with path.open("rb") as handle:
-        handle.seek(offset - 1)
-        return handle.read(1) == b"\n"
+    handle.seek(offset - 1)
+    return handle.read(1) == b"\n"
 
 
 def read_log_anchor(path: Path, offset: int, *, anchor_bytes: int = 64) -> bytes:
@@ -69,23 +68,25 @@ def read_log_tail(path: Path, line_count: int) -> tuple[list[tuple[int, str]], i
     """Return at most line_count tail lines, their starting offset, and file size."""
     count = max(1, int(line_count))
     try:
-        size = path.stat().st_size
-        cursor = size
-        chunks: list[bytes] = []
-        newline_count = 0
-        scanned_bytes = 0
-        while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
-            take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
-            cursor -= take
-            with path.open("rb") as handle:
+        with path.open("rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            cursor = size
+            chunks: list[bytes] = []
+            newline_count = 0
+            scanned_bytes = 0
+            while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
+                take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
+                cursor -= take
                 handle.seek(cursor)
                 chunk = handle.read(take)
-            chunks.insert(0, chunk)
-            scanned_bytes += take
-            newline_count += chunk.count(b"\n")
-        data = b"".join(chunks)
+                chunks.append(chunk)
+                scanned_bytes += take
+                newline_count += chunk.count(b"\n")
+            data = b"".join(reversed(chunks))
+            boundary = _handle_starts_on_line_boundary(handle, cursor)
         lines = _line_records(
-            data, cursor, drop_partial_first=cursor > 0 and not _starts_on_line_boundary(path, cursor)
+            data, cursor, drop_partial_first=cursor > 0 and not boundary
         )
         visible = lines[-count:]
         first_offset = visible[0][0] if visible else size
@@ -102,24 +103,26 @@ def read_log_page_before(
     """Read a page of lines strictly older than before_offset, without overlap."""
     count = max(1, int(line_count))
     try:
-        size = path.stat().st_size
-        boundary = min(max(0, int(before_offset)), size)
-        cursor = boundary
-        chunks: list[bytes] = []
-        newline_count = 0
-        scanned_bytes = 0
-        while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
-            take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
-            cursor -= take
-            with path.open("rb") as handle:
+        with path.open("rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            boundary = min(max(0, int(before_offset)), size)
+            cursor = boundary
+            chunks: list[bytes] = []
+            newline_count = 0
+            scanned_bytes = 0
+            while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
+                take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
+                cursor -= take
                 handle.seek(cursor)
                 chunk = handle.read(take)
-            chunks.insert(0, chunk)
-            scanned_bytes += take
-            newline_count += chunk.count(b"\n")
-        data = b"".join(chunks)
+                chunks.append(chunk)
+                scanned_bytes += take
+                newline_count += chunk.count(b"\n")
+            data = b"".join(reversed(chunks))
+            line_boundary = _handle_starts_on_line_boundary(handle, cursor)
         lines = _line_records(
-            data, cursor, drop_partial_first=cursor > 0 and not _starts_on_line_boundary(path, cursor)
+            data, cursor, drop_partial_first=cursor > 0 and not line_boundary
         )
         # The last line before the boundary may be a partial suffix if a page
         # boundary is not exactly at a line start. Exclude any line crossing it.
