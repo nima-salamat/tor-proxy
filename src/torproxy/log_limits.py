@@ -229,16 +229,30 @@ def apply_tor_log_limit(
     paths = _known_tor_log_paths(Path(roots.logs))
     paths.update(Path(key) for key in manager_by_path)
     trimmed = 0
+    failures: list[str] = []
 
     for path in sorted(paths, key=lambda item: str(item)):
         key = str(path.expanduser().resolve(strict=False))
         manager = manager_by_path.get(key)
         setter = getattr(manager, "set_log_max_bytes", None) if manager is not None else None
-        if callable(setter):
-            if setter(max_bytes):
+        try:
+            if callable(setter):
+                if setter(max_bytes):
+                    trimmed += 1
+                continue
+            if trim_log_file(path, max_bytes):
                 trimmed += 1
-            continue
-        if trim_log_file(path, max_bytes):
-            trimmed += 1
+        except Exception as exc:
+            # One inaccessible profile must not prevent the remaining Main,
+            # Custom, or Developer Tor logs from receiving the global limit.
+            failures.append(f"{path}: {type(exc).__name__}: {exc}")
+
+    if failures:
+        details = "; ".join(failures[:5])
+        if len(failures) > 5:
+            details += f"; and {len(failures) - 5} more"
+        raise RuntimeError(
+            f"Applied the {limit_mb} MiB Tor log limit with {len(failures)} failure(s): {details}"
+        )
 
     return len(paths), trimmed
