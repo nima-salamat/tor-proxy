@@ -30,7 +30,7 @@ The HTTP proxy is an independent local service. It is loopback-only. HTTP absolu
 ## Thread boundaries
 
 - Qt widgets are created and updated on the GUI thread.
-- `TorRunner` runs blocking supervisor work on a dedicated Python thread and emits Qt signals for logs and failures.
+- `TorRunner` runs blocking supervisor work on a dedicated Python thread and emits Qt signals for logs and failures. Each managed Tor process writes stdout to a pipe drained by a dedicated log-pump thread, which compacts the active log file to the global per-file size cap. The live log viewer reads tail, incremental chunks and older pages on a background worker; widget updates remain on the GUI thread and use a bounded line buffer.
 - HTTP requests run in handler threads.
 - HTTP request handlers run in threads because proxy work is predominantly socket I/O; the local listener and its lifecycle remain in a dedicated background thread.
 - The traffic tracker drains a bounded, non-blocking byte-event queue and persists totals plus minute-level upload/download history to a per-user SQLite database on its own background thread. It accounts for HTTP-proxy relay bytes and samples the TorProxy TUN adapter counters once per second, away from socket callbacks; it never writes to disk from a relay handler. Old minute buckets are pruned after 180 days.
