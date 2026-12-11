@@ -1206,6 +1206,60 @@ def test_help_page_has_no_empty_trailing_spacer():
 
     assert "self.content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)" in source
     assert "self.content_layout.addStretch(1)" not in source
+    assert "self.scroll_area = scroll" in source
+    assert "self._schedule_scroll_height_update()" in source
+    assert "scroll.setMaximumHeight(desired_height)" in source
+    assert "root.addWidget(scroll)" in source
+
+
+def test_help_scroll_area_tracks_content_height_and_only_scrolls_when_needed(qt_app):
+    from PySide6.QtCore import QTest
+    from PySide6.QtWidgets import QScrollArea
+    from ui_.window.shortcuts_window import ShortcutsWindow
+
+    page = ShortcutsWindow()
+    page.resize(1400, 950)
+    page.show()
+    qt_app.processEvents()
+    QTest.qWait(30)
+    try:
+        scroll = page.findChild(QScrollArea, "shortcutsScroll")
+        assert scroll is not None
+
+        def content_height():
+            layout = scroll.widget().layout()
+            width = max(1, scroll.viewport().width())
+            if layout.hasHeightForWidth():
+                measured = layout.totalHeightForWidth(width)
+                if measured > 0:
+                    return measured
+                return layout.heightForWidth(width)
+            return layout.sizeHint().height()
+
+        qt_app.processEvents()
+        wide_height = content_height()
+        assert scroll.maximumHeight() == wide_height + 2 * scroll.frameWidth()
+        assert scroll.height() <= scroll.maximumHeight()
+        assert page.footer_label.y() >= scroll.geometry().bottom()
+
+        page.resize(520, 950)
+        QTest.qWait(30)
+        qt_app.processEvents()
+        narrow_height = content_height()
+        assert scroll.maximumHeight() == narrow_height + 2 * scroll.frameWidth()
+        assert narrow_height >= wide_height
+
+        # When the window is too short for the full list, the scroll area is
+        # constrained by the page instead of forcing its content to be clipped.
+        page.resize(520, 430)
+        QTest.qWait(30)
+        qt_app.processEvents()
+        assert scroll.height() < scroll.maximumHeight()
+        assert scroll.verticalScrollBar().maximum() > 0
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
 
 
 def test_host_search_icon_is_centered_and_mirrors_rtl(qt_app):
