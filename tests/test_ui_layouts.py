@@ -1178,6 +1178,24 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert "def update_global_shortcut(self, shortcut)" in shortcuts_source
     assert "class QMessageBox:" in dialogs_source
 
+def test_navigation_width_transition_does_not_flash_ellipsis_and_exclude_apps_uses_help_dialog():
+    repository = Path(__file__).resolve().parents[1]
+    navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
+    app_source = (repository / "src/ui_/window/exclude_apps_window.py").read_text(encoding="utf-8")
+    host_support = (repository / "src/ui_/window/host_policy_support.py").read_text(encoding="utf-8")
+
+    assert "elidedText(" not in navigation_source
+    assert 'shown_text = self.text() if has_text else ""' in navigation_source
+    assert "ExcludeAppsHelpDialog" in app_source
+    assert 'setObjectName("excludedAppsHelpButton")' in app_source
+    assert "self.proxy_hint" not in app_source
+    assert "self.tunnel_hint" not in app_source
+    assert "HostSearchLineEdit" in host_support
+    assert "self.height() - self._search_icon.height()" in host_support
+    assert "HostPolicyTunnelApplier" in host_support
+    assert "System Tunnel host rules are now active." in host_support
+
+
 def test_persian_shortcut_rows_keep_icons_attached_to_the_text_group():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
