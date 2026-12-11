@@ -193,6 +193,13 @@ def _cached_theme_overrides(mode: str, visual_theme: str) -> str:
     return f"""
         QWidget {{ background-color: {p.canvas}; color: {p.text}; }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
+        QToolTip {{
+            background: palette(tooltip-base);
+            color: palette(tooltip-text);
+            border: 1px solid palette(mid);
+            border-radius: 6px;
+            padding: 6px 9px;
+        }}
         QPushButton, QToolButton {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; border-radius: 7px; padding: 4px 9px; min-height: 20px; }}
         QPushButton:hover, QToolButton:hover {{ background: {p.hover}; border-color: {p.border}; }}
         QPushButton:pressed, QToolButton:pressed {{ background: {p.pressed}; }}

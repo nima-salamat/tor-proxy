@@ -719,7 +719,9 @@ def test_tooltip_style_uses_theme_palette_instead_of_qdarkstyle_black(qt_app, mo
     from ui_.window.design import apply_tooltip_palette, desktop_palette, desktop_stylesheet
 
     stylesheet = desktop_stylesheet(mode, visual_theme)
-    assert "QToolTip" not in stylesheet
+    assert "QToolTip" in stylesheet
+    assert "background: palette(tooltip-base)" in stylesheet
+    assert "color: palette(tooltip-text)" in stylesheet
 
     previous = QToolTip.palette()
     tokens = desktop_palette(mode, visual_theme)
