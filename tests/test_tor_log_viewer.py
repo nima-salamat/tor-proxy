@@ -89,14 +89,14 @@ def test_log_tail_and_pagination_are_bounded(tmp_path):
 
 def test_read_log_update_preserves_partial_line_between_worker_reads(tmp_path):
     path = tmp_path / "tor.log"
-    path.write_bytes(b"first line\\npartial")
+    path.write_bytes(b"first line\npartial")
 
     first = read_log_update(path, 0)
     assert first["new_lines"] == [(0, "first line")]
     assert first["pending_bytes"] == b"partial"
 
     with path.open("ab") as handle:
-        handle.write(b"-continued\\n")
+        handle.write(b"-continued\n")
 
     second = read_log_update(
         path,
@@ -105,7 +105,7 @@ def test_read_log_update_preserves_partial_line_between_worker_reads(tmp_path):
         first["pending_start_offset"],
         first["file_size"],
     )
-    assert second["new_lines"] == [(len(b"first line\\n"), "partial-continued")]
+    assert second["new_lines"] == [(len(b"first line\n"), "partial-continued")]
     assert second["pending_bytes"] == b""
 
 
@@ -115,7 +115,7 @@ def test_read_log_update_detects_compaction_when_new_file_is_larger_than_old_cur
     previous_size = path.stat().st_size
     cursor = 240
 
-    path.write_bytes(b"new-session\\n" + b"recent\\n" * 20)
+    path.write_bytes(b"new-session\n" + b"recent\n" * 20)
     update = read_log_update(
         path,
         cursor,
