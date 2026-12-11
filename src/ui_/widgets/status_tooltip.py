@@ -1,10 +1,12 @@
-"""A small, fully themed tooltip bubble for the Home connection capsule."""
+"""A consistent, rounded tooltip bubble for all TorProxy widgets."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, Qt
+import weakref
+
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen, QGuiApplication
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QObject, QWidget
 
 from ui_.window.design import desktop_palette
 
@@ -20,7 +22,7 @@ class StatusTooltipBubble(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus
             | Qt.WindowType.NoDropShadowWindowHint,
         )
-        self.setObjectName("statusTooltipBubble")
+        self.setObjectName("torproxyTooltipBubble")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -38,7 +40,7 @@ class StatusTooltipBubble(QWidget):
         self._maximum_content_width = 500
 
         self._label = QLabel(self)
-        self._label.setObjectName("statusTooltipText")
+        self._label.setObjectName("torproxyTooltipText")
         self._label.setWordWrap(True)
         self._label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self._label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -57,6 +59,10 @@ class StatusTooltipBubble(QWidget):
     def corner_radius(self) -> float:
         return self._corner_radius
 
+    @property
+    def text(self) -> str:
+        return self._label.text()
+
     def set_theme_mode(self, mode: str, visual_theme: str | None = None) -> None:
         """Synchronize both painted surface and text with the selected app theme."""
         palette = desktop_palette(mode, visual_theme)
@@ -64,7 +70,7 @@ class StatusTooltipBubble(QWidget):
         self._border = QColor(palette.border)
         self._foreground = QColor(palette.text)
         self._label.setStyleSheet(
-            "QLabel#statusTooltipText {"
+            "QLabel#torproxyTooltipText {"
             f" color: {palette.text};"
             " background: transparent;"
             " border: none;"
@@ -74,7 +80,7 @@ class StatusTooltipBubble(QWidget):
         self.update()
 
     def show_for(self, anchor_widget: QWidget, text: str) -> None:
-        """Display text below the capsule, or above it when the screen is short."""
+        """Display a tooltip below its owner, or above it when the screen is short."""
         value = str(text or "").strip()
         if not value:
             self.hide()
@@ -141,9 +147,76 @@ class StatusTooltipBubble(QWidget):
         if rect.width() > 0 and rect.height() > 0:
             painter.setPen(QPen(self._border, 1.0))
             painter.setBrush(self._background)
-            painter.drawRoundedRect(
-                rect,
-                self._corner_radius,
-                self._corner_radius,
-            )
+            painter.drawRoundedRect(rect, self._corner_radius, self._corner_radius)
         painter.end()
+
+
+class StatusTooltipController(QObject):
+    """Replace native widget/menu-action tooltips with one consistent bubble."""
+
+    def __init__(self, app: QApplication):
+        super().__init__(app)
+        self._application = weakref.ref(app)
+        self._active_widget = None
+        self._bubble = StatusTooltipBubble()
+        app.installEventFilter(self)
+
+    @property
+    def bubble(self) -> StatusTooltipBubble:
+        return self._bubble
+
+    def set_theme_mode(self, mode: str, visual_theme: str | None = None) -> None:
+        self._bubble.set_theme_mode(mode, visual_theme)
+
+    @staticmethod
+    def _tooltip_text(watched: QWidget, event: QEvent) -> str:
+        text = str(watched.toolTip() or "").strip()
+        if isinstance(watched, QMenu):
+            action = watched.actionAt(event.pos())
+            if action is not None:
+                text = str(action.toolTip() or action.statusTip() or text).strip()
+        return text
+
+    def eventFilter(self, watched, event) -> bool:
+        event_type = event.type()
+        if event_type == QEvent.Type.ToolTip and isinstance(watched, QWidget):
+            text = self._tooltip_text(watched, event)
+            if not text:
+                self._bubble.hide()
+                self._active_widget = None
+                return True
+            self._active_widget = weakref.ref(watched)
+            self._bubble.show_for(watched, text)
+            event.accept()
+            return True
+
+        active = self._active_widget() if self._active_widget is not None else None
+        if watched is active and event_type in (
+            QEvent.Type.Leave,
+            QEvent.Type.Hide,
+            QEvent.Type.Close,
+            QEvent.Type.Destroy,
+        ):
+            self._bubble.hide()
+            self._active_widget = None
+        elif event_type in (
+            QEvent.Type.ApplicationDeactivate,
+            QEvent.Type.WindowDeactivate,
+        ):
+            self._bubble.hide()
+            self._active_widget = None
+        return False
+
+
+def install_status_tooltip_controller(
+    app: QApplication,
+    mode: str = "dark",
+    visual_theme: str | None = None,
+) -> StatusTooltipController:
+    """Install exactly one tooltip controller for the entire application."""
+    controller = getattr(app, "_torproxy_tooltip_controller", None)
+    if controller is None:
+        controller = StatusTooltipController(app)
+        setattr(app, "_torproxy_tooltip_controller", controller)
+    controller.set_theme_mode(mode, visual_theme)
+    return controller

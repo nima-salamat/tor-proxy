@@ -1,9 +1,12 @@
-"""Screen-edge placement tests for the tray popup."""
+"""Screen-edge and visibility-state tests for the tray popup."""
 
 import pytest
 from PySide6.QtCore import QRect, QSize
 
-from ui_.window.tray_placement import tray_popup_position
+from ui_.window.tray_placement import (
+    tray_popup_position,
+    tray_visibility_action_text,
+)
 
 
 AREA = QRect(0, 0, 1920, 1080)
@@ -49,3 +52,18 @@ def test_tray_menu_is_clamped_inside_areas_with_nonzero_origin():
     assert position.y() >= area.top()
     assert position.x() + MENU.width() <= area.right() + 1
     assert position.y() + MENU.height() <= area.bottom() + 1
+
+
+@pytest.mark.parametrize(
+    ("visible", "minimized", "expected"),
+    [
+        (True, False, "Hide window"),
+        (False, False, "Show window"),
+        (True, True, "Show window"),
+        (False, True, "Show window"),
+    ],
+)
+def test_tray_visibility_action_text_matches_the_actual_window_state(
+    visible, minimized, expected
+):
+    assert tray_visibility_action_text(visible, minimized) == expected

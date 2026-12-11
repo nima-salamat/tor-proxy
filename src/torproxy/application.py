@@ -157,6 +157,7 @@ def main() -> int:
     from ui_.window.dialogs import QMessageBox
     from ui_.window.theme import resolve_system_theme
     from ui_.window.i18n import install_language_support
+    from ui_.widgets.status_tooltip import install_status_tooltip_controller
     from utils import resource_path
     startup_import_timings.append(
         ("remaining startup UI helpers", (time.perf_counter() - import_phase_started) * 1000.0)
@@ -256,6 +257,13 @@ def main() -> int:
             notify_launcher("starting", "Building the TorProxy window…")
             window_started = time.perf_counter()
             win = Window()
+            # Install once at the QApplication level so every widget and menu
+            # action uses the same rounded, theme-aware tooltip surface.
+            install_status_tooltip_controller(
+                app,
+                CONFIG.get("mode", "dark"),
+                CONFIG.get("visual_theme", "violet"),
+            )
             window_constructed = time.perf_counter()
             # Keep the normal Windows DWM presentation path. Display-affinity
             # restrictions are not needed for Tor operation and can interfere

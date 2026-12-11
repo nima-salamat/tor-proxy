@@ -87,3 +87,14 @@ def tray_popup_position(
     x = area.left() if max_x < area.left() else min(max(x, area.left()), max_x)
     y = area.top() if max_y < area.top() else min(max(y, area.top()), max_y)
     return QPoint(x, y)
+
+
+def tray_visibility_action_text(window_visible: bool, minimized: bool) -> str:
+    """Return the command the tray should offer for the current window state."""
+    return "Hide window" if bool(window_visible) and not bool(minimized) else "Show window"
+
+
+
+def tray_visibility_action_text(window_visible: bool, minimized: bool) -> str:
+    """Return the command the tray should offer for the current window state."""
+    return "Hide window" if bool(window_visible) and not bool(minimized) else "Show window"

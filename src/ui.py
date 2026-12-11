@@ -487,6 +487,9 @@ class Window(DeferredPagesMixin, QMainWindow):
             self.tray_native_menu.addSeparator()
             self.tray_native_menu.addAction(self.tray_exit_action)
             self.tray_icon.setContextMenu(self.tray_native_menu)
+            # The shell may display this menu directly without entering our
+            # activation callback. Refresh the action immediately before show.
+            self.tray_native_menu.aboutToShow.connect(self._sync_tray_toggle_action)
 
         proxy_mode_combo = getattr(self.proxyWidget, "system_proxy_mode", None)
         if proxy_mode_combo is not None:
@@ -1458,6 +1461,7 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._sync_tray_toggle_action()
         # The OS theme may have changed while TorProxy was hidden in the tray.
         self._ensure_visible_theme_pages()
         # Recheck in case Qt recreated the native HWND after a window-flag change.
@@ -1474,6 +1478,7 @@ class Window(DeferredPagesMixin, QMainWindow):
     def hideEvent(self, event):
         self._pause_deferred_page_loading()
         super().hideEvent(event)
+        self._sync_tray_toggle_action()
 
     def _pause_deferred_page_loading(self):
         """Pause background imports and construction while the window is unavailable."""
@@ -1662,6 +1667,35 @@ class Window(DeferredPagesMixin, QMainWindow):
             finally:
                 self._constraining_move = False
 
+    def _sync_tray_toggle_action(self) -> str:
+        """Set the tray command from the window's current, real visibility state."""
+        source_text = (
+            "Hide window"
+            if self.isVisible() and not self.isMinimized()
+            else "Show window"
+        )
+        manager = get_language_manager()
+        language = (
+            manager.language
+            if manager is not None
+            else CONFIG.get("language", "en")
+        )
+        rendered = translate_text(source_text, language)
+
+        action = getattr(self, "tray_toggle_action", None)
+        if action is not None:
+            # Preserve the English source so LanguageManager can switch back and
+            # forth without treating the previous Persian rendering as its source.
+            setattr(action, "_torproxy_i18n_source_text", source_text)
+            setattr(action, "_torproxy_i18n_rendered_text", rendered)
+            if action.text() != rendered:
+                action.setText(rendered)
+
+        button = getattr(self, "tray_toggle_button", None)
+        if button is not None:
+            set_localized_text(button, source_text)
+        return source_text
+
     def _toggle_visibility(self):
         if self.isVisible() and not self.isMinimized():
             self.hide_to_tray()
@@ -1670,12 +1704,14 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+        self._sync_tray_toggle_action()
 
     def hide_to_tray(self):
         """Hide the main window without stopping Tor or removing the tray icon."""
         self.hide()
         if hasattr(self, "tray_icon") and not self.tray_icon.isVisible():
             self.tray_icon.show()
+        self._sync_tray_toggle_action()
         logger.debug("TorProxy window hidden to the system tray.")
 
     @contextmanager
@@ -1760,9 +1796,9 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def show_tray(self):
         self.hide()
-        # # shold use show becuase tray will delete after system locked in this case windows
-        # self.tray_icon.show()
-        
+        self._sync_tray_toggle_action()
+        if hasattr(self, "tray_icon") and not self.tray_icon.isVisible():
+            self.tray_icon.show()
     
     def _on_tray_activated(self, reason):
         if sys.platform.startswith("linux"):
@@ -1815,8 +1851,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         menu = getattr(self, "tray_native_menu", None)
         if menu is None:
             return
-        hidden = self.isHidden() or self.isMinimized()
-        self.tray_toggle_action.setText("Show window" if hidden else "Hide window")
+        self._sync_tray_toggle_action()
         self._sync_tray_menu_theme()
         menu.ensurePolished()
         menu.adjustSize()
@@ -1884,10 +1919,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         """Open the custom popup toward the nearest screen edge, not always upward."""
         if not hasattr(self, "tray_menu"):
             return
-        hidden = self.isHidden() or self.isMinimized()
-        toggle_text = "Show window" if hidden else "Hide window"
-        self.tray_toggle_action.setText(toggle_text)
-        self.tray_toggle_button.setText(toggle_text)
+        self._sync_tray_toggle_action()
         self._sync_tray_menu_theme()
         self.tray_menu.ensurePolished()
         self.tray_menu.adjustSize()
@@ -2288,6 +2320,15 @@ class Window(DeferredPagesMixin, QMainWindow):
         mode = mode or CONFIG["mode"]
         dark = mode == "dark"
         p = desktop_palette(mode)
+        # Keep the one application-wide rounded tooltip bubble in sync with
+        # live theme changes, including tips on lazily-created child windows.
+        application = QApplication.instance()
+        tooltip_controller = (
+            getattr(application, "_torproxy_tooltip_controller", None)
+            if application is not None else None
+        )
+        if tooltip_controller is not None:
+            tooltip_controller.set_theme_mode(mode, visual_theme_key())
         # Native tooltip windows do not always inherit the main window's QSS.
         # Keep their explicit QPalette colors synchronized with the active theme.
         apply_tooltip_palette(mode, visual_theme_key())

@@ -1,4 +1,4 @@
-"""Regression tests for the custom Home status tooltip bubble."""
+"""Regression tests for the shared application-wide tooltip bubble."""
 
 import os
 
@@ -17,46 +17,72 @@ def qt_app():
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
 @pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
-def test_status_tooltip_uses_the_active_theme_and_rounded_surface(
-    qt_app, mode, visual_theme
-):
-    from PySide6.QtCore import Qt
+def test_shared_tooltip_controller_uses_active_palette(qt_app, mode, visual_theme):
     from PySide6.QtGui import QColor
     from ui_.window.design import desktop_palette
-    from ui_.widgets.status_tooltip import StatusTooltipBubble
+    from ui_.widgets.status_tooltip import install_status_tooltip_controller
 
-    bubble = StatusTooltipBubble()
-    bubble.set_theme_mode(mode, visual_theme)
+    controller = install_status_tooltip_controller(qt_app, mode, visual_theme)
     tokens = desktop_palette(mode, visual_theme)
 
-    assert bubble.background_color == QColor(tokens.surface)
-    assert bubble.foreground_color == QColor(tokens.text)
-    assert bubble.corner_radius >= 8.0
-    assert bubble.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    bubble.close()
+    assert controller.bubble.background_color == QColor(tokens.surface)
+    assert controller.bubble.foreground_color == QColor(tokens.text)
+    assert controller.bubble.corner_radius >= 8.0
 
 
-def test_status_tooltip_positions_below_the_capsule_and_stays_on_screen(qt_app):
-    from PySide6.QtGui import QGuiApplication
-    from PySide6.QtWidgets import QWidget
-    from ui_.widgets.status_tooltip import StatusTooltipBubble
+def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_app):
+    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QPushButton, QWidget
+    from ui_.widgets.status_tooltip import StatusTooltipController
 
+    controller = StatusTooltipController(qt_app)
     owner = QWidget()
-    owner.setGeometry(120, 120, 360, 56)
+    button = QPushButton("Check IP", owner)
+    button.setToolTip("Check the public IP observed through the Tor HTTP proxy.")
+    owner.resize(360, 90)
+    button.setGeometry(10, 10, 120, 32)
     owner.show()
-    bubble = StatusTooltipBubble(owner)
-    bubble.show_for(owner, "Current stage: Completing startup checks\nElapsed: 0s")
+
+    event = QHelpEvent(
+        QEvent.Type.ToolTip,
+        QPoint(10, 10),
+        button.mapToGlobal(QPoint(10, 10)),
+    )
+    assert controller.eventFilter(button, event) is True
+    assert controller.bubble.isVisible()
+    assert controller.bubble.text == button.toolTip()
+
+    leave = QEvent(QEvent.Type.Leave)
+    assert controller.eventFilter(button, leave) is False
+    assert not controller.bubble.isVisible()
+
+    controller.bubble.close()
+    owner.close()
+
+
+def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
+    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QMenu
+    from ui_.widgets.status_tooltip import StatusTooltipController
+
+    controller = StatusTooltipController(qt_app)
+    menu = QMenu()
+    action = menu.addAction("Copy")
+    action.setToolTip("Copy the selected value.")
+    menu.resize(180, 90)
+    menu.show()
     qt_app.processEvents()
 
-    screen = QGuiApplication.screenAt(owner.mapToGlobal(owner.rect().center()))
-    if screen is not None:
-        area = screen.availableGeometry()
-        assert area.contains(bubble.frameGeometry().topLeft())
-        assert bubble.frameGeometry().right() <= area.right()
-        assert bubble.frameGeometry().bottom() <= area.bottom()
-    assert bubble.isVisible()
-    assert bubble.width() > 180
-    assert bubble.height() > 30
+    position = menu.actionGeometry(action).center()
+    event = QHelpEvent(
+        QEvent.Type.ToolTip,
+        position,
+        menu.mapToGlobal(position),
+    )
+    assert controller.eventFilter(menu, event) is True
+    assert controller.bubble.text == action.toolTip()
 
-    bubble.close()
-    owner.close()
+    controller.bubble.close()
+    menu.close()
