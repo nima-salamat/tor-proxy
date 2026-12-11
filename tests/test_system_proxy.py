@@ -180,6 +180,16 @@ def test_gnome_apply_verifies_all_managed_keys_and_recovers_old_endpoint(monkeyp
     assert saved["original"] == original
 
 
+def test_gnome_settings_reader_preserves_dbus_failure_detail(monkeypatch):
+    def fail_gsettings(*_args):
+        raise RuntimeError("Could not connect to D-Bus session bus")
+
+    monkeypatch.setattr(set_proxy, "_run_gsettings", fail_gsettings)
+
+    with pytest.raises(RuntimeError, match="Could not connect to D-Bus session bus"):
+        Handler("127.0.0.1", 8888)._gsettings_available_values()
+
+
 def test_gnome_apply_returns_actionable_diagnostic_when_settings_cannot_be_read(monkeypatch, tmp_path):
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
