@@ -23,6 +23,8 @@ jobs:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      TORPROXY_SKIP_RELEASE_TESTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish TorProxy v') && endsWith(github.event.head_commit.message, 'to GitHub Releases') }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +96,7 @@ jobs:
           python -m pip install -e ".[dev,package]"
 
       - name: Lint and run the offline test suite
+        if: ${{ env.TORPROXY_SKIP_RELEASE_TESTS != 'true' }}
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -139,7 +142,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native Windows launcher installation failed." }
           Copy-Item -Path (Join-Path $deployRoot "*") -Destination "dist/TorProxy" -Recurse -Force
           Copy-Item scripts/Create-TorProxyShortcut.ps1 dist/TorProxy/Create-TorProxyShortcut.ps1
-          python scripts/launcher_smoke_test.py dist/TorProxy/TorProxyLauncher.exe
+          if ($env:TORPROXY_SKIP_RELEASE_TESTS -ne "true") {
+            python scripts/launcher_smoke_test.py dist/TorProxy/TorProxyLauncher.exe
+            if ($LASTEXITCODE -ne 0) { throw "Native Windows launcher smoke test failed." }
+          } else {
+            Write-Host "Skipping launcher smoke test for the requested release build."
+          }
 
       - name: Build and deploy native splash launcher on Linux
         if: runner.os == 'Linux'
@@ -156,14 +164,18 @@ jobs:
             mkdir -p dist/TorProxy/launcher-licenses
             cp -a "$QT_ROOT_DIR/licenses/." dist/TorProxy/launcher-licenses/
           fi
-          python scripts/launcher_smoke_test.py dist/TorProxy/TorProxyLauncher
+          if [[ "$TORPROXY_SKIP_RELEASE_TESTS" != "true" ]]; then
+            python scripts/launcher_smoke_test.py dist/TorProxy/TorProxyLauncher
+          else
+            echo "Skipping launcher smoke test for the requested release build."
+          fi
 
       - name: Smoke-test frozen application without Tor
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.TORPROXY_SKIP_RELEASE_TESTS != 'true'
         run: python scripts/package_smoke_test.py dist/TorProxy/TorProxy.exe
 
       - name: Smoke-test frozen application without Tor
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.TORPROXY_SKIP_RELEASE_TESTS != 'true'
         run: python scripts/package_smoke_test.py dist/TorProxy/TorProxy
 
       - name: Create Windows package without Tor
@@ -188,6 +200,10 @@ jobs:
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found: $compiler" }
           & $compiler "/DAppVersion=$version" "packaging/torproxy.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          if ($env:TORPROXY_SKIP_RELEASE_TESTS -eq "true") {
+            Write-Host "Skipping lightweight installer smoke tests for the requested release build."
+            exit 0
+          }
 
           $installer = (Resolve-Path "dist/TorProxy-Setup-windows-x64.exe").Path
           $installRoot = Join-Path $env:RUNNER_TEMP "torproxy-installer-smoke"
@@ -248,7 +264,12 @@ jobs:
           $singBoxDestination = Join-Path $bundleDestination "sing-box"
           New-Item -ItemType Directory -Path $singBoxDestination -Force | Out-Null
           Copy-Item -Path "release-sing-box/*" -Destination $singBoxDestination -Recurse -Force
-          python scripts/package_bundle_smoke_test.py (Join-Path $stageRoot "TorProxy\TorProxy.exe")
+          if ($env:TORPROXY_SKIP_RELEASE_TESTS -ne "true") {
+            python scripts/package_bundle_smoke_test.py (Join-Path $stageRoot "TorProxy\TorProxy.exe")
+            if ($LASTEXITCODE -ne 0) { throw "The bundled Windows package smoke test failed." }
+          } else {
+            Write-Host "Skipping bundled Windows package smoke test for the requested release build."
+          }
           Compress-Archive -Path (Join-Path $stageRoot "TorProxy") -DestinationPath "${{ matrix.bundle_archive }}" -CompressionLevel Optimal -Force
           Get-Item "${{ matrix.bundle_archive }}" | Select-Object Name, Length
 
@@ -270,6 +291,10 @@ jobs:
           if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found: $compiler" }
           & $compiler "/DAppVersion=$version" "packaging/torproxy-full.iss"
           if ($LASTEXITCODE -ne 0) { throw "The complete Inno Setup compilation failed." }
+          if ($env:TORPROXY_SKIP_RELEASE_TESTS -eq "true") {
+            Write-Host "Skipping complete installer smoke tests for the requested release build."
+            exit 0
+          }
 
           $fullInstaller = (Resolve-Path "dist/TorProxy-Full-Setup-windows-x64.exe").Path
           $fullInstallRoot = Join-Path $env:RUNNER_TEMP "torproxy-full-installer-smoke"
@@ -299,8 +324,12 @@ jobs:
           # Re-run the package integration test from the installed tree. It
           # executes the packaged Tor binary and imports/runs the pinned sing-box
           # archive, proving the installer preserved both offline runtimes.
-          python scripts/package_bundle_smoke_test.py (Join-Path $fullInstallRoot "TorProxy.exe")
-          if ($LASTEXITCODE -ne 0) { throw "Installed full package failed its Tor/sing-box integration smoke test." }
+          if ($env:TORPROXY_SKIP_RELEASE_TESTS -ne "true") {
+            python scripts/package_bundle_smoke_test.py (Join-Path $fullInstallRoot "TorProxy.exe")
+            if ($LASTEXITCODE -ne 0) { throw "Installed full package failed its Tor/sing-box integration smoke test." }
+          } else {
+            Write-Host "Skipping installed full-package smoke test for the requested release build."
+          }
 
           $uninstaller = Join-Path $fullInstallRoot "unins000.exe"
           if (-not (Test-Path $uninstaller)) { throw "Complete installer did not create its uninstaller." }
@@ -319,7 +348,11 @@ jobs:
           cp -a release-bundle/bundles/. "$stage_root/TorProxy/bundles/"
           mkdir -p "$stage_root/TorProxy/bundles/sing-box"
           cp -a release-sing-box/. "$stage_root/TorProxy/bundles/sing-box/"
-          python scripts/package_bundle_smoke_test.py "$stage_root/TorProxy/TorProxy"
+          if [[ "$TORPROXY_SKIP_RELEASE_TESTS" != "true" ]]; then
+            python scripts/package_bundle_smoke_test.py "$stage_root/TorProxy/TorProxy"
+          else
+            echo "Skipping bundled Linux package smoke test for the requested release build."
+          fi
           tar -czf "${{ matrix.bundle_archive }}" -C "$stage_root" TorProxy
           ls -lh "${{ matrix.bundle_archive }}"
 

@@ -2,6 +2,21 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.7.3 — 2026-12-11
+
+### Desktop experience
+- Add an optional, default-off Connect button artwork setting, with theme-aware tinting and higher-contrast state labels. Keep DISCONNECT text white against the red action background.
+- Refine notification and tray popup behavior, menu placement, tooltip theming, and Linux desktop/taskbar integration.
+- Improve deferred Settings-page loading and startup feedback.
+
+### Reliability and routing
+- Move live Tor log reading, pagination, clearing, and compaction off the GUI thread; add a configurable global log-size limit and safer background output draining.
+- Improve system-proxy diagnostics, rollback and replacement confirmation, and support live per-application routing exclusions for proxy and tunnel traffic.
+- Harden log cursor recovery and worker lifecycle handling.
+
+### Packaging
+- Update the Python package, native launcher, and both Windows installer version metadata to 1.7.3.
+
 ## v1.7.2 — 2026-12-08
 
 ### Reliability and routing
