@@ -24,6 +24,10 @@ import socks
 from config import CONFIG
 from torproxy.host_rules import HostRuleError, HostRules, normalize_hostname
 from torproxy.paths import user_directories
+from torproxy.app_exclusions import (
+    is_app_excluded,
+    resolve_proxy_client_executable,
+)
 from torproxy.traffic_history import TrafficHistoryStore
 from utils import resource_path
 
@@ -494,9 +498,20 @@ def _route_for_client(
     host: str,
     port: int,
     client_address: tuple,
+    *,
+    client_process_path: str | None = None,
 ) -> tuple[str, tuple[str, int] | None]:
-    """Use the local relay only for loopback clients and active public Onion Services."""
+    """Apply host rules first, then an explicitly selected app's direct bypass."""
     route = _route_for_host(host)
+    # Blocked-host rules remain authoritative even for an excluded application.
+    if route == "blocked":
+        return route, None
+    if (
+        route == "tor"
+        and client_process_path
+        and is_app_excluded(client_process_path, "proxy")
+    ):
+        return "direct", None
     if route != "tor" or not str(host).rstrip(".").casefold().endswith(".onion"):
         return route, None
     try:
@@ -962,13 +977,29 @@ class ProxyHandler(BaseHTTPRequestHandler):
         del format_string, args
         logger.info("HTTP proxy activity from client=%s", self.client_address[0])
 
+    def _client_process_path(self) -> str | None:
+        """Identify a selected loopback client without changing unknown clients' route."""
+        try:
+            server_address = self.connection.getsockname()
+            return resolve_proxy_client_executable(
+                self.client_address,
+                server_address,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
+
     def do_CONNECT(self) -> None:
         remote = None
         # Once CONNECT succeeds, this socket is a byte stream, not HTTP keep-alive.
         self.close_connection = True
         try:
             host, port = _parse_authority(self.path)
-            route, local_target = _route_for_client(host, port, self.client_address)
+            route, local_target = _route_for_client(
+                host,
+                port,
+                self.client_address,
+                client_process_path=self._client_process_path(),
+            )
             if route == "blocked":
                 self.send_error(403, "Destination blocked by host policy")
                 return
@@ -1054,7 +1085,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self.send_error(400, "Invalid destination port")
                 return
             host = normalize_hostname(parsed.hostname)
-            route, local_target = _route_for_client(host, port, self.client_address)
+            route, local_target = _route_for_client(
+                host,
+                port,
+                self.client_address,
+                client_process_path=self._client_process_path(),
+            )
             if route == "blocked":
                 self.send_error(403, "Destination blocked by host policy")
                 return
