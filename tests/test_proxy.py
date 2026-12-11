@@ -659,6 +659,17 @@ def test_selected_application_bypasses_http_proxy_without_overriding_blocked_hos
     assert route == "tor"
     assert target is None
 
+    # App exclusions must not turn Tor-only Onion Services into direct DNS.
+    onion = "a" * 56 + ".onion"
+    route, target = proxy_module._route_for_client(
+        onion,
+        443,
+        ("192.0.2.10", 43123),
+        client_process_path="/apps/browser",
+    )
+    assert route == "tor"
+    assert target is None
+
 
 def test_legacy_kill_switch_preference_does_not_change_direct_exclusion_routing(monkeypatch):
     monkeypatch.setattr(proxy_module, "_blocked_rules", HostRules())
