@@ -1187,6 +1187,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
     dialogs_source = (repository / "src/ui_/window/dialogs.py").read_text(encoding="utf-8")
     shortcuts_source = (repository / "src/ui_/window/shortcuts_window.py").read_text(encoding="utf-8")
+    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
 
     assert "GlassNavigationButton" in ui_source
     assert "class GlassNavigationButton" in navigation_source
@@ -1196,11 +1197,10 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert "self.main_layout.addWidget(self.stack, 1)" in ui_source
     assert "QStackedWidget#pageStack {{ border: none; outline: none;" in ui_source
     assert ".replaceWidget(" not in ui_source
-    assert "self.stack.removeWidget(placeholder)" in ui_source
-    assert "self.stack.insertWidget(index, page)" in ui_source
+    assert "self.stack.removeWidget(placeholder)" in deferred_source
+    assert "self.stack.insertWidget(index, page)" in deferred_source
     assert "from ui_.window.shortcuts_window import ShortcutsWindow" in ui_source
     assert "PAGE_HELP = 4" in ui_source
-    deferred_source = (repository / "src/ui_/window/mixins/deferred_pages.py").read_text(encoding="utf-8")
     assert "def _ensure_page_created(self, index)" in deferred_source
     assert "def _show_tunnel_page(self)" in ui_source
     assert "self._show_page(self.PAGE_SYSTEM_TUNNEL)" in ui_source
