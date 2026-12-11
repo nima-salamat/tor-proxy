@@ -555,6 +555,7 @@ class TorLogDialog(_FramelessDialog):
             self._stream_offset,
             self._pending_bytes,
             self._pending_start_offset,
+            self._file_size,
         )
 
     def load_older(self):
