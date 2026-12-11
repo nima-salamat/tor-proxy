@@ -29,6 +29,7 @@ from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
 )
 from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
+from ui_.window.numeric_controls import NoWheelSpinBox
 
 import logging
 from functools import partial
@@ -1256,7 +1257,7 @@ class SettingWindow(QWidget):
         border_copy.addWidget(border_description)
         border_layout.addLayout(border_copy, 1)
 
-        self.window_border_width_input = QSpinBox(border_row)
+        self.window_border_width_input = NoWheelSpinBox(border_row)
         self.window_border_width_input.setObjectName("windowBorderWidth")
         self.window_border_width_input.setRange(0, 8)
         self.window_border_width_input.setValue(
