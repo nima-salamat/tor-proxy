@@ -42,10 +42,11 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `system_proxy_auto` | Manage the OS proxy after Tor reaches a verified connected state, then restore the saved settings on disconnect. When disabled, Set requires approval for a different active proxy; a saved Set selection is applied at each verified connection. | `true` in the desktop compatibility configuration |
 | `kill_switch_enabled` | Legacy preference accepted only when parsing older configuration files; ignored by the current application | `false` |
 | `data_usage` | Aggregate proxy byte count | `0` |
-| `log_level` | Logging verbosity | `INFO` |
+| `log_level` | Minimum severity written by TorProxy's Python application logger to both the console and `torproxy.log`. The threshold also applies to handlers attached directly to named child loggers such as Stem. | `INFO` |
 | `tor_log_max_mb` | Maximum size of each Tor runtime log in MiB; oldest entries are compacted first. Applies to Main Tor, every Custom Tor profile/worker, and Developer Tor. | `50` (range `1`–`1024`) |
 
-The log-size preference is available in **Settings → Tor → Tor log storage**. It limits each Tor log file individually, not the combined total across all Tor processes. Existing logs are trimmed in the background when the setting changes, and new Tor processes enforce the same cap while writing.
+The application log level is available in **Settings → Application behavior → Application logging**. The adjacent **Open application log** button opens `torproxy.log` from the per-user logs directory. Changing the level updates the root logger and its handlers immediately, including console and file output; child-logger handlers use the same threshold.
+The Tor log-size preference is available in **Settings → Tor → Tor log storage**. It limits each Tor log file individually, not the combined total across all Tor processes. Existing logs are trimmed in the background when the setting changes, and new Tor processes enforce the same cap while writing.
 
 Unknown keys are ignored by the compatibility facade during loading. The newer typed settings model in `src/torproxy/configuration.py` is intended to become the canonical schema as more UI modules migrate.
 
