@@ -283,6 +283,8 @@ class Handler:
                         + self.applied["server"]
                         + "."
                     ),
+                    "current_proxy": current_description,
+                    "target_proxy": self.applied["server"],
                     "proxy_still_points_to_torproxy": self._windows_proxy_still_points_to_torproxy(
                         current
                     ),
@@ -316,6 +318,8 @@ class Handler:
                         + self.applied["server"]
                         + "."
                     ),
+                    "current_proxy": self._windows_current_proxy_description(current),
+                    "target_proxy": self.applied["server"],
                     "proxy_still_points_to_torproxy": self._windows_proxy_still_points_to_torproxy(
                         current
                     ),
@@ -837,6 +841,8 @@ class Handler:
                         self._linux_current_proxy_description(current)
                         + f". TorProxy wants to use {self.host}:{self.port}."
                     ),
+                    "current_proxy": self._linux_current_proxy_description(current),
+                    "target_proxy": f"{self.host}:{self.port}",
                     "proxy_still_points_to_torproxy": self._linux_proxy_still_points_to_torproxy(
                         current
                     ),
@@ -867,6 +873,8 @@ class Handler:
                         self._linux_current_proxy_description(current)
                         + f". TorProxy wants to use {self.host}:{self.port}."
                     ),
+                    "current_proxy": self._linux_current_proxy_description(current),
+                    "target_proxy": f"{self.host}:{self.port}",
                     "proxy_still_points_to_torproxy": self._linux_proxy_still_points_to_torproxy(
                         current
                     ),
