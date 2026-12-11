@@ -228,11 +228,20 @@ def main() -> int:
             from torproxy.desktop_integration import ensure_linux_desktop_entry
 
             app.setDesktopFileName("torproxy")
-            desktop_entry = ensure_linux_desktop_entry(
-                icon_path=resource_path("assets/icon.png")
-            )
+            icon_path = resource_path("assets/icon.png")
+            desktop_entry = ensure_linux_desktop_entry(icon_path=icon_path)
             if desktop_entry is not None:
-                LOGGER.info("Linux desktop integration entry: %s", desktop_entry)
+                LOGGER.info(
+                    "Linux desktop integration entry: %s (icon: %s)",
+                    desktop_entry,
+                    icon_path,
+                )
+            else:
+                LOGGER.warning(
+                    "Linux desktop icon registration did not complete. "
+                    "Check the source icon at %s and user icon-theme permissions.",
+                    icon_path,
+                )
         except (AttributeError, OSError, RuntimeError):
             LOGGER.debug("Could not register Linux desktop identity.", exc_info=True)
     if sys.platform == "win32":
