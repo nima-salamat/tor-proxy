@@ -1,0 +1,382 @@
+"""Per-application routing exclusions shared by the HTTP proxy and System Tunnel.
+
+The stored executable path is an identity hint only. It is never executed or
+passed to a shell. Missing application binaries are retained so uninstalling an
+application does not make TorProxy's tunnel configuration unusable.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .paths import user_directories
+
+LOGGER = logging.getLogger(__name__)
+APP_EXCLUSIONS_FILE = "exclude_apps.json"
+MAX_APP_EXCLUSIONS = 256
+MAX_APP_EXCLUSIONS_BYTES = 1024 * 1024
+_VALID_MODES = {"proxy", "tunnel"}
+
+_lock = threading.RLock()
+_cache: dict[str, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
+
+_proxy_scan_lock = threading.Lock()
+_proxy_scan_expires_at = 0.0
+_proxy_connection_paths: dict[tuple[str, int, str, int], str] = {}
+_PROXY_SCAN_TTL_SECONDS = 0.20
+
+
+class ApplicationExclusionError(ValueError):
+    """A saved or requested application exclusion is invalid."""
+
+
+def app_exclusions_path(config_dir: str | os.PathLike[str] | None = None) -> Path:
+    root = Path(config_dir) if config_dir is not None else user_directories().config
+    return root / APP_EXCLUSIONS_FILE
+
+
+def normalize_executable_path(
+    value: str | os.PathLike[str],
+    *,
+    require_existing: bool = True,
+) -> str:
+    """Return a normalized absolute executable path selected by the user."""
+    raw = str(value or "").strip()
+    if not raw:
+        raise ApplicationExclusionError("Choose an application executable first.")
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise ApplicationExclusionError("Application paths must be absolute.")
+    try:
+        resolved = path.resolve(strict=require_existing)
+    except (OSError, RuntimeError) as exc:
+        raise ApplicationExclusionError(
+            f"The selected application could not be resolved: {path}"
+        ) from exc
+    if require_existing:
+        if not resolved.is_file():
+            raise ApplicationExclusionError(
+                f"The selected application is not a file: {resolved}"
+            )
+        if os.name == "nt":
+            if resolved.suffix.casefold() not in {".exe", ".com"}:
+                raise ApplicationExclusionError(
+                    "Select an executable application file (.exe or .com)."
+                )
+        elif not os.access(resolved, os.X_OK):
+            raise ApplicationExclusionError(
+                f"The selected file is not executable: {resolved}"
+            )
+    return str(resolved)
+
+
+def _path_key(value: str) -> str:
+    return os.path.normcase(str(Path(value).expanduser().resolve(strict=False)))
+
+
+def _normalize_entries(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or len(raw) > MAX_APP_EXCLUSIONS:
+        raise ApplicationExclusionError(
+            f"Application exclusions must be a list of at most {MAX_APP_EXCLUSIONS} entries."
+        )
+    normalized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict) or set(item) != {
+            "path", "bypass_proxy", "bypass_tunnel"
+        }:
+            raise ApplicationExclusionError(
+                f"Application exclusion {index + 1} has an invalid structure."
+            )
+        if type(item["bypass_proxy"]) is not bool or type(item["bypass_tunnel"]) is not bool:
+            raise ApplicationExclusionError(
+                f"Application exclusion {index + 1} must use true/false routing options."
+            )
+        path = normalize_executable_path(item["path"], require_existing=False)
+        key = _path_key(path)
+        if key in seen:
+            raise ApplicationExclusionError(
+                f"The application is listed more than once: {path}"
+            )
+        seen.add(key)
+        normalized.append({
+            "path": path,
+            "bypass_proxy": item["bypass_proxy"],
+            "bypass_tunnel": item["bypass_tunnel"],
+        })
+    normalized.sort(key=lambda entry: _path_key(entry["path"]))
+    return normalized
+
+
+def load_app_exclusions(
+    config_dir: str | os.PathLike[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Load the validated per-user exclusion list with an mtime-backed cache."""
+    path = app_exclusions_path(config_dir)
+    cache_key = str(path.resolve(strict=False))
+    try:
+        stat_result = path.stat()
+        signature = (int(stat_result.st_mtime_ns), int(stat_result.st_size))
+        if stat_result.st_size > MAX_APP_EXCLUSIONS_BYTES:
+            raise ApplicationExclusionError(
+                "The application exclusion file exceeds the 1 MiB safety limit."
+            )
+    except FileNotFoundError:
+        with _lock:
+            _cache.pop(cache_key, None)
+        return []
+    except OSError as exc:
+        raise ApplicationExclusionError(
+            f"Could not inspect application exclusions: {exc}"
+        ) from exc
+
+    with _lock:
+        cached = _cache.get(cache_key)
+        if cached and cached[0] == signature:
+            return [dict(entry) for entry in cached[1]]
+
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        entries = _normalize_entries(raw)
+    except (OSError, json.JSONDecodeError, ApplicationExclusionError) as exc:
+        raise ApplicationExclusionError(
+            f"Could not load {path.name}: {exc}"
+        ) from exc
+
+    with _lock:
+        _cache[cache_key] = (signature, entries)
+    return [dict(entry) for entry in entries]
+
+
+def save_app_exclusions(
+    entries: list[dict[str, Any]],
+    config_dir: str | os.PathLike[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Atomically persist the complete validated application-routing policy."""
+    normalized = _normalize_entries(entries)
+    path = app_exclusions_path(config_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}-", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(normalized, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if temporary.stat().st_size > MAX_APP_EXCLUSIONS_BYTES:
+            raise ApplicationExclusionError(
+                "The application exclusion file exceeds the 1 MiB safety limit."
+            )
+        if os.name != "nt":
+            temporary.chmod(0o600)
+        os.replace(temporary, path)
+        try:
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    except Exception:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+    try:
+        stat_result = path.stat()
+        signature = (int(stat_result.st_mtime_ns), int(stat_result.st_size))
+    except OSError:
+        signature = (-1, -1)
+    cache_key = str(path.resolve(strict=False))
+    with _lock:
+        _cache[cache_key] = (signature, normalized)
+    _invalidate_proxy_process_cache()
+    return [dict(entry) for entry in normalized]
+
+
+def upsert_app_exclusion(
+    path: str | os.PathLike[str],
+    *,
+    bypass_proxy: bool = True,
+    bypass_tunnel: bool = True,
+    config_dir: str | os.PathLike[str] | None = None,
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Add or update one executable exclusion."""
+    executable = normalize_executable_path(path, require_existing=True)
+    if type(bypass_proxy) is not bool or type(bypass_tunnel) is not bool:
+        raise ApplicationExclusionError("Routing options must be true or false.")
+    entries = load_app_exclusions(config_dir)
+    key = _path_key(executable)
+    updated = []
+    found = False
+    for entry in entries:
+        if _path_key(entry["path"]) == key:
+            updated.append({
+                "path": executable,
+                "bypass_proxy": bypass_proxy,
+                "bypass_tunnel": bypass_tunnel,
+            })
+            found = True
+        else:
+            updated.append(entry)
+    if not found:
+        updated.append({
+            "path": executable,
+            "bypass_proxy": bypass_proxy,
+            "bypass_tunnel": bypass_tunnel,
+        })
+    result = save_app_exclusions(updated, config_dir)
+    return not found, result
+
+
+def remove_app_exclusion(
+    path: str | os.PathLike[str],
+    config_dir: str | os.PathLike[str] | None = None,
+) -> list[dict[str, Any]]:
+    key = _path_key(str(path))
+    entries = [
+        entry for entry in load_app_exclusions(config_dir)
+        if _path_key(entry["path"]) != key
+    ]
+    return save_app_exclusions(entries, config_dir)
+
+
+def is_app_excluded(
+    executable_path: str | os.PathLike[str] | None,
+    mode: str,
+    config_dir: str | os.PathLike[str] | None = None,
+) -> bool:
+    """Check whether one identified executable is excluded from a routing layer."""
+    if mode not in _VALID_MODES or not executable_path:
+        return False
+    key = _path_key(str(executable_path))
+    option = "bypass_proxy" if mode == "proxy" else "bypass_tunnel"
+    try:
+        return any(
+            _path_key(entry["path"]) == key and entry[option]
+            for entry in load_app_exclusions(config_dir)
+        )
+    except ApplicationExclusionError:
+        # A broken policy must never silently send a flow outside Tor.
+        LOGGER.warning("Application exclusion policy is invalid; retaining Tor routing.", exc_info=True)
+        return False
+
+
+def _endpoint_key(address: Any) -> tuple[str, int] | None:
+    try:
+        host = str(address.ip if hasattr(address, "ip") else address[0]).split("%", 1)[0]
+        port = int(address.port if hasattr(address, "port") else address[1])
+        import ipaddress
+        parsed = ipaddress.ip_address(host)
+        if getattr(parsed, "ipv4_mapped", None) is not None:
+            parsed = parsed.ipv4_mapped
+        return parsed.compressed, port
+    except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _invalidate_proxy_process_cache() -> None:
+    global _proxy_scan_expires_at, _proxy_connection_paths
+    with _proxy_scan_lock:
+        _proxy_scan_expires_at = 0.0
+        _proxy_connection_paths = {}
+
+
+def _scan_selected_proxy_connections(
+    wanted_paths: set[str],
+) -> dict[tuple[str, int, str, int], str]:
+    """Inspect only selected applications, avoiding a privileged system-wide scan."""
+    try:
+        import psutil
+    except ImportError:
+        LOGGER.debug("psutil is unavailable; per-application HTTP proxy exclusions are inactive.")
+        return {}
+
+    found: dict[tuple[str, int, str, int], str] = {}
+    try:
+        processes = psutil.process_iter(["exe"])
+        for process in processes:
+            try:
+                executable = process.info.get("exe")
+                if not executable:
+                    continue
+                normalized = _path_key(executable)
+                if normalized not in wanted_paths:
+                    continue
+                for connection in process.net_connections(kind="tcp"):
+                    if str(connection.status).upper() != "ESTABLISHED":
+                        continue
+                    local = _endpoint_key(connection.laddr)
+                    remote = _endpoint_key(connection.raddr)
+                    if local is None or remote is None:
+                        continue
+                    found[(local[0], local[1], remote[0], remote[1])] = str(
+                        Path(executable).resolve(strict=False)
+                    )
+            except (psutil.Error, OSError, RuntimeError, TypeError, ValueError):
+                # Access-denied or short-lived processes fail closed to the Tor route.
+                continue
+    except (psutil.Error, OSError, RuntimeError, TypeError):
+        LOGGER.debug("Could not inspect selected application sockets for HTTP proxy bypass.")
+    return found
+
+
+def resolve_proxy_client_executable(
+    client_address: tuple,
+    server_address: tuple,
+    config_dir: str | os.PathLike[str] | None = None,
+) -> str | None:
+    """Resolve a loopback HTTP proxy client to a selected app executable.
+
+    Process socket inspection is restricted to the explicitly selected apps.
+    If the OS does not expose a process identity, the caller gets None and keeps
+    the normal Tor route rather than guessing.
+    """
+    try:
+        import ipaddress
+        client_ip = ipaddress.ip_address(str(client_address[0]).split("%", 1)[0])
+        server_ip = ipaddress.ip_address(str(server_address[0]).split("%", 1)[0])
+        if not client_ip.is_loopback or not server_ip.is_loopback:
+            return None
+        client_endpoint = _endpoint_key(client_address)
+        server_endpoint = _endpoint_key(server_address)
+        if client_endpoint is None or server_endpoint is None:
+            return None
+        key = (
+            client_endpoint[0], client_endpoint[1],
+            server_endpoint[0], server_endpoint[1],
+        )
+    except (IndexError, TypeError, ValueError):
+        return None
+
+    try:
+        wanted = {
+            _path_key(entry["path"])
+            for entry in load_app_exclusions(config_dir)
+            if entry["bypass_proxy"]
+        }
+    except ApplicationExclusionError:
+        LOGGER.warning("Could not read app proxy exclusions; retaining Tor routing.", exc_info=True)
+        return None
+    if not wanted:
+        return None
+
+    global _proxy_scan_expires_at, _proxy_connection_paths
+    now = time.monotonic()
+    with _proxy_scan_lock:
+        if now >= _proxy_scan_expires_at:
+            _proxy_connection_paths = _scan_selected_proxy_connections(wanted)
+            _proxy_scan_expires_at = now + _PROXY_SCAN_TTL_SECONDS
+        return _proxy_connection_paths.get(key)
