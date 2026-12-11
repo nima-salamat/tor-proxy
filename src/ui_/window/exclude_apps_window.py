@@ -56,7 +56,7 @@ class ExcludeAppsHelpDialog(_FramelessDialog):
             ),
             (
                 "Important",
-                "Blocked Hosts always take priority. Onion destinations remain on Tor even when Exclude Hosts or Bypass Proxy would otherwise select direct routing. A separate OS firewall or VPN policy may still block direct access.",
+                "Within TorProxy's HTTP/SOCKS routes, Blocked Hosts take priority over Exclude Hosts and Bypass Proxy. Onion destinations stay on Tor through the proxy even if a direct-exclusion rule would otherwise match. Bypass Tunnel is different: it sends that process outside System Tunnel entirely, so Tunnel host rules cannot inspect or block that process. Do not enable it for applications whose traffic must follow or be restricted by Tunnel host rules. A separate OS firewall or VPN policy may still restrict direct access.",
             ),
         )
         for heading, description in sections:
