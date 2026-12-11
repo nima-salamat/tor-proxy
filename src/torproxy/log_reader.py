@@ -110,6 +110,7 @@ def read_log_update(
     stream_offset: int,
     pending_bytes: bytes = b"",
     pending_start_offset: int = 0,
+    previous_file_size: int | None = None,
     *,
     chunk_size: int = READ_CHUNK_SIZE * 4,
 ) -> dict[str, object]:
@@ -135,7 +136,10 @@ def read_log_update(
     offset = max(0, int(stream_offset))
     pending = bytes(pending_bytes or b"")
     pending_start = max(0, int(pending_start_offset))
-    truncated = file_size < offset
+    previous_size = None if previous_file_size is None else max(0, int(previous_file_size))
+    truncated = file_size < offset or (
+        previous_size is not None and file_size < previous_size
+    )
     if truncated:
         offset = 0
         pending = b""
