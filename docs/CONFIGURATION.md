@@ -39,7 +39,7 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `tor_path` | Explicit local Tor executable or bundle directory | unset; discover managed bundles |
 | `MaxCircuitDirtiness` | Tor circuit dirtiness in seconds | `600` |
 | `newnym_interval` | Legacy preference in milliseconds | `0`; automatic rotation disabled |
-| `system_proxy_auto` | Manage the OS proxy automatically after Tor reaches a verified connected state, then restore the saved settings on disconnect. When disabled, Set/Clear remains manual. | `true` in the desktop compatibility configuration |
+| `system_proxy_auto` | Manage the OS proxy after Tor reaches a verified connected state, then restore the saved settings on disconnect. When disabled, Set requires approval for a different active proxy; a saved Set selection is applied at each verified connection. | `true` in the desktop compatibility configuration |
 | `kill_switch_enabled` | Legacy preference accepted only when parsing older configuration files; ignored by the current application | `false` |
 | `data_usage` | Aggregate proxy byte count | `0` |
 | `log_level` | Logging verbosity | `INFO` |
@@ -88,7 +88,7 @@ The optional `auto_prune_bridges` preference performs individual, isolated bridg
 
 **Manage automatically** is enabled by default in the desktop configuration. After Tor reaches its verified connected state, TorProxy applies its local HTTP proxy endpoint without asking, even when a different system proxy is already active. The live settings that were present immediately before the replacement are saved and restored on disconnect.
 
-When automatic management is disabled, the Home and tray Set/Clear controls are manual. If a different system proxy is already active, Set asks for approval before replacing it. Choosing No leaves all operating-system settings unchanged; choosing Yes saves the active settings for restoration and applies TorProxy. If the system proxy is disabled, Set applies TorProxy without asking, even when dormant proxy values differ. Selecting the same TorProxy endpoint does not trigger a replacement prompt.
+When automatic management is disabled, the Home and tray Set/Clear controls remain approval-based manual controls. A saved Set selection is applied when Tor first reaches its verified connected state and after a later verified reconnection; it does not silently replace another active proxy. If a different system proxy is already active, Set asks for approval before replacing it. Choosing No leaves all operating-system settings unchanged; choosing Yes saves the active settings for restoration and applies TorProxy. If the system proxy is disabled, Set applies TorProxy without asking, even when dormant proxy values differ. Selecting the same TorProxy endpoint does not trigger a replacement prompt.
 
 Before restoring or clearing settings, TorProxy compares the live OS values with the exact values it previously applied. If another application or the user changed those settings after TorProxy applied them, TorProxy leaves those newer values untouched. If any active system route may still point to TorProxy's local listener, TorProxy keeps the required listeners running and pauses shutdown until that route is resolved. It does not infer ownership from the existence of an old snapshot alone.
 
