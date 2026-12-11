@@ -20,7 +20,7 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 
 | Key | Meaning | Default |
 |---|---|---|
-| `schema_version` | Legacy configuration schema version | `6` |
+| `schema_version` | Legacy configuration schema version | `7` |
 | `mode` | Effective appearance, `dark` or `light` | `dark` |
 | `theme_preference` | Appearance choice: `system`, `light`, or `dark` | `system` |
 | `visual_theme` | Color palette and Connect animation: `violet` (ripples), `lagoon` (orbit), `ember` (sparks), or `glacier` (breathing halo). Each works in both appearances; motion follows supported desktop accessibility settings. | `violet` |
@@ -43,6 +43,9 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `kill_switch_enabled` | Legacy preference accepted only when parsing older configuration files; ignored by the current application | `false` |
 | `data_usage` | Aggregate proxy byte count | `0` |
 | `log_level` | Logging verbosity | `INFO` |
+| `tor_log_max_mb` | Maximum size of each Tor runtime log in MiB; oldest entries are compacted first. Applies to Main Tor, every Custom Tor profile/worker, and Developer Tor. | `50` (range `1`–`1024`) |
+
+The log-size preference is available in **Settings → Tor → Tor log storage**. It limits each Tor log file individually, not the combined total across all Tor processes. Existing logs are trimmed in the background when the setting changes, and new Tor processes enforce the same cap while writing.
 
 Unknown keys are ignored by the compatibility facade during loading. The newer typed settings model in `src/torproxy/configuration.py` is intended to become the canonical schema as more UI modules migrate.
 
