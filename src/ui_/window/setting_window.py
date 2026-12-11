@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSpinBox
 )
-from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QPalette, QTextCursor
+from PySide6.QtCore import QElapsedTimer, QUrl, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QColor, QDesktopServices, QPalette, QTextCursor
 import qtawesome as qta
 
 from ui_.window.design import (
