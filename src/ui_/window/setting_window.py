@@ -506,6 +506,17 @@ class SettingWindow(QWidget):
         except Exception as exc:
             detail = str(exc) or exc.__class__.__name__
             self._settings_failed[index] = detail
+            if index == self.PRIVACY_PAGE_INDEX:
+                candidate = self._privacy_build_candidate
+                self._privacy_build_candidate = None
+                if candidate is not None:
+                    candidate.hide()
+                    candidate.deleteLater()
+            else:
+                layout = self._settings_page_layouts.get(index)
+                loading = self._settings_loading_widgets.get(index)
+                if layout is not None:
+                    self._clear_settings_page_layout(layout, keep_widget=loading)
             loading = self._settings_loading_widgets.get(index)
             if loading is not None:
                 loading.set_failed(
@@ -559,6 +570,17 @@ class SettingWindow(QWidget):
         self.page_setting.addWidget(scroll)
         return scroll, layout
 
+    def _remove_settings_loading_widget(self, index: int) -> None:
+        loading = self._settings_loading_widgets.pop(index, None)
+        if loading is None:
+            return
+        if index != self.PRIVACY_PAGE_INDEX:
+            layout = self._settings_page_layouts.get(index)
+            if layout is not None:
+                layout.removeWidget(loading)
+            loading.hide()
+            loading.deleteLater()
+
     def _ensure_settings_page_initialized(self, index: int) -> None:
         """Build one Settings destination once on the GUI thread."""
         if index in self._settings_initialized:
@@ -611,6 +633,12 @@ class SettingWindow(QWidget):
             )
             page_layout.addWidget(tabs, 1)
 
+            # Finish styling before replacing the visible loading placeholder.
+            # If theme setup fails, the user can still retry without a half-swapped page.
+            blocked.apply_theme(CONFIG["mode"])
+            excluded.apply_theme(CONFIG["mode"])
+            apps.apply_theme(CONFIG["mode"])
+
             placeholder = self.page_setting.widget(index)
             if placeholder is None:
                 raise RuntimeError(f"Missing Privacy placeholder at index {index}.")
@@ -628,21 +656,12 @@ class SettingWindow(QWidget):
                 self._parent.block_host_window = blocked
                 self._parent.exclude_host_window = excluded
                 self._parent.exclude_apps_window = apps
-            blocked.apply_theme(CONFIG["mode"])
-            excluded.apply_theme(CONFIG["mode"])
-            apps.apply_theme(CONFIG["mode"])
         else:
             return
 
         self._settings_initialized.add(index)
         self._settings_failed.pop(index, None)
-        loading = self._settings_loading_widgets.pop(index, None)
-        if loading is not None and index != self.PRIVACY_PAGE_INDEX:
-            layout = self._settings_page_layouts.get(index)
-            if layout is not None:
-                layout.removeWidget(loading)
-            loading.hide()
-            loading.deleteLater()
+        self._remove_settings_loading_widget(index)
         if index == self.BRIDGES_PAGE_INDEX:
             self.set_bridges()
         if index != 0:
