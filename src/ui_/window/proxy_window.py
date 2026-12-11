@@ -2700,7 +2700,7 @@ class ProxyWindow(QWidget):
                 combo,
                 "Automatic mode sets the proxy on Tor connection and restores it on disconnect."
                 if automatic else
-                "Manual mode: choose Set or Clear to select the system proxy policy."
+                "Manual mode: choose Set, Do not change, or Clear to select the system proxy policy."
             )
 
         sync_tray = getattr(self._parent, "_sync_tray_system_proxy_actions", None)
