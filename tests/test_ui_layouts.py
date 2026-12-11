@@ -3650,15 +3650,18 @@ def test_connection_state_selects_matching_tray_and_titlebar_assets(monkeypatch)
         tray_icon=_TrayIcon(),
         title_bar=_TitleBar(),
     )
+    window.setWindowIcon = lambda icon: setattr(window, "window_icon", icon)
     monkeypatch.setattr(ui, "resource_path", lambda path: path)
     monkeypatch.setattr(ui, "QIcon", lambda path: path)
 
     monkeypatch.setattr(ui, "IS_WINDOWS", True)
     ui.Window._set_connection_icon_state(window, True)
     assert window.tray_icon.icon == "assets/icon-connected.ico"
+    assert window.window_icon == "assets/icon-connected.ico"
     assert window.title_bar.connected is True
     ui.Window._set_connection_icon_state(window, False)
     assert window.tray_icon.icon == "assets/icon.ico"
+    assert window.window_icon == "assets/icon.ico"
     assert window.title_bar.connected is False
 
     monkeypatch.setattr(ui, "IS_WINDOWS", False)
