@@ -111,23 +111,44 @@ def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
         assert f'changed.emit("{stage}")' in proxy
 
 
-def test_core_startup_phase_is_shown_above_connect_and_watchdog_keeps_the_phase():
+def test_core_startup_phase_stays_out_of_connection_pill_and_remains_in_logs_and_tooltips():
     proxy = (ROOT / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     runtime = proxy[
         proxy.index("def _start_runtime_controller_import_async"):
         proxy.index("def _on_runtime_controller_modules_loaded")
     ]
+    preparation = proxy[
+        proxy.index("def _start_core_preparation_async"):
+        proxy.index("def _on_core_preparation_progress")
+    ]
     progress = proxy[
         proxy.index("def _on_core_preparation_progress"):
         proxy.index("def _update_core_preparation_tooltip")
+    ]
+    finished = proxy[
+        proxy.index("def _on_core_preparation_finished"):
+        proxy.index("def _on_core_preparation_failed")
+    ]
+    failed = proxy[
+        proxy.index("def _on_core_preparation_failed"):
+        proxy.index("def _on_optional_home_info_finished")
     ]
     watchdog = proxy[
         proxy.index("def _tick_core_preparation_watchdog"):
         proxy.index("def _stop_core_preparation_watchdog")
     ]
 
-    assert 'self._set_home_status_text("Loading Tor and proxy components…")' in runtime
-    assert "self._set_home_status_text(stage)" in progress
+    assert '"Loading Tor and proxy components…", level="info' in runtime
+    assert 'self.set_btn_status_style("disconnected")' in runtime
+    assert 'self._set_home_status_text("NOT CONNECTED")' in preparation
+    assert 'set_localized_text(self.btn_status, "PREPARING CORE SERVICES")' not in preparation
+    assert 'self.set_btn_status_style("connecting")' not in preparation
+    assert 'self.logs_widget.update_log(stage, level="info")' in progress
+    assert 'self._set_titlebar_activity("startup.core", stage, 55)' in progress
+    assert "self._set_home_status_text(stage)" not in progress
+    assert 'self._set_home_status_text("NOT CONNECTED")' in finished
+    assert 'self._set_home_status_text("NOT CONNECTED")' in failed
+    assert "STARTUP CHECK FAILED" not in finished + failed
     assert "STARTUP CHECKS TAKING LONGER" not in watchdog
     assert "current stage: {self._core_preparation_current_stage}" in watchdog
 
