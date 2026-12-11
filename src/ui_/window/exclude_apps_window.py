@@ -304,8 +304,6 @@ class ExcludeAppsWindow(QWidget):
             return
 
         self.refresh()
-        if added:
-            self._apply_policy_change(previous_entries, current_entries)
         if errors:
             QMessageBox.warning(
                 self,
@@ -324,6 +322,8 @@ class ExcludeAppsWindow(QWidget):
             self.status_label.setText(
                 f"{existing} selected application(s) already existed; their current options were kept."
             )
+        if added:
+            self._apply_policy_change(previous_entries, current_entries)
 
     def _on_item_changed(self, _item):
         if self._loading:
@@ -411,6 +411,11 @@ class ExcludeAppsWindow(QWidget):
                 self.status_label.setText(
                     "Saved. System Tunnel will load the new application exclusions the next time it starts."
                 )
+            return
+        if not state.get("verified"):
+            self.status_label.setText(
+                "Saved, but the active System Tunnel could not be verified. No automatic restart was attempted."
+            )
             return
 
         if (
