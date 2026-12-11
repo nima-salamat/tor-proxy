@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.7.4 — 2026-12-11
+
+### Manual system proxy
+- Keep Set, Do not change, and Clear selectable in Manual mode while Tor is disconnected.
+- Save offline selections without changing operating-system proxy settings, then apply the saved Set/Clear policy only after verified Tor connectivity.
+- Apply Clear on connection when TorProxy owns a system-proxy snapshot, while preserving unrelated external proxy settings.
+
 ## v1.7.3 — 2026-12-11
 
 ### Desktop experience
