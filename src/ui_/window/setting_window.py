@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSpinBox
 )
-from PySide6.QtCore import Qt, QThreadPool, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QPalette, QTextCursor
 import qtawesome as qta
 
@@ -90,6 +90,68 @@ class _BridgeTextEdit(QTextEdit):
             self.insertPlainText("\n".join(parsed.records))
             return
         super().insertFromMimeData(source)
+
+
+class _SettingsPageLoadingWidget(QWidget):
+    """Small in-page loading surface for a Settings destination not built yet."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("settingsPageLoading")
+        self.setMinimumHeight(190)
+        self._retry_callback = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+        layout.addStretch(1)
+
+        self.message_label = QLabel("Loading this settings page…", self)
+        self.message_label.setObjectName("settingsPageLoadingLabel")
+        self.message_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.message_label.setWordWrap(True)
+        layout.addWidget(self.message_label, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.progress = QProgressBar(self)
+        self.progress.setObjectName("settingsPageLoadingProgress")
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedSize(150, 6)
+        layout.addWidget(self.progress, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.error_label = QLabel(self)
+        self.error_label.setObjectName("settingsPageLoadingError")
+        self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.error_label.setWordWrap(True)
+        self.error_label.hide()
+        layout.addWidget(self.error_label, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.retry_button = QPushButton("Retry", self)
+        self.retry_button.setObjectName("settingsPageRetryButton")
+        self.retry_button.clicked.connect(self._retry)
+        self.retry_button.hide()
+        layout.addWidget(self.retry_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addStretch(1)
+
+    def set_loading(self) -> None:
+        self._retry_callback = None
+        self.message_label.setText("Loading this settings page…")
+        self.progress.show()
+        self.error_label.hide()
+        self.retry_button.hide()
+
+    def set_failed(self, detail: str, retry_callback) -> None:
+        self._retry_callback = retry_callback
+        self.message_label.setText("This settings page could not be loaded.")
+        self.progress.hide()
+        self.error_label.setText(str(detail or "An unknown initialization error occurred."))
+        self.error_label.show()
+        self.retry_button.show()
+
+    def _retry(self) -> None:
+        callback = self._retry_callback
+        if callable(callback):
+            callback()
 
 
 class SettingWindow(QWidget):
@@ -205,6 +267,16 @@ class SettingWindow(QWidget):
         self.services_page = self.tor_page
         self.services_page_layout = self.tor_page_layout
         self._settings_initialized: set[int] = set()
+        self._settings_initializing: set[int] = set()
+        self._settings_failed: dict[int, str] = {}
+        self._settings_loading_widgets: dict[int, _SettingsPageLoadingWidget] = {}
+        self._settings_page_layouts = {
+            self.TOR_PAGE_INDEX: self.tor_page_layout,
+            self.BRIDGES_PAGE_INDEX: self.bridges_page_layout,
+            self.PROXY_PAGE_INDEX: self.proxy_page_layout,
+            self.RECOVERY_PAGE_INDEX: self.advanced_page_layout,
+        }
+        self._privacy_build_candidate = None
         self._settings_preload_queue: list[int] = []
         self._settings_preload_started = False
         self._settings_preload_timer = QTimer(self)
@@ -212,6 +284,7 @@ class SettingWindow(QWidget):
         self._settings_preload_timer.timeout.connect(
             self._initialize_next_settings_page
         )
+        self._install_settings_loading_placeholders()
         self.settings_nav_buttons[0].setChecked(True)
         initial_bridges = parse_bridge_text(str(CONFIG["bridges"] or ""))
         self._saved_bridge_records = initial_bridges.records
@@ -305,40 +378,166 @@ class SettingWindow(QWidget):
         if self._settings_preload_timer.isActive():
             self._settings_preload_timer.stop()
 
+    def _install_settings_loading_placeholders(self) -> None:
+        """Put an in-page loading indicator in every destination not built yet."""
+        for index, layout in self._settings_page_layouts.items():
+            host = self.page_setting.widget(index)
+            loading = _SettingsPageLoadingWidget(host)
+            layout.addWidget(loading)
+            self._settings_loading_widgets[index] = loading
+
+        privacy_placeholder = self.page_setting.widget(self.PRIVACY_PAGE_INDEX)
+        privacy_layout = QVBoxLayout(privacy_placeholder)
+        privacy_layout.setContentsMargins(0, 0, 0, 0)
+        privacy_layout.setSpacing(0)
+        privacy_loading = _SettingsPageLoadingWidget(privacy_placeholder)
+        privacy_layout.addWidget(privacy_loading, 1)
+        self._settings_loading_widgets[self.PRIVACY_PAGE_INDEX] = privacy_loading
+
+    def _ensure_settings_preload_queue(self) -> None:
+        if self._settings_preload_started:
+            return
+        self._settings_preload_started = True
+        self._settings_preload_queue = [
+            index
+            for index in range(self.page_setting.count())
+            if index not in self._settings_initialized
+        ]
+
+    def _schedule_settings_page_initialization(
+        self,
+        index: int,
+        *,
+        prioritize: bool = False,
+    ) -> None:
+        if index in self._settings_initialized or index in self._settings_initializing:
+            return
+        if index in self._settings_failed:
+            loading = self._settings_loading_widgets.get(index)
+            if loading is not None:
+                loading.set_failed(
+                    self._settings_failed[index],
+                    partial(self._retry_settings_page, index),
+                )
+            return
+
+        self._ensure_settings_preload_queue()
+        if index in self._settings_preload_queue:
+            self._settings_preload_queue.remove(index)
+        if prioritize:
+            self._settings_preload_queue.insert(0, index)
+        else:
+            self._settings_preload_queue.append(index)
+
+        if not self.isVisible() or not self._settings_preload_queue:
+            return
+        # A selected, still-unbuilt page jumps ahead of background warm-up.
+        # The short delay gives Qt time to paint the in-page spinner first.
+        delay_ms = 25 if prioritize else 45
+        self._settings_preload_timer.start(delay_ms)
+
     def _start_settings_page_preload(self) -> None:
         if not self.isVisible():
             return
-        if not self._settings_preload_started:
-            self._settings_preload_started = True
-            self._settings_preload_queue = [
-                index
-                for index in range(self.page_setting.count())
-                if index not in self._settings_initialized
-            ]
+        self._ensure_settings_preload_queue()
         if self._settings_preload_queue and not self._settings_preload_timer.isActive():
-            self._settings_preload_timer.start(0)
+            # Let the first Settings frame (General) paint before warming anything.
+            self._settings_preload_timer.start(65)
+
+    def _clear_settings_page_layout(self, layout, keep_widget=None) -> None:
+        """Remove partially built controls before retrying a failed page."""
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                if widget is keep_widget:
+                    continue
+                widget.hide()
+                widget.deleteLater()
+                continue
+            child_layout = item.layout()
+            if child_layout is not None:
+                self._clear_settings_page_layout(child_layout, keep_widget)
+                child_layout.deleteLater()
+
+    def _retry_settings_page(self, index: int) -> None:
+        if index in self._settings_initializing or index in self._settings_initialized:
+            return
+        if index == self.PRIVACY_PAGE_INDEX:
+            candidate = self._privacy_build_candidate
+            self._privacy_build_candidate = None
+            if candidate is not None:
+                candidate.hide()
+                candidate.deleteLater()
+        else:
+            layout = self._settings_page_layouts.get(index)
+            loading = self._settings_loading_widgets.get(index)
+            if layout is not None:
+                self._clear_settings_page_layout(layout, keep_widget=loading)
+        self._settings_failed.pop(index, None)
+        loading = self._settings_loading_widgets.get(index)
+        if loading is not None:
+            loading.set_loading()
+        self._schedule_settings_page_initialization(index, prioritize=True)
 
     def _initialize_next_settings_page(self) -> None:
-        """Build one remaining Settings page per GUI event-loop turn."""
+        """Build one page per GUI event-loop turn, keeping the UI responsive."""
         if not self.isVisible():
             return
+
+        index = None
         while self._settings_preload_queue:
-            index = self._settings_preload_queue.pop(0)
-            if index in self._settings_initialized:
-                continue
-            try:
-                self._ensure_settings_page_initialized(index)
-            except Exception:
-                # One broken section must not prevent the other Settings pages
-                # from warming. Selecting it later still retries initialization.
-                logger.exception(
-                    "Could not preload Settings page %s (%s).",
-                    index,
-                    self.settings_nav_titles[index],
+            candidate = self._settings_preload_queue.pop(0)
+            if (
+                candidate not in self._settings_initialized
+                and candidate not in self._settings_initializing
+                and candidate not in self._settings_failed
+            ):
+                index = candidate
+                break
+        if index is None:
+            return
+
+        self._settings_initializing.add(index)
+        timer = QElapsedTimer()
+        timer.start()
+        try:
+            self._ensure_settings_page_initialized(index)
+        except Exception as exc:
+            detail = str(exc) or exc.__class__.__name__
+            self._settings_failed[index] = detail
+            loading = self._settings_loading_widgets.get(index)
+            if loading is not None:
+                loading.set_failed(
+                    detail,
+                    partial(self._retry_settings_page, index),
                 )
-            break
+            logger.exception(
+                "Could not initialize Settings page %s (%s).",
+                index,
+                self.settings_nav_titles[index],
+            )
+        else:
+            elapsed_ms = timer.elapsed()
+            logger.debug(
+                "Settings page '%s' initialized in %d ms.",
+                self.settings_nav_titles[index],
+                elapsed_ms,
+            )
+            if elapsed_ms >= 50:
+                logger.warning(
+                    "Settings page '%s' took %d ms to initialize on the GUI thread.",
+                    self.settings_nav_titles[index],
+                    elapsed_ms,
+                )
+            if self.page_setting.currentIndex() == index:
+                self._activate_settings_page(index)
+        finally:
+            self._settings_initializing.discard(index)
+
         if self._settings_preload_queue:
-            self._settings_preload_timer.start(0)
+            # Yield to input, paint and other timers between page constructors.
+            self._settings_preload_timer.start(35)
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -361,7 +560,7 @@ class SettingWindow(QWidget):
         return scroll, layout
 
     def _ensure_settings_page_initialized(self, index: int) -> None:
-        """Build one Settings destination once, either during warm-up or on demand."""
+        """Build one Settings destination once on the GUI thread."""
         if index in self._settings_initialized:
             return
 
@@ -382,6 +581,7 @@ class SettingWindow(QWidget):
             from ui_.window.exclude_apps_window import ExcludeAppsWindow
 
             page = QWidget(self.page_setting)
+            self._privacy_build_candidate = page
             page.setObjectName("settingsPrivacyPage")
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(0, 0, 0, 0)
@@ -417,6 +617,7 @@ class SettingWindow(QWidget):
             self.page_setting.removeWidget(placeholder)
             self.page_setting.insertWidget(index, page)
             placeholder.deleteLater()
+            self._privacy_build_candidate = None
 
             self.privacy_page = page
             self.privacy_tabs = tabs
@@ -434,6 +635,14 @@ class SettingWindow(QWidget):
             return
 
         self._settings_initialized.add(index)
+        self._settings_failed.pop(index, None)
+        loading = self._settings_loading_widgets.pop(index, None)
+        if loading is not None and index != self.PRIVACY_PAGE_INDEX:
+            layout = self._settings_page_layouts.get(index)
+            if layout is not None:
+                layout.removeWidget(loading)
+            loading.hide()
+            loading.deleteLater()
         if index == self.BRIDGES_PAGE_INDEX:
             self.set_bridges()
         if index != 0:
@@ -446,10 +655,26 @@ class SettingWindow(QWidget):
         if index == self.PRIVACY_PAGE_INDEX and privacy_target in {"blocked", "excluded", "apps"}:
             self._privacy_target = privacy_target
 
-        ensure_page = getattr(self, "_ensure_settings_page_initialized", None)
-        if callable(ensure_page):
-            ensure_page(index)
+        # Switch immediately to this destination. If it is not ready yet, its
+        # loading surface stays inside the Settings content area while its
+        # initialization is moved to the front of the warm-up queue.
+        self.page_setting.setCurrentIndex(index)
+        for page_index, button in enumerate(self.settings_nav_buttons):
+            button.setChecked(page_index == index)
+        self._sync_settings_nav_icons()
+        self.refresh_localized_geometry()
 
+        if index not in self._settings_initialized:
+            loading = self._settings_loading_widgets.get(index)
+            if loading is not None and index not in self._settings_failed:
+                loading.set_loading()
+            self._schedule_settings_page_initialization(index, prioritize=True)
+            return
+
+        self._activate_settings_page(index)
+
+    def _activate_settings_page(self, index: int) -> None:
+        """Refresh page-specific state after a destination is ready and selected."""
         if index == self.PRIVACY_PAGE_INDEX and self.privacy_tabs is not None:
             privacy_index = {
                 "blocked": 0,
@@ -474,7 +699,7 @@ class SettingWindow(QWidget):
         self._sync_settings_nav_icons()
         self.refresh_localized_geometry()
 
-        if index == 1 and hasattr(self, "tor_services_panel"):
+        if index == self.TOR_PAGE_INDEX and hasattr(self, "tor_services_panel"):
             refresh = getattr(self.tor_services_panel, "refresh_health", None)
             if callable(refresh):
                 refresh()
