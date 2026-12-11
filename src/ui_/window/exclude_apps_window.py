@@ -238,7 +238,7 @@ class ExcludeAppsWindow(QWidget):
         self.remove_button.setEnabled(self.table.currentRow() >= 0)
         if entries:
             self.status_label.setText(
-                "Saved. Proxy exclusions apply to new local HTTP proxy connections. Restart System Tunnel to load tunnel exclusions."
+                "Saved. Proxy exclusions apply to new local HTTP and SOCKS5 proxy connections. Restart System Tunnel to load tunnel exclusions."
             )
         else:
             self.status_label.setText(
@@ -329,7 +329,7 @@ class ExcludeAppsWindow(QWidget):
             self.refresh()
             return
         self.status_label.setText(
-            "Saved. Proxy exclusions apply to new local HTTP proxy connections. Restart System Tunnel to load tunnel exclusions."
+            "Saved. Proxy exclusions apply to new local HTTP and SOCKS5 proxy connections. Restart System Tunnel to load tunnel exclusions."
         )
 
     def remove_selected(self):
