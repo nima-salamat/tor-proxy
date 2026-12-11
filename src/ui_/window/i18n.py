@@ -56,7 +56,7 @@ _FA = {
     "Set the system proxy when Tor connects and restore the previous settings when Tor disconnects. Turn this off to use the manual Set and Clear controls on Home or in the tray menu. Turning it off does not change a proxy that is already active.": "با اتصال Tor پراکسی سیستم را فعال و با قطع اتصال، تنظیمات قبلی را بازیابی می‌کند. برای کنترل دستی از دکمه‌های Set و Clear در صفحهٔ خانه یا منوی System Tray استفاده کنید. خاموش‌کردن این گزینه پراکسی فعال را تغییر نمی‌دهد.",
     "Manage automatically": "مدیریت خودکار",
     "Automatic mode sets the proxy on Tor connection and restores it on disconnect.": "حالت خودکار با اتصال Tor پراکسی را فعال و هنگام قطع اتصال، تنظیمات قبلی را بازیابی می‌کند.",
-    "Manual mode: choose Set or Clear to select the system proxy policy.": "حالت دستی: برای انتخاب سیاست پراکسی سیستم، Set یا Clear را انتخاب کنید.",
+    "Manual mode: choose Set, Do not change, or Clear to select the system proxy policy.": "حالت دستی: برای انتخاب سیاست پراکسی سیستم، Set، Do not change یا Clear را انتخاب کنید.",
     "Connect to Tor first, then choose Set system proxy.": "ابتدا به Tor متصل شوید و سپس Set system proxy را انتخاب کنید.",
     "Manual mode · Clear system proxy will be applied when Tor connects.": "حالت دستی · با اتصال Tor، گزینهٔ Clear system proxy اجرا می‌شود.",
     "Manual mode · System proxy will be left unchanged.": "حالت دستی · پراکسی سیستم بدون تغییر باقی می‌ماند.",
