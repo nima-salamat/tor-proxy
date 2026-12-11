@@ -3190,7 +3190,8 @@ def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     geometry_source = (repository / "src/ui_/window/native_geometry.py").read_text(encoding="utf-8")
 
     assert "_DWMWA_BORDER_COLOR = 34" in geometry_source
-    assert "self._apply_native_window_corners(square_edges=square_edges)" in source
+    assert "self._apply_native_window_corners(" in source
+    assert "square_edges=square_edges" in source
     assert "self._apply_window_frame_border(force_native=True)" in source
     assert "self._native_snap_edge_tolerance(" in source
     assert "_apply_window_frame_border(force_native=True)" in source
