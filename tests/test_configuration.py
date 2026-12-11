@@ -83,7 +83,7 @@ def test_previous_default_on_openpgp_preference_is_migrated_to_off(tmp_path):
 
     assert loaded["verify_tor_signatures"] is False
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 6
+    assert saved["schema_version"] == 7
     assert saved["verify_tor_signatures"] is False
     assert saved["theme_preference"] == "dark"
 
@@ -103,7 +103,7 @@ def test_schema_two_preserves_an_explicit_openpgp_opt_in(tmp_path):
     loaded = store.load()
     assert loaded["verify_tor_signatures"] is True
     assert loaded["theme_preference"] == "dark"
-    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 6
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 7
 
 
 def test_connect_button_image_preference_defaults_off_and_persists(tmp_path):
@@ -156,7 +156,7 @@ def test_existing_theme_preference_is_preserved_during_schema_migration(tmp_path
     assert loaded["mode"] == "light"
     assert loaded["theme_preference"] == "light"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 6
+    assert saved["schema_version"] == 7
     assert saved["theme_preference"] == "light"
     assert saved["verify_tor_signatures"] is True
 
@@ -293,7 +293,7 @@ def test_schema_four_migrates_old_primary_pool_default_and_preserves_custom_size
 
     assert loaded["primary_tor_instances"] == expected_count
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 6
+    assert saved["schema_version"] == 7
     assert saved["primary_tor_instances"] == expected_count
 
 
@@ -481,7 +481,7 @@ def test_schema_three_migrates_unused_automatic_proxy_default_and_frame_default(
 
     assert loaded["system_proxy_auto"] is True
     assert loaded["window_border_width"] == 1
-    assert saved["schema_version"] == 6
+    assert saved["schema_version"] == 7
 
 
 def test_schema_four_preserves_an_explicit_manual_system_proxy_preference(tmp_path):
@@ -514,4 +514,28 @@ def test_system_proxy_automatic_preference_requires_a_boolean():
         data = dict(DEFAULT_DATA)
         data["system_proxy_auto"] = value
         with pytest.raises(AppConfigError, match="system_proxy_auto"):
+            AppConfig._validate(data)
+
+
+def test_global_tor_log_size_preference_defaults_persists_and_validates(tmp_path):
+    assert DEFAULT_DATA["tor_log_max_mb"] == 50
+
+    store = AppConfig()
+    store.path = tmp_path / "tor-log-config.json"
+    loaded = store.load()
+    assert loaded["tor_log_max_mb"] == 50
+    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 7
+
+    store["tor_log_max_mb"] = 128
+    assert json.loads(store.path.read_text(encoding="utf-8"))["tor_log_max_mb"] == 128
+
+    for valid in (1, 50, 1024):
+        data = dict(DEFAULT_DATA)
+        data["tor_log_max_mb"] = valid
+        AppConfig._validate(data)
+
+    for invalid in (0, 1025, True, 50.5, "50", None):
+        data = dict(DEFAULT_DATA)
+        data["tor_log_max_mb"] = invalid
+        with pytest.raises(AppConfigError, match="tor_log_max_mb"):
             AppConfig._validate(data)
