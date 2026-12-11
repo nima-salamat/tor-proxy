@@ -178,6 +178,45 @@ def test_system_tunnel_config_applies_saved_host_policy_before_default_tor_route
 
 
 
+@pytest.mark.parametrize("bypass_tunnel, expected_rule_count", [(True, 1), (False, 0)])
+def test_system_tunnel_config_applies_selected_application_path_bypass(
+    tmp_path, monkeypatch, bypass_tunnel, expected_rule_count
+):
+    monkeypatch.setattr(system_tunnel.platform, "system", lambda: "Linux")
+    manager = _manager(tmp_path)
+    manager.engine_dir.mkdir(parents=True)
+    manager.engine_path.write_bytes(b"pinned test engine")
+    tor = tmp_path / "tor"
+    tor.write_bytes(b"test tor executable")
+    application = tmp_path / "browser"
+    application.write_bytes(b"test browser executable")
+
+    from torproxy.app_exclusions import save_app_exclusions
+    save_app_exclusions(
+        [{
+            "path": str(application.resolve()),
+            "bypass_proxy": True,
+            "bypass_tunnel": bypass_tunnel,
+        }],
+        manager.directories.config,
+    )
+
+    config = manager.build_config(9150, tor_executables=[tor])
+    rules = config["route"]["rules"]
+    expected = (
+        [{
+            "process_path": [str(application.resolve())],
+            "action": "route",
+            "outbound": "direct",
+        }]
+        if bypass_tunnel else []
+    )
+    assert rules[2:2 + expected_rule_count] == expected
+    assert rules[2 + expected_rule_count] == {"port": 53, "action": "hijack-dns"}
+    assert rules[3 + expected_rule_count]["action"] == "reject"
+    assert rules[-1] == {"network": "tcp", "action": "route", "outbound": "tor-socks"}
+
+
 def test_privileged_helper_uses_the_same_saved_host_policy_fragment_as_tun_builder(tmp_path):
     config_dir = tmp_path / "config"
     config_dir.mkdir()
