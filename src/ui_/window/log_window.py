@@ -249,7 +249,20 @@ class LogWindow(QWidget):
         text = str(message)
         category = self._message_level(text, level)
         fmt = self._format_for_category(category)
-        cursor = self.text_edit.textCursor()
+
+        # Follow new events only when the reader is already at (or very close
+        # to) the tail. Keep the current viewport position when they scroll up.
+        scroll_bar = self.text_edit.verticalScrollBar()
+        previous_scroll_value = scroll_bar.value()
+        distance_from_bottom = scroll_bar.maximum() - previous_scroll_value
+        follow_tail = distance_from_bottom <= max(
+            8, self.text_edit.fontMetrics().lineSpacing() * 2
+        )
+
+        # Use a document cursor instead of moving QTextEdit's visible cursor to
+        # the end; setTextCursor()/ensureCursorVisible() would pull readers away
+        # from older entries even when they had intentionally scrolled upward.
+        cursor = QTextCursor(self.text_edit.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not cursor.atStart():
             cursor.insertBlock()
@@ -258,8 +271,11 @@ class LogWindow(QWidget):
         apply_log_token_highlighting(
             self.text_edit.document(), line_start, text, self._token_palette()
         )
-        self.text_edit.setTextCursor(cursor)
-        self.text_edit.ensureCursorVisible()
+
+        if follow_tail:
+            scroll_bar.setValue(scroll_bar.maximum())
+        else:
+            scroll_bar.setValue(min(previous_scroll_value, scroll_bar.maximum()))
 
     def _format_for_category(self, category):
         color = self._log_palette().get(category, self._log_palette()["info"])
