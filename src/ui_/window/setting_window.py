@@ -114,6 +114,14 @@ class SettingWindow(QWidget):
         self._http_proxy_test_worker = None
         self._http_proxy_test_pool = QThreadPool(self)
         self._http_proxy_test_pool.setMaxThreadCount(1)
+        self._tor_log_limit_pool = QThreadPool(self)
+        self._tor_log_limit_pool.setMaxThreadCount(1)
+        self._tor_log_limit_worker = None
+        self._tor_log_limit_inflight_mb: int | None = None
+        self._tor_log_limit_timer = QTimer(self)
+        self._tor_log_limit_timer.setSingleShot(True)
+        self._tor_log_limit_timer.setInterval(300)
+        self._tor_log_limit_timer.timeout.connect(self._apply_tor_log_limit_async)
         # The Proxy page is lazy-loaded, but connection startup can sync
         # resolved listener ports before that page has ever been opened.
         self._listener_port_inputs: dict[str, QLineEdit] = {}
@@ -2031,6 +2039,41 @@ class SettingWindow(QWidget):
         self.tor_page_layout.addWidget(details)
 
     def initialize_advanced_page(self):
+        self.advanced_page_layout.addWidget(self._section_title("Tor log storage"))
+        self.advanced_page_layout.addWidget(
+            self._description(
+                "Set the maximum size of each Tor runtime log in megabytes. Oldest entries are trimmed first. "
+                "This shared limit applies to Main Tor, every Custom Tor profile, and Developer Tor."
+            )
+        )
+        log_limit_row = QFrame(self)
+        log_limit_row.setObjectName("settingsRowCard")
+        log_limit_layout = QHBoxLayout(log_limit_row)
+        log_limit_layout.setContentsMargins(14, 10, 14, 10)
+        log_limit_layout.setSpacing(12)
+        log_limit_copy = QVBoxLayout()
+        log_limit_copy.setSpacing(3)
+        log_limit_title = QLabel("Maximum Tor log size")
+        log_limit_title.setObjectName("settingsFieldLabel")
+        self.lbl_tor_log_limit_status = self._description(
+            "The same limit is used by Main Tor, Custom Tor, and Developer Tor."
+        )
+        log_limit_copy.addWidget(log_limit_title)
+        log_limit_copy.addWidget(self.lbl_tor_log_limit_status)
+        log_limit_layout.addLayout(log_limit_copy, 1)
+        self.spin_tor_log_max_mb = QSpinBox(log_limit_row)
+        self.spin_tor_log_max_mb.setObjectName("torLogMaxSize")
+        self.spin_tor_log_max_mb.setRange(1, 1024)
+        self.spin_tor_log_max_mb.setSingleStep(1)
+        self.spin_tor_log_max_mb.setSuffix(" MB")
+        self.spin_tor_log_max_mb.setValue(int(CONFIG.get("tor_log_max_mb", 50)))
+        self.spin_tor_log_max_mb.setToolTip(
+            "Maximum size of each Tor runtime log. Allowed range: 1–1024 MB."
+        )
+        self.spin_tor_log_max_mb.valueChanged.connect(self._tor_log_limit_changed)
+        log_limit_layout.addWidget(self.spin_tor_log_max_mb, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.advanced_page_layout.addWidget(log_limit_row)
+
         self.advanced_page_layout.addWidget(self._section_title("System tunnel recovery"))
         self.advanced_page_layout.addWidget(
             self._description(
@@ -2063,6 +2106,106 @@ class SettingWindow(QWidget):
         self.advanced_page_layout.addWidget(recovery_row)
         self.advanced_page_layout.addStretch(1)
 
+
+    def _collect_tor_log_managers(self) -> list:
+        """Snapshot every TorManager owned by Main, Custom, and Developer Tor."""
+        proxy_widget = getattr(self._parent, "proxyWidget", None)
+        if proxy_widget is None:
+            return []
+        managers = []
+        seen: set[int] = set()
+
+        def add(manager) -> None:
+            if manager is None or id(manager) in seen:
+                return
+            if callable(getattr(manager, "set_log_max_bytes", None)):
+                seen.add(id(manager))
+                managers.append(manager)
+
+        runner = getattr(proxy_widget, "tor", None)
+        add(getattr(runner, "manager", None))
+        for manager in tuple(getattr(runner, "_backend_managers", ()) or ()):
+            add(manager)
+
+        pool = getattr(proxy_widget, "tor_service_pool", None)
+        if pool is not None:
+            try:
+                for service_id in tuple(pool.service_ids):
+                    add(pool.get(service_id))
+            except Exception:
+                logger.debug("Could not snapshot all Custom Tor log managers.", exc_info=True)
+
+        developer = getattr(proxy_widget, "onion_hosting_manager", None)
+        add(getattr(developer, "manager", None))
+        return managers
+
+    @staticmethod
+    def _apply_tor_log_limit_worker(max_mb: int, managers: list) -> str:
+        from torproxy.log_limits import apply_tor_log_limit
+
+        inspected, trimmed = apply_tor_log_limit(max_mb, managers)
+        return f"{int(max_mb)}|{inspected}|{trimmed}"
+
+    def _tor_log_limit_changed(self, value: int) -> None:
+        """Persist the global preference and debounce disk trimming off the GUI thread."""
+        try:
+            CONFIG["tor_log_max_mb"] = int(value)
+        except (ValueError, OSError, KeyError) as exc:
+            previous = int(CONFIG.get("tor_log_max_mb", 50))
+            self.spin_tor_log_max_mb.blockSignals(True)
+            self.spin_tor_log_max_mb.setValue(previous)
+            self.spin_tor_log_max_mb.blockSignals(False)
+            QMessageBox.warning(self, "Tor log settings", str(exc))
+            return
+        set_localized_text(
+            self.lbl_tor_log_limit_status, "Applying the Tor log size limit…"
+        )
+        self._tor_log_limit_timer.start()
+
+    def _apply_tor_log_limit_async(self) -> None:
+        if self._tor_log_limit_worker is not None:
+            self._tor_log_limit_timer.start()
+            return
+        value = int(CONFIG.get("tor_log_max_mb", 50))
+        managers = self._collect_tor_log_managers()
+        worker = Worker(self._apply_tor_log_limit_worker, value, managers)
+        worker.signals.finished.connect(self._on_tor_log_limit_applied)
+        worker.signals.error.connect(self._on_tor_log_limit_failed)
+        self._tor_log_limit_worker = worker
+        self._tor_log_limit_inflight_mb = value
+        self._tor_log_limit_pool.start(worker)
+
+    def _on_tor_log_limit_applied(self, result: str) -> None:
+        self._tor_log_limit_worker = None
+        applied_mb = None
+        try:
+            parts = str(result).split("|")
+            applied_mb, inspected, trimmed = map(int, parts[:3])
+        except (TypeError, ValueError):
+            inspected = trimmed = 0
+        current_mb = int(CONFIG.get("tor_log_max_mb", 50))
+        if current_mb != self._tor_log_limit_inflight_mb:
+            self._tor_log_limit_timer.start(0)
+            return
+        set_localized_text(self.lbl_tor_log_limit_status, "Tor log size limit applied.")
+        logger.info(
+            "Applied the %s MiB Tor log cap to %s log file(s); trimmed %s file(s).",
+            applied_mb if applied_mb is not None else current_mb,
+            inspected,
+            trimmed,
+        )
+
+    def _on_tor_log_limit_failed(self, error: str) -> None:
+        self._tor_log_limit_worker = None
+        current_mb = int(CONFIG.get("tor_log_max_mb", 50))
+        if current_mb != self._tor_log_limit_inflight_mb:
+            self._tor_log_limit_timer.start(0)
+            return
+        set_localized_text(
+            self.lbl_tor_log_limit_status,
+            "Could not apply the Tor log size limit. See the application log.",
+        )
+        logger.warning("Could not apply the global Tor log size limit: %s", error)
 
     def cleanup_system_tunnel(self):
         """Offer conservative cleanup of a recorded, app-managed sing-box session."""
