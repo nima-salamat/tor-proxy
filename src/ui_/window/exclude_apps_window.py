@@ -260,15 +260,30 @@ class ExcludeAppsWindow(QWidget):
             return
 
         added = 0
+        existing = 0
         errors = []
+        try:
+            known_paths = {
+                os.path.normcase(os.path.realpath(entry["path"]))
+                for entry in load_app_exclusions()
+            }
+        except ApplicationExclusionError as exc:
+            QMessageBox.warning(self, "Could not load application exclusions", str(exc))
+            return
+
         for path in paths:
             try:
-                created, _entries = upsert_app_exclusion(
+                key = os.path.normcase(os.path.realpath(path))
+                if key in known_paths:
+                    existing += 1
+                    continue
+                created, entries = upsert_app_exclusion(
                     path,
                     bypass_proxy=True,
                     bypass_tunnel=True,
                 )
                 added += int(created)
+                known_paths.add(key)
             except (ApplicationExclusionError, OSError, ValueError) as exc:
                 errors.append(f"{Path(path).name}: {exc}")
 
@@ -280,12 +295,16 @@ class ExcludeAppsWindow(QWidget):
                 "\n".join(errors[:8]),
             )
         elif added:
-            self.status_label.setText(
-                f"Added {added} application(s). Both bypass options are enabled by default; change either checkbox independently."
+            message = (
+                f"Added {added} application(s). Both bypass options are enabled by default; "
+                "change either checkbox independently."
             )
-        else:
+            if existing:
+                message += f" {existing} already existed and kept its current options."
+            self.status_label.setText(message)
+        elif existing:
             self.status_label.setText(
-                "The selected application is already in the exclusion list."
+                f"{existing} selected application(s) already existed; their current options were kept."
             )
 
     def _on_item_changed(self, _item):
