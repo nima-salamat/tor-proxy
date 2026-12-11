@@ -3043,14 +3043,31 @@ class ProxyWindow(QWidget):
             logger.warning("Tor identity request failed: %s", exc)
             raise
 
+    def _notify_in_app(self, title: str, message: str, level: str = "info") -> bool:
+        """Store a connection notification in the main window's notification bell."""
+        parent = getattr(self, "_parent", None)
+        notify = getattr(parent, "notify_user", None) if parent is not None else None
+        if not callable(notify):
+            return False
+        try:
+            notify(title, message, level=level)
+        except Exception:
+            logger.debug("Could not add an in-app notification: %s", title, exc_info=True)
+            return False
+        return True
+
     def _set_home_connected_feedback(self, connected: bool) -> bool:
-        """Update Home only on readiness transitions and notify when it is hidden."""
+        """Update Home and notify only when aggregate verified connectivity changes."""
         connected = bool(connected)
         if bool(self.connected) == connected:
             return False
         self.connected = connected
         if connected:
             self.connect_btn.set_connected(True)
+            self._notify_in_app(
+                "Connected to Tor",
+                "Tor is connected and ready.",
+            )
         elif bool(getattr(self, "running", False)) and not bool(
             getattr(self, "_stopping", False)
         ):
@@ -3543,6 +3560,10 @@ class ProxyWindow(QWidget):
             self._connect_operation_busy = True
 
         self.failed = False
+        self._notify_in_app(
+            "Connecting to Tor",
+            "TorProxy is preparing the Tor connection.",
+        )
         # A previous session may have ended at 100%; clear the source value too
         # so a later identical progress update still emits a fresh signal.
         if self.data.value:
