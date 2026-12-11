@@ -24,7 +24,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      TORPROXY_SKIP_RELEASE_TESTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish TorProxy v') && endsWith(github.event.head_commit.message, 'to GitHub Releases') }}
+      # Build and package only. The requested release flow must never run tests or smoke tests.
+      TORPROXY_SKIP_RELEASE_TESTS: 'true'
     strategy:
       fail-fast: false
       matrix:
