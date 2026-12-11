@@ -2,6 +2,14 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.8.3 — 2026-12-12
+
+### Developer Tor
+- Fix a NameError when building the isolated Developer Tor configuration by resolving user data and log directories through the existing lazy per-user directory helper.
+
+### Packaging
+- Synchronize Python, native launcher, splash screen, and Windows installer metadata to version 1.8.3.
+
 ## v1.8.2 — 2026-12-11
 
 ### Windows branding and packaging

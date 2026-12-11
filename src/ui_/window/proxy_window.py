@@ -2247,7 +2247,10 @@ class ProxyWindow(QWidget):
             if proxy_type != "none"
             else {"upstream_proxy_username": "", "upstream_proxy_password": ""}
         )
-        directories = user_directories()
+        # Reuse the lazy per-user directory resolver shared with Custom Tor.
+        # Calling user_directories() directly here leaves the name undefined in
+        # this module and crashes Developer Tor before its manager can start.
+        directories = self._user_directories()
         return TorSettings(
             executable=Path(self.tor.tor_path),
             socks_port=0,
