@@ -718,8 +718,8 @@ def test_system_proxy_combo_releases_mouse_focus_on_outside_click(qt_app):
 def test_system_proxy_apply_uses_structured_os_diagnostics():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
-    start = source.index("    def set_proxy_clicked(")
-    end = source.index("    def _on_set_proxy_error(", start)
+    start = source.index("    def _manage_system_proxy_detailed(")
+    end = source.index("    def clear_proxy_clicked(", start)
     apply_flow = source[start:end]
 
     assert '_manage_system_proxy_detailed(' in apply_flow
