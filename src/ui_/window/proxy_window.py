@@ -2867,7 +2867,7 @@ class ProxyWindow(QWidget):
                 self.system_proxy_mode.blockSignals(False)
                 set_localized_text(
                     self.proxy_status_label,
-                    "Connect to Tor first, then choose Set system proxy. Manual mode will not apply it later."
+                    "Connect to Tor first, then choose Set system proxy."
                 )
                 return
 
@@ -2921,7 +2921,7 @@ class ProxyWindow(QWidget):
             status = (
                 "System proxy is active at 127.0.0.1:{}.".format(self.proxy.port)
                 if self.proxy_set else
-                "Manual mode · connect to Tor, then choose Set system proxy."
+                "Manual mode · Set system proxy will be applied when Tor connects."
             )
         elif mode == "clear":
             if self._system_proxy_action_busy:
@@ -3068,6 +3068,10 @@ class ProxyWindow(QWidget):
                 "Connected to Tor",
                 "Tor is connected and ready.",
             )
+            # Apply the selected proxy policy on every verified transition
+            # into Connected, including recoveries reported by the pool health
+            # monitor (not only the bootstrap-progress callback).
+            self._apply_system_proxy_mode()
         elif bool(getattr(self, "running", False)) and not bool(
             getattr(self, "_stopping", False)
         ):
@@ -3161,7 +3165,6 @@ class ProxyWindow(QWidget):
             if callable(refresh_tunnel_page):
                 refresh_tunnel_page()
             self._refresh_http_proxy_settings()
-            self._apply_system_proxy_mode()
             self.timer_data_usage.start()
 
     def _on_tor_pool_health_changed(self, health):
@@ -3526,9 +3529,14 @@ class ProxyWindow(QWidget):
         # The status label above is the only connection guidance on Home.
 
     def _apply_system_proxy_mode(self):
-        """Apply proxy settings only when the explicit automatic mode is enabled."""
+        """Apply the configured system-proxy policy after verified Tor connectivity."""
         if bool(CONFIG.get("system_proxy_auto", True)):
             self.set_proxy_clicked(automatic=True)
+        elif str(CONFIG.get("system_proxy_mode", "unchanged")) == "set":
+            # Manual mode still requires approval before replacing another
+            # active proxy, but a persisted Set selection must not be ignored
+            # when Tor reaches Connected.
+            self.set_proxy_clicked(automatic=False)
         else:
             self._update_proxy_mode_status()
 
