@@ -180,6 +180,13 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
         BLOCKED_HOSTS_PAGE_INDEX=4,
         EXCLUDED_HOSTS_PAGE_INDEX=4,
         RECOVERY_PAGE_INDEX=5,
+        # The helper below targets navigation styling, not lazy construction.
+        # Mark all destinations as already initialized so it exercises the
+        # existing-page path without scheduling asynchronous page builders.
+        _settings_initialized=set(range(len(icons))),
+        _settings_failed=set(),
+        _demote_pending_settings_request=lambda: None,
+        _activate_settings_page=lambda _index: None,
         refresh_localized_geometry=lambda: None,
     )
     fake._sync_settings_nav_icons = MethodType(
