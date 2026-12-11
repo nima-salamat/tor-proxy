@@ -2697,7 +2697,7 @@ class ProxyWindow(QWidget):
                 combo,
                 "Automatic mode sets the proxy on Tor connection and restores it on disconnect."
                 if automatic else
-                "Manual mode: choose Set or Clear to change the system proxy now."
+                "Manual mode: choose Set or Clear to select the system proxy policy."
             )
 
         sync_tray = getattr(self._parent, "_sync_tray_system_proxy_actions", None)
@@ -2897,35 +2897,33 @@ class ProxyWindow(QWidget):
             return
 
         previous_mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
-        if mode == "set":
-            if not bool(CONFIG["http_proxy_enabled"]):
-                previous = self.system_proxy_mode.findData(previous_mode)
-                self.system_proxy_mode.blockSignals(True)
-                if previous >= 0:
-                    self.system_proxy_mode.setCurrentIndex(previous)
-                self.system_proxy_mode.blockSignals(False)
-                set_localized_text(
-                    self.proxy_status_label,
-                    "Enable the local HTTP proxy in Settings → Ports before applying the system proxy."
-                )
-                return
-            if not self.running or not self.connected or self._stopping:
-                previous = self.system_proxy_mode.findData(previous_mode)
-                self.system_proxy_mode.blockSignals(True)
-                if previous >= 0:
-                    self.system_proxy_mode.setCurrentIndex(previous)
-                self.system_proxy_mode.blockSignals(False)
-                set_localized_text(
-                    self.proxy_status_label,
-                    "Connect to Tor first, then choose Set system proxy."
-                )
-                return
-
         try:
             CONFIG["system_proxy_mode"] = mode
         except (ValueError, OSError, KeyError) as exc:
             logger.exception("Could not save system proxy mode.")
+            previous_index = self.system_proxy_mode.findData(previous_mode)
+            if previous_index >= 0:
+                self.system_proxy_mode.blockSignals(True)
+                self.system_proxy_mode.setCurrentIndex(previous_index)
+                self.system_proxy_mode.blockSignals(False)
             QMessageBox.warning(self, "System proxy setting", str(exc))
+            return
+
+        # Manual selections are durable policy choices. While Tor is offline,
+        # do not touch operating-system settings or reject the selected item;
+        # the policy is evaluated when verified connectivity is established.
+        connected = bool(self.running and self.connected and not self._stopping)
+        if not connected:
+            if mode in {"set", "clear"}:
+                self.logs_widget.update_log(
+                    "Saved manual system proxy policy '%s'; it will be applied when Tor reaches the verified connected state."
+                    % mode
+                )
+            else:
+                self.logs_widget.update_log(
+                    "Manual system proxy mode selected; the operating-system setting was left unchanged."
+                )
+            self._update_proxy_mode_status()
             return
 
         if mode == "set":
@@ -2976,6 +2974,8 @@ class ProxyWindow(QWidget):
         elif mode == "clear":
             if self._system_proxy_action_busy:
                 status = "Restoring the previous system proxy settings…"
+            elif not self.running or not self.connected or self._stopping:
+                status = "Manual mode · Clear system proxy will be applied when Tor connects."
             elif self._system_proxy_clear_failed:
                 status = "Could not restore the previous system proxy settings."
             elif not self.proxy_set:
@@ -2988,7 +2988,7 @@ class ProxyWindow(QWidget):
             status = (
                 "System proxy remains active; choose Clear to restore it manually."
                 if self.proxy_set else
-                "Manual mode · choose Set or Clear to manage the system proxy yourself."
+                "Manual mode · System proxy will be left unchanged."
             )
         set_localized_text(self.proxy_status_label, status)
 
@@ -3619,15 +3619,24 @@ class ProxyWindow(QWidget):
         # The status label above is the only connection guidance on Home.
 
     def _apply_system_proxy_mode(self):
-        """Apply the configured system-proxy policy after verified Tor connectivity."""
+        """Apply the saved proxy policy after verified Tor connectivity."""
         if bool(CONFIG.get("system_proxy_auto", True)):
             self.set_proxy_clicked(automatic=True)
-        elif str(CONFIG.get("system_proxy_mode", "unchanged")) == "set":
-            # Manual mode still requires approval before replacing another
-            # active proxy, but a persisted Set selection must not be ignored
-            # when Tor reaches Connected.
+            return
+
+        mode = str(CONFIG.get("system_proxy_mode", "unchanged"))
+        if mode == "set":
+            # Manual mode still asks before replacing a different active proxy.
             self.set_proxy_clicked(automatic=False)
+        elif mode == "clear":
+            # Clear only a TorProxy-owned route; external proxy settings are
+            # never removed just because the user selected this policy.
+            if self.proxy_set:
+                self.clear_proxy_clicked(automatic=False)
+            else:
+                self._update_proxy_mode_status()
         else:
+            # "Do not change" deliberately leaves the current OS settings alone.
             self._update_proxy_mode_status()
 
     def _set_connect_enabled(self, enabled: bool = True) -> None:
@@ -4199,7 +4208,7 @@ class ProxyWindow(QWidget):
             message = (
                 "The system proxy will be set after Tor reaches its verified connected state."
                 if automatic else
-                "Connect to Tor first, then choose Set system proxy. Manual mode will not apply it later."
+                "Manual mode · Set system proxy will be applied when Tor connects."
             )
             set_localized_text(self.proxy_status_label, message)
             return
