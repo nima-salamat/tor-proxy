@@ -23,7 +23,6 @@ from config import CONFIG
 from torproxy.app_exclusions import (
     ApplicationExclusionError,
     load_app_exclusions,
-    normalize_executable_path,
     remove_app_exclusion,
     save_app_exclusions,
     upsert_app_exclusion,
