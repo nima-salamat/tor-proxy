@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
+## v1.8.1 — 2026-12-11
+
+### Appearance
+- Replace fixed-color Settings checkbox artwork with palette-driven indicators that follow all four visual themes in light and dark appearances.
+- Keep checkbox checked, unchecked, hover, pressed, partial, and disabled states legible while switching themes.
+
+
 ## v1.8.0 — 2026-12-11
 
 ### Manual system proxy
