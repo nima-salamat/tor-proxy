@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
-from torproxy.log_reader import read_log_page_before, read_log_tail, read_log_update
+from torproxy.log_reader import read_log_page_before, read_log_snapshot, read_log_update
 from ui_.window.design import desktop_palette
 from ui_.window.log_highlighting import apply_log_token_highlighting
 from ui_.window.dialogs import QMessageBox, StandardButton, _FramelessDialog
@@ -96,6 +96,7 @@ class TorLogDialog(_FramelessDialog):
         self._paused = False
         self._loading_older = False
         self._file_size = 0
+        self._stream_anchor = b""
         self._read_busy = False
         self._active_action: str | None = None
         self._read_worker = None
@@ -222,7 +223,7 @@ class TorLogDialog(_FramelessDialog):
     def _initialize_tail(self):
         """Schedule the initial tail read; never scan a Tor log on the GUI thread."""
         set_localized_text(self.status_label, "Opening log file in the background…")
-        self._queue_read("initial", read_log_tail, self.path, INITIAL_TAIL_LINES)
+        self._queue_read("initial", read_log_snapshot, self.path, INITIAL_TAIL_LINES)
         self._timer.start()
 
     def _queue_read(self, action: str, function, *args) -> None:
@@ -269,10 +270,11 @@ class TorLogDialog(_FramelessDialog):
             return
 
         if action in {"initial", "latest"}:
-            lines, older_offset, stream_offset = result
+            lines, older_offset, stream_offset, stream_anchor = result
             self._visible_lines = list(lines)
             self._older_offset = int(older_offset)
             self._stream_offset = int(stream_offset)
+            self._stream_anchor = bytes(stream_anchor or b"")
             self._pending_bytes = b""
             self._pending_start_offset = self._stream_offset
             self._file_size = int(result[2])
@@ -290,6 +292,7 @@ class TorLogDialog(_FramelessDialog):
             self._visible_lines.clear()
             self._pending_bytes = b""
             self._pending_start_offset = 0
+            self._stream_anchor = b""
             self._file_size = max(0, int(result or 0))
             self._stream_offset = self._file_size
             self._older_offset = 0
@@ -305,6 +308,7 @@ class TorLogDialog(_FramelessDialog):
             return
         if result.get("missing"):
             self._file_size = 0
+            self._stream_anchor = b""
             set_localized_text(self.status_label, "Waiting for Tor to create the log file.")
             return
 
@@ -327,6 +331,7 @@ class TorLogDialog(_FramelessDialog):
         self._pending_start_offset = max(
             0, int(result.get("pending_start_offset", self._pending_start_offset) or 0)
         )
+        self._stream_anchor = bytes(result.get("stream_anchor", self._stream_anchor) or b"")
         new_lines = list(result.get("new_lines", []) or [])
         if not new_lines:
             self._update_status()
@@ -555,6 +560,7 @@ class TorLogDialog(_FramelessDialog):
             self._pending_bytes,
             self._pending_start_offset,
             self._file_size,
+            self._stream_anchor,
         )
 
     def load_older(self):
@@ -569,7 +575,7 @@ class TorLogDialog(_FramelessDialog):
         self._queue_read("older", read_log_page_before, self.path, self._older_offset, amount)
 
     def jump_to_latest(self):
-        self._queue_read("latest", read_log_tail, self.path, self.max_visible_lines)
+        self._queue_read("latest", read_log_snapshot, self.path, self.max_visible_lines)
 
     def toggle_stream(self):
         self._paused = not self._paused
