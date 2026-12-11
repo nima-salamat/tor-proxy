@@ -1245,7 +1245,7 @@ def test_help_page_has_no_empty_trailing_spacer():
 
 
 def test_help_scroll_area_tracks_content_height_and_only_scrolls_when_needed(qt_app):
-    from PySide6.QtCore import QTest
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QScrollArea
     from ui_.window.shortcuts_window import ShortcutsWindow
 
