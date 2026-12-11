@@ -4058,11 +4058,13 @@ class ProxyWindow(QWidget):
         return bool(manage_proxy(host, port, mode))
 
     @staticmethod
-    def _manage_system_proxy_detailed(host: str, port: int) -> dict:
-        """Restore the OS proxy and report whether it still points at TorProxy."""
+    def _manage_system_proxy_detailed(
+        host: str, port: int, action: str = "clear"
+    ) -> dict:
+        """Apply or restore the OS proxy and retain platform-specific diagnostics."""
         from set_proxy import manage_proxy_detailed
 
-        return manage_proxy_detailed(host, port, "clear")
+        return manage_proxy_detailed(host, port, action)
 
     def set_proxy_clicked(self, *, automatic: bool = False):
         """Set the operating-system proxy now, either for auto mode or a manual action."""
@@ -4097,7 +4099,13 @@ class ProxyWindow(QWidget):
         self._system_proxy_set_automatic = automatic
         self._system_proxy_action_busy = True
         self._sync_system_proxy_control_state()
-        worker = Worker(lambda: self._manage_system_proxy("127.0.0.1", self.proxy.port, "set"))
+        worker = Worker(
+            lambda: json.dumps(
+                self._manage_system_proxy_detailed(
+                    "127.0.0.1", self.proxy.port, "set"
+                )
+            )
+        )
         worker.signals.finished.connect(self._on_set_proxy_finished)
         worker.signals.error.connect(self._on_set_proxy_error)
         self.thread_pool.start(worker)
@@ -4107,8 +4115,29 @@ class ProxyWindow(QWidget):
         self._system_proxy_action_busy = False
         self._system_proxy_set_automatic = False
         self._sync_system_proxy_control_state()
-        if str(result).strip().lower() != "true":
-            self._on_set_proxy_error("The operating system did not apply the proxy settings.")
+
+        try:
+            payload = json.loads(str(result))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            payload = None
+
+        if isinstance(payload, dict):
+            success = bool(payload.get("success"))
+            detail = str(
+                payload.get("detail")
+                or payload.get("reason")
+                or "The operating system did not confirm the requested proxy settings."
+            )
+        else:
+            # Compatibility with an older in-flight boolean worker result.
+            success = str(result).strip().lower() == "true"
+            detail = (
+                "The system proxy was applied by a legacy worker."
+                if success else
+                "The proxy operation returned no diagnostic details. Retry once and inspect the Event Log."
+            )
+        if not success:
+            self._on_set_proxy_error(detail)
             return
 
         self.proxy_set = True
@@ -4147,8 +4176,15 @@ class ProxyWindow(QWidget):
         self._system_proxy_action_busy = False
         self._system_proxy_set_automatic = False
         self._sync_system_proxy_control_state()
-        logger.exception("Error setting proxy: %s", err)
-        self.logs_widget.update_log("Error setting proxy: {}".format(err))
+        logger.error("Error setting proxy: %s", err)
+        self.logs_widget.update_log(
+            "Error setting proxy: {}".format(err),
+            level="error",
+        )
+        set_localized_text(
+            self.proxy_status_label,
+            "System proxy could not be applied: {}".format(err),
+        )
         QMessageBox.warning(self, "Proxy Error", "Failed to set proxy: {}".format(err))
         if self._proxy_clear_waiting_for_shutdown:
             self._complete_proxy_shutdown_after_clear(False, str(err))
