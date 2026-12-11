@@ -4,6 +4,7 @@ import os
 import select
 import socket
 import socketserver
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as TargetServer
@@ -11,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as TargetSer
 import pytest
 
 import proxy as proxy_module
+from torproxy import app_exclusions
 from torproxy.host_rules import HostRules
 
 
@@ -105,6 +107,51 @@ def test_proxy_server_hot_reconnects_only_the_application_whose_rule_changed(tmp
         server.server_close()
 
 
+def test_saving_app_proxy_exclusion_hot_closes_its_live_proxy_socket(tmp_path, monkeypatch):
+    executable = str(Path(sys.executable).resolve())
+    config_dir = tmp_path / "config"
+
+    def resolve_client(peer, local, *, executable_paths=None):
+        return app_exclusions.resolve_proxy_client_executable(
+            peer,
+            local,
+            config_dir,
+            executable_paths=executable_paths,
+        )
+
+    monkeypatch.setattr(proxy_module, "resolve_proxy_client_executable", resolve_client)
+    server = proxy_module.ThreadedHTTPServer(
+        ("127.0.0.1", 0), proxy_module.ProxyHandler, 9050
+    )
+    listener_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    listener_thread.start()
+    client = None
+    try:
+        client = socket.create_connection(server.server_address, timeout=2)
+        client.settimeout(3)
+        deadline = time.monotonic() + 2
+        while server.client_metrics["active_clients"] != 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.client_metrics["active_clients"] == 1
+
+        # The client connection is already established before the user adds it.
+        app_exclusions.save_app_exclusions(
+            [{
+                "path": executable,
+                "bypass_proxy": True,
+                "bypass_tunnel": False,
+            }],
+            config_dir,
+        )
+
+        # Saving the new rule closes only this app's existing TCP session.
+        assert client.recv(1) == b""
+    finally:
+        if client is not None:
+            client.close()
+        server.shutdown()
+        server.server_close()
+        listener_thread.join(timeout=3)
 def test_proxy_server_allows_wildcard_bind_only_with_explicit_lan_opt_in():
     with pytest.raises(ValueError, match="only to 0.0.0.0"):
         proxy_module.ThreadedHTTPServer(
