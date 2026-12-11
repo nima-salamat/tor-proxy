@@ -835,7 +835,8 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in home_source
     assert 'self._start_logs_animation(\n                b"geometry",' in home_source
     assert '"system_proxy_mode": "unchanged"' in config_source
-    assert 'if action not in {"set", "clear", "disable"}' in proxy_manager_source
+    assert 'if action not in {"set", "clear"}' in proxy_manager_source
+    assert 'if action == "disable":' in proxy_manager_source
     assert "def disable_windows_proxy(self)" in proxy_manager_source
     assert "def disable_linux_proxy(self)" in proxy_manager_source
     assert "self.proxy_set = False" in home_source
