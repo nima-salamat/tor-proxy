@@ -279,8 +279,12 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window._page_states[ui.Window.PAGE_SETTINGS] in {"queued", "loading"}
         window._show_setting()
         assert window._page_placeholders[ui.Window.PAGE_SETTINGS] is settings_placeholder
-        # Entering Settings now warms every inner destination automatically;
-        # the user does not need to visit each tab to construct it.
+        # Exercise the real visible Settings lifecycle. The tab preloader is
+        # deliberately paused while its parent window is hidden.
+        window.show()
+        qt_app.processEvents()
+        # Entering visible Settings now warms every inner destination in paced
+        # GUI-thread turns; the user does not need to visit each tab manually.
         QTest.qWait(2500)
 
         assert window.settingWidget is not None
