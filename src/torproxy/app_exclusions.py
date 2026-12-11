@@ -12,6 +12,7 @@ import os
 import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +33,39 @@ _proxy_selected_paths: frozenset[str] = frozenset()
 _proxy_selected_processes: list[tuple[Any, str, float]] = []
 _PROXY_PROCESS_SCAN_TTL_SECONDS = 1.0
 
+_listener_lock = threading.RLock()
+_exclusion_change_listeners: weakref.WeakSet[Any] = weakref.WeakSet()
+
 
 class ApplicationExclusionError(ValueError):
     """A saved or requested application exclusion is invalid."""
+
+
+def register_exclusion_change_listener(listener: Any) -> None:
+    """Register a live proxy server that can refresh changed application routes."""
+    callback = getattr(listener, "app_exclusions_changed", None)
+    if not callable(callback):
+        raise TypeError("Exclusion listener must implement app_exclusions_changed().")
+    with _listener_lock:
+        _exclusion_change_listeners.add(listener)
+
+
+def unregister_exclusion_change_listener(listener: Any) -> None:
+    """Unregister a proxy server before its listener resources are closed."""
+    with _listener_lock:
+        _exclusion_change_listeners.discard(listener)
+
+
+def _notify_exclusion_change(changed_paths: set[str]) -> None:
+    if not changed_paths:
+        return
+    with _listener_lock:
+        listeners = tuple(_exclusion_change_listeners)
+    for listener in listeners:
+        try:
+            listener.app_exclusions_changed(tuple(sorted(changed_paths)))
+        except Exception:
+            LOGGER.exception("A live proxy listener could not apply updated application exclusions.")
 
 
 def app_exclusions_path(config_dir: str | os.PathLike[str] | None = None) -> Path:
@@ -161,6 +192,32 @@ def save_app_exclusions(
 ) -> list[dict[str, Any]]:
     """Atomically persist the complete validated application-routing policy."""
     normalized = _normalize_entries(entries)
+    previous_entries = load_app_exclusions(config_dir)
+    previous_proxy = {
+        _path_key(entry["path"]): entry["path"]
+        for entry in previous_entries
+    }
+    previous_flags = {
+        _path_key(entry["path"]): entry["bypass_proxy"]
+        for entry in previous_entries
+    }
+    updated_proxy = {
+        _path_key(entry["path"]): entry["path"]
+        for entry in normalized
+    }
+    updated_flags = {
+        _path_key(entry["path"]): entry["bypass_proxy"]
+        for entry in normalized
+    }
+    changed_keys = {
+        key
+        for key in set(previous_proxy) | set(updated_proxy)
+        if previous_flags.get(key, False) != updated_flags.get(key, False)
+    }
+    changed_paths = {
+        previous_proxy.get(key) or updated_proxy[key]
+        for key in changed_keys
+    }
     path = app_exclusions_path(config_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -204,6 +261,7 @@ def save_app_exclusions(
     with _lock:
         _cache[cache_key] = (signature, normalized)
     _invalidate_proxy_process_cache()
+    _notify_exclusion_change(changed_paths)
     return [dict(entry) for entry in normalized]
 
 
@@ -350,6 +408,8 @@ def resolve_proxy_client_executable(
     client_address: tuple,
     server_address: tuple,
     config_dir: str | os.PathLike[str] | None = None,
+    *,
+    executable_paths: Iterable[str | os.PathLike[str]] | None = None,
 ) -> str | None:
     """Resolve a loopback proxy client to one of the selected executables.
 
@@ -375,15 +435,23 @@ def resolve_proxy_client_executable(
     except (IndexError, TypeError, ValueError):
         return None
 
-    try:
-        wanted = {
-            _path_key(entry["path"])
-            for entry in load_app_exclusions(config_dir)
-            if entry["bypass_proxy"]
-        }
-    except ApplicationExclusionError:
-        LOGGER.warning("Could not read app proxy exclusions; retaining Tor routing.", exc_info=True)
-        return None
+    if executable_paths is None:
+        try:
+            # Resolve every application present in the panel, even if its Proxy
+            # checkbox is currently off. That lets a later hot change identify
+            # and reconnect an already-open proxy session safely.
+            wanted = {
+                _path_key(entry["path"])
+                for entry in load_app_exclusions(config_dir)
+            }
+        except ApplicationExclusionError:
+            LOGGER.warning("Could not read app proxy exclusions; retaining Tor routing.", exc_info=True)
+            return None
+    else:
+        try:
+            wanted = {_path_key(value) for value in executable_paths if str(value).strip()}
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
     if not wanted:
         return None
 
