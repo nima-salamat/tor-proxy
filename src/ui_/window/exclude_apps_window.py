@@ -80,7 +80,7 @@ class ExcludeAppsWindow(QWidget):
         root.addWidget(self.proxy_hint)
 
         self.tunnel_hint = QLabel(
-            "Tunnel: matches the executable path and takes effect the next time System Tunnel starts. The Kill Switch can still block direct traffic.",
+            "Tunnel: matches the executable path and takes effect the next time System Tunnel starts. A separate firewall policy may still block direct traffic.",
             self,
         )
         self.tunnel_hint.setObjectName("excludedAppsHint")
@@ -325,7 +325,7 @@ class ExcludeAppsWindow(QWidget):
         reply = QMessageBox.question(
             self,
             "Remove excluded application",
-            f"Remove {Path(path).name or path} from application exclusions?",
+            "Remove this application from application exclusions?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
