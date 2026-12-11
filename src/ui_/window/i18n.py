@@ -317,7 +317,7 @@ _FA = {
     "Add application…": "افزودن برنامه…",
     "Remove selected": "حذف انتخاب‌شده",
     "No application exclusions have been configured.": "هنوز هیچ برنامه‌ای برای استثنا انتخاب نشده است.",
-    "Saved. Proxy exclusions apply to new local HTTP proxy connections. Restart System Tunnel to load tunnel exclusions.": "ذخیره شد. استثناهای پراکسی برای اتصال‌های جدید اعمال می‌شوند. برای بارگذاری استثناهای تونل، System Tunnel را دوباره راه‌اندازی کنید.",
+    "Saved. Existing proxy sessions for the changed app are disconnected so it reconnects using the new route. Restart System Tunnel to load tunnel exclusions.": "ذخیره شد. نشست‌های پراکسی برنامهٔ تغییرکرده قطع می‌شوند تا برنامه با مسیر جدید دوباره وصل شود. برای اعمال استثناهای تونل، System Tunnel را دوباره راه‌اندازی کنید.",
     "Select application executables": "انتخاب فایل اجرایی برنامه‌ها",
     "Some applications could not be added": "افزودن بعضی از برنامه‌ها انجام نشد",
     "The selected application is already in the exclusion list.": "این برنامه از قبل در فهرست استثناها وجود دارد.",
