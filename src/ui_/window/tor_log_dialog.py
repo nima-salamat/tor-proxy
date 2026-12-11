@@ -230,7 +230,12 @@ class TorLogDialog(_FramelessDialog):
         if self._closing:
             return
         if self._read_busy:
-            if action != "poll":
+            queued_action = self._queued_read[0] if self._queued_read is not None else None
+            # A confirmed Clear request disables its button until completion.
+            # Do not let a later navigation click silently replace that action.
+            if queued_action == "clear":
+                return
+            if action == "clear" or action != "poll":
                 self._queued_read = (action, function, args)
             return
         worker = _LogReadWorker(action, function, *args)
