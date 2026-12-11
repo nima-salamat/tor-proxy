@@ -2134,10 +2134,21 @@ class SettingWindow(QWidget):
         pool = getattr(proxy_widget, "tor_service_pool", None)
         if pool is not None:
             try:
-                for service_id in tuple(pool.service_ids):
-                    add(pool.get(service_id))
+                service_ids = tuple(pool.service_ids)
             except Exception:
-                logger.debug("Could not snapshot all Custom Tor log managers.", exc_info=True)
+                service_ids = ()
+                logger.debug("Could not list Custom Tor log managers.", exc_info=True)
+            for service_id in service_ids:
+                try:
+                    add(pool.get(service_id))
+                except Exception:
+                    # A profile may be removed while the background settings
+                    # worker snapshots managers; do not skip the remaining logs.
+                    logger.debug(
+                        "Could not snapshot Custom Tor log manager '%s'.",
+                        service_id,
+                        exc_info=True,
+                    )
 
         developer = getattr(proxy_widget, "onion_hosting_manager", None)
         add(getattr(developer, "manager", None))
