@@ -2516,7 +2516,9 @@ class SettingWindow(QWidget):
         recovery_layout.addLayout(recovery_copy, 1)
         self.btn_tunnel_recovery = QPushButton("Check / clean up", self)
         self.btn_tunnel_recovery.setObjectName("settingsActionButton")
-        self.btn_tunnel_recovery.setIcon(qta.icon("fa6s.broom"))
+        self.btn_tunnel_recovery.setIcon(
+            qta.icon("fa6s.broom", color=desktop_palette(CONFIG["mode"]).text)
+        )
         self.btn_tunnel_recovery.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_tunnel_recovery.clicked.connect(self.cleanup_system_tunnel)
         recovery_layout.addWidget(self.btn_tunnel_recovery, 0, Qt.AlignmentFlag.AlignVCenter)
