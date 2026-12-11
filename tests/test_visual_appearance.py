@@ -417,6 +417,41 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         qt_app.processEvents()
 
 
+def test_connect_button_image_preference_defaults_off_and_switches_artwork(qt_app, monkeypatch):
+    from ui_.btn import pulse_button
+
+    monkeypatch.setattr(pulse_button, "CONFIG", {
+        "mode": "dark",
+        "connect_button_show_image": False,
+    })
+    monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: False)
+
+    button = pulse_button.PulseButton()
+    button.show()
+    qt_app.processEvents()
+    try:
+        assert button.image_enabled is False
+        without_image = button.grab().toImage()
+
+        button.set_image_enabled(True)
+        assert button.image_enabled is True
+        with_connect_image = button.grab().toImage()
+        assert with_connect_image != without_image
+
+        button.set_disconnect_available()
+        with_disconnect_image = button.grab().toImage()
+        assert with_disconnect_image != without_image
+
+        button.set_image_enabled(False)
+        assert button.image_enabled is False
+        without_disconnect_image = button.grab().toImage()
+        assert without_disconnect_image != with_disconnect_image
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_connect_button_labels_have_a_centered_high_contrast_backplate(qt_app):
     from PySide6.QtGui import QColor
     from ui_.btn.pulse_button import PulseButton
