@@ -430,18 +430,63 @@ class _HomeIslandMouseReleaseGuard(QObject):
         return super().eventFilter(watched, event)
 
 
-class TopNotificationButton(_ReleaseSafeButton):
-    """Notification control which can surrender its count caption at narrow widths."""
+class TopNotificationButton(QToolButton):
+    """Release-safe notification menu button with compact count presentation."""
 
     _FULL_WIDTH = 46
     _COMPACT_SIZE = 34
     _HEIGHT = 34
+    _RESET_PRESS_EVENTS = frozenset({
+        QEvent.Type.Hide,
+        QEvent.Type.EnabledChange,
+    })
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._compact = False
         self._count_text = "0"
+        self._keyboard_focus = False
+        self.setProperty("keyboardFocus", False)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setCheckable(True)
         self.setFixedSize(self._FULL_WIDTH, self._HEIGHT)
+
+    def _set_keyboard_focus(self, focused):
+        focused = bool(focused)
+        if focused == self._keyboard_focus:
+            return
+        self._keyboard_focus = focused
+        self.setProperty("keyboardFocus", focused)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def focusInEvent(self, event):
+        self._set_keyboard_focus(
+            event.reason() in (
+                Qt.FocusReason.TabFocusReason,
+                Qt.FocusReason.BacktabFocusReason,
+                Qt.FocusReason.ShortcutFocusReason,
+            )
+        )
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self._set_keyboard_focus(False)
+        super().focusOutEvent(event)
+
+    def event(self, event):
+        result = super().event(event)
+        kind = event.type()
+        released_left = (
+            kind == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        )
+        if (kind in self._RESET_PRESS_EVENTS or released_left) and self.isDown():
+            self.setDown(False)
+            self.update()
+        return result
 
     def setCount(self, count) -> None:
         self._count_text = str(count)
@@ -459,8 +504,6 @@ class TopNotificationButton(_ReleaseSafeButton):
         size = self._COMPACT_SIZE if compact else self._FULL_WIDTH
         self.setFixedSize(size, self._HEIGHT)
         self.setText("" if compact else self._count_text)
-        # The dynamic property selects the matching compact QSS rule. Repolish
-        # immediately so the 46px full-width minimum cannot override 34px.
         self.style().unpolish(self)
         self.style().polish(self)
         self.updateGeometry()
