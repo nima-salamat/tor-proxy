@@ -417,6 +417,32 @@ def test_connect_button_uses_original_icons_with_circular_clipping(qt_app):
         qt_app.processEvents()
 
 
+def test_disconnect_labels_remain_white_when_the_button_is_disabled(qt_app):
+    from PySide6.QtGui import QColor
+    from ui_.btn.pulse_button import PulseButton
+
+    button = PulseButton()
+    try:
+        # Disconnecting is disabled to prevent duplicate clicks, but its red
+        # status face still needs a high-contrast white label.
+        button.set_disconnecting()
+        button.setEnabled(False)
+        assert button._label_text_color() == QColor("#ffffff")
+
+        # A retryable Disconnect action uses the same red face and white label.
+        button.set_disconnect_available()
+        assert button._label_text_color() == QColor("#ffffff")
+
+        # Other disabled states retain the subdued disabled-label treatment.
+        button.set_connecting()
+        button.setEnabled(False)
+        assert button._label_text_color() == QColor(button._palette.disabled)
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 @pytest.mark.parametrize("mode", ["light", "dark"])
 def test_connect_artwork_uses_low_opacity_active_theme_wash(qt_app, monkeypatch, mode):
     from PySide6.QtGui import QColor
