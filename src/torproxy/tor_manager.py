@@ -1843,6 +1843,9 @@ class TorManager:
                 self._log_pump_thread = None
             else:
                 LOGGER.warning("Tor log output pump is still unwinding after process shutdown.")
+                raise TorManagerError(
+                    "Tor's output pipe is still being drained. Process ownership and the DataDirectory lock are retained; retry Stop after the log reader exits."
+                )
         self._tor_pid = None
         self._tor_cgroup_id = None
         self._tor_cgroup_level = None
