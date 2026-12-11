@@ -277,7 +277,7 @@ class ExcludeAppsWindow(QWidget):
                 if key in known_paths:
                     existing += 1
                     continue
-                created, entries = upsert_app_exclusion(
+                created, _entries = upsert_app_exclusion(
                     path,
                     bypass_proxy=True,
                     bypass_tunnel=True,
