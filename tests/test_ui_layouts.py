@@ -740,6 +740,7 @@ def test_system_proxy_manual_overwrite_requires_approval_and_auto_forces():
     flow = source[start:end]
 
     assert "force=automatic" in flow
+    assert "if automatic and self.proxy_set" not in flow
     assert 'payload.get("confirmation_required")' in flow
     assert "QMessageBox.question(" in flow
     assert "QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No" in flow
