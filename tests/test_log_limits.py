@@ -73,6 +73,47 @@ def test_tor_manager_log_pump_bounds_subprocess_output(tmp_path):
             manager._log_handle = None
 
 
+def test_tor_log_pump_keeps_draining_when_a_file_write_fails(tmp_path):
+    class FailingWriteOnce(io.BytesIO):
+        def __init__(self):
+            super().__init__()
+            self.failed_once = False
+
+        def write(self, data):
+            if not self.failed_once:
+                self.failed_once = True
+                raise OSError("simulated full disk")
+            return super().write(data)
+
+    class ChunkStream:
+        def __init__(self):
+            self.chunks = [b"first chunk\\n", b"second chunk\\n"]
+            self.closed = False
+
+        def read1(self, _size):
+            return self.chunks.pop(0) if self.chunks else b""
+
+        def close(self):
+            self.closed = True
+
+    manager = TorManager(TorSettings(
+        executable=tmp_path / "tor",
+        data_directory=tmp_path / "state",
+        log_path=tmp_path / "tor.log",
+    ))
+    handle = FailingWriteOnce()
+    manager._log_handle = handle
+    stream = ChunkStream()
+
+    try:
+        manager._pump_log_stream(stream, stream.read1)
+        assert stream.closed is True
+        assert handle.getvalue() == b"second chunk\\n"
+    finally:
+        handle.close()
+        manager._log_handle = None
+
+
 def test_global_cap_includes_main_workers_custom_developer_and_custom_manager_paths(tmp_path):
     logs = tmp_path / "logs"
     main = logs / "tor.log"
