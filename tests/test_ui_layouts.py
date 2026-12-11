@@ -3201,7 +3201,7 @@ def test_native_frame_policy_is_reapplied_after_theme_dpi_and_state_changes():
     assert "_DWMWA_WINDOW_CORNER_PREFERENCE" in corner_method
     assert "_DWMWA_BORDER_COLOR" in corner_method
     assert "_DWMWA_COLOR_NONE" in corner_method
-    assert "do not multiply it by Qt's DPR" in corner_method
+    assert "do not multiply them by Qt's DPR" in corner_method
 
 
 def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
