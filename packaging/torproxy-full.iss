@@ -240,7 +240,7 @@ begin
   LegacyBundles := AddBackslash(PreviousDir) + 'bundles';
   UserBundles := ExpandConstant('{localappdata}\TorProxy\bundles');
 
-  { Older Full installers stored Tor and sing-box beneath {app}. Copy missing
+  { Older Full installers stored Tor and sing-box beneath the application directory. Copy missing
     files before setup changes the application tree. Deletion is deliberately
     deferred until ssPostInstall, after CloseApplications has run. }
   if DirExists(LegacyBundles) and
