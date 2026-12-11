@@ -375,7 +375,7 @@ def test_gnome_apply_returns_actionable_diagnostic_when_settings_cannot_be_read(
     result = Handler("127.0.0.1", 8888).set_linux_proxy_detailed()
 
     assert result["success"] is False
-    assert result["reason"] == "apply_failed"
+    assert result["reason"] == "inspection_failed"
     assert "GNOME system proxy schema is unavailable" in result["detail"]
     assert not path.exists()
 
