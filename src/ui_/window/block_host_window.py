@@ -20,6 +20,7 @@ from config import CONFIG
 from ui_.window.design import desktop_palette, host_rule_menu_styles, host_rule_styles
 from ui_.window.dialogs import QMessageBox
 from proxy import load_blocked, remove_blocked, add_to_blocked_hosts, get_blocked
+from ui_.window.host_policy_support import HostPolicyTunnelApplier, HostSearchLineEdit
 
 
 class BlcokHostsWindow(QWidget):
@@ -57,14 +58,10 @@ class BlcokHostsWindow(QWidget):
         heading.addWidget(self.rule_count, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(heading)
 
-        self.search_box = QLineEdit(self)
+        self.search_box = HostSearchLineEdit(self)
         self.search_box.setObjectName("hostSearchBox")
         self.search_box.setPlaceholderText("Search blocked hosts…")
         self.search_box.setClearButtonEnabled(True)
-        self.search_box.addAction(
-            qta.icon("fa6s.magnifying-glass", color="#8c98a8"),
-            QLineEdit.ActionPosition.LeadingPosition,
-        )
         self.search_box.textChanged.connect(self._filter_rules)
         root.addWidget(self.search_box)
 
@@ -121,6 +118,7 @@ class BlcokHostsWindow(QWidget):
         self.status_label = QLabel("Changes are saved to the current host-rule list.")
         self.status_label.setObjectName("hostStatusLabel")
         root.addWidget(self.status_label)
+        self._tunnel_policy_applier = HostPolicyTunnelApplier(self, self.status_label)
 
         self.apply_theme(CONFIG["mode"])
         self._update_hosts_list()
@@ -195,9 +193,7 @@ class BlcokHostsWindow(QWidget):
             QMessageBox.warning(self, "Could not remove rule", str(exc))
             return
         self._update_hosts_list()
-        self.status_label.setText(
-            f"Removed {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel reloads it on its next start."
-        )
+        self._tunnel_policy_applier.apply_saved_change()
 
     def add_to_list(self):
         host = self.inp_host.text().strip()
@@ -215,8 +211,6 @@ class BlcokHostsWindow(QWidget):
             self._update_hosts_list()
             self.inp_host.clear()
             self.inp_host.setFocus()
-            self.status_label.setText(
-                f"Added {host}. Saved. New SOCKS5 and HTTP proxy connections use it immediately; System Tunnel loads it on its next start."
-            )
+            self._tunnel_policy_applier.apply_saved_change()
         else:
             self.status_label.setText(f"{host} is already in the blocked-host list.")
