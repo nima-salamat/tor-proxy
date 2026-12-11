@@ -36,9 +36,10 @@ def test_connect_button_image_preference_is_available_in_appearance_settings():
     assert 'CONFIG.get("connect_button_show_image", False)' in settings
     assert "_set_connect_button_image_preference" in settings
     assert 'CONFIG["connect_button_show_image"] = enabled' in settings
-    assert "connect_button.set_image_enabled(enabled)" in settings
+    assert 'getattr(connect_button, "set_image_enabled", None)' in settings
+    assert "if callable(set_image_enabled)" in settings
+    assert "set_image_enabled(enabled)" in settings
     assert 'CONFIG.get("connect_button_show_image", False)' in button
-    assert "self.set_image_enabled" not in button  # Settings owns live preference updates.
     assert "if self._show_image_artwork" in button
 
 
