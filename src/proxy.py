@@ -1298,6 +1298,49 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
             daemon=True,
         ).start()
 
+    def close_app_connections(self, executable_paths) -> int:
+        """Close active local HTTP proxy sessions for the changed executables."""
+        paths = tuple(str(path) for path in executable_paths if str(path).strip())
+        if not paths:
+            return 0
+        changed = {
+            os.path.normcase(os.path.realpath(path))
+            for path in paths
+        }
+        with self._client_lock:
+            clients = tuple(self._active_clients)
+
+        closed = 0
+        for client in clients:
+            try:
+                executable = resolve_proxy_client_executable(
+                    client.getpeername(),
+                    client.getsockname(),
+                    executable_paths=paths,
+                )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                continue
+            if not executable:
+                continue
+            if os.path.normcase(os.path.realpath(executable)) not in changed:
+                continue
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                client.close()
+                closed += 1
+            except OSError:
+                pass
+
+        if closed:
+            logger.info(
+                "Closed %d active HTTP proxy session(s) after an application routing policy change.",
+                closed,
+            )
+        return closed
+
     @property
     def client_metrics(self) -> dict[str, int]:
         with self._client_lock:
