@@ -60,3 +60,27 @@ def test_linux_desktop_entry_does_not_overwrite_a_user_authored_launcher(monkeyp
 
     assert result == desktop_file
     assert desktop_file.read_text(encoding="utf-8") == original
+
+
+
+def test_linux_desktop_entry_prefers_the_native_launcher_for_frozen_packages(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(integration.sys, "platform", "linux")
+    app_executable = tmp_path / "TorProxy"
+    app_executable.write_bytes(b"frozen app")
+    launcher = tmp_path / "TorProxyLauncher"
+    launcher.write_bytes(b"native launcher")
+    icon = tmp_path / "icon.png"
+    icon.write_bytes(b"icon")
+
+    result = integration.ensure_linux_desktop_entry(
+        data_home=tmp_path / "xdg",
+        executable=app_executable,
+        icon_path=icon,
+        frozen=True,
+    )
+
+    content = result.read_text(encoding="utf-8")
+    assert f'Exec="{launcher}"' in content
+    assert f'TryExec="{launcher}"' in content

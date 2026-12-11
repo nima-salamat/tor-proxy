@@ -42,6 +42,12 @@ def ensure_linux_desktop_entry(
     is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
 
     if is_frozen:
+        # The frozen Python process is the child application (TorProxy). Launch
+        # through its native sibling when present so the desktop entry preserves
+        # the splash/IPC lifecycle instead of bypassing TorProxyLauncher.
+        launcher_candidate = executable_path.with_name("TorProxyLauncher")
+        if launcher_candidate.is_file():
+            executable_path = launcher_candidate
         command = _exec_argument(executable_path)
     else:
         script = Path(entry_script or sys.argv[0]).expanduser()
