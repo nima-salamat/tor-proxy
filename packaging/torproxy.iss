@@ -12,10 +12,12 @@ AppPublisher=Nima Salamat
 AppPublisherURL=https://github.com/nima-salamat/tor-proxy
 AppSupportURL=https://github.com/nima-salamat/tor-proxy/issues
 AppUpdatesURL=https://github.com/nima-salamat/tor-proxy/releases
-DefaultDirName={localappdata}\Programs\TorProxy
+DefaultDirName={code:GetDefaultInstallDir}
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
 DefaultGroupName=TorProxy
 DisableProgramGroupPage=yes
-AllowNoIcons=yes
+AllowNoIcons=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
@@ -48,9 +50,212 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; are assembled later for the separate With-Tor portable archive.
 Source: "..\dist\TorProxy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+
+[Dirs]
+Name: "{localappdata}\TorProxy"; Flags: uninsneveruninstall
+Name: "{localappdata}\TorProxy\bundles"; Flags: uninsneveruninstall
+Name: "{appdata}\TorProxy"; Flags: uninsneveruninstall
+
 [Icons]
 Name: "{autoprograms}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"
 Name: "{autodesktop}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"; Tasks: desktopicon
 
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\TorProxy.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\TorProxyLauncher.exe"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\TorProxy.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
+
 [Run]
 Filename: "{app}\TorProxyLauncher.exe"; Description: "Launch TorProxy"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
+
+[Code]
+var
+  DeleteUserDataOnUninstall: Boolean;
+
+function FindPreviousInstallDir(): String;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  SubKey, DisplayName, Publisher, InstallLocation: String;
+begin
+  Result := '';
+  if not RegGetSubkeyNames(
+    HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall', Names
+  ) then
+    Exit;
+
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    SubKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + Names[I];
+    if RegQueryStringValue(HKCU, SubKey, 'DisplayName', DisplayName) and
+       ((CompareText(DisplayName, 'TorProxy') = 0) or
+        (CompareText(DisplayName, 'TorProxy (Full)') = 0)) and
+       RegQueryStringValue(HKCU, SubKey, 'Publisher', Publisher) and
+       (CompareText(Publisher, 'Nima Salamat') = 0) and
+       RegQueryStringValue(HKCU, SubKey, 'InstallLocation', InstallLocation) and
+       DirExists(InstallLocation) and
+       (FileExists(AddBackslash(InstallLocation) + 'TorProxyLauncher.exe') or
+        FileExists(AddBackslash(InstallLocation) + 'TorProxy.exe')) then
+    begin
+      Result := RemoveBackslash(InstallLocation);
+      Exit;
+    end;
+  end;
+end;
+
+function GetDefaultInstallDir(Param: String): String;
+var
+  PreviousDir: String;
+begin
+  PreviousDir := FindPreviousInstallDir();
+  if PreviousDir <> '' then
+    Result := PreviousDir
+  else
+    Result := ExpandConstant('{localappdata}\Programs\TorProxy');
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  { Qt 6.8 requires Windows 10 version 1809 (build 17763) or newer. }
+  Result := GetWindowsVersion >= $0A004563;
+  if not Result then
+    MsgBox(
+      'TorProxy requires Windows 10 version 1809 (build 17763) or newer.',
+      mbError, MB_OK
+    );
+end;
+
+function CopyDirectoryIfMissing(const SourceDir, DestinationDir: String): Boolean;
+var
+  FindRec: TFindRec;
+  SourcePath, DestinationPath: String;
+begin
+  Result := False;
+  if not DirExists(SourceDir) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if not ForceDirectories(DestinationDir) then
+    Exit;
+
+  if FindFirst(AddBackslash(SourceDir) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          { Never traverse junctions/symlinks while migrating old data. }
+          if (FindRec.Attr and $400) = 0 then
+          begin
+            SourcePath := AddBackslash(SourceDir) + FindRec.Name;
+            DestinationPath := AddBackslash(DestinationDir) + FindRec.Name;
+            if (FindRec.Attr and faDirectory) <> 0 then
+            begin
+              if not CopyDirectoryIfMissing(SourcePath, DestinationPath) then
+                Exit;
+            end
+            else if not FileExists(DestinationPath) then
+            begin
+              if not CopyFile(SourcePath, DestinationPath, False) then
+                Exit;
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  PreviousDir, LegacyBundles, UserBundles: String;
+begin
+  Result := '';
+  PreviousDir := FindPreviousInstallDir();
+  if PreviousDir = '' then
+    PreviousDir := ExpandConstant('{localappdata}\Programs\TorProxy');
+  LegacyBundles := AddBackslash(PreviousDir) + 'bundles';
+  UserBundles := ExpandConstant('{localappdata}\TorProxy\bundles');
+
+  { Older Full installers stored Tor and sing-box beneath {app}. Preserve them
+    before installing the new app files; remove the legacy copy only after a
+    successful migration so an interrupted setup never loses the old bundle. }
+  if DirExists(LegacyBundles) and
+     (CompareText(RemoveBackslash(LegacyBundles), RemoveBackslash(UserBundles)) <> 0) then
+  begin
+    if not CopyDirectoryIfMissing(LegacyBundles, UserBundles) then
+    begin
+      Result :=
+        'TorProxy could not migrate the existing Tor/sing-box bundles to ' +
+        UserBundles + '. Close applications using those files and try again. ' +
+        'The old installation has been left unchanged.';
+      Exit;
+    end;
+    if not DelTree(LegacyBundles, True, True, True) then
+    begin
+      Result :=
+        'TorProxy copied the existing bundles to ' + UserBundles +
+        ', but could not remove the legacy copy from ' + LegacyBundles +
+        '. Close TorProxy and retry the installation.';
+      Exit;
+    end;
+  end;
+end;
+
+function HasUninstallParameter(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), Name) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  DeleteUserDataOnUninstall := False;
+
+  if HasUninstallParameter('/REMOVEUSERDATA') then
+    DeleteUserDataOnUninstall := True
+  else if HasUninstallParameter('/KEEPUSERDATA') or UninstallSilent then
+    DeleteUserDataOnUninstall := False
+  else
+    DeleteUserDataOnUninstall :=
+      MsgBox(
+        'Do you also want to permanently delete TorProxy user data?' + #13#10 + #13#10 +
+        'This includes settings, metadata, databases, Tor bundles, browser profiles, ' +
+        'logs, cache, and the sing-box tunnel engine and state.' + #13#10 + #13#10 +
+        'Choose No to keep your data for a future reinstall.',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2
+      ) = IDYES;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  LocalDataDir, RoamingDataDir: String;
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteUserDataOnUninstall then
+  begin
+    LocalDataDir := ExpandConstant('{localappdata}\TorProxy');
+    RoamingDataDir := ExpandConstant('{appdata}\TorProxy');
+
+    if DirExists(LocalDataDir) and
+       not DelTree(LocalDataDir, True, True, True) then
+      Log('Could not completely remove TorProxy local data: ' + LocalDataDir);
+
+    if DirExists(RoamingDataDir) and
+       not DelTree(RoamingDataDir, True, True, True) then
+      Log('Could not completely remove TorProxy roaming data: ' + RoamingDataDir);
+  end;
+end;

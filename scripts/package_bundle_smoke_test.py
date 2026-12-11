@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,12 +20,21 @@ if str(SRC) not in sys.path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path, help="Frozen TorProxy executable in its package root.")
+    parser.add_argument(
+        "--bundle-root",
+        type=Path,
+        help="TorProxy bundle directory (defaults to the portable app's ./bundles directory).",
+    )
     args = parser.parse_args()
     app = args.executable.expanduser().resolve()
     if not app.is_file():
         parser.error(f"application executable not found: {app}")
 
-    bundle_root = app.parent / "bundles"
+    bundle_root = (
+        args.bundle_root.expanduser().resolve()
+        if args.bundle_root is not None
+        else app.parent / "bundles"
+    )
     if not bundle_root.is_dir():
         print(f"Smoke test failed: packaged bundles directory is missing: {bundle_root}", file=sys.stderr)
         return 2
@@ -39,8 +49,12 @@ def main() -> int:
         prefix="torproxy-package-smoke-",
         ignore_cleanup_errors=(os.name == "nt"),
     ) as temporary:
-        user_bundle_root = Path(temporary) / "user-bundles"
-        user_bundle_root.mkdir(parents=True)
+        user_bundle_root = (
+            bundle_root
+            if args.bundle_root is not None
+            else Path(temporary) / "user-bundles"
+        )
+        user_bundle_root.mkdir(parents=True, exist_ok=True)
         updater.BUNDLE_DIR = str(user_bundle_root)
         updater.resource_path = lambda _path: str(user_bundle_root)
         tor.BUNDLE_DIR = str(user_bundle_root)
@@ -91,9 +105,17 @@ def main() -> int:
                 self.config = root / "config"
                 self.cache = root / "cache"
 
-        engine_manager = SystemTunnelManager(
-            PackageDirectories(Path(temporary) / "sing-box-user-data")
-        )
+        engine_data_root = Path(temporary) / "sing-box-user-data"
+        engine_source = bundle_root / "sing-box"
+        if not engine_source.is_dir():
+            print(
+                f"Smoke test failed: sing-box bundle directory is missing: {engine_source}",
+                file=sys.stderr,
+            )
+            return 3
+        engine_target = engine_data_root / "bundles" / "sing-box"
+        shutil.copytree(engine_source, engine_target, dirs_exist_ok=True)
+        engine_manager = SystemTunnelManager(PackageDirectories(engine_data_root))
         if not engine_manager.is_installed():
             print(
                 "Smoke test failed: packaged sing-box could not be imported and verified.",

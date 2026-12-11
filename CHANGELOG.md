@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Keep the custom window outline square on Windows 10 and use DWM rounded corners only on supported Windows 11 builds.
+- Install full-release Tor and sing-box bundles under `%LOCALAPPDATA%\TorProxy\bundles`, while retaining portable-archive discovery.
+- Improve Windows installer upgrade detection, Start menu/App Paths registration, legacy bundle migration, and opt-in user-data cleanup during uninstall.
+
 All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
 ## v1.8.3 — 2026-12-12

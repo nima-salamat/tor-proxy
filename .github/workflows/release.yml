@@ -238,11 +238,52 @@ jobs:
             }
           }
 
+          $startMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "TorProxy.lnk"
+          if (-not (Test-Path $startMenuShortcut)) { throw "Installer did not create the Start menu shortcut used by Windows Search." }
+          $appPathKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\TorProxy.exe"
+          if (-not (Test-Path $appPathKey)) { throw "Installer did not register the application in App Paths." }
+          $appPathTarget = (Get-Item -LiteralPath $appPathKey).GetValue("")
+          if ($appPathTarget -ne (Join-Path $installRoot "TorProxyLauncher.exe")) {
+            throw "App Paths does not target the installed native launcher."
+          }
+
+          $localDataRoot = Join-Path $env:LOCALAPPDATA "TorProxy"
+          $roamingDataRoot = Join-Path $env:APPDATA "TorProxy"
+          New-Item -ItemType Directory -Path $localDataRoot,$roamingDataRoot -Force | Out-Null
+          $localMarker = Join-Path $localDataRoot "installer-preserve-smoke.txt"
+          $roamingMarker = Join-Path $roamingDataRoot "installer-preserve-smoke.txt"
+          Set-Content -Path $localMarker -Value "keep"
+          Set-Content -Path $roamingMarker -Value "keep"
+
+          # Re-run without /DIR to prove an existing per-user install is detected
+          # and upgraded in place rather than duplicated at the default path.
+          $updateProcess = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($updateProcess.ExitCode -ne 0) { throw "Installer update/detection smoke test failed." }
+          if (-not (Test-Path (Join-Path $installRoot "TorProxyLauncher.exe"))) {
+            throw "Installer did not preserve the previous installation directory during update."
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA "Programs\TorProxy\TorProxyLauncher.exe")) {
+            throw "Installer created a duplicate installation instead of updating the existing path."
+          }
+
           $uninstaller = Join-Path $installRoot "unins000.exe"
           if (-not (Test-Path $uninstaller)) { throw "Installer did not create its uninstaller at: $uninstaller" }
           $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
           if ($uninstallProcess.ExitCode -ne 0) { throw "The installer uninstall smoke test failed with exit code $($uninstallProcess.ExitCode)." }
           if (Test-Path (Join-Path $installRoot "TorProxy.exe")) { throw "Uninstaller left application binaries behind." }
+          if (-not (Test-Path $localMarker) -or -not (Test-Path $roamingMarker)) {
+            throw "Silent/default uninstall did not preserve user data."
+          }
+
+          # Reinstall and explicitly request deletion to exercise the opt-in cleanup path.
+          $reinstallArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/DIR="' + $installRoot + '"'))
+          $reinstallProcess = Start-Process -FilePath $installer -ArgumentList $reinstallArgs -Wait -PassThru
+          if ($reinstallProcess.ExitCode -ne 0) { throw "Installer reinstall smoke test failed." }
+          $removeArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/REMOVEUSERDATA")
+          $uninstallProcess = Start-Process -FilePath (Join-Path $installRoot "unins000.exe") -ArgumentList $removeArgs -Wait -PassThru
+          if ($uninstallProcess.ExitCode -ne 0) { throw "Opt-in user-data removal smoke test failed." }
+          if (Test-Path $localDataRoot) { throw "The opt-in uninstaller left LocalAppData data behind." }
+          if (Test-Path $roamingDataRoot) { throw "The opt-in uninstaller left RoamingAppData data behind." }
 
       - name: Create Linux package without Tor
         if: runner.os == 'Linux'
@@ -316,17 +357,25 @@ jobs:
             throw "The complete installer failed with exit code $($installProcess.ExitCode)."
           }
 
-          foreach ($relativePath in @("TorProxy.exe", "TorProxyLauncher.exe", "TorProxyWfpHelper.exe", "bundles")) {
+          foreach ($relativePath in @("TorProxy.exe", "TorProxyLauncher.exe", "TorProxyWfpHelper.exe")) {
             if (-not (Test-Path (Join-Path $fullInstallRoot $relativePath))) {
-              throw "Complete installer did not deploy required content: $relativePath"
+              throw "Complete installer did not deploy required application content: $relativePath"
             }
           }
 
-          # Re-run the package integration test from the installed tree. It
-          # executes the packaged Tor binary and imports/runs the pinned sing-box
-          # archive, proving the installer preserved both offline runtimes.
+          $bundleRoot = Join-Path $env:LOCALAPPDATA "TorProxy\bundles"
+          $torBundles = @(Get-ChildItem -LiteralPath $bundleRoot -Directory -Filter "tor-expert-bundle-*")
+          $singBoxArchives = @(Get-ChildItem -LiteralPath (Join-Path $bundleRoot "sing-box") -File -Filter "*.archive" -ErrorAction SilentlyContinue)
+          if ($torBundles.Count -lt 1) { throw "Full installer did not place the Tor Expert Bundle in LocalAppData." }
+          if ($singBoxArchives.Count -lt 1) { throw "Full installer did not place the sing-box archive in LocalAppData." }
+          if (Test-Path (Join-Path $fullInstallRoot "bundles")) {
+            throw "Full installer incorrectly left mutable runtime bundles inside the application directory."
+          }
+
+          # The installed application must discover and verify both runtimes from
+          # their per-user data location, not from its Program Files directory.
           if ($env:TORPROXY_SKIP_RELEASE_TESTS -ne "true") {
-            python scripts/package_bundle_smoke_test.py (Join-Path $fullInstallRoot "TorProxy.exe")
+            python scripts/package_bundle_smoke_test.py (Join-Path $fullInstallRoot "TorProxy.exe") --bundle-root $bundleRoot
             if ($LASTEXITCODE -ne 0) { throw "Installed full package failed its Tor/sing-box integration smoke test." }
           } else {
             Write-Host "Skipping installed full-package smoke test for the requested release build."
@@ -337,6 +386,11 @@ jobs:
           $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
           if ($uninstallProcess.ExitCode -ne 0) { throw "Complete installer uninstall failed with exit code $($uninstallProcess.ExitCode)." }
           if (Test-Path (Join-Path $fullInstallRoot "TorProxy.exe")) { throw "Complete uninstaller left application binaries behind." }
+          if (-not (Test-Path (Join-Path $bundleRoot "sing-box")) -or -not (Test-Path $torBundles[0].FullName)) {
+            throw "Default full uninstall did not preserve the installed runtime bundles."
+          }
+          Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA "TorProxy") -Recurse -Force
+          Remove-Item -LiteralPath (Join-Path $env:APPDATA "TorProxy") -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Assemble and smoke-test Linux package with Tor
         if: runner.os == 'Linux'
