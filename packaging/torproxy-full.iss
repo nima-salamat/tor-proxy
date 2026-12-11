@@ -90,22 +90,21 @@ begin
     Exit;
 
   Log('Requesting a safe TorProxy shutdown before replacing application files.');
-  if not PostMessage(WindowHandle, WM_TORPROXY_INSTALLER_SHUTDOWN, 0, 0) then
-  begin
-    Result := False;
-    Exit;
-  end;
 
-  { Service shutdown is asynchronous and identity-checked by TorProxy itself.
-    Wait for its top-level window to disappear; never terminate the process. }
+  { The native splash window and Qt main window share the TorProxy caption.
+    Retry against the current window so an installer launched during startup
+    reaches the Qt window after the splash has handed off READY. }
   for Attempt := 1 to 120 do
   begin
-    Sleep(500);
-    if FindWindowByWindowName('TorProxy') = 0 then
+    WindowHandle := FindWindowByWindowName('TorProxy');
+    if WindowHandle = 0 then
     begin
       Result := True;
       Exit;
     end;
+
+    PostMessage(WindowHandle, WM_TORPROXY_INSTALLER_SHUTDOWN, 0, 0);
+    Sleep(500);
   end;
 
   Result := False;
