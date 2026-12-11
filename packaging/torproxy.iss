@@ -54,7 +54,7 @@ Source: "..\dist\TorProxy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 [Dirs]
 Name: "{localappdata}\TorProxy"; Flags: uninsneveruninstall
 Name: "{localappdata}\TorProxy\bundles"; Flags: uninsneveruninstall
-Name: "{appdata}\TorProxy"; Flags: uninsneveruninstall
+Name: "{userappdata}\TorProxy"; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\TorProxy"; Filename: "{app}\TorProxyLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\icon.ico"
@@ -193,11 +193,11 @@ begin
         if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
         begin
           { Never traverse junctions/symlinks while migrating old data. }
-          if (FindRec.Attr and $400) = 0 then
+          if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) = 0 then
           begin
             SourcePath := AddBackslash(SourceDir) + FindRec.Name;
             DestinationPath := AddBackslash(DestinationDir) + FindRec.Name;
-            if (FindRec.Attr and faDirectory) <> 0 then
+            if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
             begin
               if not CopyDirectoryIfMissing(SourcePath, DestinationPath) then
                 Exit;
@@ -237,7 +237,7 @@ begin
   LegacyBundles := AddBackslash(PreviousDir) + 'bundles';
   UserBundles := ExpandConstant('{localappdata}\TorProxy\bundles');
 
-  { Older Full installers stored Tor and sing-box beneath {app}. Copy missing
+  { Older Full installers stored Tor and sing-box beneath the application directory. Copy missing
     files before setup changes the application tree. Deletion is deliberately
     deferred until ssPostInstall, after CloseApplications has run. }
   if DirExists(LegacyBundles) and
@@ -321,7 +321,7 @@ begin
   if (CurUninstallStep = usPostUninstall) and DeleteUserDataOnUninstall then
   begin
     LocalDataDir := ExpandConstant('{localappdata}\TorProxy');
-    RoamingDataDir := ExpandConstant('{appdata}\TorProxy');
+    RoamingDataDir := ExpandConstant('{userappdata}\TorProxy');
 
     if DirExists(LocalDataDir) and
        not DelTree(LocalDataDir, True, True, True) then

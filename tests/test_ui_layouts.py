@@ -4009,7 +4009,7 @@ def test_settings_expose_default_enabled_http_proxy_and_connectivity_diagnostic(
     settings = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     config = (repository / "src" / "config.py").read_text(encoding="utf-8")
     assert '"http_proxy_enabled": True' in config
-    assert 'self.chk_http_proxy_enabled = QCheckBox("Enable local HTTP proxy", self)' in settings
+    assert 'self.chk_http_proxy_enabled = ThemeAwareCheckBox("Enable local HTTP proxy", self)' in settings
     assert 'self.btn_test_http_connect = QPushButton("Test HTTP CONNECT", self)' in settings
     assert "def test_http_connect(self)" in settings
 
@@ -4298,6 +4298,9 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
 
         def _apply_system_proxy_mode(self):
             self.proxy_mode_apply_count += 1
+
+        def _notify_in_app(self, title, message, level="info"):
+            return ProxyWindow._notify_in_app(self, title, message, level)
 
     home = FakeHome()
 

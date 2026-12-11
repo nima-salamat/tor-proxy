@@ -896,7 +896,7 @@ class ProxyWindow(QWidget):
         left_metrics_layout.setContentsMargins(12, 0, 14, 0)
         left_metrics_layout.setSpacing(8)
         left_metrics_layout.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         self._home_metrics_left_layout = left_metrics_layout
         left_metrics_layout.addWidget(bootstrap_caption, 0)
@@ -1469,7 +1469,7 @@ class ProxyWindow(QWidget):
             self._home_metric_separator.setFixedHeight(30 if compact else 36)
             self._home_metrics_left_layout.setContentsMargins(12, 0, 10, 0)
             self._home_metrics_left_layout.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
             self._home_metrics_right_layout.setContentsMargins(10, 0, 12, 0)
             self._home_metrics_right_layout.setAlignment(
