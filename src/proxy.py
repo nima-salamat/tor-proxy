@@ -26,7 +26,9 @@ from torproxy.host_rules import HostRuleError, HostRules, normalize_hostname
 from torproxy.paths import user_directories
 from torproxy.app_exclusions import (
     is_app_excluded,
+    register_exclusion_change_listener,
     resolve_proxy_client_executable,
+    unregister_exclusion_change_listener,
 )
 from torproxy.traffic_history import TrafficHistoryStore
 from utils import resource_path
@@ -1282,6 +1284,61 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
             raise ValueError("The HTTP proxy can bind remotely only to 0.0.0.0 when LAN access is explicitly enabled.")
         self.tor_socks_port = int(tor_socks_port)
         super().__init__(addr, handler)
+        register_exclusion_change_listener(self)
+
+    def app_exclusions_changed(self, changed_paths) -> None:
+        """Reconnect only selected app sessions whose proxy route just changed.
+
+        An established CONNECT tunnel cannot be moved from Tor to Direct (or
+        back) without rebuilding its TCP stream. Close only sessions belonging
+        to changed executables so clients transparently reconnect under the new
+        policy; unrelated applications keep their existing sessions.
+        """
+        paths = tuple(str(path) for path in changed_paths if str(path).strip())
+        if not paths:
+            return
+
+        def disconnect_changed_clients() -> None:
+            sockets = []
+            with self._client_lock:
+                sockets = tuple(self._active_clients)
+            for client in sockets:
+                try:
+                    executable = resolve_proxy_client_executable(
+                        client.getpeername(),
+                        client.getsockname(),
+                        executable_paths=paths,
+                    )
+                except (OSError, RuntimeError, TypeError, ValueError):
+                    continue
+                if executable is None:
+                    continue
+                normalized = os.path.normcase(os.path.realpath(executable))
+                changed = {
+                    os.path.normcase(os.path.realpath(path))
+                    for path in paths
+                }
+                if normalized not in changed:
+                    continue
+                logger.info(
+                    "Closing an existing proxy session for %s so its updated app exclusion takes effect.",
+                    Path(executable).name,
+                )
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    client.close()
+                except OSError:
+                    pass
+
+        worker = threading.Thread(
+            target=disconnect_changed_clients,
+            name="torproxy-app-exclusion-refresh",
+            daemon=True,
+        )
+        worker.start()
 
     @property
     def client_metrics(self) -> dict[str, int]:
@@ -1373,5 +1430,6 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
             self._client_slots.release()
 
     def server_close(self):
+        unregister_exclusion_change_listener(self)
         self.begin_shutdown()
         super().server_close()
