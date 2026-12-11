@@ -45,7 +45,7 @@ jobs:
       - name: Test QR display widgets
         run: pytest tests/test_qr_display.py -vv
       - name: Test core behavior and coverage
-        run: pytest --cov=torproxy.host_rules --cov=torproxy.ip_check --cov-report=term-missing --cov-fail-under=75
+        run: pytest --tb=line --cov=torproxy.host_rules --cov=torproxy.ip_check --cov-report=term-missing --cov-fail-under=75
 
   native-launcher:
     name: Native launcher / ${{ matrix.os }}
