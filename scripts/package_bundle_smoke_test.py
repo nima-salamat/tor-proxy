@@ -113,7 +113,7 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 3
-        engine_target = engine_data_root / "bundles" / "sing-box"
+        engine_target = engine_data_root / "data" / "bundles" / "sing-box"
         shutil.copytree(engine_source, engine_target, dirs_exist_ok=True)
         engine_manager = SystemTunnelManager(PackageDirectories(engine_data_root))
         if not engine_manager.is_installed():

@@ -50,7 +50,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 ; This staged tree contains the frozen app plus the verified Tor Expert Bundle
 ; and the pinned sing-box archive under bundles/.
-Source: "..\dist\TorProxy-Full\*"; DestDir: "{app}"; Excludes: "bundles\\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\TorProxy-Full\*"; DestDir: "{app}"; Excludes: "bundles\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\TorProxy-Full\bundles\*"; DestDir: "{localappdata}\TorProxy\bundles"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 
 
