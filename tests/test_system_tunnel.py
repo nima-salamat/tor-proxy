@@ -264,6 +264,32 @@ def test_privileged_helper_uses_the_same_saved_host_policy_fragment_as_tun_build
     assert rules[6]["outbound"] == "direct"
 
 
+def test_next_tunnel_config_build_uses_edited_host_policy_files(tmp_path):
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    blocked_path = config_dir / "blocked_hosts.json"
+    excluded_path = config_dir / "exclude_hosts.json"
+    blocked_path.write_text(json.dumps(["first-blocked.example"]), encoding="utf-8")
+    excluded_path.write_text(json.dumps(["first-direct.example"]), encoding="utf-8")
+
+    first_rules, first_sniff = system_tunnel._build_host_policy_route_rules(config_dir)
+    assert first_sniff is True
+    assert first_rules[0]["domain"] == ["first-blocked.example"]
+    assert first_rules[1]["domain"] == ["first-direct.example"]
+    assert first_rules[1]["outbound"] == "direct"
+
+    blocked_path.write_text(json.dumps(["second-blocked.example"]), encoding="utf-8")
+    excluded_path.write_text(json.dumps(["second-direct.example"]), encoding="utf-8")
+    next_rules, next_sniff = system_tunnel._build_host_policy_route_rules(config_dir)
+
+    assert next_sniff is True
+    assert next_rules[0]["domain"] == ["second-blocked.example"]
+    assert next_rules[0]["action"] == "reject"
+    assert next_rules[1]["domain"] == ["second-direct.example"]
+    assert next_rules[1]["outbound"] == "direct"
+    assert all("first-" not in str(rule) for rule in next_rules)
+
+
 def test_system_tunnel_fails_closed_when_saved_host_policy_is_invalid(tmp_path, monkeypatch):
     monkeypatch.setattr(system_tunnel.platform, "system", lambda: "Linux")
     manager = _manager(tmp_path)
