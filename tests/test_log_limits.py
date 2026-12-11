@@ -37,7 +37,7 @@ def test_large_log_compaction_never_requests_a_large_read():
             assert 0 < size <= COPY_CHUNK_SIZE
             return super().readline(size)
 
-    payload = (b"log-line-" + b"x" * 240 + b"\\n") * 18000
+    payload = (b"log-line-" + b"x" * 240 + b"\n") * 18000
     handle = TrackingBuffer(payload)
 
     changed = trim_log_handle(handle, 2 * MIB)
@@ -45,8 +45,8 @@ def test_large_log_compaction_never_requests_a_large_read():
     result = handle.getvalue()
     assert changed is True
     assert len(result) <= 2 * MIB
-    assert result.endswith(b"x" * 240 + b"\\n")
-    assert b"log-line-" not in result[:COPY_CHUNK_SIZE]
+    assert result.startswith(b"log-line-")
+    assert result.endswith(b"x" * 240 + b"\n")
 
 
 def test_append_bounded_log_chunk_compacts_before_exceeding_limit(tmp_path):
