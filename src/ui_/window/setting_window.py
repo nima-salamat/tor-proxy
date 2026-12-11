@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QTextEdit,
     QLineEdit,
+    QMenu,
     QStackedWidget,
     QListWidget,
     QFrame,
@@ -295,6 +296,9 @@ class SettingWindow(QWidget):
         self.settings_nav_buttons[0].setChecked(True)
         initial_bridges = parse_bridge_text(str(CONFIG["bridges"] or ""))
         self._saved_bridge_records = initial_bridges.records
+        self._bridge_transport = str(CONFIG.get("bridge_transport", "direct") or "direct")
+        self._bridge_profiles = dict(CONFIG.get("bridge_profiles", {}) or {})
+        self._bridge_transport_switching = False
         self._bridge_input_invalid = False
         self._bridge_normalizing = False
         self._bridge_usage_enabled = bool(CONFIG["bridge"])
@@ -1512,6 +1516,23 @@ class SettingWindow(QWidget):
         )
         self.bridges_page_layout.addWidget(description)
 
+        bridge_help_row = QFrame(self)
+        bridge_help_row.setObjectName("settingsRowCard")
+        bridge_help_layout = QHBoxLayout(bridge_help_row)
+        bridge_help_layout.setContentsMargins(14, 8, 12, 8)
+        bridge_help_layout.setSpacing(10)
+        bridge_help_label = QLabel("How to get Tor bridges?", bridge_help_row)
+        bridge_help_label.setObjectName("settingsFieldLabel")
+        bridge_help_layout.addWidget(bridge_help_label, 1)
+        self.btn_bridge_help = QPushButton("?", bridge_help_row)
+        self.btn_bridge_help.setObjectName("settingsActionButton")
+        self.btn_bridge_help.setFixedSize(30, 30)
+        self.btn_bridge_help.setToolTip("Open official Tor Project bridge sources")
+        self.btn_bridge_help.setAccessibleName("How to get Tor bridges")
+        self.btn_bridge_help.clicked.connect(self.show_bridge_help_menu)
+        bridge_help_layout.addWidget(self.btn_bridge_help, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.bridges_page_layout.addWidget(bridge_help_row)
+
         sni_row = QFrame(self)
         sni_row.setObjectName("settingsRowCard")
         sni_layout = QVBoxLayout(sni_row)
@@ -1588,6 +1609,43 @@ class SettingWindow(QWidget):
         self.btn_bridge.stateChanged.connect(self.bridge_state_changed)
         self.bridges_page_layout.addWidget(self.btn_bridge)
 
+        bridge_transport_row = QFrame(self)
+        bridge_transport_row.setObjectName("settingsRowCard")
+        bridge_transport_layout = QHBoxLayout(bridge_transport_row)
+        bridge_transport_layout.setContentsMargins(14, 9, 12, 9)
+        bridge_transport_layout.setSpacing(12)
+        bridge_transport_copy = QVBoxLayout()
+        bridge_transport_copy.setSpacing(3)
+        bridge_transport_title = QLabel("Bridge transport", bridge_transport_row)
+        bridge_transport_title.setObjectName("settingsFieldLabel")
+        bridge_transport_description = self._description(
+            "Detected from pasted bridge records automatically. Select a type to restore its separately saved bridge list."
+        )
+        bridge_transport_copy.addWidget(bridge_transport_title)
+        bridge_transport_copy.addWidget(bridge_transport_description)
+        bridge_transport_layout.addLayout(bridge_transport_copy, 1)
+        self.cmb_bridge_transport = QComboBox(bridge_transport_row)
+        self.cmb_bridge_transport.setObjectName("bridgeTransportSelector")
+        self.cmb_bridge_transport.setMinimumWidth(176)
+        for label, transport in (
+            ("Direct (no pluggable transport)", "direct"),
+            ("obfs4", "obfs4"),
+            ("Snowflake", "snowflake"),
+            ("WebTunnel", "webtunnel"),
+            ("Meek (meek_lite)", "meek_lite"),
+            ("Mixed transports", "mixed"),
+        ):
+            self.cmb_bridge_transport.addItem(label, transport)
+        selected_transport_index = self.cmb_bridge_transport.findData(self._bridge_transport)
+        self.cmb_bridge_transport.setCurrentIndex(
+            selected_transport_index if selected_transport_index >= 0 else 0
+        )
+        self.cmb_bridge_transport.currentIndexChanged.connect(self.bridge_transport_changed)
+        bridge_transport_layout.addWidget(
+            self.cmb_bridge_transport, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        self.bridges_page_layout.addWidget(bridge_transport_row)
+
         self.inp_bridges = _BridgeTextEdit(self, placeholderText=(
             "Paste bridge lines here…\nExample: obfs4 192.0.2.10:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=… iat-mode=0"
         ))
@@ -1657,6 +1715,124 @@ class SettingWindow(QWidget):
         self.qrcode_widget = QrCodeFloatingWindow(self)
         self.threadpool = QThreadPool(self)
         self.bridges_page_layout.addStretch(1)
+
+    def show_bridge_help_menu(self):
+        """Show the official Tor Project website and Telegram bridge bot."""
+        menu = QMenu(self)
+        website_action = menu.addAction("Tor Project bridge website")
+        telegram_action = menu.addAction("Telegram bot (@GetBridgesBot)")
+        selected_action = menu.exec(
+            self.btn_bridge_help.mapToGlobal(
+                self.btn_bridge_help.rect().bottomLeft()
+            )
+        )
+        if selected_action is website_action:
+            url = "https://bridges.torproject.org/"
+        elif selected_action is telegram_action:
+            url = "https://t.me/GetBridgesBot"
+        else:
+            return
+
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                self,
+                "Could not open link",
+                f"TorProxy could not open this address: {url}",
+            )
+
+    @staticmethod
+    def _bridge_transport_for_records(records) -> str:
+        """Return the common transport for normalized records, or mixed."""
+        transports = set()
+        for record in records:
+            fields = str(record).split(maxsplit=1)
+            first = fields[0].casefold() if fields else ""
+            transports.add(
+                first if first in SUPPORTED_BRIDGE_TRANSPORTS else "direct"
+            )
+        if not transports:
+            return "direct"
+        return next(iter(transports)) if len(transports) == 1 else "mixed"
+
+    def bridge_transport_changed(self, _index=None):
+        """Switch the active editor to the independently saved transport profile."""
+        if self._bridge_transport_switching:
+            return
+        selected_transport = str(self.cmb_bridge_transport.currentData() or "direct")
+        previous_transport = self._bridge_transport
+        if selected_transport == previous_transport:
+            return
+
+        current_text = self.inp_bridges.toPlainText() if hasattr(self, "inp_bridges") else ""
+        current_parsed = parse_bridge_text(current_text)
+        if current_parsed.invalid_records:
+            self._bridge_transport_switching = True
+            try:
+                self.cmb_bridge_transport.blockSignals(True)
+                previous_index = self.cmb_bridge_transport.findData(previous_transport)
+                self.cmb_bridge_transport.setCurrentIndex(max(0, previous_index))
+                self.cmb_bridge_transport.blockSignals(False)
+            finally:
+                self._bridge_transport_switching = False
+            set_localized_text(
+                self.bridge_status_label,
+                "Fix the incomplete or unsupported bridge text before switching transport. Your current editor contents were kept.",
+            )
+            return
+
+        profiles = dict(CONFIG.get("bridge_profiles", self._bridge_profiles) or {})
+        profiles[previous_transport] = "\n".join(current_parsed.records)
+        target_text = str(profiles.get(selected_transport, "") or "")
+        try:
+            CONFIG.update_many({
+                "bridge_transport": selected_transport,
+                "bridge_profiles": profiles,
+                "bridges": target_text,
+            })
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            logger.warning("Could not switch saved bridge transport: %s", exc)
+            self._bridge_transport_switching = True
+            try:
+                self.cmb_bridge_transport.blockSignals(True)
+                previous_index = self.cmb_bridge_transport.findData(previous_transport)
+                self.cmb_bridge_transport.setCurrentIndex(max(0, previous_index))
+                self.cmb_bridge_transport.blockSignals(False)
+            finally:
+                self._bridge_transport_switching = False
+            set_localized_text(
+                self.bridge_status_label,
+                "Bridge settings could not be saved. Your previous bridge profile remains active.",
+            )
+            return
+
+        self._bridge_transport = selected_transport
+        self._bridge_profiles = profiles
+        target_parsed = parse_bridge_text(target_text)
+        self._saved_bridge_records = target_parsed.records
+        self._bridge_input_invalid = bool(target_parsed.invalid_records)
+        was_blocked = self.inp_bridges.blockSignals(True)
+        try:
+            self.inp_bridges.setPlainText(target_text)
+        finally:
+            self.inp_bridges.blockSignals(was_blocked)
+        self.inp_bridges.setEnabled(bool(CONFIG["bridge"]))
+        self._refresh_bridge_cards(
+            self._saved_bridge_records,
+            removable=not self._bridge_input_invalid,
+        )
+
+        proxy = getattr(self._parent, "proxyWidget", None)
+        tor_runner = getattr(proxy, "tor", None)
+        if tor_runner is not None:
+            try:
+                tor_runner.bridges = target_text
+            except Exception:
+                logger.debug("Could not update the live Tor adapter after a bridge profile switch.", exc_info=True)
+
+        set_localized_text(
+            self.bridge_status_label,
+            f"Loaded the saved {selected_transport} bridge profile. It will be used the next time Tor starts.",
+        )
 
     def _refresh_bridge_cards(self, records, *, removable=True):
         """Render the saved bridge list as independent, copyable/removable cards."""
@@ -2931,10 +3107,12 @@ class SettingWindow(QWidget):
         """Validate, canonicalize, save and render the bridge records as one transaction."""
         if not hasattr(self, "inp_bridges"):
             # Automatic bridge pruning can precede the first visit to the
-            # Bridges tab. Keep the saved snapshot coherent without creating UI.
+            # Bridges tab. Keep the saved snapshot and profile cache coherent.
             self._saved_bridge_records = parse_bridge_text(
                 str(CONFIG["bridges"] or "")
             ).records
+            self._bridge_transport = str(CONFIG.get("bridge_transport", "direct") or "direct")
+            self._bridge_profiles = dict(CONFIG.get("bridge_profiles", {}) or {})
             return
         text = self.inp_bridges.toPlainText()
         parsed = parse_bridge_text(text)
@@ -2958,10 +3136,19 @@ class SettingWindow(QWidget):
         normalized = "\n".join(parsed.records)
         records_changed = parsed.records != self._saved_bridge_records
         was_invalid = self._bridge_input_invalid
+        detected_transport = (
+            self._bridge_transport_for_records(parsed.records)
+            if parsed.records else self._bridge_transport
+        )
+        profiles = dict(CONFIG.get("bridge_profiles", self._bridge_profiles) or {})
+        profiles[detected_transport] = normalized
         try:
-            if str(CONFIG["bridges"] or "") != normalized:
-                CONFIG["bridges"] = normalized
-        except (ValueError, OSError, KeyError) as exc:
+            CONFIG.update_many({
+                "bridge_transport": detected_transport,
+                "bridge_profiles": profiles,
+                "bridges": normalized,
+            })
+        except (ValueError, OSError, KeyError, TypeError) as exc:
             logger.warning("Could not save bridge records: %s", exc)
             set_localized_text(self.bridge_status_label, "Bridge records could not be saved. Your previous settings were preserved.")
             if not self._bridge_input_invalid:
@@ -2969,6 +3156,16 @@ class SettingWindow(QWidget):
             self._bridge_input_invalid = True
             return
 
+        self._bridge_transport = detected_transport
+        self._bridge_profiles = profiles
+        if hasattr(self, "cmb_bridge_transport"):
+            was_blocked = self.cmb_bridge_transport.blockSignals(True)
+            try:
+                detected_index = self.cmb_bridge_transport.findData(detected_transport)
+                if detected_index >= 0 and self.cmb_bridge_transport.currentIndex() != detected_index:
+                    self.cmb_bridge_transport.setCurrentIndex(detected_index)
+            finally:
+                self.cmb_bridge_transport.blockSignals(was_blocked)
         self._saved_bridge_records = parsed.records
         self._bridge_input_invalid = False
         try:
