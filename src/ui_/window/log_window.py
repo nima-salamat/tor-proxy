@@ -32,6 +32,11 @@ class LogWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.parent_ = parent
+        # Home can receive queued events before its first theme pass completes.
+        # Keep the token palette usable from the very first append; apply_theme()
+        # replaces this default with the configured light/dark mode immediately
+        # during normal application startup.
+        self._dark_mode = True
         self.setObjectName("logsDrawer")
         self.setProperty("overlay", "false")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
