@@ -444,8 +444,8 @@ def test_window_installs_the_guard_as_an_application_event_filter():
     assert "guard.native_capture_lost()" in source
     assert "self._home_island_mouse_guard.set_panel(corner)" in source
     assert "GetAsyncKeyState" in chrome_source
-    assert "button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)" in source
-    assert "self._clear_panel_hover_state()" in source
+    assert "button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)" in chrome_source
+    assert "self._clear_panel_hover_state()" in chrome_source
 
 
 def test_exit_ip_timeout_is_presented_as_retryable_and_never_as_a_direct_fallback(qt_app, monkeypatch):
