@@ -675,6 +675,46 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     assert "homeActionCard" not in proxy_source
 
 
+def test_system_proxy_combo_releases_mouse_focus_on_outside_click(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+
+    from ui_.window.proxy_window import SystemProxyModeComboBox
+
+    host = QWidget()
+    layout = QHBoxLayout(host)
+    combo = SystemProxyModeComboBox(host)
+    combo.addItem("Set system proxy", "set")
+    outside = QPushButton("Outside", host)
+    outside.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    layout.addWidget(combo)
+    layout.addWidget(outside)
+    host.resize(360, 90)
+    host.show()
+    host.activateWindow()
+    try:
+        qt_app.processEvents()
+        combo.setFocus(Qt.FocusReason.OtherFocusReason)
+        qt_app.processEvents()
+        assert combo.hasFocus()
+
+        # The combo remains keyboard-operable when interacted with directly.
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert combo.hasFocus()
+
+        # A nearby Home control may intentionally use NoFocus; clicking it
+        # must still remove the selector's stale :focus appearance.
+        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
+        qt_app.processEvents()
+        assert not combo.hasFocus()
+    finally:
+        host.close()
+        host.deleteLater()
+        qt_app.processEvents()
+
+
 def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     repository = Path(__file__).resolve().parents[1]
     home_source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
