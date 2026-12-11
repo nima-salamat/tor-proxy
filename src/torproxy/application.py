@@ -95,27 +95,82 @@ def _log_uncaught_exception(exc_type, exc_value, exc_traceback) -> None:
     sys.__excepthook__(exc_type, exc_value, exc_traceback)
 
 
+def apply_logging_level(level_name: str) -> int:
+    """Apply one threshold to root and every currently registered logger handler.
+
+    Child loggers such as Stem may explicitly use DEBUG. Their records propagate
+    directly to ancestor handlers without being re-filtered by the root logger's
+    level, so the handler thresholds must be updated as well.
+    """
+    normalized = str(level_name or "INFO").strip().upper()
+    level = getattr(logging, normalized, logging.INFO)
+    if not isinstance(level, int):
+        level = logging.INFO
+
+    root = logging.getLogger()
+    root.setLevel(level)
+
+    handlers = {id(handler): handler for handler in root.handlers}
+    for candidate in root.manager.loggerDict.values():
+        if isinstance(candidate, logging.Logger):
+            for handler in candidate.handlers:
+                handlers[id(handler)] = handler
+
+    for handler in handlers.values():
+        handler.setLevel(level)
+    return level
+
+
 def configure_logging() -> None:
     from config import CONFIG
     from torproxy.paths import user_directories
 
     directories = user_directories().ensure()
     level_name = str(CONFIG["log_level"] or "INFO").upper()
-    level = getattr(logging, level_name, logging.INFO)
-    root = logging.getLogger()
-    root.setLevel(level)
+    level = apply_logging_level(level_name)
     sys.excepthook = _log_uncaught_exception
-    if root.handlers:
-        return
+
+    root = logging.getLogger()
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    file_handler = RotatingFileHandler(
-        directories.logs / "torproxy.log", maxBytes=2 * 1024 * 1024, backupCount=4, encoding="utf-8"
+    log_path = (directories.logs / "torproxy.log").resolve()
+
+    # Do not let an earlier basicConfig() call suppress TorProxy's persistent
+    # file log. Reuse an existing handler for this exact path if one is present.
+    file_handler = next(
+        (
+            handler for handler in root.handlers
+            if isinstance(handler, logging.FileHandler)
+            and Path(handler.baseFilename).resolve() == log_path
+        ),
+        None,
     )
-    file_handler.setFormatter(formatter)
-    console = logging.StreamHandler()
-    console.setFormatter(formatter)
-    root.addHandler(file_handler)
-    root.addHandler(console)
+    if file_handler is None:
+        file_handler = RotatingFileHandler(
+            log_path,
+            maxBytes=2 * 1024 * 1024,
+            backupCount=4,
+            encoding="utf-8",
+        )
+        root.addHandler(file_handler)
+
+    # Reuse an existing console stream handler rather than duplicating output.
+    console = next(
+        (
+            handler for handler in root.handlers
+            if isinstance(handler, logging.StreamHandler)
+            and not isinstance(handler, logging.FileHandler)
+        ),
+        None,
+    )
+    if console is None:
+        root.addHandler(logging.StreamHandler())
+
+    for handler in root.handlers:
+        handler.setLevel(level)
+        handler.setFormatter(formatter)
+
+    # Include handlers attached directly to named child loggers too.
+    apply_logging_level(level_name)
 
 
 def main() -> int:
