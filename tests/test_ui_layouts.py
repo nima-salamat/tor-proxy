@@ -4028,25 +4028,68 @@ def test_home_connected_feedback_only_changes_on_aggregate_ready_edges():
         def set_connected(self, connected):
             self.transitions.append(bool(connected))
 
+    class FakeParent:
+        def __init__(self):
+            self.in_app_notifications = []
+
+        def notify_user(self, title, message, level="info"):
+            self.in_app_notifications.append((title, message, level))
+
+        def isHidden(self):
+            return False
+
+        def isMinimized(self):
+            return False
+
     class FakeHome:
         connected = False
         connect_btn = FakeButton()
+
+        def __init__(self):
+            self._parent = FakeParent()
 
     home = FakeHome()
 
     assert ProxyWindow._set_home_connected_feedback(home, True) is True
     # Repeated pool reports, and a worker going down while another stays up,
-    # must not restart the one-second CONNECTED acknowledgement timer.
+    # must not add duplicate success notifications.
     assert ProxyWindow._set_home_connected_feedback(home, True) is False
     assert ProxyWindow._set_home_connected_feedback(home, True) is False
     assert home.connect_btn.transitions == [True]
+    assert home._parent.in_app_notifications == [
+        ("Connected to Tor", "Tor is connected and ready.", "info")
+    ]
 
     # Only a complete outage changes the aggregate state; first recovery
-    # produces one new acknowledgement, not one per worker.
+    # produces exactly one additional success notification, not one per worker.
     assert ProxyWindow._set_home_connected_feedback(home, False) is True
     assert ProxyWindow._set_home_connected_feedback(home, False) is False
     assert ProxyWindow._set_home_connected_feedback(home, True) is True
     assert home.connect_btn.transitions == [True, False, True]
+    assert len(home._parent.in_app_notifications) == 2
+
+
+def test_connect_action_adds_one_in_app_start_notification():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    toggle_start = source[source.index("    def _toggle(self):"):source.index("    def _on_port_check_cancelled", source.index("    def _toggle(self):"))]
+
+    assert 'self._notify_in_app(' in toggle_start
+    assert '"Connecting to Tor"' in toggle_start
+    assert '"TorProxy is preparing the Tor connection."' in toggle_start
+    assert toggle_start.index('self._notify_in_app(') < toggle_start.index('self.thread_pool.start(worker)')
+
+
+def test_tor_connection_notifications_have_persian_translations():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
+    for value in (
+        '"Connecting to Tor":',
+        '"TorProxy is preparing the Tor connection.":',
+        '"Connected to Tor":',
+        '"Tor is connected and ready.":',
+    ):
+        assert value in source
 
 
 def test_listener_port_changes_update_all_runtime_aliases_when_stopped():
