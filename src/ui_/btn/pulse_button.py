@@ -726,58 +726,118 @@ class PulseButton(QPushButton):
 
         font = painter.font()
         font.setBold(True)
-        base_font_size = 14 if self._state in {"connecting", "reconnecting", "stopping"} else 15
+        if self._show_image_artwork:
+            # Artwork mode uses a dedicated high-contrast label treatment.
+            base_font_size = (
+                14 if self._state in {"connecting", "reconnecting", "stopping"} else 15
+            )
+        else:
+            # No-artwork mode preserves the original, unobtrusive Connect label.
+            base_font_size = (
+                13 if self._state in {"connecting", "reconnecting", "stopping"} else 14
+            )
         font.setPointSize(max(10, int(round(base_font_size * min(1.0, scale * 1.25)))))
         painter.setFont(font)
-        metrics = painter.fontMetrics()
-        text_color = self._label_text_color()
 
-        def draw_label(rect, label, alignment):
-            # A one-pixel dark offset gives the white glyphs a crisp edge over
-            # detailed artwork, including the brightest orbital highlights.
-            painter.save()
-            painter.translate(0, max(1.0, scale))
-            painter.setPen(QColor(0, 0, 0, 210))
-            painter.drawText(rect, alignment, label)
-            painter.restore()
-            painter.setPen(text_color)
-            painter.drawText(rect, alignment, label)
+        if self._show_image_artwork:
+            metrics = painter.fontMetrics()
+            text_color = self._label_text_color()
 
-        if self._state in {"connecting", "reconnecting"}:
-            manager = get_language_manager()
-            language = manager.language if manager is not None else "en"
-            caption_key = "CONNECTING" if self._state == "connecting" else "RECONNECTING"
-            caption = translate_text(caption_key, language)
-            caption_width = metrics.horizontalAdvance(caption)
-            dots_width = metrics.horizontalAdvance("...")
-            gap = max(2, round(2 * scale))
-            total_width = caption_width + dots_width + gap
-            self._paint_label_backplate(painter, total_width, metrics.height(), scale)
-            left = (self.width() - total_width) / 2
-            dots = "." * self._connecting_dots
-            if language == "fa":
-                dots_rect = QRectF(left, 0, dots_width, self.height())
-                caption_rect = QRectF(
-                    left + dots_width + gap, 0, caption_width, self.height()
-                )
-                draw_label(dots_rect, dots, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                draw_label(
-                    caption_rect,
-                    "\u2067" + caption + "\u2069",
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                )
+            def draw_label(rect, label, alignment):
+                # A one-pixel dark offset gives the white glyphs a crisp edge
+                # over detailed artwork, including the brightest highlights.
+                painter.save()
+                painter.translate(0, max(1.0, scale))
+                painter.setPen(QColor(0, 0, 0, 210))
+                painter.drawText(rect, alignment, label)
+                painter.restore()
+                painter.setPen(text_color)
+                painter.drawText(rect, alignment, label)
+
+            if self._state in {"connecting", "reconnecting"}:
+                manager = get_language_manager()
+                language = manager.language if manager is not None else "en"
+                caption_key = "CONNECTING" if self._state == "connecting" else "RECONNECTING"
+                caption = translate_text(caption_key, language)
+                caption_width = metrics.horizontalAdvance(caption)
+                dots_width = metrics.horizontalAdvance("...")
+                gap = max(2, round(2 * scale))
+                total_width = caption_width + dots_width + gap
+                self._paint_label_backplate(painter, total_width, metrics.height(), scale)
+                left = (self.width() - total_width) / 2
+                dots = "." * self._connecting_dots
+                if language == "fa":
+                    dots_rect = QRectF(left, 0, dots_width, self.height())
+                    caption_rect = QRectF(
+                        left + dots_width + gap, 0, caption_width, self.height()
+                    )
+                    draw_label(
+                        dots_rect, dots,
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    )
+                    draw_label(
+                        caption_rect,
+                        "\u2067" + caption + "\u2069",
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    )
+                else:
+                    caption_rect = QRectF(left, 0, caption_width, self.height())
+                    dots_rect = QRectF(
+                        left + caption_width + gap, 0, dots_width, self.height()
+                    )
+                    draw_label(
+                        caption_rect, caption,
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    )
+                    draw_label(
+                        dots_rect, dots,
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    )
             else:
-                caption_rect = QRectF(left, 0, caption_width, self.height())
-                dots_rect = QRectF(
-                    left + caption_width + gap, 0, dots_width, self.height()
-                )
-                draw_label(caption_rect, caption, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                draw_label(dots_rect, dots, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                label = self.text()
+                label_width = metrics.horizontalAdvance(label)
+                self._paint_label_backplate(painter, label_width, metrics.height(), scale)
+                draw_label(self.rect(), label, Qt.AlignmentFlag.AlignCenter)
         else:
-            label = self.text()
-            label_width = metrics.horizontalAdvance(label)
-            self._paint_label_backplate(painter, label_width, metrics.height(), scale)
-            draw_label(self.rect(), label, Qt.AlignmentFlag.AlignCenter)
+            # Restore the pre-image text rendering verbatim: no capsule, no
+            # shadow, and the original disabled-state text color.
+            painter.setPen(QColor("#ffffff" if self.isEnabled() else p.disabled))
+            if self._state in {"connecting", "reconnecting"}:
+                manager = get_language_manager()
+                language = manager.language if manager is not None else "en"
+                caption_key = "CONNECTING" if self._state == "connecting" else "RECONNECTING"
+                caption = translate_text(caption_key, language)
+                metrics = painter.fontMetrics()
+                caption_width = metrics.horizontalAdvance(caption)
+                dots_width = metrics.horizontalAdvance("...")
+                gap = max(2, round(2 * scale))
+                total_width = caption_width + dots_width + gap
+                left = (self.width() - total_width) / 2
+                dots = "." * self._connecting_dots
+                if language == "fa":
+                    painter.drawText(
+                        QRectF(left, 0, dots_width, self.height()),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        dots,
+                    )
+                    painter.drawText(
+                        QRectF(left + dots_width + gap, 0, caption_width, self.height()),
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                        "\u2067" + caption + "\u2069",
+                    )
+                else:
+                    painter.drawText(
+                        QRectF(left, 0, caption_width, self.height()),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        caption,
+                    )
+                    painter.drawText(
+                        QRectF(left + caption_width + gap, 0, dots_width, self.height()),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        dots,
+                    )
+            else:
+                painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
     def getPulseRadius(self):
         return float(self._pulse_radius)
