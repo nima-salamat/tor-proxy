@@ -204,6 +204,116 @@ def test_gateway_routes_excluded_socks_domain_directly_without_using_tor_backend
     assert not target_thread.is_alive()
 
 
+def test_selected_application_bypasses_socks_gateway_but_onion_stays_on_tor(monkeypatch):
+    target = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    target.bind(("127.0.0.1", 0))
+    target.listen()
+    target.settimeout(2)
+    target_port = int(target.getsockname()[1])
+    target_received = []
+
+    original_getaddrinfo = socket.getaddrinfo
+
+    def resolve_test_domain(host, port, *args, **kwargs):
+        if host == "selected-app.example":
+            host = "127.0.0.1"
+        return original_getaddrinfo(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve_test_domain)
+    import torproxy.socks_gateway as gateway_module
+    monkeypatch.setattr(
+        gateway_module,
+        "resolve_proxy_client_executable",
+        lambda *_args: "/apps/browser",
+    )
+    monkeypatch.setattr(
+        gateway_module,
+        "is_app_excluded",
+        lambda executable, mode: executable == "/apps/browser" and mode == "proxy",
+    )
+
+    def serve_target():
+        try:
+            connection, _address = target.accept()
+            with connection:
+                payload = _recv_exact(connection, 5)
+                target_received.append(payload)
+                connection.sendall(payload)
+        except TimeoutError:
+            pass
+        finally:
+            target.close()
+
+    target_thread = threading.Thread(target=serve_target, daemon=True)
+    target_thread.start()
+    gateway_port = _free_port()
+    backend_provider_called = []
+    gateway = SocksFailoverGateway(
+        gateway_port,
+        lambda: backend_provider_called.append(True) or [],
+        host_router=lambda _host: "tor",
+        connect_timeout=2,
+        handshake_timeout=2,
+        idle_timeout=5,
+    )
+    gateway.start()
+    try:
+        with socket.create_connection(("127.0.0.1", gateway_port), timeout=2) as client:
+            client.settimeout(3)
+            client.sendall(b"\x05\x01\x00")
+            assert _recv_exact(client, 2) == b"\x05\x00"
+            encoded_host = b"selected-app.example"
+            request = (
+                b"\x05\x01\x00\x03"
+                + bytes((len(encoded_host),))
+                + encoded_host
+                + target_port.to_bytes(2, "big")
+            )
+            client.sendall(request)
+            response = _recv_exact(client, 10)
+            assert response[:4] == b"\x05\x00\x00\x01"
+            client.sendall(b"hello")
+            assert _recv_exact(client, 5) == b"hello"
+    finally:
+        gateway.stop()
+        target.close()
+        target_thread.join(timeout=3)
+
+    assert backend_provider_called == []
+    assert target_received == [b"hello"]
+    assert not target_thread.is_alive()
+
+    # Onion Services remain Tor-only even for an excluded SOCKS client.
+    onion_backend_calls = []
+    gateway = SocksFailoverGateway(
+        _free_port(),
+        lambda: onion_backend_calls.append(True) or [],
+        host_router=lambda _host: "tor",
+        connect_timeout=0.5,
+        handshake_timeout=1,
+        onion_connect_timeout=0.5,
+    )
+    gateway_port = gateway.port
+    gateway.start()
+    try:
+        with socket.create_connection(("127.0.0.1", gateway_port), timeout=2) as client:
+            client.settimeout(2)
+            client.sendall(b"\x05\x01\x00")
+            assert _recv_exact(client, 2) == b"\x05\x00"
+            onion_host = b"a" * 56 + b".onion"
+            client.sendall(
+                b"\x05\x01\x00\x03"
+                + bytes((len(onion_host),))
+                + onion_host
+                + (443).to_bytes(2, "big")
+            )
+            reply = _recv_exact(client, 10)
+            assert reply[1] != 0
+    finally:
+        gateway.stop()
+    assert onion_backend_calls == [True]
+
+
 def test_gateway_fails_over_to_next_ready_backend_before_connect_reply():
     # Reserve then release a local port so the first backend is guaranteed to
     # refuse the connection; the second backend is a tiny SOCKS5 test server.
