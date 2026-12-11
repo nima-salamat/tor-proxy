@@ -99,6 +99,41 @@ def test_application_exclusion_file_is_private_on_posix(tmp_path):
     assert mode == 0o600
 
 
+def test_saving_proxy_exclusion_notifies_live_listeners_only_when_proxy_flag_changes(tmp_path):
+    executable = _executable(tmp_path, "browser")
+    config_dir = tmp_path / "config"
+
+    class Listener:
+        def __init__(self):
+            self.changed = []
+
+        def app_exclusions_changed(self, paths):
+            self.changed.append(tuple(paths))
+
+    listener = Listener()
+    app_exclusions.register_exclusion_change_listener(listener)
+    entry = {
+        "path": str(executable.resolve()),
+        "bypass_proxy": True,
+        "bypass_tunnel": False,
+    }
+    try:
+        app_exclusions.save_app_exclusions([entry], config_dir)
+        assert listener.changed == [(str(executable.resolve()),)]
+
+        # Tunnel-only edits must not reset live HTTP/SOCKS proxy sessions.
+        tunnel_only = dict(entry, bypass_tunnel=True)
+        app_exclusions.save_app_exclusions([tunnel_only], config_dir)
+        assert len(listener.changed) == 1
+
+        # Turning proxy bypass off notifies the active proxy listeners as well.
+        disabled = dict(tunnel_only, bypass_proxy=False)
+        app_exclusions.save_app_exclusions([disabled], config_dir)
+        assert listener.changed[-1] == (str(executable.resolve()),)
+    finally:
+        app_exclusions.unregister_exclusion_change_listener(listener)
+
+
 def test_proxy_client_resolution_matches_live_socket_of_selected_process(tmp_path, monkeypatch):
     executable = _executable(tmp_path, "browser")
     config_dir = tmp_path / "config"
