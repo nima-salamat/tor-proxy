@@ -204,6 +204,13 @@ class SettingWindow(QWidget):
         self.services_page = self.tor_page
         self.services_page_layout = self.tor_page_layout
         self._settings_initialized: set[int] = set()
+        self._settings_preload_queue: list[int] = []
+        self._settings_preload_started = False
+        self._settings_preload_timer = QTimer(self)
+        self._settings_preload_timer.setSingleShot(True)
+        self._settings_preload_timer.timeout.connect(
+            self._initialize_next_settings_page
+        )
         self.settings_nav_buttons[0].setChecked(True)
         initial_bridges = parse_bridge_text(str(CONFIG["bridges"] or ""))
         self._saved_bridge_records = initial_bridges.records
@@ -286,6 +293,51 @@ class SettingWindow(QWidget):
             timer.start(0)
         else:
             self._reflow_settings_navigation()
+        # The first time Settings is opened, warm every destination in sequence.
+        # Each page is constructed on the GUI thread in its own event-loop turn,
+        # so the first General frame is not held up by all the other widgets.
+        self._start_settings_page_preload()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        # Pause the warm-up while Settings is not visible; resume on next entry.
+        if self._settings_preload_timer.isActive():
+            self._settings_preload_timer.stop()
+
+    def _start_settings_page_preload(self) -> None:
+        if not self.isVisible():
+            return
+        if not self._settings_preload_started:
+            self._settings_preload_started = True
+            self._settings_preload_queue = [
+                index
+                for index in range(self.page_setting.count())
+                if index not in self._settings_initialized
+            ]
+        if self._settings_preload_queue and not self._settings_preload_timer.isActive():
+            self._settings_preload_timer.start(0)
+
+    def _initialize_next_settings_page(self) -> None:
+        """Build one remaining Settings page per GUI event-loop turn."""
+        if not self.isVisible():
+            return
+        while self._settings_preload_queue:
+            index = self._settings_preload_queue.pop(0)
+            if index in self._settings_initialized:
+                continue
+            try:
+                self._ensure_settings_page_initialized(index)
+            except Exception:
+                # One broken section must not prevent the other Settings pages
+                # from warming. Selecting it later still retries initialization.
+                logger.exception(
+                    "Could not preload Settings page %s (%s).",
+                    index,
+                    self.settings_nav_titles[index],
+                )
+            break
+        if self._settings_preload_queue:
+            self._settings_preload_timer.start(0)
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -308,7 +360,7 @@ class SettingWindow(QWidget):
         return scroll, layout
 
     def _ensure_settings_page_initialized(self, index: int) -> None:
-        """Build each Settings destination once, immediately before its first use."""
+        """Build one Settings destination once, either during warm-up or on demand."""
         if index in self._settings_initialized:
             return
 
