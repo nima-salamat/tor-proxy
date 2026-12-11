@@ -4272,7 +4272,7 @@ class ProxyWindow(QWidget):
         self.logs_widget.update_log(
             "Loading Tor and proxy components…", level="info"
         )
-        self.set_btn_status_style("connecting")
+        self.set_btn_status_style("disconnected")
         self._set_titlebar_activity(
             "startup.runtime", "Loading Tor and proxy components…", 40
         )
@@ -4391,8 +4391,8 @@ class ProxyWindow(QWidget):
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
-        set_localized_text(self.btn_status, "PREPARING CORE SERVICES")
-        self.set_btn_status_style("connecting")
+        self._set_home_status_text("NOT CONNECTED")
+        self.set_btn_status_style("disconnected")
         self._update_core_preparation_tooltip()
         worker = Worker(self._prepare_core_startup)
         worker.signals.finished.connect(self._on_core_preparation_finished)
@@ -4691,7 +4691,7 @@ class ProxyWindow(QWidget):
             set_localized_tooltip(self.connect_btn, self._startup_block_reason)
             set_localized_tooltip(self.btn_retry_startup, translate_text("Retry startup checks") + "\n" + self._startup_block_reason)
             self.btn_retry_startup.setVisible(True)
-            self._set_home_status_text("STARTUP CHECK FAILED")
+            self._set_home_status_text("NOT CONNECTED")
             self.set_btn_status_style("disconnected")
             for message in blockers:
                 self.logs_widget.update_log(message, level="warning")
@@ -4740,7 +4740,7 @@ class ProxyWindow(QWidget):
         set_localized_tooltip(self.connect_btn, self._startup_block_reason)
         set_localized_tooltip(self.btn_retry_startup, translate_text("Retry startup checks") + "\n" + self._startup_block_reason)
         self.btn_retry_startup.setVisible(True)
-        self._set_home_status_text("STARTUP CHECK FAILED")
+        self._set_home_status_text("NOT CONNECTED")
         self.set_btn_status_style("disconnected")
         logger.error("Core startup preparation failed: %s", error)
         self.logs_widget.update_log(self._startup_block_reason, level="error")
