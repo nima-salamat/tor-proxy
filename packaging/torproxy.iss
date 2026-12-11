@@ -193,11 +193,11 @@ begin
         if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
         begin
           { Never traverse junctions/symlinks while migrating old data. }
-          if (FindRec.Attr and $400) = 0 then
+          if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) = 0 then
           begin
             SourcePath := AddBackslash(SourceDir) + FindRec.Name;
             DestinationPath := AddBackslash(DestinationDir) + FindRec.Name;
-            if (FindRec.Attr and faDirectory) <> 0 then
+            if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
             begin
               if not CopyDirectoryIfMissing(SourcePath, DestinationPath) then
                 Exit;
