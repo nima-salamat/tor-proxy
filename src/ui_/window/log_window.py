@@ -255,9 +255,7 @@ class LogWindow(QWidget):
         scroll_bar = self.text_edit.verticalScrollBar()
         previous_scroll_value = scroll_bar.value()
         distance_from_bottom = scroll_bar.maximum() - previous_scroll_value
-        follow_tail = distance_from_bottom <= max(
-            8, self.text_edit.fontMetrics().lineSpacing() * 2
-        )
+        follow_tail = distance_from_bottom <= max(2, scroll_bar.singleStep() * 2)
 
         # Use a document cursor instead of moving QTextEdit's visible cursor to
         # the end; setTextCursor()/ensureCursorVisible() would pull readers away
