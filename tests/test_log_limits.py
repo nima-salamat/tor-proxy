@@ -51,6 +51,8 @@ def test_tor_manager_log_pump_bounds_subprocess_output(tmp_path):
         log_path=tmp_path / "tor.log",
     ))
     manager._log_max_bytes = 128
+    manager._bootstrap_log_pending = b"stale previous-session fragment"
+    manager._last_log_bootstrap_report = (100, "Done")
     manager.log_path.parent.mkdir(parents=True, exist_ok=True)
     manager._log_handle = manager.log_path.open("a+b", buffering=0)
     stream = io.BytesIO(b"".join(f"[notice] entry-{index:03d}\n".encode() for index in range(20)))
@@ -61,6 +63,10 @@ def test_tor_manager_log_pump_bounds_subprocess_output(tmp_path):
         assert len(data) <= 128
         assert data.endswith(b"[notice] entry-019\n")
         assert b"entry-000" not in data
+        assert manager._log_start_offset == 0
+        assert manager._bootstrap_log_offset == 0
+        assert manager._bootstrap_log_pending == b""
+        assert manager._last_log_bootstrap_report == (100, "Done")
     finally:
         if manager._log_handle is not None:
             manager._log_handle.close()
