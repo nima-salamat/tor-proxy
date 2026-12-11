@@ -83,7 +83,7 @@ def test_previous_default_on_openpgp_preference_is_migrated_to_off(tmp_path):
 
     assert loaded["verify_tor_signatures"] is False
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 5
+    assert saved["schema_version"] == 6
     assert saved["verify_tor_signatures"] is False
     assert saved["theme_preference"] == "dark"
 
@@ -103,7 +103,28 @@ def test_schema_two_preserves_an_explicit_openpgp_opt_in(tmp_path):
     loaded = store.load()
     assert loaded["verify_tor_signatures"] is True
     assert loaded["theme_preference"] == "dark"
-    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 5
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 6
+
+
+def test_connect_button_image_preference_defaults_off_and_persists(tmp_path):
+    assert DEFAULT_DATA["connect_button_show_image"] is False
+
+    store = AppConfig()
+    store.path = tmp_path / "connect-button-config.json"
+    loaded = store.load()
+    assert loaded["connect_button_show_image"] is False
+
+    store["connect_button_show_image"] = True
+    assert json.loads(store.path.read_text(encoding="utf-8"))["connect_button_show_image"] is True
+
+    reloaded = AppConfig()
+    reloaded.path = store.path
+    assert reloaded.load()["connect_button_show_image"] is True
+
+    invalid = dict(DEFAULT_DATA)
+    invalid["connect_button_show_image"] = "yes"
+    with pytest.raises(AppConfigError, match="connect_button_show_image"):
+        AppConfig._validate(invalid)
 
 
 def test_new_install_uses_system_theme_preference_by_default(tmp_path):
@@ -135,7 +156,7 @@ def test_existing_theme_preference_is_preserved_during_schema_migration(tmp_path
     assert loaded["mode"] == "light"
     assert loaded["theme_preference"] == "light"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 5
+    assert saved["schema_version"] == 6
     assert saved["theme_preference"] == "light"
     assert saved["verify_tor_signatures"] is True
 
@@ -272,7 +293,7 @@ def test_schema_four_migrates_old_primary_pool_default_and_preserves_custom_size
 
     assert loaded["primary_tor_instances"] == expected_count
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == 5
+    assert saved["schema_version"] == 6
     assert saved["primary_tor_instances"] == expected_count
 
 
@@ -460,7 +481,7 @@ def test_schema_three_migrates_unused_automatic_proxy_default_and_frame_default(
 
     assert loaded["system_proxy_auto"] is True
     assert loaded["window_border_width"] == 1
-    assert saved["schema_version"] == 5
+    assert saved["schema_version"] == 6
 
 
 def test_schema_four_preserves_an_explicit_manual_system_proxy_preference(tmp_path):
