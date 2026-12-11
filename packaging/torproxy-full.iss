@@ -74,6 +74,7 @@ Filename: "{app}\TorProxyLauncher.exe"; Description: "Launch TorProxy"; WorkingD
 [Code]
 var
   DeleteUserDataOnUninstall: Boolean;
+  LegacyBundlesToRemove: String;
 
 function FindPreviousInstallDir(): String;
 var
@@ -184,9 +185,9 @@ begin
   LegacyBundles := AddBackslash(PreviousDir) + 'bundles';
   UserBundles := ExpandConstant('{localappdata}\TorProxy\bundles');
 
-  { Older Full installers stored Tor and sing-box beneath {app}. Preserve them
-    before installing the new app files; remove the legacy copy only after a
-    successful migration so an interrupted setup never loses the old bundle. }
+  { Older Full installers stored Tor and sing-box beneath {app}. Copy missing
+    files before setup changes the application tree. Deletion is deliberately
+    deferred until ssPostInstall, after CloseApplications has run. }
   if DirExists(LegacyBundles) and
      (CompareText(RemoveBackslash(LegacyBundles), RemoveBackslash(UserBundles)) <> 0) then
   begin
@@ -198,14 +199,20 @@ begin
         'The old installation has been left unchanged.';
       Exit;
     end;
-    if not DelTree(LegacyBundles, True, True, True) then
-    begin
-      Result :=
-        'TorProxy copied the existing bundles to ' + UserBundles +
-        ', but could not remove the legacy copy from ' + LegacyBundles +
-        '. Close TorProxy and retry the installation.';
-      Exit;
-    end;
+    LegacyBundlesToRemove := LegacyBundles;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and (LegacyBundlesToRemove <> '') then
+  begin
+    { The app and its owned child processes had the opportunity to close before
+      setup gets here. If an orphan still holds a bundle open, preserve that
+      legacy copy; the migrated AppData copy is already complete and usable. }
+    if DirExists(LegacyBundlesToRemove) and
+       not DelTree(LegacyBundlesToRemove, True, True, True) then
+      Log('Could not remove migrated legacy TorProxy bundles: ' + LegacyBundlesToRemove);
   end;
 end;
 

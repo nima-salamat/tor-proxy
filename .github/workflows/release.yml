@@ -256,12 +256,27 @@ jobs:
           Set-Content -Path $localMarker -Value "keep"
           Set-Content -Path $roamingMarker -Value "keep"
 
+          # Simulate a Full installer from an older release, which stored its
+          # runtime bundles inside {app}. The upgrade must migrate these files
+          # before the old in-app location can be removed.
+          $legacyBundles = Join-Path $installRoot "bundles"
+          New-Item -ItemType Directory -Path $legacyBundles -Force | Out-Null
+          $legacyMarker = Join-Path $legacyBundles "legacy-migration-smoke.txt"
+          Set-Content -Path $legacyMarker -Value "migrated"
+          $migratedMarker = Join-Path $localDataRoot "bundles\legacy-migration-smoke.txt"
+
           # Re-run without /DIR to prove an existing per-user install is detected
           # and upgraded in place rather than duplicated at the default path.
           $updateProcess = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
           if ($updateProcess.ExitCode -ne 0) { throw "Installer update/detection smoke test failed." }
           if (-not (Test-Path (Join-Path $installRoot "TorProxyLauncher.exe"))) {
             throw "Installer did not preserve the previous installation directory during update."
+          }
+          if (-not (Test-Path $migratedMarker)) {
+            throw "Installer did not migrate the legacy in-app bundle into LocalAppData."
+          }
+          if (Test-Path $legacyBundles) {
+            throw "Installer did not clean up the migrated legacy in-app bundle directory."
           }
           if (Test-Path (Join-Path $env:LOCALAPPDATA "Programs\TorProxy\TorProxyLauncher.exe")) {
             throw "Installer created a duplicate installation instead of updating the existing path."
