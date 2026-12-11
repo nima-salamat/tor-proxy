@@ -24,6 +24,7 @@ Writes use a unique temporary file, restrictive permissions where supported, and
 | `mode` | Effective appearance, `dark` or `light` | `dark` |
 | `theme_preference` | Appearance choice: `system`, `light`, or `dark` | `system` |
 | `visual_theme` | Color palette and Connect animation: `violet` (ripples), `lagoon` (orbit), `ember` (sparks), or `glacier` (breathing halo). Each works in both appearances; motion follows supported desktop accessibility settings. | `violet` |
+| `connect_button_show_image` | Show the original TorProxy image on the Home Connect/Disconnect button | `false` |
 | `bridge` | Enable bridge mode | `false` |
 | `auto_prune_bridges` | Independently test bridges before connecting and remove confirmed failures only when another bridge works | `false` |
 | `bridges` | User-provided bridge records | empty |
