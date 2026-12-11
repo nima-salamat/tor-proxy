@@ -2168,7 +2168,8 @@ def test_global_hotkey_is_configurable_and_uses_native_session_recovery():
     assert 'self._ensure_hotkey_manager()' in ui_source
     assert 'self.hotkey_manager.update_shortcut("window_visibility", normalized)' in ui_source
     assert 'CONFIG["global_shortcut"] = normalized' in ui_source
-    assert 'self.hotkey_manager.stop()' in ui_source
+    assert 'hotkey_manager = getattr(self, "hotkey_manager", None)' in ui_source
+    assert 'if hotkey_manager is not None:\n            hotkey_manager.stop()' in ui_source
     assert 'RegisterHotKey' in hotkeys_source
     assert 'WTSRegisterSessionNotification' in hotkeys_source
     assert 'WTS_SESSION_UNLOCK' in hotkeys_source
