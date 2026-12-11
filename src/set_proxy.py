@@ -673,8 +673,66 @@ class Handler:
     def _gsettings_value_arg(raw_value: str) -> Any:
         return _gvariant_value(raw_value)
 
-    def set_linux_proxy_detailed(self) -> dict[str, Any]:
-        """Apply and verify GNOME proxy settings, recovering only a still-owned snapshot."""
+    @staticmethod
+    def _linux_proxy_matches_applied(current, applied) -> bool:
+        if not isinstance(applied, dict):
+            return False
+        return all(
+            key in current and _gvariant_value(current[key]) == expected
+            for key, expected in applied.items()
+        )
+
+    @staticmethod
+    def _linux_proxy_is_enabled(current) -> bool:
+        try:
+            mode = str(_gvariant_value(current.get("mode", "'none'"))).casefold()
+        except (TypeError, ValueError):
+            return False
+        return mode not in {"", "none", "disabled", "off"}
+
+    def _linux_current_matches_target(self, current) -> bool:
+        try:
+            mode = str(_gvariant_value(current.get("mode", "''"))).casefold()
+            if mode != "manual":
+                return False
+            host = str(_gvariant_value(current.get("http.host", "''")))
+            port = int(_gvariant_value(current.get("http.port", "0")))
+            if (host, port) != (self.host, self.port):
+                return False
+            uses_same = bool(_gvariant_value(current.get("use-same-proxy", "false")))
+            if uses_same:
+                return True
+            https_host = str(_gvariant_value(current.get("https.host", "''")))
+            https_port = int(_gvariant_value(current.get("https.port", "0")))
+            return (https_host, https_port) == (self.host, self.port)
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    @staticmethod
+    def _linux_current_proxy_description(current) -> str:
+        try:
+            mode = str(_gvariant_value(current.get("mode", "''")))
+        except (TypeError, ValueError):
+            mode = "unknown"
+        if mode == "auto":
+            try:
+                pac = str(_gvariant_value(current.get("autoconfig-url", "''")) or "")
+            except (TypeError, ValueError):
+                pac = ""
+            return (
+                "GNOME automatic proxy configuration is active"
+                + (f" ({pac})" if pac else "")
+            )
+        try:
+            host = str(_gvariant_value(current.get("http.host", "''")) or "")
+            port = int(_gvariant_value(current.get("http.port", "0")) or 0)
+            endpoint = f"{host}:{port}" if host and port else "an unknown endpoint"
+        except (TypeError, ValueError, OverflowError):
+            endpoint = "an unknown endpoint"
+        return f"GNOME manual system proxy is active at {endpoint}"
+
+    def set_linux_proxy_detailed(self, *, force: bool = False) -> dict[str, Any]:
+        """Apply GNOME proxy, asking before replacing an active different system proxy."""
         path = _snapshot_path()
         if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
             return {
@@ -685,6 +743,7 @@ class Handler:
                     "process. TorProxy cannot update the GNOME desktop proxy from this launch."
                 ),
                 "proxy_still_points_to_torproxy": None,
+                "managed": False,
                 "changed_fields": [],
             }
 
@@ -696,6 +755,24 @@ class Handler:
             "https.host": self.host,
             "https.port": self.port,
         }
+        try:
+            current = self._gsettings_available_values()
+        except Exception as exc:
+            return {
+                "success": False,
+                "reason": "inspection_failed",
+                "detail": (
+                    "TorProxy could not inspect GNOME proxy settings before applying "
+                    f"the proxy ({_exception_detail(exc)})."
+                ),
+                "proxy_still_points_to_torproxy": None,
+                "managed": False,
+                "changed_fields": [],
+            }
+
+        previous = None
+        original = current
+        previous_owned = False
         if path.exists():
             try:
                 previous = json.loads(path.read_text(encoding="utf-8"))
@@ -708,6 +785,7 @@ class Handler:
                         f"left GNOME settings unchanged ({_exception_detail(exc)})."
                     ),
                     "proxy_still_points_to_torproxy": None,
+                    "managed": False,
                     "changed_fields": [],
                 }
             if not isinstance(previous, dict) or previous.get("platform") != "Linux":
@@ -719,75 +797,84 @@ class Handler:
                         "format. TorProxy did not overwrite it or change GNOME settings."
                     ),
                     "proxy_still_points_to_torproxy": None,
+                    "managed": False,
                     "changed_fields": [],
                 }
 
-            if previous.get("applied") == applied:
-                try:
-                    current = self._gsettings_available_values()
-                    changed = [
-                        key for key, expected in applied.items()
-                        if key not in current or _gvariant_value(current[key]) != expected
-                    ]
-                except Exception as exc:
+            previous_applied = previous.get("applied", {})
+            previous_owned = self._linux_proxy_matches_applied(current, previous_applied)
+            if self._linux_current_matches_target(current):
+                return {
+                    "success": True,
+                    "reason": "already_applied",
+                    "detail": (
+                        f"GNOME system proxy already points to {self.host}:{self.port}."
+                    ),
+                    "proxy_still_points_to_torproxy": True,
+                    "managed": previous_owned and previous_applied == applied,
+                    "changed_fields": [],
+                }
+            if previous_owned:
+                previous_original = previous.get("original")
+                if not isinstance(previous_original, dict):
                     return {
                         "success": False,
-                        "reason": "inspection_failed",
-                        "detail": (
-                            "TorProxy found a previous snapshot for this endpoint, but could "
-                            f"not read GNOME proxy settings ({_exception_detail(exc)})."
-                        ),
-                        "proxy_still_points_to_torproxy": None,
-                        "changed_fields": [],
-                    }
-                if not changed:
-                    return {
-                        "success": True,
-                        "reason": "already_applied",
-                        "detail": (
-                            f"GNOME system proxy is already enabled at {self.host}:{self.port} "
-                            "and all managed settings were verified."
-                        ),
+                        "reason": "invalid_snapshot",
+                        "detail": "The original GNOME proxy values in the saved snapshot are malformed.",
                         "proxy_still_points_to_torproxy": True,
+                        "managed": False,
                         "changed_fields": [],
                     }
+                # The current values are still the old TorProxy proxy. Preserve
+                # the pre-TorProxy settings while moving to the new endpoint.
+                original = previous_original
+            elif self._linux_proxy_is_enabled(current) and not force:
                 return {
                     "success": False,
-                    "reason": "existing_snapshot_external_change",
+                    "confirmation_required": True,
+                    "reason": "active_proxy_conflict",
                     "detail": (
-                        "A previous TorProxy snapshot exists for this endpoint, but GNOME "
-                        "settings no longer match it ("
-                        + ", ".join(changed)
-                        + "). They may have been changed by the user or another application. "
-                        "TorProxy left them untouched; inspect or restore the existing proxy "
-                        "before applying it again."
+                        self._linux_current_proxy_description(current)
+                        + f". TorProxy wants to use {self.host}:{self.port}."
                     ),
                     "proxy_still_points_to_torproxy": self._linux_proxy_still_points_to_torproxy(
-                        current,
-                        expected_host=self.host,
-                        expected_port=self.port,
+                        current
                     ),
-                    "changed_fields": changed,
+                    "managed": False,
+                    "changed_fields": [],
                 }
-
-            restored = self.clear_linux_proxy_detailed()
-            if not restored.get("success"):
+            # If it is disabled, or the user/automatic mode approved overwrite,
+            # capture the live values as the new restore target.
+        else:
+            if self._linux_current_matches_target(current):
+                return {
+                    "success": True,
+                    "reason": "already_applied",
+                    "detail": (
+                        f"GNOME system proxy already points to {self.host}:{self.port}; "
+                        "no settings were changed because no TorProxy restore snapshot exists."
+                    ),
+                    "proxy_still_points_to_torproxy": True,
+                    "managed": False,
+                    "changed_fields": [],
+                }
+            if self._linux_proxy_is_enabled(current) and not force:
                 return {
                     "success": False,
-                    "reason": "previous_snapshot_not_restored",
+                    "confirmation_required": True,
+                    "reason": "active_proxy_conflict",
                     "detail": (
-                        "TorProxy found an older system-proxy snapshot and could not safely "
-                        "restore it before applying the new endpoint. "
-                        + str(restored.get("detail") or restored.get("reason") or "Unknown restore error.")
+                        self._linux_current_proxy_description(current)
+                        + f". TorProxy wants to use {self.host}:{self.port}."
                     ),
-                    "proxy_still_points_to_torproxy": restored.get(
-                        "proxy_still_points_to_torproxy"
+                    "proxy_still_points_to_torproxy": self._linux_proxy_still_points_to_torproxy(
+                        current
                     ),
-                    "changed_fields": restored.get("changed_fields", []),
+                    "managed": False,
+                    "changed_fields": [],
                 }
 
         try:
-            original = self._gsettings_available_values()
             snapshot = {
                 "platform": "Linux",
                 "original": original,
@@ -818,6 +905,7 @@ class Handler:
                     "and all managed keys were read back successfully."
                 ),
                 "proxy_still_points_to_torproxy": True,
+                "managed": True,
                 "changed_fields": [],
             }
         except Exception as exc:
@@ -826,19 +914,20 @@ class Handler:
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
-                    original = failed_snapshot.get("original", {})
+                    saved_original = failed_snapshot.get("original", {})
                     keys = tuple(failed_snapshot.get("applied", {}))
                     for key in keys:
-                        if key in original:
+                        if key in saved_original:
                             self._set_gsettings_value(
-                                key, self._gsettings_value_arg(original[key])
+                                key, self._gsettings_value_arg(saved_original[key])
                             )
                     restored = self._gsettings_available_values()
                     failed_restore = [
                         key for key in keys
-                        if key not in original
+                        if key not in saved_original
                         or key not in restored
-                        or _gvariant_value(restored[key]) != _gvariant_value(original[key])
+                        or _gvariant_value(restored[key])
+                        != _gvariant_value(saved_original[key])
                     ]
                     if failed_restore:
                         raise RuntimeError(
@@ -860,6 +949,7 @@ class Handler:
                     + rollback_detail
                 ),
                 "proxy_still_points_to_torproxy": None,
+                "managed": False,
                 "changed_fields": [],
             }
 
