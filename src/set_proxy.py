@@ -368,16 +368,17 @@ class Handler:
         except Exception as exc:
             logger.exception("Could not set the Windows system proxy.")
             rollback_detail = ""
+            rollback_live_values = None
             try:
                 if path.exists():
                     failed_snapshot = json.loads(path.read_text(encoding="utf-8"))
-                    saved_original = failed_snapshot.get("original", {})
                     for name in ("ProxyEnable", "ProxyServer"):
                         self._set_windows_value(
                             name, starting_values.get(name, {"exists": False})
                         )
                     self._notify_windows()
                     restored = self._windows_values()
+                    rollback_live_values = restored
                     failed_restore = [
                         name for name in ("ProxyEnable", "ProxyServer")
                         if restored.get(name) != starting_values.get(name, {"exists": False})
@@ -406,8 +407,8 @@ class Handler:
                 ),
                 "proxy_still_points_to_torproxy": (
                     self._windows_proxy_still_points_to_torproxy(
-                        self._windows_values(), self.applied["server"]
-                    ) if "winreg" in locals() else None
+                        rollback_live_values, self.applied["server"]
+                    ) if rollback_live_values is not None else None
                 ),
                 "managed": False,
                 "changed_fields": [],
