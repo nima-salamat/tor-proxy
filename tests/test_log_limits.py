@@ -137,6 +137,36 @@ def test_tor_log_pump_keeps_draining_when_a_file_write_fails(tmp_path):
         manager._log_handle = None
 
 
+def test_global_cap_continues_after_one_runtime_rejects_the_new_limit(tmp_path):
+    logs = tmp_path / "logs"
+    main = logs / "tor.log"
+    failing = tmp_path / "external-profile" / "custom.log"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    failing.parent.mkdir(parents=True, exist_ok=True)
+    payload = b"".join(f"entry-{index:06d}\n".encode() for index in range(70000))
+    main.write_bytes(payload)
+    failing.write_bytes(payload)
+
+    class FailingManager:
+        log_path = failing
+
+        def set_log_max_bytes(self, _max_bytes):
+            raise OSError("profile log is read-only")
+
+    try:
+        apply_tor_log_limit(
+            1,
+            [FailingManager()],
+            directories=SimpleNamespace(logs=logs),
+        )
+    except RuntimeError as exc:
+        assert "profile log is read-only" in str(exc)
+    else:
+        raise AssertionError("A failed manager update should be reported.")
+
+    assert main.stat().st_size <= MIB
+
+
 def test_global_cap_includes_main_workers_custom_developer_and_custom_manager_paths(tmp_path):
     logs = tmp_path / "logs"
     main = logs / "tor.log"
