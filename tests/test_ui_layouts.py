@@ -270,7 +270,9 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window._page_states[ui.Window.PAGE_SETTINGS] in {"queued", "loading"}
         window._show_setting()
         assert window._page_placeholders[ui.Window.PAGE_SETTINGS] is settings_placeholder
-        QTest.qWait(500)
+        # Entering Settings now warms every inner destination automatically;
+        # the user does not need to visit each tab to construct it.
+        QTest.qWait(2500)
 
         assert window.settingWidget is not None
         assert window.stack.currentWidget() is window.settingWidget
@@ -278,9 +280,11 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert ui.Window.PAGE_SETTINGS not in window._page_placeholders
         assert window.stack.currentIndex() == ui.Window.PAGE_SETTINGS
         assert window.stack.count() == ui.Window.PAGE_DEVELOPER_TOR + 1
-        assert window.settingWidget.block_hosts_page is None
-        assert window.settingWidget.exclude_hosts_page is None
-        assert window.settingWidget.page_setting.widget(4).objectName() == "deferredPrivacyPage"
+        assert window.settingWidget._settings_initialized == set(range(6))
+        assert window.settingWidget.block_hosts_page is not None
+        assert window.settingWidget.exclude_hosts_page is not None
+        assert window.settingWidget.exclude_apps_page is not None
+        assert window.settingWidget.page_setting.widget(4).objectName() == "settingsPrivacyPage"
 
         settings_labels = [
             button.text() for button in window.settingWidget.settings_nav_buttons
@@ -5679,22 +5683,66 @@ def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
     assert fake._listener_port_status_labels == {}
 
 
-def test_settings_tabs_are_constructed_only_when_first_selected():
+def test_settings_tabs_are_preloaded_after_first_settings_show():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
-    constructor = source[source.index("    def __init__(self, parent=None):"):source.index("    def _create_scroll_page(")]
+    constructor = source[
+        source.index("    def __init__(self, parent=None):"):
+        source.index("    def _create_scroll_page(")
+    ]
+    show_event = source[
+        source.index("    def showEvent(self, event):"):
+        source.index("    def _create_scroll_page(")
+    ]
     assert "self._ensure_settings_page_initialized(0)" in constructor
     assert "self.initialize_bridges_page()" not in constructor
     assert "self.initialize_second_page()" not in constructor
     assert "self.initialize_tor_services_page()" not in constructor
     assert "self.initialize_advanced_page()" not in constructor
-    assert "def _ensure_settings_page_initialized(self, index: int)" in source
+    assert "self._settings_preload_timer.timeout.connect(" in constructor
+    assert "self._start_settings_page_preload()" in show_event
+    assert "self._initialize_next_settings_page()" in show_event
+    assert "self._settings_preload_timer.start(0)" in show_event
+    assert "self._ensure_settings_page_initialized(index)" in show_event
+    assert "if index in self._settings_initialized:" in source
     assert "self.page_setting.replaceWidget(" not in source
     assert source.count("self.page_setting.removeWidget(placeholder)") == 1
     assert source.count("self.page_setting.insertWidget(index, page)") == 1
     assert "BlcokHostsWindow(self)" in source
     assert "ExcludeHostsWindow(self)" in source
     assert "self._bridge_normalize_timer" in constructor
+
+
+def test_settings_preload_warms_all_destinations_in_event_loop(qt_app, monkeypatch):
+    from PySide6.QtTest import QTest
+    from ui_.window.setting_window import SettingWindow
+
+    initialized = []
+
+    def fake_initialize(self, index):
+        initialized.append(index)
+        self._settings_initialized.add(index)
+
+    monkeypatch.setattr(
+        SettingWindow,
+        "_ensure_settings_page_initialized",
+        fake_initialize,
+    )
+    settings = SettingWindow()
+    try:
+        # Constructing Settings should still show General first and should not
+        # synchronously build the other destinations before it is displayed.
+        assert initialized == [0]
+        assert settings._settings_initialized == {0}
+
+        settings.show()
+        QTest.qWait(250)
+        assert initialized == [0, 1, 2, 3, 4, 5]
+        assert settings._settings_initialized == set(range(6))
+    finally:
+        settings.close()
+        settings.deleteLater()
+        qt_app.processEvents()
 
 
 def test_background_page_work_is_started_only_after_navigation():
