@@ -86,9 +86,11 @@ The optional `auto_prune_bridges` preference performs individual, isolated bridg
 
 ## System proxy settings
 
-**Manage automatically** is enabled by default in the desktop configuration. After Tor reaches its verified connected state, TorProxy applies its local HTTP proxy endpoint to the operating system. On disconnect, it attempts to restore the values captured before TorProxy applied the proxy. When automatic management is disabled, the Home and tray Set/Clear controls are manual; turning the option off does not immediately change a proxy that is already active.
+**Manage automatically** is enabled by default in the desktop configuration. After Tor reaches its verified connected state, TorProxy applies its local HTTP proxy endpoint without asking, even when a different system proxy is already active. The live settings that were present immediately before the replacement are saved and restored on disconnect.
 
-Before restoring or clearing settings, TorProxy compares the live OS values with the exact values and endpoint it previously applied. If another application or the user changed those settings, TorProxy leaves the current values untouched. If any active system route may still point to TorProxy's local listener, TorProxy keeps the required listeners running and pauses shutdown until that route is resolved. It does not infer ownership from the existence of an old snapshot alone.
+When automatic management is disabled, the Home and tray Set/Clear controls are manual. If a different system proxy is already active, Set asks for approval before replacing it. Choosing No leaves all operating-system settings unchanged; choosing Yes saves the active settings for restoration and applies TorProxy. If the system proxy is disabled, Set applies TorProxy without asking, even when dormant proxy values differ. Selecting the same TorProxy endpoint does not trigger a replacement prompt.
+
+Before restoring or clearing settings, TorProxy compares the live OS values with the exact values it previously applied. If another application or the user changed those settings after TorProxy applied them, TorProxy leaves those newer values untouched. If any active system route may still point to TorProxy's local listener, TorProxy keeps the required listeners running and pauses shutdown until that route is resolved. It does not infer ownership from the existence of an old snapshot alone.
 
 
 ## Legacy Kill Switch preference
