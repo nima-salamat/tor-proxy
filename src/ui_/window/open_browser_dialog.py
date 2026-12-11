@@ -36,6 +36,7 @@ from ui_.worker.browser_discovery import BrowserDiscoveryWorker
 from config import CONFIG
 from ui_.window.design import desktop_palette
 from ui_.window.dialogs import _FramelessDialog
+from ui_.window.host_policy_support import LeadingIconLineEdit
 from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
