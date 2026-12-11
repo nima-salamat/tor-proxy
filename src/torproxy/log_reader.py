@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 READ_CHUNK_SIZE = 16 * 1024
+MAX_SCAN_BYTES = 4 * 1024 * 1024
 
 
 def _line_records(
@@ -51,13 +52,15 @@ def read_log_tail(path: Path, line_count: int) -> tuple[list[tuple[int, str]], i
         cursor = size
         chunks: list[bytes] = []
         newline_count = 0
-        while cursor > 0 and newline_count <= count:
-            take = min(READ_CHUNK_SIZE, cursor)
+        scanned_bytes = 0
+        while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
+            take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
             cursor -= take
             with path.open("rb") as handle:
                 handle.seek(cursor)
                 chunk = handle.read(take)
             chunks.insert(0, chunk)
+            scanned_bytes += take
             newline_count += chunk.count(b"\n")
         data = b"".join(chunks)
         lines = _line_records(
@@ -83,13 +86,15 @@ def read_log_page_before(
         cursor = boundary
         chunks: list[bytes] = []
         newline_count = 0
-        while cursor > 0 and newline_count <= count:
-            take = min(READ_CHUNK_SIZE, cursor)
+        scanned_bytes = 0
+        while cursor > 0 and newline_count <= count and scanned_bytes < MAX_SCAN_BYTES:
+            take = min(READ_CHUNK_SIZE, cursor, MAX_SCAN_BYTES - scanned_bytes)
             cursor -= take
             with path.open("rb") as handle:
                 handle.seek(cursor)
                 chunk = handle.read(take)
             chunks.insert(0, chunk)
+            scanned_bytes += take
             newline_count += chunk.count(b"\n")
         data = b"".join(chunks)
         lines = _line_records(
