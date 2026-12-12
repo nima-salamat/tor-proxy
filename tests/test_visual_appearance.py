@@ -862,9 +862,11 @@ def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
     assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
     assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
     assert "application.setPalette(window_palette)" in shell
-    assert "page_stack.setStyleSheet(page_stack_stylesheet)" in shell
+    assert "page_stack.setStyleSheet" not in shell
     shell_qss = shell.split('shell_stylesheet = f"""', 1)[1].split('"""', 1)[0]
     assert "QStackedWidget#pageStack" not in shell_qss
+    assert 'self.stack.setStyleSheet(' in source
+    assert '"QStackedWidget#pageStack { background: transparent;' in source
     assert "QWidget#topMenuNavigation" in shell_qss
     assert "_set_palette_surface(" in shell
 
@@ -1265,15 +1267,10 @@ def test_top_navigation_and_page_stack_surfaces_are_attached_to_their_owners(qt_
         shell = source[start:end]
         shell_qss = shell.split('shell_stylesheet = f"""', 1)[1].split('"""', 1)[0]
         assert "QWidget#topMenuNavigation" in shell_qss
-        assert "page_stack.setStyleSheet(page_stack_stylesheet)" in shell
+        assert "page_stack.setStyleSheet" not in shell
         assert "QStackedWidget#pageStack" not in shell_qss
-        assert "QStackedWidget#pageStack" in page_stack_stylesheet_source(source)
+        assert 'self.stack.setStyleSheet(' in source
+        assert '"QStackedWidget#pageStack { background: transparent;' in source
     finally:
         parent.deleteLater()
         qt_app.processEvents()
-
-
-def page_stack_stylesheet_source(source: str) -> str:
-    start = source.index("        page_stack_stylesheet = f\"\"\"")
-    end = source.index('            """', start + 40)
-    return source[start:end]

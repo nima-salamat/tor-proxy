@@ -299,6 +299,14 @@ class Window(DeferredPagesMixin, QMainWindow):
         # widget/service work are deferred until the user first opens each page.
         self.stack = QStackedWidget()
         self.stack.setObjectName("pageStack")
+        # Let main_widget paint the live canvas behind transparent pages.
+        # This is installed once; theme changes only update the parent's palette.
+        self.stack.setStyleSheet(
+            "QStackedWidget#pageStack { background: transparent; border: none; "
+            "outline: none; padding: 0; margin: 0; }"
+        )
+        self.stack.setAutoFillBackground(False)
+        self.stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.stack.setFrameShape(QFrame.Shape.NoFrame)
         self.stack.setLineWidth(0)
         self._constraining_move = False
@@ -2810,19 +2818,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         # palette instead of updating only two roles on its previous palette.
         page_stack = getattr(self, "stack", None)
         if page_stack is not None:
+            # Keep the stack transparent so the updated main_widget canvas
+            # paints the gaps around page layouts. Do not replace the stack QSS
+            # here: that would repolish every hidden destination on each switch.
             page_stack.setPalette(window_palette)
-            page_stack.setAutoFillBackground(True)
-            page_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-            page_stack_stylesheet = f"""
-                QStackedWidget#pageStack {{
-                    border: none; outline: none; background: {surface};
-                    padding: 0; margin: 0;
-                }}
-            """
-            # This selector must be installed on the QStackedWidget itself;
-            # placing it in the menu/title-bar stylesheet cannot reach a sibling.
-            if page_stack.styleSheet() != page_stack_stylesheet:
-                page_stack.setStyleSheet(page_stack_stylesheet)
+            page_stack.setAutoFillBackground(False)
+            page_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
             page_stack.update()
 
         shell_stylesheet_ms = (time.perf_counter() - shell_stylesheet_started) * 1000.0
