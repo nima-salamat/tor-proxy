@@ -739,14 +739,15 @@ class SettingWindow(QWidget):
             self._schedule_privacy_tab_initialization(index)
             return
 
-        self._apply_control_theme(page, desktop_palette(CONFIG["mode"]))
-        ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
-        if callable(ensure_theme):
-            ensure_theme(page)
-        else:
+        mode = CONFIG.get("mode", "dark")
+        signature = (str(mode), visual_theme_key())
+        if getattr(page, "_torproxy_theme_signature", None) != signature:
             apply_theme = getattr(page, "apply_theme", None)
             if callable(apply_theme):
-                apply_theme(CONFIG["mode"])
+                apply_theme(mode)
+            page._torproxy_theme_signature = signature
+        self._apply_settings_dynamic_theme_layer(page, mode)
+        self._apply_control_theme(page, desktop_palette(mode))
 
     def _schedule_privacy_tab_initialization(self, index: int) -> None:
         if index in self._privacy_tab_initializing:
@@ -896,8 +897,9 @@ class SettingWindow(QWidget):
                 setattr(self._parent, parent_attribute, page)
 
             mode = CONFIG.get("mode", "dark")
+            page._torproxy_theme_signature = (str(mode), visual_theme_key())
+            self._apply_settings_dynamic_theme_layer(page, mode)
             self._apply_control_theme(page, desktop_palette(mode))
-            page._torproxy_theme_signature = (mode, visual_theme_key())
         except Exception as exc:
             detail = str(exc) or exc.__class__.__name__
             self._privacy_tab_failures[index] = detail
