@@ -581,3 +581,40 @@ def test_privacy_tabs_construct_only_the_requested_rule_view(qt_app, monkeypatch
         settings.close()
         settings.deleteLater()
         qt_app.processEvents()
+
+
+@pytest.mark.parametrize(
+    ("module_name", "class_name", "icon_name"),
+    [
+        ("ui_.window.block_host_window", "BlcokHostsWindow", "fa6s.shield-halved"),
+        ("ui_.window.exclude_host_window", "ExcludeHostsWindow", "fa6s.route"),
+    ],
+)
+def test_host_rule_theme_refresh_reuses_one_icon_for_all_rows(
+    qt_app, monkeypatch, module_name, class_name, icon_name
+):
+    import importlib
+    from types import SimpleNamespace
+
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QListWidget, QListWidgetItem
+
+    from ui_.window.design import desktop_palette
+
+    module = importlib.import_module(module_name)
+    host_list = QListWidget()
+    for index in range(50):
+        host_list.addItem(QListWidgetItem(f"host-{index}.example"))
+    owner = SimpleNamespace(hosts_list=host_list, _rule_icon_name=icon_name)
+    calls = []
+
+    def create_icon(name, *, color):
+        calls.append((name, color))
+        return QIcon()
+
+    monkeypatch.setattr(module.qta, "icon", create_icon)
+    getattr(module, class_name)._update_hosts_list_icons(owner)
+
+    assert calls == [(icon_name, desktop_palette(__import__("config").CONFIG["mode"]).accent)]
+    host_list.deleteLater()
+    qt_app.processEvents()
