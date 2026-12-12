@@ -863,6 +863,12 @@ def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
     assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
     assert "page_stack.setStyleSheet" not in shell
 
+    settings_source = Path(ui.__file__).parent.joinpath(
+        "ui_", "window", "setting_window.py"
+    ).read_text(encoding="utf-8")
+    assert "setStyleSheet(desktop_stylesheet(" not in settings_source
+    assert "app.setStyleSheet(" not in settings_source
+
 
 def test_settings_dynamic_theme_layer_replaces_old_palette_and_preserves_page_qss(
     qt_app, monkeypatch
