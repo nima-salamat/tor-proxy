@@ -562,6 +562,13 @@ def test_privacy_tabs_construct_only_the_requested_rule_view(qt_app, monkeypatch
 
         settings.page_setting.setCurrentIndex(settings.PRIVACY_PAGE_INDEX)
         settings.privacy_tabs.setCurrentIndex(1)
+        from PySide6.QtTest import QTest
+        import time
+
+        deadline = time.monotonic() + 3.0
+        while settings.exclude_hosts_page is None and time.monotonic() < deadline:
+            qt_app.processEvents()
+            QTest.qWait(1)
         qt_app.processEvents()
 
         assert isinstance(settings.exclude_hosts_page, FakeExcludeHostsWindow)
