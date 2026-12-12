@@ -194,12 +194,28 @@ def system_animations_enabled_for_status() -> bool:
     return bool(enabled)
 
 
-def resolve_system_theme(app=None) -> str:
-    """Return dark or light using Qt's native platform color scheme.
+def _windows_application_theme() -> str:
+    """Read Windows' actual AppsUseLightTheme value when Qt reports Unknown."""
+    try:
+        import winreg
+    except ImportError:
+        return ""
 
-    Qt 6.5+ reports desktop appearance through QStyleHints and emits
-    colorSchemeChanged when the OS theme changes. If a platform plugin cannot
-    report a scheme, use its current window palette as a conservative fallback.
+    try:
+        key_path = r"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, _value_type = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return "light" if int(value) != 0 else "dark"
+    except (OSError, TypeError, ValueError, OverflowError):
+        return ""
+
+
+def resolve_system_theme(app=None) -> str:
+    """Resolve the OS appearance without reading TorProxy's own themed palette.
+
+    Qt 6.5+ reports desktop appearance through QStyleHints. When a platform
+    plugin reports Unknown, Windows' native AppsUseLightTheme registry value is
+    authoritative; only then do we fall back to the application palette.
     """
     app = app or QGuiApplication.instance()
     if app is None:
@@ -213,6 +229,11 @@ def resolve_system_theme(app=None) -> str:
             return "light"
     except (AttributeError, RuntimeError, TypeError):
         pass
+
+    if sys.platform == "win32":
+        native_mode = _windows_application_theme()
+        if native_mode:
+            return native_mode
 
     try:
         window_color = app.palette().color(QPalette.ColorRole.Window)
