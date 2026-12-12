@@ -303,6 +303,31 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         assert _selected_color(tor_log.log_view, "127.0.0.1:9155") == (
             tor_log._token_palette()["accent"]
         )
+
+        # A live dialog must recolor both stored QTextCharFormats and its
+        # background/controls when the OS switches between dark and light.
+        tor_log.apply_theme("dark")
+        qt_app.processEvents()
+        assert tor_log._dark is True
+        assert _selected_color(tor_log.log_view, "[notice]") == (
+            tor_log._token_palette()["info"]
+        )
+        assert tor_log._colors["panel"] == __import__(
+            "ui_.window.design", fromlist=["desktop_palette"]
+        ).desktop_palette("dark").field
+
+        tor_log.apply_theme("light")
+        qt_app.processEvents()
+        assert tor_log._dark is False
+        assert _selected_color(tor_log.log_view, "[notice]") == (
+            tor_log._token_palette()["info"]
+        )
+        assert _selected_color(tor_log.log_view, "[warn]") == (
+            tor_log._token_palette()["warning"]
+        )
+        assert tor_log._colors["panel"] == __import__(
+            "ui_.window.design", fromlist=["desktop_palette"]
+        ).desktop_palette("light").field
     finally:
         tor_log._timer.stop()
         tor_log.close()
