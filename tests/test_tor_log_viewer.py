@@ -190,6 +190,67 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
+def test_replacing_current_privacy_placeholder_keeps_new_page_selected(qt_app):
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    from ui_.window.setting_window import SettingWindow
+
+    stack = QStackedWidget()
+    first_page = QWidget()
+    privacy_placeholder = QWidget()
+    last_page = QWidget()
+    privacy_page = QWidget()
+
+    stack.addWidget(first_page)
+    stack.addWidget(privacy_placeholder)
+    stack.addWidget(last_page)
+    stack.setCurrentWidget(privacy_placeholder)
+    assert stack.currentIndex() == 1
+
+    SettingWindow._replace_settings_page_widget(
+        stack, 1, privacy_placeholder, privacy_page
+    )
+    qt_app.processEvents()
+
+    assert stack.count() == 3
+    assert stack.currentIndex() == 1
+    assert stack.currentWidget() is privacy_page
+    assert stack.widget(0) is first_page
+    assert stack.widget(2) is last_page
+
+    stack.deleteLater()
+    qt_app.processEvents()
+
+
+def test_replacing_hidden_settings_placeholder_preserves_other_current_page(qt_app):
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    from ui_.window.setting_window import SettingWindow
+
+    stack = QStackedWidget()
+    first_page = QWidget()
+    privacy_placeholder = QWidget()
+    last_page = QWidget()
+    privacy_page = QWidget()
+
+    stack.addWidget(first_page)
+    stack.addWidget(privacy_placeholder)
+    stack.addWidget(last_page)
+    stack.setCurrentWidget(last_page)
+
+    SettingWindow._replace_settings_page_widget(
+        stack, 1, privacy_placeholder, privacy_page
+    )
+    qt_app.processEvents()
+
+    assert stack.currentWidget() is last_page
+    assert stack.currentIndex() == 2
+    assert stack.widget(1) is privacy_page
+
+    stack.deleteLater()
+    qt_app.processEvents()
+
+
 def test_event_log_only_auto_scrolls_when_reader_is_near_tail(qt_app):
     from ui_.window.log_window import LogWindow
 
