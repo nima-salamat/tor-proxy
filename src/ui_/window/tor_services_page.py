@@ -362,7 +362,7 @@ class TorServiceEditorDialog(_FramelessDialog):
             parent,
             "Edit custom Tor service" if editing else "Create custom Tor service",
             "fa6s.server",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=560,
         )
         self._source_profile = dict(profile or {})
