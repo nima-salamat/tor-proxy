@@ -180,11 +180,16 @@ class SettingWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("settingsWindowRoot")
-        # Install this selector once. The surface follows the widget palette,
-        # so a live mode switch only updates a small palette, not the Settings tree.
+        # Keep the QSS surface transparent; paintEvent supplies a literal
+        # canvas color that is independent of Qt's active/inactive palette group.
         self.setStyleSheet(
-            "QWidget#settingsWindowRoot { background-color: palette(window); }"
+            "QWidget#settingsWindowRoot { background: transparent; border: none; }"
         )
+        self.setAutoFillBackground(False)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._settings_canvas_color = desktop_palette(
+            CONFIG.get("mode", "dark")
+        ).canvas
         self._parent = parent
         self._tunnel_recovery_pool = QThreadPool(self)
         self._tunnel_recovery_worker = None
@@ -212,7 +217,7 @@ class SettingWindow(QWidget):
 
         self._settings_navigation = QWidget(self)
         self._settings_navigation.setObjectName("settingsNavigation")
-        self._settings_navigation.setAutoFillBackground(True)
+        self._settings_navigation.setAutoFillBackground(False)
         self._settings_navigation.setAttribute(
             Qt.WidgetAttribute.WA_StyledBackground, True
         )
@@ -262,13 +267,12 @@ class SettingWindow(QWidget):
 
         self.page_setting = QStackedWidget(self)
         self.page_setting.setObjectName("settingsPages")
-        # The tab content stack is a real painted surface, not a transparent
-        # hole that can reveal the startup QDarkStyle background underneath.
+        # The stack is transparent so the Settings root paints one continuous
+        # canvas behind both the navigation and the currently visible page.
         self.page_setting.setStyleSheet(
-            "QStackedWidget#settingsPages { "
-            "background-color: palette(window); border: none; }"
+            "QStackedWidget#settingsPages { background: transparent; border: none; }"
         )
-        self.page_setting.setAutoFillBackground(True)
+        self.page_setting.setAutoFillBackground(False)
         self.page_setting.setAttribute(
             Qt.WidgetAttribute.WA_StyledBackground, True
         )
@@ -1037,39 +1041,24 @@ class SettingWindow(QWidget):
             button.setIcon(qta.icon(icon_name, color=icon_color))
 
     @staticmethod
-    def _apply_settings_surface_palette(widget, p, surface: str) -> None:
-        """Set a complete palette for one of Settings' three shared paint surfaces."""
-        if widget is None:
-            return
-        palette = QPalette(widget.palette())
-        for group in (
-            QPalette.ColorGroup.Active,
-            QPalette.ColorGroup.Inactive,
-            QPalette.ColorGroup.Disabled,
-        ):
-            palette.setColor(group, QPalette.ColorRole.Window, QColor(surface))
-            palette.setColor(group, QPalette.ColorRole.Base, QColor(surface))
-            palette.setColor(group, QPalette.ColorRole.WindowText, QColor(p.text))
-            palette.setColor(group, QPalette.ColorRole.Text, QColor(p.text))
-            palette.setColor(group, QPalette.ColorRole.Button, QColor(p.surface))
-            palette.setColor(group, QPalette.ColorRole.ButtonText, QColor(p.text))
-        widget.setPalette(palette)
-        widget.setBackgroundRole(QPalette.ColorRole.Window)
-        widget.setAutoFillBackground(True)
-        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    def _paint_settings_canvas(painter, rect, color: str) -> None:
+        """Paint the shared Settings canvas using a literal theme color."""
+        painter.fillRect(rect, QColor(color))
+
+    def paintEvent(self, event) -> None:
+        # Never use palette(window) for this surface: Qt may choose a different
+        # palette group as the parent window activates/deactivates.
+        painter = QPainter(self)
+        self._paint_settings_canvas(
+            painter, self.rect(), self._settings_canvas_color
+        )
+        painter.end()
 
     def _apply_settings_chrome_theme(self, p, mode) -> None:
-        """Theme the Settings root, navigation shell and content stack."""
-        # The common Settings box is the parent paint surface behind both the
-        # tab navigation and the selected tab content. It must track the same
-        # palette as those two independently styled children.
-        self._apply_settings_surface_palette(self, p, p.canvas)
-        self._apply_settings_surface_palette(
-            self._settings_navigation, p, p.header
-        )
-        self._apply_settings_surface_palette(
-            self.page_setting, p, p.canvas
-        )
+        """Theme the Settings canvas and navigation without palette state."""
+        if self._settings_canvas_color != p.canvas:
+            self._settings_canvas_color = p.canvas
+            self.update()
 
         signature = (str(mode), visual_theme_key())
         if getattr(self._settings_navigation, "_torproxy_theme_style_key", None) != signature:
@@ -1092,11 +1081,6 @@ class SettingWindow(QWidget):
                 }}
             """)
             self._settings_navigation._torproxy_theme_style_key = signature
-
-        if getattr(self.page_setting, "_torproxy_theme_style_key", None) != signature:
-            # Its stable QSS uses palette(window); update the palette above
-            # instead of replacing this stylesheet on every theme switch.
-            self.page_setting._torproxy_theme_style_key = signature
 
         if self.privacy_tabs is not None and getattr(
             self.privacy_tabs, "_torproxy_theme_style_key", None
