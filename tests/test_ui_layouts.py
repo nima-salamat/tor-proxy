@@ -1307,7 +1307,7 @@ def test_host_search_icon_is_centered_and_mirrors_rtl(qt_app):
     field.show()
     qt_app.processEvents()
     try:
-        ltr_rect = field._search_icon_rect()
+        ltr_rect = field._leading_icon_rect()
         assert ltr_rect.left() == field._ICON_EDGE
         assert abs(ltr_rect.center().y() - (field.height() - 1) / 2) <= 0.5
         assert field.textMargins().left() == (
@@ -1316,7 +1316,7 @@ def test_host_search_icon_is_centered_and_mirrors_rtl(qt_app):
 
         field.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         qt_app.processEvents()
-        rtl_rect = field._search_icon_rect()
+        rtl_rect = field._leading_icon_rect()
         assert rtl_rect.right() == field.width() - field._ICON_EDGE - 1
         assert abs(rtl_rect.center().y() - (field.height() - 1) / 2) <= 0.5
         assert field.textMargins().right() == (
