@@ -974,6 +974,9 @@ def test_application_palette_updates_active_inactive_and_disabled_groups(
         QPalette.ColorRole.Window: tokens.canvas,
         QPalette.ColorRole.Base: tokens.field,
         QPalette.ColorRole.AlternateBase: tokens.surface,
+        QPalette.ColorRole.ToolTipBase: (
+            tokens.selected if mode == "dark" else tokens.surface
+        ),
         QPalette.ColorRole.Button: tokens.surface,
         QPalette.ColorRole.Light: tokens.header,
         QPalette.ColorRole.Midlight: tokens.surface,
