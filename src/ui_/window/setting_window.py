@@ -25,6 +25,12 @@ from PySide6.QtCore import QElapsedTimer, QUrl, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPalette, QTextCursor
 import qtawesome as qta
 
+try:
+    from shiboken6 import isValid as _is_valid_qobject
+except ImportError:  # PySide6 normally ships Shiboken alongside its Qt bindings.
+    def _is_valid_qobject(widget) -> bool:
+        return widget is not None
+
 from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
 )
@@ -469,6 +475,11 @@ class SettingWindow(QWidget):
                     candidate.hide()
                     candidate.deleteLater()
             else:
+                if index == self.BRIDGES_PAGE_INDEX:
+                    # A failed bridge-page build may already have populated
+                    # this cache before the loader deletes the partial Qt tree.
+                    # Drop those wrappers before any queued usage update runs.
+                    self._bridge_status_labels = {}
                 layout = self._settings_page_layouts.get(index)
                 loading = self._settings_loading_widgets.get(index)
                 if layout is not None:
@@ -1769,6 +1780,8 @@ class SettingWindow(QWidget):
             )
 
 
+    @staticmethod
+    def _bridge_transport_for_records(records) -> str:
         """Return the common transport for normalized records, or mixed."""
         transports = set()
         for record in records:
@@ -1964,37 +1977,58 @@ class SettingWindow(QWidget):
         self._update_bridge_card_statuses()
 
     def _update_bridge_card_statuses(self):
-        if not hasattr(self, "_bridge_status_labels"):
+        labels = getattr(self, "_bridge_status_labels", None)
+        if not isinstance(labels, dict) or not labels:
             return
-        for record, label in tuple(self._bridge_status_labels.items()):
-            state = "inactive"
-            if not self._bridge_usage_enabled:
-                message = "Bridge mode is off"
-            elif not self._bridge_tor_ready:
-                message = "Waiting for Tor's verified connection"
-                state = "waiting"
-            else:
-                try:
-                    fingerprint = bridge_identity_fingerprint(record)
-                except (TypeError, ValueError):
-                    fingerprint = None
-                if fingerprint and fingerprint in self._active_bridge_fingerprints:
-                    message = "✓ Connected · observed as the first hop of a built circuit"
-                    state = "active"
-                elif not fingerprint:
-                    message = "Tor is ready · this record has no matchable relay identity"
-                    state = "waiting"
-                elif self._active_bridge_fingerprints:
-                    message = "Configured · not observed in a currently built circuit"
-                else:
-                    message = "Tor is ready · active bridge not yet identified"
-                    state = "waiting"
-            set_localized_text(label, message)
-            label.setProperty("usageState", state)
-            label.style().unpolish(label)
-            label.style().polish(label)
 
-    def copy_bridge_record(self, record):
+        live_labels = {}
+        for record, label in tuple(labels.items()):
+            # A Settings page can fail midway through lazy initialization. Its
+            # loader then schedules the partial widget tree for deletion, while
+            # Tor's usage signal may still deliver another update. Shiboken's
+            # validity check prevents calls into already-destroyed QObjects.
+            try:
+                if not _is_valid_qobject(label):
+                    continue
+
+                state = "inactive"
+                if not self._bridge_usage_enabled:
+                    message = "Bridge mode is off"
+                elif not self._bridge_tor_ready:
+                    message = "Waiting for Tor's verified connection"
+                    state = "waiting"
+                else:
+                    try:
+                        fingerprint = bridge_identity_fingerprint(record)
+                    except (TypeError, ValueError):
+                        fingerprint = None
+                    if fingerprint and fingerprint in self._active_bridge_fingerprints:
+                        message = "✓ Connected · observed as the first hop of a built circuit"
+                        state = "active"
+                    elif not fingerprint:
+                        message = "Tor is ready · this record has no matchable relay identity"
+                        state = "waiting"
+                    elif self._active_bridge_fingerprints:
+                        message = "Configured · not observed in a currently built circuit"
+                    else:
+                        message = "Tor is ready · active bridge not yet identified"
+                        state = "waiting"
+
+                set_localized_text(label, message)
+                label.setProperty("usageState", state)
+                style = label.style()
+                if style is not None:
+                    style.unpolish(label)
+                    style.polish(label)
+                live_labels[record] = label
+            except RuntimeError:
+                # Shiboken raises RuntimeError when a C++ QObject has already
+                # been destroyed even though its Python wrapper still exists.
+                continue
+
+        self._bridge_status_labels = live_labels
+
+
         QApplication.clipboard().setText(str(record))
         if hasattr(self, "bridge_status_label"):
             set_localized_text(self.bridge_status_label, "Copied one complete bridge record to the clipboard.")
