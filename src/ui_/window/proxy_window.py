@@ -719,6 +719,14 @@ class ProxyWindow(QWidget):
         self._system_tunnel_busy = False
         self._system_tunnel_transition = ""
         self._system_tunnel_worker = None
+        self._home_tunnel_page_load_action: str | None = None
+        self._home_tunnel_preparing = False
+        self._home_tunnel_action_error = ""
+        self._home_tunnel_page_wait_timer = QTimer(self)
+        self._home_tunnel_page_wait_timer.setInterval(75)
+        self._home_tunnel_page_wait_timer.timeout.connect(
+            self._dispatch_home_tunnel_action_when_ready
+        )
         self._deferred_startup_enabled = False
         self._system_tunnel_status_worker = None
         self._system_tunnel_status_checked_at = 0.0
@@ -5373,6 +5381,7 @@ class ProxyWindow(QWidget):
         page_busy = bool(getattr(tunnel_page, "_busy", False))
         transition = str(getattr(self, "_system_tunnel_transition", "") or "").lower()
         tunnel_transition = transition in {"start", "stop"}
+        home_preparing = bool(self._home_tunnel_preparing)
         self._home_tunnel_action = "toggle"
 
         if tunnel_transition:
@@ -5386,6 +5395,24 @@ class ProxyWindow(QWidget):
                 action_tooltip = "The system tunnel is stopping. The action will be available after route cleanup is verified."
             action_icon = "fa6s.circle-notch"
             action_enabled = False
+            show_action = True
+        elif home_preparing:
+            message = "Preparing the system tunnel action…"
+            action_text = "Preparing…"
+            action_icon = "fa6s.circle-notch"
+            action_enabled = False
+            action_tooltip = (
+                "Preparing the hidden Tunnel controller and verifying the installed engine. "
+                "The Home action will continue automatically."
+            )
+            show_action = True
+        elif self._home_tunnel_action_error:
+            message = self._home_tunnel_action_error
+            action_text = "Open"
+            action_icon = "fa6s.arrow-up-right-from-square"
+            action_enabled = True
+            action_tooltip = "Open Updates → Tunnel to inspect or repair the system tunnel."
+            self._home_tunnel_action = "open"
             show_action = True
         elif manager is None and not self._core_preparation_complete:
             message = "Preparing system tunnel status…"
@@ -5479,7 +5506,7 @@ class ProxyWindow(QWidget):
 
         set_localized_text(label, message)
         if action_button is not None:
-            action_button.set_busy(tunnel_transition)
+            action_button.set_busy(tunnel_transition or home_preparing)
             if action_button.text() != action_text:
                 set_localized_text(action_button, action_text)
             if action_button._icon_name != action_icon:
@@ -5494,21 +5521,106 @@ class ProxyWindow(QWidget):
             manage_button.setVisible(show_manage)
 
     def toggle_system_tunnel(self):
-        """Dispatch the exact Home action currently shown to the user."""
+        """Dispatch Home's exact Start/Stop action without navigating away."""
         action = str(getattr(self, "_home_tunnel_action", "toggle") or "toggle")
         if action == "open":
+            self._home_tunnel_action_error = ""
             self.open_tunnel_manager()
             return
+        if self._home_tunnel_preparing or self._system_tunnel_busy:
+            return
+
         tunnel_page = getattr(self._parent, "tunnel_window", None)
         callback = getattr(tunnel_page, "toggle_tunnel_from_home", None)
         if callable(callback):
+            self._home_tunnel_preparing = True
+            self._home_tunnel_action_error = ""
+            self._update_tunnel_hint()
             if action in {"start", "stop", "reconcile"}:
                 callback(action)
             else:
                 callback()
+            return
+
+        # The Tunnel page is intentionally lazy-loaded. Construct it off-screen
+        # and keep Home selected; the first click must still perform its action,
+        # not send the user to Updates just to initialize an internal controller.
+        parent = self._parent
+        page_index = getattr(parent, "PAGE_SYSTEM_TUNNEL", None)
+        request_page = getattr(parent, "_request_deferred_page", None)
+        if page_index is None or not callable(request_page):
+            self._home_tunnel_action_error = (
+                "The Tunnel controller could not be initialized. Open Updates → Tunnel to retry."
+            )
             self._update_tunnel_hint()
             return
-        self.open_tunnel_manager()
+
+        self._home_tunnel_page_load_action = action
+        self._home_tunnel_preparing = True
+        self._home_tunnel_action_error = ""
+        self._update_tunnel_hint()
+
+        page_states = getattr(parent, "_page_states", {})
+        if page_states.get(page_index) == "failed":
+            retry = getattr(parent, "_retry_deferred_page", None)
+            if callable(retry):
+                retry(page_index)
+            else:
+                request_page(page_index, prioritize=True)
+        else:
+            request_page(page_index, prioritize=True)
+        if not self._home_tunnel_page_wait_timer.isActive():
+            self._home_tunnel_page_wait_timer.start()
+
+    def _dispatch_home_tunnel_action_when_ready(self) -> None:
+        """Continue a queued Home action as soon as the hidden page is ready."""
+        action = self._home_tunnel_page_load_action
+        if action is None:
+            self._home_tunnel_page_wait_timer.stop()
+            return
+
+        parent = self._parent
+        if parent is None or getattr(parent, "_closing", False):
+            self._home_tunnel_page_wait_timer.stop()
+            self._home_tunnel_page_load_action = None
+            self._home_tunnel_preparing = False
+            self._update_tunnel_hint()
+            return
+
+        page_index = getattr(parent, "PAGE_SYSTEM_TUNNEL", None)
+        page_states = getattr(parent, "_page_states", {})
+        state = page_states.get(page_index) if page_index is not None else None
+        tunnel_page = getattr(parent, "tunnel_window", None)
+
+        if state == "failed":
+            self._home_tunnel_page_wait_timer.stop()
+            self._home_tunnel_page_load_action = None
+            self._home_tunnel_preparing = False
+            self._home_tunnel_action_error = (
+                "The Tunnel controller failed to initialize. Open Updates → Tunnel to inspect the error."
+            )
+            self._update_tunnel_hint()
+            return
+
+        if state != "ready" or tunnel_page is None:
+            return
+
+        self._home_tunnel_page_wait_timer.stop()
+        self._home_tunnel_page_load_action = None
+        callback = getattr(tunnel_page, "toggle_tunnel_from_home", None)
+        if not callable(callback):
+            self._home_tunnel_preparing = False
+            self._home_tunnel_action_error = (
+                "The Tunnel action is unavailable. Open Updates → Tunnel to inspect the page."
+            )
+            self._update_tunnel_hint()
+            return
+
+        if action in {"start", "stop", "reconcile"}:
+            callback(action)
+        else:
+            callback()
+        self._update_tunnel_hint()
 
     def open_tunnel_manager(self):
         """Navigate to the dedicated engine and tunnel management page."""
