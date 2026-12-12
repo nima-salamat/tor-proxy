@@ -425,18 +425,66 @@ class TunnelManagerWindow(QWidget):
             self._set_readiness_value(
                 self.readiness_engine_value, "Tunnel manager unavailable", "failed"
             )
+            self._start_stop_spinner.stop()
             return
+
+        if self._busy and self._operation in {"start", "stop"}:
+            starting = self._operation == "start"
+            engine_text = "Starting system tunnel…" if starting else "Stopping system tunnel…"
+            detail_text = (
+                "Requesting permission and creating the TUN interface…"
+                if starting
+                else "Stopping sing-box and verifying route cleanup…"
+            )
+            self._set_readiness_value(self.readiness_engine_value, engine_text, "pending")
+            set_localized_text(self.installed_state, detail_text)
+            set_localized_text(
+                self.btn_start_stop,
+                "Starting system tunnel…" if starting else "Stopping and cleaning routes…",
+            )
+            self.btn_start_stop.setEnabled(False)
+            self.btn_install.setEnabled(False)
+            self.btn_test_connection.setEnabled(False)
+            self.versions_list.setEnabled(False)
+            self._start_stop_spinner.start()
+            return
+
         try:
             status = self.manager.status()
             installed_version = self.manager.installed_version
         except Exception as exc:
             logger.debug("Could not refresh system tunnel state: %s", exc)
+            status_snapshot = {
+                "active": False,
+                "verified": False,
+                "detail": str(exc or "Could not verify the system tunnel state."),
+            }
+            self._last_tunnel_status_snapshot = status_snapshot
+            self._last_tunnel_status_checked_at = time.monotonic()
+            if self.proxy is not None:
+                self.proxy._system_tunnel_home_snapshot = {
+                    "checked": True,
+                    "installed_version": None,
+                    "status": status_snapshot,
+                }
+                self.proxy._system_tunnel_status_checked_at = self._last_tunnel_status_checked_at
+            self._start_stop_spinner.stop()
             set_localized_text(self.installed_state, "Tunnel state is unavailable · inspect the event log")
             set_localized_text(self.btn_start_stop, "Status unavailable")
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
             self.btn_start_stop.setIcon(qta.icon("fa6s.triangle-exclamation"))
             return
+
+        self._last_tunnel_status_snapshot = dict(status)
+        self._last_tunnel_status_checked_at = time.monotonic()
+        if self.proxy is not None:
+            self.proxy._system_tunnel_home_snapshot = {
+                "checked": True,
+                "installed_version": installed_version,
+                "status": dict(status),
+            }
+            self.proxy._system_tunnel_status_checked_at = self._last_tunnel_status_checked_at
 
         selected_version = self._selected_version()
         if self._integrity_check_version != selected_version:
@@ -526,6 +574,7 @@ class TunnelManagerWindow(QWidget):
             action_icon = "fa6s.arrows-rotate"
         else:
             action_icon = "fa6s.play"
+        self._start_stop_spinner.stop()
         self.btn_start_stop.setIcon(qta.icon(action_icon, color=self._style_icon_color))
         self.btn_test_connection.setIcon(qta.icon("fa6s.flask", color=self._style_icon_color))
 
@@ -839,7 +888,8 @@ class TunnelManagerWindow(QWidget):
         set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation}: {message}", level="success")
-        self._populate_versions()
+        if operation == "install":
+            self._populate_versions()
 
     def _on_operation_cancelled(self, reason: str) -> None:
         """Restore the live tunnel state without presenting a declined UAC prompt as an error."""
@@ -861,7 +911,8 @@ class TunnelManagerWindow(QWidget):
                 f"System tunnel {operation} cancelled: {reason}",
                 level="info",
             )
-        self._populate_versions()
+        if operation == "install":
+            self._populate_versions()
 
     def _on_operation_failed(self, error: str) -> None:
         operation = self._operation
@@ -874,7 +925,8 @@ class TunnelManagerWindow(QWidget):
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation} failed: {detail}", level="error")
         QMessageBox.warning(self, "System tunnel", detail)
-        self._populate_versions()
+        if operation == "install":
+            self._populate_versions()
 
     def _finish_operation(self) -> None:
         self._busy = False
