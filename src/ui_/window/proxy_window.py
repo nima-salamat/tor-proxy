@@ -41,6 +41,7 @@ from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
 from ui_.worker.utils import Data
+from ui_.widgets.button_spinner import ButtonIconSpinner
 from config import CONFIG
 from ui_.window.dialogs import QMessageBox
 from ui_.window.i18n import set_localized_text, set_localized_tooltip, translate_text
@@ -558,17 +559,19 @@ class ConnectionStatusPill(QWidget):
 
 
 class SystemTunnelActionButton(QPushButton):
-    """Keep the tunnel action icon in sync with normal, hover and disabled text colors."""
+    """Keep the Home tunnel action responsive and visibly busy during transitions."""
 
     def __init__(self, text: str = "Start", parent=None):
         super().__init__(text, parent)
         self._icon_name = "fa6s.play"
         self._hovered = False
+        self._busy = False
         self._hover_color = "#253041"
         self._disabled_color = "#667386"
         self._icon_color = "#ffffff"
         self.setIconSize(QSize(14, 14))
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._spinner = ButtonIconSpinner(self, lambda: self._icon_color)
         self._reserve_state_width()
         self._sync_icon()
 
@@ -576,7 +579,7 @@ class SystemTunnelActionButton(QPushButton):
         """Reserve one width for every action caption in English and Persian."""
         labels = (
             "Start", "Stop", "Reconcile", "Checking…",
-            "Preparing…", "Stopping…", "Waiting for Tor", "Open",
+            "Preparing…", "Stopping…", "Starting…", "Waiting for Tor", "Open",
         )
         metrics = QFontMetrics(self.font())
         text_width = max(
@@ -589,6 +592,15 @@ class SystemTunnelActionButton(QPushButton):
 
     def set_icon_name(self, name: str) -> None:
         self._icon_name = str(name)
+        self._sync_icon()
+
+    def set_busy(self, busy: bool) -> None:
+        busy = bool(busy)
+        if busy == self._busy:
+            if busy:
+                self._spinner.refresh()
+            return
+        self._busy = busy
         self._sync_icon()
 
     def set_theme_colors(self, *, text: str, muted: str) -> None:
@@ -604,6 +616,14 @@ class SystemTunnelActionButton(QPushButton):
         else:
             color = "#ffffff"
         self._icon_color = color
+        if self._busy:
+            if self.isVisible():
+                if self._spinner.is_running:
+                    self._spinner.refresh()
+                else:
+                    self._spinner.start()
+            return
+        self._spinner.stop()
         self.setIcon(qta.icon(self._icon_name, color=color))
 
     def _set_hovered(self, hovered: bool) -> None:
@@ -619,6 +639,15 @@ class SystemTunnelActionButton(QPushButton):
     def leaveEvent(self, event):
         self._set_hovered(False)
         super().leaveEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._busy:
+            self._sync_icon()
+
+    def hideEvent(self, event):
+        self._spinner.stop()
+        super().hideEvent(event)
 
     def changeEvent(self, event):
         if hasattr(self, "_icon_name"):
@@ -5297,7 +5326,7 @@ class ProxyWindow(QWidget):
         self._update_tunnel_hint()
 
     def _update_tunnel_hint(self):
-        """Refresh the compact Home status and expose the correct tunnel action."""
+        """Refresh Home status and reflect in-flight tunnel transitions immediately."""
         label = getattr(self, "system_tunnel_hint_label", None)
         if label is None:
             return
@@ -5318,9 +5347,28 @@ class ProxyWindow(QWidget):
         action_icon = "fa6s.play"
         action_enabled = False
         action_tooltip = "Connect to Tor before starting the system tunnel."
+        tunnel_page = getattr(self._parent, "tunnel_window", None)
+        page_busy = bool(getattr(tunnel_page, "_busy", False))
+        page_operation = str(getattr(tunnel_page, "_operation", "") or "").lower()
+        tunnel_transition = bool(
+            page_operation in {"start", "stop"}
+            and (page_busy or getattr(self, "_system_tunnel_busy", False))
+        )
         self._home_tunnel_action = "toggle"
 
-        if manager is None and not self._core_preparation_complete:
+        if tunnel_transition:
+            if page_operation == "start":
+                message = "Starting system tunnel · creating and verifying the TUN interface…"
+                action_text = "Starting…"
+                action_tooltip = "The system tunnel is starting. The action will be available after the TUN interface is verified."
+            else:
+                message = "Stopping system tunnel · removing routes and verifying cleanup…"
+                action_text = "Stopping…"
+                action_tooltip = "The system tunnel is stopping. The action will be available after route cleanup is verified."
+            action_icon = "fa6s.circle-notch"
+            action_enabled = False
+            show_action = True
+        elif manager is None and not self._core_preparation_complete:
             message = "Preparing system tunnel status…"
             action_text = "Preparing…"
             action_icon = "fa6s.arrows-rotate"
@@ -5335,8 +5383,6 @@ class ProxyWindow(QWidget):
                 snapshot = self._system_tunnel_home_snapshot
                 installed_version = snapshot.get("installed_version")
                 state = snapshot.get("status", {"active": False, "verified": False})
-                tunnel_page = getattr(self._parent, "tunnel_window", None)
-                page_busy = bool(getattr(tunnel_page, "_busy", False))
                 busy = bool(
                     getattr(self, "_system_tunnel_busy", False)
                     or page_busy
@@ -5411,6 +5457,7 @@ class ProxyWindow(QWidget):
 
         set_localized_text(label, message)
         if action_button is not None:
+            action_button.set_busy(tunnel_transition)
             if action_button.text() != action_text:
                 set_localized_text(action_button, action_text)
             if action_button._icon_name != action_icon:
