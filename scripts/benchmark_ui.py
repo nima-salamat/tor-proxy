@@ -141,8 +141,9 @@ def run(motion):
     result['settings_first_visit_ms'] = ms(clock()-t)
     settings = window.settingWidget
     track(settings, 'apply_theme', 'settings_apply_ms')
-    track(settings, 'setStyleSheet', 'settings_qss_ms')
+    track(settings, '_apply_active_settings_stylesheet', 'settings_active_style_ms')
     track(settings, '_ensure_settings_page_initialized', 'settings_build_ms')
+    track(settings, '_initialize_privacy_tab', 'privacy_subpage_build_ms')
     # Compare steady-state switching with all tabs loaded, independently of warm-up policy.
     ticks.clear()
     phase_times.clear()
@@ -157,16 +158,25 @@ def run(motion):
     result['settings_ready_tabs_at_1500ms'] = len(settings._settings_initialized)
     result['settings_rss_mib'] = round(rss(), 1)
     result['settings_widgets'] = len(settings.findChildren(QWidget))
-    t = clock()
+    privacy_started = clock()
     settings._set_settings_page(settings.PRIVACY_PAGE_INDEX)
     wait_for(lambda: settings.PRIVACY_PAGE_INDEX in settings._settings_initialized)
     app.processEvents()
-    result['privacy_open_ms_after_settings_idle'] = ms(clock()-t)
+    result['privacy_container_open_ms'] = ms(clock()-privacy_started)
+    wait_for(lambda: settings.block_hosts_page is not None)
+    result['privacy_first_tab_total_ms'] = ms(clock()-privacy_started)
+    privacy_tab_builds = {}
+    for tab_index, attribute in ((1, 'exclude_hosts_page'), (2, 'exclude_apps_page')):
+        tab_started = clock()
+        settings.privacy_tabs.setCurrentIndex(tab_index)
+        wait_for(lambda name=attribute: getattr(settings, name) is not None)
+        privacy_tab_builds[str(tab_index)] = ms(clock()-tab_started)
+    result['privacy_later_tab_open_ms'] = privacy_tab_builds
     result['privacy_rss_mib'] = round(rss(), 1)
     for index in range(settings.page_setting.count()):
         if index not in settings._settings_initialized:
             settings._set_settings_page(index)
-            wait_for(lambda: index in settings._settings_initialized)
+            wait_for(lambda selected=index: selected in settings._settings_initialized)
     settings._set_settings_page(0)
     app.processEvents()
     result['settings_theme_all_tabs_built'] = report_switches()
