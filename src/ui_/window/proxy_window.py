@@ -717,6 +717,7 @@ class ProxyWindow(QWidget):
         self._runtime_import_started_at = 0.0
         self.system_tunnel_manager = None
         self._system_tunnel_busy = False
+        self._system_tunnel_transition = ""
         self._system_tunnel_worker = None
         self._deferred_startup_enabled = False
         self._system_tunnel_status_worker = None
@@ -5370,15 +5371,12 @@ class ProxyWindow(QWidget):
         action_tooltip = "Connect to Tor before starting the system tunnel."
         tunnel_page = getattr(self._parent, "tunnel_window", None)
         page_busy = bool(getattr(tunnel_page, "_busy", False))
-        page_operation = str(getattr(tunnel_page, "_operation", "") or "").lower()
-        tunnel_transition = bool(
-            page_operation in {"start", "stop"}
-            and (page_busy or getattr(self, "_system_tunnel_busy", False))
-        )
+        transition = str(getattr(self, "_system_tunnel_transition", "") or "").lower()
+        tunnel_transition = transition in {"start", "stop"}
         self._home_tunnel_action = "toggle"
 
         if tunnel_transition:
-            if page_operation == "start":
+            if transition == "start":
                 message = "Starting system tunnel · creating and verifying the TUN interface…"
                 action_text = "Starting…"
                 action_tooltip = "The system tunnel is starting. The action will be available after the TUN interface is verified."
@@ -5424,6 +5422,7 @@ class ProxyWindow(QWidget):
                         f"System tunnel active · sing-box v{installed_version or 'verified'}"
                     )
                     action_text = "Stop"
+                    self._home_tunnel_action = "stop"
                     action_icon = "fa6s.stop"
                     action_enabled = not busy
                     action_tooltip = "Stop the system tunnel and remove its routes safely."
@@ -5431,6 +5430,7 @@ class ProxyWindow(QWidget):
                 elif not state.get("verified", True):
                     message = "System tunnel needs route reconciliation"
                     action_text = "Reconcile"
+                    self._home_tunnel_action = "reconcile"
                     action_icon = "fa6s.arrows-rotate"
                     action_enabled = not busy
                     action_tooltip = "Stop the stale tunnel process and reconcile system routes."
@@ -5451,6 +5451,7 @@ class ProxyWindow(QWidget):
                     elif tor_ready:
                         message = f"System tunnel ready to start · sing-box v{installed_version}"
                         action_text = "Start"
+                        self._home_tunnel_action = "start"
                         action_tooltip = "Start system-wide Tor routing."
                     else:
                         message = f"sing-box v{installed_version} installed · connect Tor to enable Start"
@@ -5493,14 +5494,18 @@ class ProxyWindow(QWidget):
             manage_button.setVisible(show_manage)
 
     def toggle_system_tunnel(self):
-        """Use the Tunnel page's existing guarded worker for Home Start/Stop actions."""
-        if getattr(self, "_home_tunnel_action", "toggle") == "open":
+        """Dispatch the exact Home action currently shown to the user."""
+        action = str(getattr(self, "_home_tunnel_action", "toggle") or "toggle")
+        if action == "open":
             self.open_tunnel_manager()
             return
         tunnel_page = getattr(self._parent, "tunnel_window", None)
         callback = getattr(tunnel_page, "toggle_tunnel_from_home", None)
         if callable(callback):
-            callback()
+            if action in {"start", "stop", "reconcile"}:
+                callback(action)
+            else:
+                callback()
             self._update_tunnel_hint()
             return
         self.open_tunnel_manager()
