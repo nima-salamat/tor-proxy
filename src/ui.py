@@ -91,12 +91,15 @@ def _build_desktop_palette(base_palette: QPalette, colors) -> QPalette:
         QPalette.ColorGroup.Inactive,
         QPalette.ColorGroup.Disabled,
     )
+    tooltip_base = (
+        colors.selected if QColor(colors.canvas).lightness() < 128 else colors.surface
+    )
     role_colors = {
         QPalette.ColorRole.Window: colors.canvas,
         QPalette.ColorRole.WindowText: colors.text,
         QPalette.ColorRole.Base: colors.field,
         QPalette.ColorRole.AlternateBase: colors.surface,
-        QPalette.ColorRole.ToolTipBase: colors.surface,
+        QPalette.ColorRole.ToolTipBase: tooltip_base,
         QPalette.ColorRole.ToolTipText: colors.text,
         QPalette.ColorRole.Text: colors.text,
         QPalette.ColorRole.Button: colors.surface,
