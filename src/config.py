@@ -20,6 +20,7 @@ if SRC_ROOT.is_dir() and str(SRC_ROOT) not in sys.path:
 from set_proxy import get_os_name, Os  # noqa: E402
 from torproxy.paths import user_directories  # noqa: E402
 from torproxy.hotkeys import parse_hotkey  # noqa: E402
+from torproxy.builtin_bridges import BUILTIN_BRIDGE_TYPES  # noqa: E402
 from torproxy.bridges import (  # noqa: E402
     SUPPORTED_BRIDGE_TRANSPORTS,
     normalize_sni_hostname,
@@ -52,14 +53,16 @@ def _bridge_transport_for_text(text: str) -> str:
     return next(iter(transports)) if len(transports) == 1 else "mixed"
 
 
-CURRENT_CONFIG_SCHEMA = 8
+CURRENT_CONFIG_SCHEMA = 9
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
     "bridges": "",
     "bridge_transport": "direct",
     "bridge_profiles": {transport: "" for transport in BRIDGE_PROFILE_TYPES},
-    "bridge": False,
+    "bridge": False,  # Compatibility mirror of bridge_mode, not a mode selector.
+    "bridge_mode": "direct",
+    "builtin_bridge": "snowflake",
     "auto_prune_bridges": False,
     "webtunnel_sni_imitation": "",
     "webtunnel_use_default_tls": True,
@@ -139,22 +142,25 @@ class Config:
             return self.data[name] if name in self.data else self.default_data.get(name)
 
     def __setitem__(self, name: str, value: Any) -> None:
-        if name not in LEGACY_KEYS:
-            raise KeyError(f"Unsupported configuration setting: {name}")
+        self.update_many({name: value})
+
+    def primary_bridge_options(self) -> dict[str, Any]:
+        """Snapshot the connection choice without exposing inactive manual records."""
         with self._lock:
-            new_data = dict(self.data)
-            if name == "bridge_transport":
-                profiles = dict(new_data.get("bridge_profiles") or {})
-                previous_transport = new_data.get("bridge_transport", "direct")
-                profiles[previous_transport] = str(new_data.get("bridges") or "")
-                new_data["bridge_profiles"] = profiles
-                new_data["bridge_transport"] = value
-                new_data["bridges"] = str(profiles.get(value, "") or "")
-            else:
-                new_data[name] = value
-            self._validate(new_data)
-            self._save_data(new_data)
-            self.data = new_data
+            mode = self["bridge_mode"]
+            return {
+                "bridges_enabled": mode != "direct",
+                "bridges": self["bridges"] if mode == "custom" else "",
+                "builtin_bridge": self["builtin_bridge"] if mode == "builtin" else "",
+            }
+
+    def replace_custom_bridges(self, expected: str, transport: str, replacement: str) -> bool:
+        """Don't overwrite a profile or mode edited while bridge checks ran."""
+        with self._lock:
+            if (self["bridge_mode"], self["bridge_transport"], self["bridges"]) != ("custom", transport, expected):
+                return False
+            self.update_many({"bridges": replacement})
+            return True
 
     def __getattr__(self, name: str) -> Any:
         if name in LEGACY_KEYS:
@@ -200,6 +206,12 @@ class Config:
                       "webtunnel_use_default_tls"):
             if name in data and type(data[name]) is not bool:
                 raise ConfigError(f"{name} must be true or false.")
+        bridge_mode = data.get("bridge_mode", "direct")
+        if bridge_mode not in ("direct", "builtin", "custom"):
+            raise ConfigError("bridge_mode must be direct, builtin, or custom.")
+        if data.get("builtin_bridge") not in BUILTIN_BRIDGE_TYPES:
+            raise ConfigError("builtin_bridge must be snowflake or meek.")
+        data["bridge"] = bridge_mode != "direct"
         ports = []
         for name in ("proxy_port", "tor_port", "control_port", "dns_port"):
             value = data.get(name)
@@ -533,7 +545,9 @@ class Config:
 
     @staticmethod
     def _prepare_bridge_profiles(data: dict[str, Any], source: dict[str, Any]) -> None:
-        """Seed per-transport history while migrating older single-list configs."""
+        """Migrate the connection mode and seed per-transport manual history."""
+        if "bridge_mode" not in source:
+            data["bridge_mode"] = "custom" if source.get("bridge") is True else "direct"
         active_text = data.get("bridges", "")
         raw_profiles = source.get("bridge_profiles")
         profiles = {transport: "" for transport in BRIDGE_PROFILE_TYPES}
@@ -555,7 +569,7 @@ class Config:
             # The legacy bridges field is still the exact list used by Tor at
             # startup, so it remains authoritative for the active profile.
             profiles[requested_transport] = str(active_text)
-        elif profiles.get(requested_transport):
+        elif "bridges" not in source and profiles.get(requested_transport):
             data["bridges"] = profiles[requested_transport]
 
         data["bridge_transport"] = requested_transport
@@ -590,6 +604,11 @@ class Config:
         with self._lock:
             new_data = dict(self.data)
             new_data.update(values)
+            if "bridge" in values and "bridge_mode" not in values:
+                if values["bridge"] is False:
+                    new_data["bridge_mode"] = "direct"
+                elif values["bridge"] is True and self.data.get("bridge_mode") != "builtin":
+                    new_data["bridge_mode"] = "custom"
             if "bridge_transport" in values:
                 previous_transport = self.data.get("bridge_transport", "direct")
                 selected_transport = values["bridge_transport"]
@@ -703,8 +722,8 @@ class Config:
             merged = dict(DEFAULT_DATA)
             merged.update({key: value for key, value in raw.items() if key in LEGACY_KEYS})
             schema_version = raw.get("schema_version", 1)
-            migrated = "theme_preference" not in raw
-            if migrated:
+            migrated = "theme_preference" not in raw or "bridge_mode" not in raw
+            if "theme_preference" not in raw:
                 merged["theme_preference"] = raw.get("mode", "dark")
             if type(schema_version) is not int or schema_version < 2:
                 merged["verify_tor_signatures"] = False

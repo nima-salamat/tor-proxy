@@ -508,6 +508,18 @@ def _bundle_compatibility_metadata(filename: str | os.PathLike[str]) -> dict | N
         return None
 
 
+def release_bundle_archive_digest(bundle_root: Path) -> str | None:
+    """Return the recorded digest for an official HTTPS or OpenPGP installation.
+
+    The caller must verify the archive bytes against this digest before use.
+    A manually imported, locally hashed archive does not establish release provenance.
+    """
+    metadata = _bundle_compatibility_metadata(bundle_root)
+    if metadata is None or metadata.get("verification_method", "openpgp") not in ("openpgp", "https_only"):
+        return None
+    return metadata["archive_sha256"]
+
+
 def check_bundle_compatibility(filename: str) -> bool:
     """Accept only intact managed installs with supported provenance and executable layout."""
     path = Path(filename).resolve()
