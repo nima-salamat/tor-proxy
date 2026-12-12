@@ -862,7 +862,11 @@ def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
     assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
     assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
     assert "application.setPalette(window_palette)" in shell
-    assert "page_stack.setStyleSheet" not in shell
+    assert "page_stack.setStyleSheet(page_stack_stylesheet)" in shell
+    shell_qss = shell.split('shell_stylesheet = f"""', 1)[1].split('"""', 1)[0]
+    assert "QStackedWidget#pageStack" not in shell_qss
+    assert "QWidget#topMenuNavigation" in shell_qss
+    assert "_set_palette_surface(" in shell
 
     settings_source = Path(ui.__file__).parent.joinpath(
         "ui_", "window", "setting_window.py"
@@ -1174,3 +1178,102 @@ def test_shell_titlebar_and_navigation_receive_live_theme_surfaces(qt_app):
     finally:
         widget.deleteLater()
         qt_app.processEvents()
+
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_scoped_page_root_and_scroll_viewports_follow_live_theme(
+    qt_app, monkeypatch, mode, visual_theme
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QScrollArea, QWidget
+
+    import ui
+    from ui_.window.design import desktop_palette
+
+    tokens_by_mode = lambda selected: desktop_palette(selected, visual_theme)
+    monkeypatch.setattr(ui, "desktop_palette", tokens_by_mode)
+    monkeypatch.setattr(
+        ui, "desktop_theme_overrides",
+        lambda selected: f"/* live {selected} palette */",
+    )
+
+    page = QWidget()
+    page.setStyleSheet("QWidget { background: transparent; }")
+    scroll = QScrollArea(page)
+    scroll.setWidgetResizable(True)
+    content = QWidget()
+    scroll.setWidget(content)
+    try:
+        for selected_mode in (mode, "dark" if mode == "light" else "light"):
+            tokens = tokens_by_mode(selected_mode)
+            ui.Window._apply_scoped_theme_overrides(page, selected_mode)
+
+            assert page.property("torproxyThemeSurface") is True
+            assert page.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            assert page.palette().color(
+                QPalette.ColorGroup.Active, QPalette.ColorRole.Window
+            ) == QColor(tokens.canvas)
+            assert 'QWidget[torproxyThemeSurface="true"]' in page.styleSheet()
+            assert f"background-color: {tokens.canvas}" in page.styleSheet()
+            assert "QWidget { background: transparent; }" in page.styleSheet()
+
+            viewport = scroll.viewport()
+            assert viewport.property("torproxyThemeViewport") is True
+            assert viewport.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            for group in (
+                QPalette.ColorGroup.Active,
+                QPalette.ColorGroup.Inactive,
+                QPalette.ColorGroup.Disabled,
+            ):
+                assert viewport.palette().color(
+                    group, QPalette.ColorRole.Window
+                ) == QColor(tokens.canvas)
+                assert viewport.palette().color(
+                    group, QPalette.ColorRole.Base
+                ) == QColor(tokens.canvas)
+            assert f"background-color: {tokens.canvas}" in viewport.styleSheet()
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
+def test_top_navigation_and_page_stack_surfaces_are_attached_to_their_owners(qt_app):
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    import ui
+    from ui_.widgets.chrome import TopMenuBar
+    from ui_.window.design import desktop_palette
+
+    parent = QWidget()
+    menu = TopMenuBar(parent)
+    tokens = desktop_palette("light", "glacier")
+    try:
+        assert menu.navigation.objectName() == "topMenuNavigation"
+        ui._set_palette_surface(menu.navigation, tokens, tokens.header)
+        assert menu.navigation.autoFillBackground()
+        assert menu.navigation.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+
+        source = Path(ui.__file__).read_text(encoding="utf-8")
+        start = source.index("    def _apply_shell_styles(self, mode=None):")
+        end = source.index("    def _open_event_log(self):", start)
+        shell = source[start:end]
+        shell_qss = shell.split('shell_stylesheet = f"""', 1)[1].split('"""', 1)[0]
+        assert "QWidget#topMenuNavigation" in shell_qss
+        assert "page_stack.setStyleSheet(page_stack_stylesheet)" in shell
+        assert "QStackedWidget#pageStack" not in shell_qss
+        assert "QStackedWidget#pageStack" in page_stack_stylesheet_source(source)
+    finally:
+        parent.deleteLater()
+        qt_app.processEvents()
+
+
+def page_stack_stylesheet_source(source: str) -> str:
+    start = source.index("        page_stack_stylesheet = f\"\"\"")
+    end = source.index('            """', start + 40)
+    return source[start:end]

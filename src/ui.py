@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QStackedWidget,
+    QScrollArea,
     QDialog,
     QWidget,
     QLabel,
@@ -2525,6 +2526,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         shell_stylesheet_started = time.perf_counter()
         shell_stylesheet = f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
+            QWidget#topMenuNavigation {{ background-color: {menu_surface}; border: none; }}
             QFrame#menuBarCorner {{
                 background: transparent;
                 border: none;
@@ -2681,7 +2683,6 @@ class Window(DeferredPagesMixin, QMainWindow):
             QPushButton#titleBarButton:pressed {{ background: rgba(90, 105, 125, 0.24); }}
             QPushButton#titleBarCloseButton:hover {{ background: #c42b1c; }}
             QPushButton#titleBarCloseButton:pressed {{ background: #a61f16; }}
-            QStackedWidget#pageStack {{ border: none; outline: none; background: {surface}; padding: 0; margin: 0; }}
             QMenu {{ background: {menu_surface}; color: {text}; border: 1px solid {border}; padding: 5px; }}
             QMenu::item {{ padding: 7px 20px 7px 10px; border-radius: 5px; }}
             QMenu::item:selected {{ background: {hover}; }}
@@ -2784,6 +2785,11 @@ class Window(DeferredPagesMixin, QMainWindow):
         # backgrounds when the app switches modes at runtime.
         _set_palette_surface(getattr(self, "title_bar", None), p, menu_surface)
         _set_palette_surface(getattr(self, "menu_bar", None), p, menu_surface)
+        _set_palette_surface(
+            getattr(getattr(self, "menu_bar", None), "navigation", None),
+            p,
+            menu_surface,
+        )
 
         # Keep the top-level palette authoritative for every widget state.
         # QApplication's one-argument setColor(role, color) updates only the
@@ -2806,6 +2812,18 @@ class Window(DeferredPagesMixin, QMainWindow):
         if page_stack is not None:
             page_stack.setPalette(window_palette)
             page_stack.setAutoFillBackground(True)
+            page_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            page_stack_stylesheet = f"""
+                QStackedWidget#pageStack {{
+                    border: none; outline: none; background: {surface};
+                    padding: 0; margin: 0;
+                }}
+            """
+            # This selector must be installed on the QStackedWidget itself;
+            # placing it in the menu/title-bar stylesheet cannot reach a sibling.
+            if page_stack.styleSheet() != page_stack_stylesheet:
+                page_stack.setStyleSheet(page_stack_stylesheet)
+            page_stack.update()
 
         shell_stylesheet_ms = (time.perf_counter() - shell_stylesheet_started) * 1000.0
         if self.isVisible() and shell_stylesheet_ms >= 8.0:
@@ -3035,15 +3053,64 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     @staticmethod
     def _apply_scoped_theme_overrides(page, mode: str) -> None:
-        """Apply generic palette rules to one page, never to the whole window tree."""
+        """Apply the live palette to one page and its scrolling surfaces only."""
         if page is None:
             return
+
+        p = desktop_palette(mode)
         overrides = desktop_theme_overrides(mode)
+        # Some pages intentionally make their root transparent so cards can
+        # sit directly on the application canvas. A high-specificity root
+        # selector prevents the startup QDarkStyle surface from showing through.
+        page.setProperty("torproxyThemeSurface", True)
+        page_palette = _build_desktop_palette(page.palette(), p)
+        page.setPalette(page_palette)
+        page.setBackgroundRole(QPalette.ColorRole.Window)
+        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        root_surface_rule = (
+            '\nQWidget[torproxyThemeSurface="true"] '
+            f'{{ background-color: {p.canvas}; color: {p.text}; }}'
+        )
+        scoped_overrides = overrides + root_surface_rule
+
         local_stylesheet = page.styleSheet()
-        combined = overrides + (f"\n{local_stylesheet}" if local_stylesheet else "")
-        if local_stylesheet != combined:
+        combined = scoped_overrides + (
+            f"\n{local_stylesheet}" if local_stylesheet else ""
+        )
+        if page.styleSheet() != combined:
             page.setStyleSheet(combined)
-        page._torproxy_scoped_theme_overrides = overrides
+        page._torproxy_scoped_theme_overrides = scoped_overrides
+
+        # QScrollArea viewports are independent QWidget paint surfaces. A
+        # transparent scroll area does not inherit its parent's background,
+        # even when the page's own palette has already changed.
+        viewport_rule = (
+            'QWidget[torproxyThemeViewport="true"] '
+            f'{{ background-color: {p.canvas}; }}'
+        )
+        for scroll_area in page.findChildren(QScrollArea):
+            viewport = scroll_area.viewport()
+            if viewport is None:
+                continue
+            viewport.setProperty("torproxyThemeViewport", True)
+            viewport_palette = _build_desktop_palette(viewport.palette(), p)
+            for group in (
+                QPalette.ColorGroup.Active,
+                QPalette.ColorGroup.Inactive,
+                QPalette.ColorGroup.Disabled,
+            ):
+                viewport_palette.setColor(
+                    group, QPalette.ColorRole.Window, QColor(p.canvas)
+                )
+                viewport_palette.setColor(
+                    group, QPalette.ColorRole.Base, QColor(p.canvas)
+                )
+            viewport.setPalette(viewport_palette)
+            viewport.setBackgroundRole(QPalette.ColorRole.Window)
+            viewport.setAutoFillBackground(True)
+            if viewport.styleSheet() != viewport_rule:
+                viewport.setStyleSheet(viewport_rule)
+            viewport.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
     def _ensure_page_theme(self, page, mode=None, *, force: bool = False):
         """Apply a page's local theme before display, optionally forcing a refresh."""

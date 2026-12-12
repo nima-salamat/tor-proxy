@@ -489,6 +489,7 @@ class TopMenuBar(QWidget):
         self._row.setSpacing(8)
 
         self.navigation = QWidget(self)
+        self.navigation.setObjectName("topMenuNavigation")
         self.navigation.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
