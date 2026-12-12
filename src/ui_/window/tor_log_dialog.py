@@ -231,8 +231,27 @@ class TorLogDialog(_FramelessDialog):
         super().apply_theme(normalized, accent=palette.accent)
         self.clear_button.setIcon(qta.icon("fa6s.trash-can", color=palette.text))
         # QTextCharFormats store literal colors, so updating the stylesheet alone
-        # would leave already-rendered lines in the previous theme.
-        self._render_all(restore_scroll=True)
+        # would leave already-rendered lines in the previous theme. Recolor blocks
+        # in place to preserve the reader's exact scroll position and avoid a full
+        # document rebuild during a desktop appearance change.
+        self._recolor_existing_lines()
+
+    def _recolor_existing_lines(self) -> None:
+        document = self.log_view.document()
+        block = document.begin()
+        while block.isValid():
+            text = block.text()
+            if text:
+                cursor = QTextCursor(block)
+                cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
+                cursor.mergeCharFormat(self._format_for_line(text))
+                apply_log_token_highlighting(
+                    document,
+                    block.position(),
+                    text,
+                    self._token_palette(),
+                )
+            block = block.next()
 
     def _initialize_tail(self):
         """Schedule the initial tail read; never scan a Tor log on the GUI thread."""
