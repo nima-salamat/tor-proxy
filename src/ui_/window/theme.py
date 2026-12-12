@@ -202,7 +202,7 @@ def _windows_application_theme() -> str:
         return ""
 
     try:
-        key_path = r"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
             value, _value_type = winreg.QueryValueEx(key, "AppsUseLightTheme")
         return "light" if int(value) != 0 else "dark"
@@ -221,6 +221,14 @@ def resolve_system_theme(app=None) -> str:
     if app is None:
         return "light"
 
+    # AppsUseLightTheme is the setting Windows applies specifically to
+    # applications. Read it first because QApplication's palette may already
+    # contain TorProxy's own dark/light stylesheet rather than the OS palette.
+    if sys.platform == "win32":
+        native_mode = _windows_application_theme()
+        if native_mode:
+            return native_mode
+
     try:
         scheme = app.styleHints().colorScheme()
         if scheme == Qt.ColorScheme.Dark:
@@ -229,11 +237,6 @@ def resolve_system_theme(app=None) -> str:
             return "light"
     except (AttributeError, RuntimeError, TypeError):
         pass
-
-    if sys.platform == "win32":
-        native_mode = _windows_application_theme()
-        if native_mode:
-            return native_mode
 
     try:
         window_color = app.palette().color(QPalette.ColorRole.Window)
