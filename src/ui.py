@@ -2711,16 +2711,24 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         # Keep the top-level surface palette correct without propagating a
         # generic stylesheet over the entire widget hierarchy.
-        window_palette = self.palette()
+        # The application stylesheet is intentionally stable for the whole
+        # process. Generic QWidget rules read from palette roles, so changing
+        # the QApplication palette updates shared surfaces without replacing
+        # the stylesheet or repolishing every hidden page.
+        window_palette = application.palette() if application is not None else self.palette()
         window_palette.setColor(QPalette.ColorRole.Window, QColor(p.canvas))
         window_palette.setColor(QPalette.ColorRole.WindowText, QColor(p.text))
         window_palette.setColor(QPalette.ColorRole.Base, QColor(p.field))
+        window_palette.setColor(QPalette.ColorRole.AlternateBase, QColor(p.surface))
         window_palette.setColor(QPalette.ColorRole.Text, QColor(p.text))
+        window_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(p.muted))
         window_palette.setColor(QPalette.ColorRole.Button, QColor(p.surface))
         window_palette.setColor(QPalette.ColorRole.ButtonText, QColor(p.text))
         window_palette.setColor(QPalette.ColorRole.Highlight, QColor(p.primary))
         window_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
         window_palette.setColor(QPalette.ColorRole.Mid, QColor(p.border))
+        if application is not None:
+            application.setPalette(window_palette)
         self.setPalette(window_palette)
         main_surface = getattr(self, "main_widget", None)
         if main_surface is not None:
