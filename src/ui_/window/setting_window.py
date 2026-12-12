@@ -1093,6 +1093,10 @@ class SettingWindow(QWidget):
         if active_root is None:
             return
 
+        # The scroll viewport is a separate QWidget owned by Qt. Theme its
+        # paint surface explicitly before applying page/control QSS.
+        self._apply_settings_scroll_surface_theme(active_root, p)
+
         is_privacy = (
             self.page_setting.currentIndex() == self.PRIVACY_PAGE_INDEX
             and self.privacy_tabs is not None
@@ -1155,7 +1159,7 @@ class SettingWindow(QWidget):
         stylesheet = self._settings_stylesheet_cache.get(stylesheet_key)
         if stylesheet is None:
             stylesheet = f"""
-            QWidget#settingsPageContent {{ background: transparent; }}
+            QWidget#settingsPageContent {{ background: {p.canvas}; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
             QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
             QTabWidget#privacyRuleTabs::pane {{
@@ -1231,7 +1235,7 @@ class SettingWindow(QWidget):
                 border-color: {p.primary_hover};
             }}
             QStackedWidget#settingsPages {{ border: none; background: transparent; }}
-            QScrollArea#settingsScrollArea {{ background: transparent; border: none; }}
+            QScrollArea#settingsScrollArea {{ background: {p.canvas}; border: none; }}
             QWidget#settingsPageLoading {{ background: transparent; }}
             QLabel#settingsPageLoadingLabel {{ color: {muted}; font-size: 10pt; font-weight: 650; }}
             QLabel#settingsPageLoadingError {{ color: {p.danger}; font-size: 9pt; }}
@@ -1339,6 +1343,43 @@ class SettingWindow(QWidget):
                     button.setIcon(qta.icon("fa6s.copy", color=p.text))
                 elif button.objectName() == "bridgeCardRemove":
                     button.setIcon(qta.icon("fa6s.trash-can", color=p.danger))
+
+    @staticmethod
+    def _apply_settings_scroll_surface_theme(scroll_area, p) -> None:
+        """Repaint the QScrollArea viewport with the selected Settings canvas.
+
+        QDarkStyle paints QAbstractScrollArea viewports using its startup
+        stylesheet. The Settings content is intentionally transparent, so a
+        palette-only update on the page stack can leave a light viewport behind
+        newly applied dark text (or the reverse).
+        """
+        if not isinstance(scroll_area, QScrollArea):
+            return
+        viewport = scroll_area.viewport()
+        if viewport is None:
+            return
+
+        viewport.setObjectName("settingsScrollViewport")
+        palette = QPalette(viewport.palette())
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Inactive,
+            QPalette.ColorGroup.Disabled,
+        ):
+            palette.setColor(group, QPalette.ColorRole.Window, QColor(p.canvas))
+            palette.setColor(group, QPalette.ColorRole.Base, QColor(p.canvas))
+            palette.setColor(group, QPalette.ColorRole.WindowText, QColor(p.text))
+            palette.setColor(group, QPalette.ColorRole.Text, QColor(p.text))
+        viewport.setPalette(palette)
+        viewport.setBackgroundRole(QPalette.ColorRole.Window)
+
+        stylesheet = (
+            "QWidget#settingsScrollViewport "
+            f"{{ background-color: {p.canvas}; }}"
+        )
+        if viewport.styleSheet() != stylesheet:
+            viewport.setStyleSheet(stylesheet)
+        viewport.setAutoFillBackground(True)
 
     @staticmethod
     def _apply_control_theme(root, p):

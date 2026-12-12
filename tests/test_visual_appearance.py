@@ -1096,3 +1096,81 @@ def test_event_log_local_stylesheet_tracks_live_theme(qt_app, monkeypatch):
     finally:
         drawer.deleteLater()
         qt_app.processEvents()
+
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_settings_scroll_viewport_canvas_tracks_active_theme(qt_app, mode, visual_theme):
+    from pathlib import Path
+
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QScrollArea, QWidget
+
+    from ui_.window.design import desktop_palette
+    from ui_.window.setting_window import SettingWindow
+
+    scroll = QScrollArea()
+    scroll.setObjectName("settingsScrollArea")
+    content = QWidget()
+    content.setObjectName("settingsPageContent")
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(content)
+    viewport = scroll.viewport()
+    settings_source = (
+        Path(__file__).resolve().parents[1]
+        / "src" / "ui_" / "window" / "setting_window.py"
+    ).read_text(encoding="utf-8")
+    try:
+        for selected_mode in (mode, "dark" if mode == "light" else "light"):
+            tokens = desktop_palette(selected_mode, visual_theme)
+            SettingWindow._apply_settings_scroll_surface_theme(scroll, tokens)
+            palette = viewport.palette()
+            for group in (
+                QPalette.ColorGroup.Active,
+                QPalette.ColorGroup.Inactive,
+                QPalette.ColorGroup.Disabled,
+            ):
+                assert palette.color(group, QPalette.ColorRole.Window) == QColor(tokens.canvas)
+                assert palette.color(group, QPalette.ColorRole.Base) == QColor(tokens.canvas)
+            assert f"background-color: {tokens.canvas}" in viewport.styleSheet()
+            assert "QWidget#settingsPageContent {{ background: {p.canvas}; }}" in settings_source
+            assert "QScrollArea#settingsScrollArea {{ background: {p.canvas}; border: none; }}" in settings_source
+    finally:
+        scroll.deleteLater()
+        qt_app.processEvents()
+
+
+def test_shell_titlebar_and_navigation_receive_live_theme_surfaces(qt_app):
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QWidget
+
+    import ui
+    from ui_.window.design import desktop_palette
+
+    widget = QWidget()
+    try:
+        tokens = desktop_palette("dark", "glacier")
+        ui._set_palette_surface(widget, tokens, tokens.header)
+        assert widget.autoFillBackground()
+        assert widget.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Inactive,
+            QPalette.ColorGroup.Disabled,
+        ):
+            assert widget.palette().color(group, QPalette.ColorRole.Window) == QColor(tokens.header)
+            assert widget.palette().color(group, QPalette.ColorRole.Base) == QColor(tokens.header)
+
+        source = Path(ui.__file__).read_text(encoding="utf-8")
+        start = source.index("    def _apply_shell_styles(self, mode=None):")
+        end = source.index("    def _open_event_log(self):", start)
+        shell = source[start:end]
+        assert '_set_palette_surface(getattr(self, "title_bar", None), p, menu_surface)' in shell
+        assert '_set_palette_surface(getattr(self, "menu_bar", None), p, menu_surface)' in shell
+    finally:
+        widget.deleteLater()
+        qt_app.processEvents()

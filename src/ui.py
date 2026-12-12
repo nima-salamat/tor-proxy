@@ -135,6 +135,28 @@ def _build_desktop_palette(base_palette: QPalette, colors) -> QPalette:
     return palette
 
 
+def _set_palette_surface(widget, colors, surface: str) -> None:
+    """Give a shell widget an explicit, theme-aware painted surface.
+
+    Palette roles are set on the widget itself because the application-wide
+    QDarkStyle sheet is intentionally kept stable during runtime theme changes.
+    """
+    if widget is None:
+        return
+    palette = _build_desktop_palette(widget.palette(), colors)
+    for group in (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Inactive,
+        QPalette.ColorGroup.Disabled,
+    ):
+        palette.setColor(group, QPalette.ColorRole.Window, QColor(surface))
+        palette.setColor(group, QPalette.ColorRole.Base, QColor(surface))
+    widget.setPalette(palette)
+    widget.setBackgroundRole(QPalette.ColorRole.Window)
+    widget.setAutoFillBackground(True)
+    widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+
 # Reusable desktop widgets live in focused modules; these imports preserve the
 # long-standing `from ui import ...` compatibility surface.
 from ui_.window.native_geometry import (
@@ -2755,6 +2777,13 @@ class Window(DeferredPagesMixin, QMainWindow):
         ):
             if shell_widget is not None and shell_widget.styleSheet() != scoped_shell_stylesheet:
                 shell_widget.setStyleSheet(scoped_shell_stylesheet)
+
+        # The title bar and navigation bar are separate paint surfaces above
+        # the page stack. Give them explicit local palettes as well as QSS so
+        # they cannot reveal the startup theme through transparent QWidget
+        # backgrounds when the app switches modes at runtime.
+        _set_palette_surface(getattr(self, "title_bar", None), p, menu_surface)
+        _set_palette_surface(getattr(self, "menu_bar", None), p, menu_surface)
 
         # Keep the top-level palette authoritative for every widget state.
         # QApplication's one-argument setColor(role, color) updates only the
