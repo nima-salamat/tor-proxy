@@ -132,14 +132,16 @@ class ExcludeHostsWindow(QWidget):
 
     def _update_hosts_list_icons(self):
         color = desktop_palette(CONFIG["mode"]).accent
+        icon = qta.icon(self._rule_icon_name, color=color)
         for index in range(self.hosts_list.count()):
-            self.hosts_list.item(index).setIcon(qta.icon(self._rule_icon_name, color=color))
+            self.hosts_list.item(index).setIcon(icon)
 
     def _update_hosts_list(self):
         self.hosts_list.clear()
         color = desktop_palette(CONFIG["mode"]).accent
+        icon = qta.icon(self._rule_icon_name, color=color)
         for host in get_exclude():
-            self.hosts_list.addItem(QListWidgetItem(qta.icon(self._rule_icon_name, color=color), host))
+            self.hosts_list.addItem(QListWidgetItem(icon, host))
         self._filter_rules(self.search_box.text() if hasattr(self, "search_box") else "")
 
     def _filter_rules(self, query):
