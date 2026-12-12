@@ -240,6 +240,7 @@ def _selected_color(editor, token: str) -> str:
 def test_both_log_views_highlight_timestamps_severity_and_network_details(
     qt_app, tmp_path
 ):
+    from ui_.window.design import desktop_palette
     from ui_.window.log_window import LogWindow
     from ui_.window.tor_log_dialog import TorLogDialog
 
@@ -312,9 +313,7 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         assert _selected_color(tor_log.log_view, "[notice]") == (
             tor_log._token_palette()["info"]
         )
-        assert tor_log._colors["panel"] == __import__(
-            "ui_.window.design", fromlist=["desktop_palette"]
-        ).desktop_palette("dark").field
+        assert tor_log._colors["panel"] == desktop_palette("dark").field
 
         tor_log.apply_theme("light")
         qt_app.processEvents()
@@ -325,9 +324,7 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         assert _selected_color(tor_log.log_view, "[warn]") == (
             tor_log._token_palette()["warning"]
         )
-        assert tor_log._colors["panel"] == __import__(
-            "ui_.window.design", fromlist=["desktop_palette"]
-        ).desktop_palette("light").field
+        assert tor_log._colors["panel"] == desktop_palette("light").field
     finally:
         tor_log._timer.stop()
         tor_log.close()
