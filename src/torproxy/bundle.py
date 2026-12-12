@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from .errors import BundleVerificationError as BundleVerificationError
 from .network import NetworkRouteError, create_session, network_error_message
 from .process import hidden_subprocess_kwargs
 
@@ -45,10 +46,6 @@ class BundleProgress:
     speed_bytes_per_second: float | None = None
     eta_seconds: int | None = None
     message: str = ""
-
-
-class BundleVerificationError(RuntimeError):
-    """A Tor release could not be authenticated or safely installed."""
 
 
 def _progress(callback, event: BundleProgress) -> None:

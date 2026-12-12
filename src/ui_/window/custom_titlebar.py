@@ -4,7 +4,7 @@ from PySide6.QtGui import QFontMetrics, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget, QHBoxLayout, QPushButton, QSizePolicy
 import qtawesome as qta
 
-from utils import resource_path
+from torproxy.paths import resource_path
 from ui_.window.i18n import set_localized_tooltip
 
 

@@ -190,9 +190,7 @@ class SettingWindow(QWidget):
         self._tor_log_limit_timer.setSingleShot(True)
         self._tor_log_limit_timer.setInterval(300)
         self._tor_log_limit_timer.timeout.connect(self._apply_tor_log_limit_async)
-        # The Proxy page is populated during the first Settings warm-up.
-        # Connection startup can publish resolved listener ports before that
-        # page has finished being constructed.
+        # Listener ports can be resolved before the Proxy tab is opened.
         self._listener_port_inputs: dict[str, QLineEdit] = {}
         self._listener_port_status_labels: dict[str, QLabel] = {}
         main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
@@ -253,8 +251,7 @@ class SettingWindow(QWidget):
         self.bridges_page, self.bridges_page_layout = self._create_scroll_page()
         self.proxy_page, self.proxy_page_layout = self._create_scroll_page()
 
-        # Privacy is one destination with two focused rule views. Its three
-        # widgets are constructed together during the first Settings warm-up.
+        # Build the three Privacy rule views when Privacy is requested.
         self._privacy_placeholder = QWidget(self.page_setting)
         self._privacy_placeholder.setObjectName("deferredPrivacyPage")
         self.page_setting.addWidget(self._privacy_placeholder)
@@ -283,16 +280,10 @@ class SettingWindow(QWidget):
             self.RECOVERY_PAGE_INDEX: self.advanced_page_layout,
         }
         self._privacy_build_candidate = None
-        self._settings_preload_queue: list[int] = []
-        # Keep the currently requested destination separate from background
-        # warm-up work so a user click always wins the next available build slot.
         self._settings_requested_page: int | None = None
-        self._settings_preload_started = False
-        self._settings_preload_timer = QTimer(self)
-        self._settings_preload_timer.setSingleShot(True)
-        self._settings_preload_timer.timeout.connect(
-            self._initialize_next_settings_page
-        )
+        self._settings_build_timer = QTimer(self)
+        self._settings_build_timer.setSingleShot(True)
+        self._settings_build_timer.timeout.connect(self._initialize_requested_settings_page)
         self._install_settings_loading_placeholders()
         self.settings_nav_buttons[0].setChecked(True)
         initial_bridges = parse_bridge_text(str(CONFIG["bridges"] or ""))
@@ -379,16 +370,12 @@ class SettingWindow(QWidget):
             timer.start(0)
         else:
             self._reflow_settings_navigation()
-        # The first time Settings is opened, warm every destination in sequence.
-        # Each page is constructed on the GUI thread in its own event-loop turn,
-        # so the first General frame is not held up by all the other widgets.
-        self._start_settings_page_preload()
+        if self._settings_requested_page is not None:
+            self._settings_build_timer.start(0)
 
     def hideEvent(self, event):
         super().hideEvent(event)
-        # Pause the warm-up while Settings is not visible; resume on next entry.
-        if self._settings_preload_timer.isActive():
-            self._settings_preload_timer.stop()
+        self._settings_build_timer.stop()
 
     def _install_settings_loading_placeholders(self) -> None:
         """Put an in-page loading indicator in every destination not built yet."""
@@ -406,76 +393,19 @@ class SettingWindow(QWidget):
         privacy_layout.addWidget(privacy_loading, 1)
         self._settings_loading_widgets[self.PRIVACY_PAGE_INDEX] = privacy_loading
 
-    def _ensure_settings_preload_queue(self) -> None:
-        if self._settings_preload_started:
-            return
-        self._settings_preload_started = True
-        self._settings_preload_queue = [
-            index
-            for index in range(self.page_setting.count())
-            if index not in self._settings_initialized
-        ]
-
-    def _schedule_settings_page_initialization(
-        self,
-        index: int,
-        *,
-        prioritize: bool = False,
-    ) -> None:
+    def _schedule_settings_page_initialization(self, index: int) -> None:
         if index in self._settings_initialized or index in self._settings_initializing:
             return
         if index in self._settings_failed:
             loading = self._settings_loading_widgets.get(index)
             if loading is not None:
                 loading.set_failed(
-                    self._settings_failed[index],
-                    partial(self._retry_settings_page, index),
+                    self._settings_failed[index], partial(self._retry_settings_page, index)
                 )
             return
-
-        self._ensure_settings_preload_queue()
-        if prioritize:
-            # If the user changes destination before the timer fires, retain
-            # the previous request as ordinary warm-up work, but never let it
-            # delay the newest selection.
-            previous_request = self._settings_requested_page
-            if (
-                previous_request is not None
-                and previous_request != index
-                and previous_request not in self._settings_initialized
-                and previous_request not in self._settings_initializing
-                and previous_request not in self._settings_failed
-                and previous_request not in self._settings_preload_queue
-            ):
-                self._settings_preload_queue.insert(0, previous_request)
-
-            self._settings_requested_page = index
-            if index in self._settings_preload_queue:
-                self._settings_preload_queue.remove(index)
-        else:
-            if index not in self._settings_preload_queue:
-                self._settings_preload_queue.append(index)
-
-        if not self.isVisible():
-            return
-        if prioritize:
-            # Restarting the single-shot timer makes the newest user request
-            # the next page built, without imposing an artificial spinner wait.
-            self._settings_preload_timer.start(0)
-        elif self._settings_preload_queue and self._settings_requested_page is None:
-            self._settings_preload_timer.start(45)
-
-    def _start_settings_page_preload(self) -> None:
-        if not self.isVisible():
-            return
-        self._ensure_settings_preload_queue()
-        if self._settings_requested_page is not None:
-            # A request made just before Settings was hidden must resume ahead
-            # of all speculative warm-up work.
-            self._settings_preload_timer.start(0)
-        elif self._settings_preload_queue and not self._settings_preload_timer.isActive():
-            # Let the first Settings frame (General) paint before warming anything.
-            self._settings_preload_timer.start(65)
+        self._settings_requested_page = index
+        if self.isVisible():
+            self._settings_build_timer.start(0)
 
     def _clear_settings_page_layout(self, layout, keep_widget=None) -> None:
         """Remove partially built controls before retrying a failed page."""
@@ -511,36 +441,17 @@ class SettingWindow(QWidget):
         loading = self._settings_loading_widgets.get(index)
         if loading is not None:
             loading.set_loading()
-        self._schedule_settings_page_initialization(index, prioritize=True)
+        self._schedule_settings_page_initialization(index)
 
-    def _initialize_next_settings_page(self) -> None:
-        """Build one page per GUI event-loop turn, keeping the UI responsive."""
+    def _initialize_requested_settings_page(self) -> None:
+        """Build only the latest requested destination, on the GUI thread."""
         if not self.isVisible():
             return
 
-        index = None
-        requested_page = self._settings_requested_page
-        if requested_page is not None:
-            self._settings_requested_page = None
-            if (
-                requested_page not in self._settings_initialized
-                and requested_page not in self._settings_initializing
-                and requested_page not in self._settings_failed
-            ):
-                index = requested_page
-
-        # User demand always gets the next build slot. Speculative preloading
-        # is considered only when there is no pending user request.
-        while index is None and self._settings_preload_queue:
-            candidate = self._settings_preload_queue.pop(0)
-            if (
-                candidate not in self._settings_initialized
-                and candidate not in self._settings_initializing
-                and candidate not in self._settings_failed
-            ):
-                index = candidate
-                break
-        if index is None:
+        index = self._settings_requested_page
+        self._settings_requested_page = None
+        if (index is None or index != self.page_setting.currentIndex()
+                or index in self._settings_initialized or index in self._settings_failed):
             return
 
         self._settings_initializing.add(index)
@@ -590,13 +501,6 @@ class SettingWindow(QWidget):
                 self._activate_settings_page(index)
         finally:
             self._settings_initializing.discard(index)
-
-        if self._settings_requested_page is not None:
-            # Do not make a freshly selected tab wait for the warm-up cadence.
-            self._settings_preload_timer.start(0)
-        elif self._settings_preload_queue:
-            # Yield to input, paint and other timers between page constructors.
-            self._settings_preload_timer.start(35)
 
     def _create_scroll_page(self):
         content = QWidget()
@@ -681,12 +585,7 @@ class SettingWindow(QWidget):
             )
             page_layout.addWidget(tabs, 1)
 
-            # Finish styling before replacing the visible loading placeholder.
-            # If theme setup fails, the user can still retry without a half-swapped page.
-            blocked.apply_theme(CONFIG["mode"])
-            excluded.apply_theme(CONFIG["mode"])
-            apps.apply_theme(CONFIG["mode"])
-
+            # Each rule view initializes its own theme in its constructor.
             placeholder = self.page_setting.widget(index)
             if placeholder is None:
                 raise RuntimeError(f"Missing Privacy placeholder at index {index}.")
@@ -707,13 +606,17 @@ class SettingWindow(QWidget):
         else:
             return
 
+        if index == self.BRIDGES_PAGE_INDEX:
+            self.set_bridges()
+        if initializer is not None and index != 0:
+            # Inherited QSS already applies to new children. Update only the
+            # controls that need colors outside the stylesheet.
+            palette = desktop_palette(CONFIG["mode"])
+            self._apply_control_theme(self.page_setting.widget(index), palette)
+            self._sync_theme_action_icons(palette, index)
         self._settings_initialized.add(index)
         self._settings_failed.pop(index, None)
         self._remove_settings_loading_widget(index)
-        if index == self.BRIDGES_PAGE_INDEX:
-            self.set_bridges()
-        if index != 0:
-            self.apply_theme(CONFIG["mode"])
         self.refresh_localized_geometry()
 
     def _set_settings_page(self, index, *, privacy_target: str | None = None):
@@ -722,46 +625,23 @@ class SettingWindow(QWidget):
         if index == self.PRIVACY_PAGE_INDEX and privacy_target in {"blocked", "excluded", "apps"}:
             self._privacy_target = privacy_target
 
-        # Switch immediately to this destination. If it is not ready yet, its
-        # loading surface stays inside the Settings content area while its
-        # initialization is moved to the front of the warm-up queue.
+        # Show the destination's existing loading surface while it is built.
         self.page_setting.setCurrentIndex(index)
         for page_index, button in enumerate(self.settings_nav_buttons):
             button.setChecked(page_index == index)
         self._sync_settings_nav_icons()
         self.refresh_localized_geometry()
 
+        self._settings_requested_page = None
+        self._settings_build_timer.stop()
         if index not in self._settings_initialized:
             loading = self._settings_loading_widgets.get(index)
             if loading is not None and index not in self._settings_failed:
                 loading.set_loading()
-            self._schedule_settings_page_initialization(index, prioritize=True)
+            self._schedule_settings_page_initialization(index)
             return
 
-        # A move back to an already-ready page cancels any not-yet-started
-        # demand request. Keep that page eligible for normal warm-up, but do
-        # not build it ahead of the page the user is currently viewing.
-        self._demote_pending_settings_request()
         self._activate_settings_page(index)
-
-    def _demote_pending_settings_request(self) -> None:
-        pending_index = self._settings_requested_page
-        if pending_index is None:
-            return
-
-        self._settings_requested_page = None
-        if (
-            pending_index not in self._settings_initialized
-            and pending_index not in self._settings_initializing
-            and pending_index not in self._settings_failed
-            and pending_index not in self._settings_preload_queue
-        ):
-            self._settings_preload_queue.insert(0, pending_index)
-
-        if self.isVisible() and self._settings_preload_queue:
-            # Resume as paced warm-up rather than immediately running a
-            # request that the user has just navigated away from.
-            self._settings_preload_timer.start(35)
 
     def _activate_settings_page(self, index: int) -> None:
         """Refresh page-specific state after a destination is ready and selected."""
@@ -919,8 +799,8 @@ class SettingWindow(QWidget):
     def apply_theme(self, mode):
         p = desktop_palette(mode)
         border, accent, hover = p.border, p.accent, p.hover
-        icon_color, panel, field = p.text, p.surface, p.field
-        text, muted, placeholder, disabled = p.text, p.muted, p.muted, p.disabled
+        panel, field = p.surface, p.field
+        text, muted, disabled = p.text, p.muted, p.disabled
         self.setStyleSheet(f"""
             QWidget#settingsPageContent {{ background: transparent; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
@@ -1076,15 +956,24 @@ class SettingWindow(QWidget):
             QCheckBox::indicator {{ width: 16px; height: 16px; margin-left: 1px; }}
             QCheckBox:disabled {{ color: {disabled}; }}
         """)
-        # Qt stylesheets don't expose a portable ::placeholder selector. Set the
-        # placeholder palette role explicitly so both light and dark remain legible.
+        self._apply_control_theme(self, p)
+        self._sync_settings_nav_icons(mode)
+        for page in (getattr(self, "tor_services_panel", None), self.block_hosts_page,
+                     self.exclude_hosts_page, self.exclude_apps_page):
+            if page is not None:
+                page.apply_theme(mode)
+        self._sync_theme_action_icons(p)
+
+    @staticmethod
+    def _apply_control_theme(root, p):
+        # Qt stylesheets don't expose a portable ::placeholder selector.
         input_widgets = (
-            self.findChildren(QLineEdit)
-            + self.findChildren(QTextEdit)
-            + self.findChildren(QComboBox)
-            + self.findChildren(QAbstractSpinBox)
+            root.findChildren(QLineEdit)
+            + root.findChildren(QTextEdit)
+            + root.findChildren(QComboBox)
+            + root.findChildren(QAbstractSpinBox)
         )
-        placeholder_color = QColor(placeholder)
+        placeholder_color = QColor(p.muted)
         for widget in input_widgets:
             # QSS already owns every rounded input surface, including its text,
             # selection, disabled and popup colors. Only Qt's placeholder role
@@ -1096,27 +985,18 @@ class SettingWindow(QWidget):
                 widget.setPalette(palette)
             if widget.autoFillBackground():
                 widget.setAutoFillBackground(False)
-        self._sync_settings_nav_icons(mode)
-        for checkbox in self.findChildren(ThemeAwareCheckBox):
+        for checkbox in root.findChildren(ThemeAwareCheckBox):
             checkbox.set_theme_palette(p)
-        tor_services_panel = getattr(self, "tor_services_panel", None)
-        if tor_services_panel is not None:
-            apply_tor_theme = getattr(tor_services_panel, "apply_theme", None)
-            if callable(apply_tor_theme):
-                apply_tor_theme(mode)
-        exclude_apps_page = getattr(self, "exclude_apps_page", None)
-        if exclude_apps_page is not None:
-            exclude_apps_page.apply_theme(mode)
-        if hasattr(self, "btn_qrcode"):
-            self.btn_qrcode.setIcon(qta.icon("fa6s.qrcode", color=icon_color))
-        if hasattr(self, "btn_open_application_log"):
-            self.btn_open_application_log.setIcon(
-                qta.icon("fa6s.file-lines", color=icon_color)
-            )
-        if hasattr(self, "btn_tunnel_recovery"):
-            self.btn_tunnel_recovery.setIcon(
-                qta.icon("fa6s.broom", color=icon_color)
-            )
+
+    def _sync_theme_action_icons(self, p, index=None):
+        for page, name, icon in (
+            (self.PROXY_PAGE_INDEX, "btn_qrcode", "fa6s.qrcode"),
+            (self.TOR_PAGE_INDEX, "btn_open_application_log", "fa6s.file-lines"),
+            (self.RECOVERY_PAGE_INDEX, "btn_tunnel_recovery", "fa6s.broom"),
+        ):
+            button = getattr(self, name, None)
+            if button is not None and index in (None, page):
+                button.setIcon(qta.icon(icon, color=p.text))
 
     @staticmethod
     def _section_title(text):

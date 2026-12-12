@@ -1,8 +1,7 @@
 import logging
 
-from PySide6.QtCore import Signal, QObject, QRunnable, Slot
-from torproxy.bundle import BundleVerificationError
-from torproxy.ip_check import ProxyCheckError
+from PySide6.QtCore import QRunnable, Slot
+from torproxy.errors import BundleVerificationError, ProxyCheckError
 
 from .utils import QRWorkerSignals
 

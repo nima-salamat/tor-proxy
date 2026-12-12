@@ -24,16 +24,9 @@ from torproxy.bundle import (  # noqa: E402
     verify_tor_signature,
 )
 
+from torproxy.paths import resource_path as resource_path  # noqa: E402
+
 logger = logging.getLogger(__name__)
-
-
-def resource_path(relative_path):
-    """Resolve read-only packaged resources; runtime data belongs in user directories."""
-    if getattr(sys, "_MEIPASS", False):
-        base = sys._MEIPASS
-    else:
-        base = str(Path(__file__).resolve().parents[1])
-    return os.path.join(base, relative_path)
 
 
 def extract_tar_gz_file(

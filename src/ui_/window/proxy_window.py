@@ -1130,8 +1130,7 @@ class ProxyWindow(QWidget):
         self._core_preparation_watchdog.timeout.connect(
             self._tick_core_preparation_watchdog
         )
-        self.logs_widget.apply_theme(CONFIG["mode"])
-        self._apply_home_theme()
+        self.apply_theme(CONFIG["mode"])
         self._torproxy_theme_signature = (CONFIG["mode"], visual_theme_key())
         self._refresh_home_endpoint_display(resolve_lan_ip=False)
         self._sync_system_proxy_control_state()
@@ -2444,16 +2443,16 @@ class ProxyWindow(QWidget):
         else:
             self._start_logs_animation(b"maximumWidth", target_width)
 
-    def _apply_local_styles(self, mode):
-        self._apply_home_theme()
+    def apply_theme(self, mode):
+        self._apply_home_theme(mode)
 
-    def _apply_home_theme(self):
-        mode = CONFIG["mode"]
+    def _apply_home_theme(self, mode=None):
+        mode = mode or CONFIG["mode"]
         p = desktop_palette(mode)
         dark = mode == "dark"
         self.connect_btn.set_appearance(mode)
         border, muted, accent, connected, surface = p.border, p.muted, p.accent, p.success, p.surface
-        self.connection_status_frame.set_theme_mode(CONFIG["mode"])
+        self.connection_status_frame.set_theme_mode(mode)
         self._refresh_startup_action_icon()
         self._update_home_connection_status_icon()
         self.system_proxy_mode.set_indicator_color(p.muted)
@@ -2674,7 +2673,7 @@ class ProxyWindow(QWidget):
         if hint_popup is not None and hint_popup.isVisible():
             self._show_system_proxy_auto_hint()
 
-        self.logs_widget.apply_theme(CONFIG["mode"])
+        self.logs_widget.apply_theme(mode)
         icon_color = "#eff1f4" if dark else "#202832"
         self.btn_change_identity.setIcon(qta.icon("fa6s.arrows-rotate", color=icon_color))
         self.btn_log.setIcon(qta.icon("fa6s.list-ul", color=icon_color))

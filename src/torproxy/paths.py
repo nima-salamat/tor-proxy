@@ -1,10 +1,17 @@
-"""Operating-system-specific, per-user writable application paths."""
+"""Read-only packaged resources and per-user writable application paths."""
 from __future__ import annotations
 
 import os
 import platform
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def resource_path(relative_path):
+    """Resolve a resource in the source checkout or frozen application."""
+    base = getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parents[2]
+    return os.path.join(base, relative_path)
 
 
 @dataclass(frozen=True)

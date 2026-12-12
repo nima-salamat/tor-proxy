@@ -9,11 +9,10 @@ from urllib.parse import urlsplit
 import requests
 
 
+from .errors import ProxyCheckError as ProxyCheckError
+
+
 logger = logging.getLogger(__name__)
-
-
-class ProxyCheckError(RuntimeError):
-    """A proxied exit-IP request failed or could not be verified."""
 
 
 class ProxyCheckTimeout(ProxyCheckError):

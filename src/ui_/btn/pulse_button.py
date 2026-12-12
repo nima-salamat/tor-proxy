@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     QPropertyAnimation, Property, QTimer
 )
 from PySide6.QtGui import QPainter, QColor, QPen, QPixmap, QPainterPath
-from utils import resource_path
+from torproxy.paths import resource_path
 
 
 class PulseButtonHost(QWidget):

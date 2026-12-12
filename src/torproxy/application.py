@@ -214,7 +214,7 @@ def main() -> int:
     from ui_.window.i18n import install_language_support
     from ui_.window.combo_wheel_guard import install_combo_box_wheel_guard
     from ui_.widgets.status_tooltip import install_status_tooltip_controller
-    from utils import resource_path
+    from torproxy.paths import resource_path
     startup_import_timings.append(
         ("remaining startup UI helpers", (time.perf_counter() - import_phase_started) * 1000.0)
     )
