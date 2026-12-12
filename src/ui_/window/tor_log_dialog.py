@@ -455,15 +455,20 @@ class TorLogDialog(_FramelessDialog):
             return "info"
         return "debug" if "[debug]" in lowered else "info"
 
-    def _format_for_line(self, text: str) -> QTextCharFormat:
-        palette = {
-            "debug": "#8793a3" if self._dark else "#778395",
-            "info": "#d6e1ed" if self._dark else "#344357",
-            "success": "#5bd49a" if self._dark else "#16824b",
-            "warning": "#ffc857" if self._dark else "#a56600",
-            "error": "#ff7b82" if self._dark else "#c62833",
-            "critical": "#ff4d5a" if self._dark else "#a50f1b",
+    def _severity_palette(self) -> dict[str, str]:
+        """Resolve Tor severity colors from the active system/visual palette."""
+        palette = desktop_palette("dark" if self._dark else "light")
+        return {
+            "debug": palette.muted,
+            "info": palette.text,
+            "success": palette.success,
+            "warning": palette.warning,
+            "error": palette.danger,
+            "critical": palette.danger,
         }
+
+    def _format_for_line(self, text: str) -> QTextCharFormat:
+        palette = self._severity_palette()
         category = self._severity(text)
         fmt = QTextCharFormat()
         fmt.setForeground(QColor(palette[category]))
@@ -473,16 +478,12 @@ class TorLogDialog(_FramelessDialog):
         return fmt
 
     def _token_palette(self) -> dict[str, str]:
-        return {
-            "debug": "#8793a3" if self._dark else "#778395",
-            "info": "#d6e1ed" if self._dark else "#344357",
-            "success": "#5bd49a" if self._dark else "#16824b",
-            "warning": "#ffc857" if self._dark else "#a56600",
-            "error": "#ff7b82" if self._dark else "#c62833",
-            "critical": "#ff4d5a" if self._dark else "#a50f1b",
+        palette = self._severity_palette()
+        palette.update({
             "muted": self._colors["muted"],
             "accent": self._accent,
-        }
+        })
+        return palette
 
     def _restore_scroll_position(
         self,
