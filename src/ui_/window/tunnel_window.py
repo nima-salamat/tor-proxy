@@ -718,8 +718,8 @@ class TunnelManagerWindow(QWidget):
                 return dict(home_status)
         return dict(page_status) if isinstance(page_status, dict) else None
 
-    def toggle_tunnel_from_home(self) -> None:
-        """Start or stop from Home using its latest asynchronous status snapshot."""
+    def toggle_tunnel_from_home(self, requested_action: str | None = None) -> None:
+        """Dispatch the exact Home action currently shown to the user."""
         if self._busy or self.manager is None or self.proxy is None:
             return
         state = self._cached_tunnel_status()
@@ -735,7 +735,7 @@ class TunnelManagerWindow(QWidget):
                     if str(item.data(Qt.ItemDataRole.UserRole)) == installed_version:
                         self.versions_list.setCurrentItem(item)
                         break
-        self._begin_tunnel_toggle(state)
+        self._begin_tunnel_toggle(state, requested_action=requested_action)
 
     def toggle_tunnel(self) -> None:
         if self._busy or self.manager is None or self.proxy is None:
@@ -751,7 +751,12 @@ class TunnelManagerWindow(QWidget):
             return
         self._begin_tunnel_toggle(state)
 
-    def _begin_tunnel_toggle(self, state: dict) -> None:
+    def _begin_tunnel_toggle(
+        self,
+        state: dict,
+        *,
+        requested_action: str | None = None,
+    ) -> None:
         """Validate prerequisites and dispatch exactly one tunnel transition."""
         if self._busy or self.manager is None or self.proxy is None:
             return
@@ -762,7 +767,15 @@ class TunnelManagerWindow(QWidget):
         ):
             set_localized_text(self.status, "Wait for the current Tor or tunnel recovery operation to finish.")
             return
-        if state.get("active") or not state.get("verified", True):
+        action = str(requested_action or "").strip().lower()
+        if action not in {"start", "stop", "reconcile"}:
+            action = (
+                "stop" if state.get("active")
+                else "reconcile" if not state.get("verified", True)
+                else "start"
+            )
+
+        if action in {"stop", "reconcile"}:
             self._run_operation("stop", self.manager.stop)
             return
         if self._integrity_check_result is not True:
@@ -836,6 +849,9 @@ class TunnelManagerWindow(QWidget):
         self._operation = operation
         is_tunnel_transition = operation in {"start", "stop"}
         if self.proxy is not None and is_tunnel_transition:
+            # This is the single source of truth for the transition direction
+            # shown by Home and the Tunnel page until the operation completes.
+            self.proxy._system_tunnel_transition = operation
             # Invalidate any Home status read that started before this action.
             # Its late result must not overwrite the state confirmed by Start/Stop.
             self.proxy._system_tunnel_status_generation = (
@@ -957,6 +973,7 @@ class TunnelManagerWindow(QWidget):
         self._start_stop_spinner.stop()
         if self.proxy is not None:
             self.proxy._system_tunnel_busy = False
+            self.proxy._system_tunnel_transition = ""
         self.progress.hide()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
