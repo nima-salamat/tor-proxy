@@ -2686,7 +2686,7 @@ def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_ma
     assert 'action_text = "Start"' in home_source
     assert 'def toggle_system_tunnel(self):' in home_source
     assert 'toggle_tunnel_from_home' in home_source
-    assert 'def toggle_tunnel_from_home(self)' in tunnel_source
+    assert 'def toggle_tunnel_from_home(self, requested_action: str | None = None) -> None:' in tunnel_source
     assert 'self.manager.installed_version' in tunnel_source
     assert 'self.versions_list.setCurrentItem(item)' in tunnel_source
     assert 'self.toggle_tunnel()' in tunnel_source
