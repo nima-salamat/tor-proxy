@@ -956,3 +956,94 @@ def test_settings_nested_page_theme_is_applied_before_shared_active_layer():
     assert method.index("apply_theme(mode)") < method.index(
         "self._apply_active_settings_stylesheet(mode, p)"
     )
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_application_palette_updates_active_inactive_and_disabled_groups(
+    qt_app, mode, visual_theme
+):
+    from PySide6.QtGui import QColor, QPalette
+
+    import ui
+    from ui_.window.design import desktop_palette
+
+    tokens = desktop_palette(mode, visual_theme)
+    palette = ui._build_desktop_palette(QPalette(), tokens)
+    expected = {
+        QPalette.ColorRole.Window: tokens.canvas,
+        QPalette.ColorRole.WindowText: tokens.text,
+        QPalette.ColorRole.Base: tokens.field,
+        QPalette.ColorRole.AlternateBase: tokens.surface,
+        QPalette.ColorRole.Text: tokens.text,
+        QPalette.ColorRole.Button: tokens.surface,
+        QPalette.ColorRole.ButtonText: tokens.text,
+        QPalette.ColorRole.Highlight: tokens.primary,
+        QPalette.ColorRole.Mid: tokens.border,
+    }
+    for group in (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Inactive,
+        QPalette.ColorGroup.Disabled,
+    ):
+        for role, color in expected.items():
+            assert palette.color(group, role) == QColor(color)
+
+    for role in (
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.ButtonText,
+        QPalette.ColorRole.PlaceholderText,
+    ):
+        assert palette.color(QPalette.ColorGroup.Disabled, role) == QColor(tokens.disabled)
+    assert palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.PlaceholderText) == QColor(tokens.muted)
+    assert palette.color(QPalette.ColorGroup.Inactive, QPalette.ColorRole.PlaceholderText) == QColor(tokens.muted)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_home_status_capsule_transparent_corners_show_the_selected_canvas(
+    qt_app, monkeypatch, mode, visual_theme
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QWidget
+
+    import ui_.window.proxy_window as proxy_window_module
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import ConnectionStatusPill
+
+    tokens = desktop_palette(mode, visual_theme)
+    monkeypatch.setattr(proxy_window_module, "visual_theme_key", lambda: visual_theme)
+    canvas = QWidget()
+    canvas.setObjectName("testHomeCanvas")
+    canvas.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    canvas.setStyleSheet(f"QWidget#testHomeCanvas {{ background: {tokens.canvas}; }}")
+    canvas.resize(220, 100)
+
+    pill = ConnectionStatusPill(canvas)
+    pill.setGeometry(60, 25, 100, 48)
+    pill.set_theme_mode(mode)
+    canvas.show()
+    qt_app.processEvents()
+
+    image = QImage(canvas.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    canvas.render(image)
+
+    # The upper-left rounded corner remains transparent and must reveal Home's
+    # own canvas; the capsule center is filled by the selected surface token.
+    assert image.pixelColor(pill.x() + 3, pill.y() + 3) == QColor(tokens.canvas)
+    assert image.pixelColor(pill.x() + pill.width() // 2, pill.y() + pill.height() // 2) == QColor(tokens.surface)
+    canvas.close()
+    canvas.deleteLater()
+    qt_app.processEvents()
+
+
+def test_home_theme_styles_the_canvas_instead_of_leaving_it_transparent():
+    from pathlib import Path
+
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
+    assert "QWidget#homeContent {{\n                background: {p.canvas}; border: none;" in source
+    assert "QWidget#homeStatusRow {{ background: transparent; border: none; }}" in source
