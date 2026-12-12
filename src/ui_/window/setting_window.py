@@ -664,8 +664,13 @@ class SettingWindow(QWidget):
         self.refresh_localized_geometry()
 
         self._settings_requested_page = None
-        self._settings_build_timer.stop()
-        self._apply_active_settings_stylesheet(CONFIG.get("mode", "dark"))
+        build_timer = getattr(self, "_settings_build_timer", None)
+        if build_timer is not None:
+            build_timer.stop()
+        # Lightweight navigation-only integrations may call this helper with
+        # a partial owner. Real SettingWindow instances always have the cache.
+        if hasattr(self, "_settings_stylesheet_cache"):
+            self._apply_active_settings_stylesheet(CONFIG.get("mode", "dark"))
         if index not in self._settings_initialized:
             loading = self._settings_loading_widgets.get(index)
             if loading is not None and index not in self._settings_failed:
