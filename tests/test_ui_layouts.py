@@ -223,7 +223,7 @@ def test_settings_navigation_icons_follow_the_selected_page_and_theme(monkeypatc
     apply_theme_start = source.index("    def apply_theme(self, mode):")
     apply_theme_end = source.index("    @staticmethod", apply_theme_start)
     assert "tor_services_panel" in source[apply_theme_start:apply_theme_end]
-    assert "apply_tor_theme(mode)" in source[apply_theme_start:apply_theme_end]
+    assert "tor_services_panel.apply_theme(mode)" in source[apply_theme_start:apply_theme_end]
 
 
 def test_bundle_primary_action_icons_follow_button_text_in_both_themes():
