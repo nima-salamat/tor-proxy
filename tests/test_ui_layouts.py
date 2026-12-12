@@ -1992,6 +1992,7 @@ def test_theme_switch_uses_centered_dpi_aware_icon_painting():
 
 def test_event_log_classifies_levels_and_inserts_plain_text_in_color(qt_app):
     from PySide6.QtGui import QColor
+    from ui_.window.design import desktop_palette
     from ui_.window.log_window import LogWindow
 
     log = LogWindow()
@@ -2006,7 +2007,9 @@ def test_event_log_classifies_levels_and_inserts_plain_text_in_color(qt_app):
     block = log.text_edit.document().begin()
     fragment = block.begin().fragment()
     assert fragment.text() == "<b>literal text</b>"
-    assert fragment.charFormat().foreground().color() == QColor("#ff7b82")
+    assert fragment.charFormat().foreground().color() == QColor(
+        desktop_palette("dark").danger
+    )
 
     log.apply_theme("light")
     fragment_after_theme = log.text_edit.document().begin().begin().fragment()
