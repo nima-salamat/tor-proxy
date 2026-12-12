@@ -773,6 +773,9 @@ class TunnelManagerWindow(QWidget):
     def toggle_tunnel_from_home(self, requested_action: str | None = None) -> None:
         """Run the Home action using cached status; initialize only what Start needs."""
         if self._busy or self.manager is None or self.proxy is None:
+            if self.proxy is not None:
+                self.proxy._home_tunnel_preparing = False
+                self.proxy._update_tunnel_hint()
             return
         state = self._cached_tunnel_status()
         if state is None:
@@ -825,6 +828,7 @@ class TunnelManagerWindow(QWidget):
                     if str(item.data(Qt.ItemDataRole.UserRole)) == installed_version:
                         self.versions_list.setCurrentItem(item)
                         break
+        self.proxy._home_tunnel_preparing = False
         self._begin_tunnel_toggle(state, requested_action=action)
 
     def toggle_tunnel(self) -> None:
