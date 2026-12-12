@@ -368,7 +368,7 @@ def test_event_log_theme_switch_reuses_cached_highlight_spans(qt_app, monkeypatc
         event_log.apply_theme("dark")
         for index in range(250):
             event_log.update_log(
-                f"2026-12-12 20:20:{index:02d} [WARN] "
+                f"🔒 2026-12-12 20:20:{index:02d} [WARN] "
                 f"Bridge retrying at 127.0.0.1:{9000 + index}",
                 level="warning",
             )
