@@ -398,7 +398,7 @@ class TunnelManagerWindow(QWidget):
         label.style().unpolish(label)
         label.style().polish(label)
 
-    def _refresh_state(self) -> None:
+    def _refresh_state(self, status_override: dict | None = None) -> None:
         proxy_busy = bool(
             self.proxy
             and (
@@ -450,7 +450,11 @@ class TunnelManagerWindow(QWidget):
             return
 
         try:
-            status = self.manager.status()
+            status = (
+                dict(status_override)
+                if isinstance(status_override, dict)
+                else self.manager.status()
+            )
             installed_version = self.manager.installed_version
         except Exception as exc:
             logger.debug("Could not refresh system tunnel state: %s", exc)
@@ -880,11 +884,24 @@ class TunnelManagerWindow(QWidget):
         if operation == "install":
             self._integrity_check_version = None
             self._integrity_check_result = None
-        self._finish_operation()
+        message = str(result or "Operation completed.")
+        confirmed_status = None
+        if operation == "start":
+            confirmed_status = {
+                "active": True,
+                "verified": True,
+                "detail": message,
+            }
+        elif operation == "stop":
+            confirmed_status = {
+                "active": False,
+                "verified": True,
+                "detail": message,
+            }
+        self._finish_operation(status_override=confirmed_status)
         if operation == "check-latest":
             self._apply_latest_result(result)
             return
-        message = str(result or "Operation completed.")
         set_localized_text(self.status, message)
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation}: {message}", level="success")
@@ -928,7 +945,7 @@ class TunnelManagerWindow(QWidget):
         if operation == "install":
             self._populate_versions()
 
-    def _finish_operation(self) -> None:
+    def _finish_operation(self, status_override: dict | None = None) -> None:
         self._busy = False
         self._operation = ""
         self._worker = None
@@ -940,7 +957,7 @@ class TunnelManagerWindow(QWidget):
         self.progress.setValue(0)
         # Re-read once after the operation has returned. This refreshed snapshot
         # is also published to Home before its action is re-enabled.
-        self._refresh_state()
+        self._refresh_state(status_override=status_override)
         if self.proxy is not None:
             self.proxy._update_tunnel_hint()
 
