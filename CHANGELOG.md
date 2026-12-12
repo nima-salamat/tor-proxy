@@ -4,6 +4,19 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+## v1.8.5 — 2026-12-12
+
+### Reliability
+- Normalize executable and configuration paths with host operating-system semantics when verifying the identity of a managed sing-box process, preventing false mismatches on case-insensitive Windows paths.
+
+### Desktop experience
+- Keep the Home Event Log synchronized with the selected application theme even when Home is hidden behind Settings or the system tray, without forcing a full Home-page refresh.
+- Refresh open dialogs and their already-rendered log text when the desktop appearance changes.
+
+### Packaging
+- Synchronize Python, native launcher, splash screen, and both Windows installer version metadata to 1.8.5.
+
+
 ## v1.8.4 — 2026-12-12
 
 ### Bridge configuration

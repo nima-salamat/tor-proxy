@@ -2947,43 +2947,11 @@ class Window(DeferredPagesMixin, QMainWindow):
         """Apply shell, visible pages and open dialogs before the next paint."""
         self._apply_shell_styles(mode)
         self._ensure_visible_theme_pages(mode, force=force)
-        self._apply_hidden_home_event_log_theme(mode)
         self._apply_visible_dialog_themes(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
-
-    def _apply_hidden_home_event_log_theme(self, mode: str) -> bool:
-        """Keep Home's embedded Event Log current while its page is not visible.
-
-        Theme changes can originate from Settings or the tray while Home is
-        hidden. The normal page dispatcher deliberately styles visible pages
-        only, so refresh this small, theme-aware child explicitly instead of
-        forcing the whole Home page (and its startup/runtime widgets) to rebuild.
-        """
-        home = getattr(self, "proxyWidget", None)
-        if home is None:
-            return False
-
-        is_visible = getattr(home, "isVisible", None)
-        if callable(is_visible) and is_visible():
-            # ProxyWindow.apply_theme() already refreshed the Event Log as part
-            # of the ordinary visible-page theme pass.
-            return False
-
-        logs_widget = getattr(home, "logs_widget", None)
-        apply_theme = getattr(logs_widget, "apply_theme", None)
-        if not callable(apply_theme):
-            return False
-
-        try:
-            apply_theme(mode)
-        except RuntimeError:
-            # The Home page may be torn down while the application is closing.
-            logger.debug("Could not refresh the hidden Home Event Log theme.", exc_info=True)
-            return False
-        return True
 
     def _apply_visible_dialog_themes(self, mode: str) -> None:
         """Update open modal windows that are outside the stacked page tree."""
