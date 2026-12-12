@@ -36,7 +36,7 @@ from PySide6.QtCore import (
 from datetime import datetime
 from pathlib import Path
 
-from ui_.window.design import desktop_palette
+from ui_.window.design import desktop_palette, visual_theme_key
 from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
@@ -1132,6 +1132,7 @@ class ProxyWindow(QWidget):
         )
         self.logs_widget.apply_theme(CONFIG["mode"])
         self._apply_home_theme()
+        self._torproxy_theme_signature = (CONFIG["mode"], visual_theme_key())
         self._refresh_home_endpoint_display(resolve_lan_ip=False)
         self._sync_system_proxy_control_state()
         self._update_proxy_buttons()
@@ -2442,6 +2443,9 @@ class ProxyWindow(QWidget):
             )
         else:
             self._start_logs_animation(b"maximumWidth", target_width)
+
+    def _apply_local_styles(self, mode):
+        self._apply_home_theme()
 
     def _apply_home_theme(self):
         mode = CONFIG["mode"]

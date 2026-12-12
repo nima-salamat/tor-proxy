@@ -48,16 +48,11 @@ from ui_.window.design import (
 )
 from PySide6.QtCore import QEvent, QThread, QThreadPool, QTimer, Qt, Signal, QObject, QSize, QPoint, QPointF, QRect, QRectF
 import qtawesome as qta
-from ui_.window.theme_transition import ThemeCrossfade
 from ui_.window.tray_placement import (
     tray_popup_position,
     tray_visibility_action_text,
 )
-from ui_.window.theme import (
-    prefetch_system_animations_enabled,
-    resolve_system_theme,
-    system_animations_enabled,
-)
+from ui_.window.theme import resolve_system_theme
 from ui_.window.i18n import (
     get_language_manager,
     set_application_language,
@@ -189,7 +184,6 @@ class Window(DeferredPagesMixin, QMainWindow):
     def __init__(self):
         super().__init__()
         # Read Reduce Motion outside the GUI thread before the first theme change.
-        prefetch_system_animations_enabled()
         if IS_WINDOWS:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.main_widget = QWidget(self)
@@ -2357,7 +2351,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.updates_nav_button.setLabelColor(color)
         self.updates_nav_button.setMenuIndicatorColor(color)
 
-    def _apply_shell_styles(self, mode=None, *, apply_home=True):
+    def _apply_shell_styles(self, mode=None):
         mode = mode or CONFIG["mode"]
         dark = mode == "dark"
         p = desktop_palette(mode)
@@ -2698,8 +2692,6 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._rebuild_notifications_menu(mode)
         if IS_WINDOWS and hasattr(self, "title_bar"):
             self.title_bar.update_theme(icon_color)
-        if apply_home and hasattr(self, "proxyWidget") and hasattr(self.proxyWidget, "_apply_home_theme"):
-            self.proxyWidget._apply_home_theme()
         if IS_WINDOWS and self.isVisible():
             # Theme changes must use the same snap/rounding policy as the frame
             # overlay, not the retired border-color-only DWM call.
@@ -2903,140 +2895,41 @@ class Window(DeferredPagesMixin, QMainWindow):
         page._torproxy_theme_signature = signature
         return True
 
-    def _ensure_visible_theme_pages(self):
-        """Catch up pages after the app is restored from the system tray."""
-        for page in (
+    def _theme_pages(self):
+        return (
+            getattr(self, "proxyWidget", None),
             getattr(self, "updater_window", None),
             getattr(self, "tunnel_window", None),
             getattr(self, "settingWidget", None),
-            getattr(self, "block_host_window", None),
-            getattr(self, "exclude_host_window", None),
-            getattr(self, "shortcutsWidget", None),
-            getattr(self, "statisticsWidget", None),
-            getattr(self, "customTorWidget", None),
-            getattr(self, "developerTorWidget", None),
-        ):
-            if page is not None and page.isVisible():
-                self._ensure_page_theme(page)
 
-    def _apply_local_theme_styles(self, mode, *, visible_only=False):
-        """Update visible pages now; hidden pages are themed as they are opened."""
-        pages = (
-            getattr(self, "updater_window", None),
-            getattr(self, "tunnel_window", None),
-            getattr(self, "settingWidget", None),
-            getattr(self, "block_host_window", None),
-            getattr(self, "exclude_host_window", None),
             getattr(self, "shortcutsWidget", None),
             getattr(self, "statisticsWidget", None),
             getattr(self, "customTorWidget", None),
             getattr(self, "developerTorWidget", None),
         )
-        for page in pages:
-            if page is None or (visible_only and not page.isVisible()):
+    def _ensure_visible_theme_pages(self):
+        """Catch up the current page after a theme change while in the tray."""
+        for page in self._theme_pages():
+            if page is not None and page.isVisible():
+                self._ensure_page_theme(page)
+
+    def _apply_local_theme_styles(self, mode):
+        """Commit shell and visible page colors before returning to Qt's event loop."""
+        self._apply_shell_styles(mode)
+        for page in self._theme_pages():
+            if page is None or not page.isVisible():
                 continue
             started = time.perf_counter()
             self._ensure_page_theme(page, mode)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
-            if visible_only and elapsed_ms >= 8.0:
+            if elapsed_ms >= 8.0:
                 name = page.objectName() or type(page).__name__
                 logger.info("Theme page styling: %s took %.1f ms.", name, elapsed_ms)
 
-        self._apply_shell_styles(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
-
-    def _apply_local_theme_styles_async(
-        self, mode, *, generation: int, on_complete=None
-    ) -> None:
-        """Theme visible pages one event-loop turn at a time.
-
-        Synchronous repolishing of every visible page in one callback starves
-        QVariantAnimation and the Connect pulse timer. Applying one page per
-        turn keeps the UI responsive while the 300 ms transition is running.
-        """
-        pages = (
-            getattr(self, "updater_window", None),
-            getattr(self, "tunnel_window", None),
-            getattr(self, "settingWidget", None),
-            getattr(self, "block_host_window", None),
-            getattr(self, "exclude_host_window", None),
-            getattr(self, "shortcutsWidget", None),
-            getattr(self, "statisticsWidget", None),
-            getattr(self, "customTorWidget", None),
-            getattr(self, "developerTorWidget", None),
-        )
-        started_at = time.perf_counter()
-
-        def apply_next(index: int) -> None:
-            if generation != getattr(self, "_theme_change_generation", None):
-                return
-
-            if index < len(pages):
-                page = pages[index]
-                if page is not None and page.isVisible():
-                    page_started = time.perf_counter()
-                    try:
-                        self._ensure_page_theme(page, mode)
-                    except Exception:
-                        name = page.objectName() or type(page).__name__
-                        logger.exception("Could not update theme for visible page %s.", name)
-                    else:
-                        elapsed_ms = (time.perf_counter() - page_started) * 1000.0
-                        if elapsed_ms >= 8.0:
-                            name = page.objectName() or type(page).__name__
-                            logger.info(
-                                "Theme page styling: %s took %.1f ms.",
-                                name,
-                                elapsed_ms,
-                            )
-                QTimer.singleShot(0, lambda next_index=index + 1: apply_next(next_index))
-                return
-
-            if generation != getattr(self, "_theme_change_generation", None):
-                return
-
-            # Home owns the animated Connect control. Update it in its own event
-            # loop turn before the top navigation stylesheet is repolished.
-            proxy_widget = getattr(self, "proxyWidget", None)
-            apply_home = getattr(proxy_widget, "_apply_home_theme", None)
-            if callable(apply_home):
-                home_started = time.perf_counter()
-                try:
-                    apply_home()
-                except Exception:
-                    logger.exception("Could not update the Home page theme.")
-                else:
-                    home_ms = (time.perf_counter() - home_started) * 1000.0
-                    if home_ms >= 8.0:
-                        logger.info("Theme Home styling took %.1f ms.", home_ms)
-
-            def finish_shell() -> None:
-                if generation != getattr(self, "_theme_change_generation", None):
-                    return
-                shell_started = time.perf_counter()
-                self._apply_shell_styles(mode, apply_home=False)
-                if hasattr(self, "window_system_menu"):
-                    self._sync_window_system_menu_theme(mode)
-                if hasattr(self, "tray_menu"):
-                    self._sync_tray_menu_theme(mode)
-                shell_ms = (time.perf_counter() - shell_started) * 1000.0
-                if shell_ms >= 8.0:
-                    logger.info("Theme shell styling took %.1f ms.", shell_ms)
-
-                total_ms = (time.perf_counter() - started_at) * 1000.0
-                logger.info(
-                    "Theme page/style sequence completed in %.1f ms.",
-                    total_ms,
-                )
-                if callable(on_complete):
-                    on_complete()
-
-            QTimer.singleShot(0, finish_shell)
-
-        QTimer.singleShot(0, lambda: apply_next(0))
 
     def _sync_tray_menu_theme(self, mode=None):
         """Apply the current app theme to the floating system-tray menu."""
@@ -3165,30 +3058,11 @@ class Window(DeferredPagesMixin, QMainWindow):
         )
         self.tray_exit_button.setIcon(self.tray_exit_action.icon())
 
-    def _theme_reveal_origin(self):
-        """Choose the pointer position as the reveal origin, with a safe fallback."""
-        pointer = self.mapFromGlobal(QCursor.pos())
-        if self.rect().contains(pointer):
-            return pointer
-        toggle = getattr(self, "toggle_btn", None)
-        if toggle is not None:
-            return toggle.mapTo(self, toggle.rect().center())
-        return self.rect().center()
-
-    def _cancel_theme_reveal(self):
-        overlay = getattr(self, "_theme_reveal", None)
-        self._theme_reveal = None
-        if overlay is not None:
-            overlay.cancel()
-
-    def _finish_theme_reveal(self, overlay):
-        if getattr(self, "_theme_reveal", None) is overlay:
-            self._theme_reveal = None
-
     def _set_visual_theme(self, visual_theme):
         return self._set_theme(CONFIG.get("mode", "dark"), visual_theme=visual_theme)
 
     def _set_theme(self, mode, *, preference=None, visual_theme=None):
+        """Persist the selection, then commit visible colors without snapshots."""
         if mode not in {"dark", "light"}:
             return False
         if preference is not None and preference not in {"system", "dark", "light"}:
@@ -3197,145 +3071,19 @@ class Window(DeferredPagesMixin, QMainWindow):
             return False
 
         theme_started = time.perf_counter()
-        app = QApplication.instance()
-        transition_requested = (
-            app is not None
-            and self.isVisible()
-            and self.width() > 0
-            and self.height() > 0
-            and (CONFIG.get("mode") != mode or visual_theme not in (None, visual_theme_key()))
-        )
-        motion_check_started = time.perf_counter()
-        motion_allowed = system_animations_enabled() if transition_requested else False
-        motion_preference_ms = (time.perf_counter() - motion_check_started) * 1000.0
-        # Capturing and blending two full-window pixmaps is expensive on
-        # high-resolution displays. Keep the animation on modest surfaces, but
-        # switch to a responsive non-capture update for large windows.
-        device_scale = max(1.0, float(self.devicePixelRatioF()))
-        snapshot_pixels = int(self.width() * device_scale) * int(
-            self.height() * device_scale
-        )
-        snapshot_budget = 2_500_000
-        should_animate = (
-            transition_requested
-            and motion_allowed
-            and snapshot_pixels <= snapshot_budget
-        )
-        if transition_requested and motion_allowed and snapshot_pixels > snapshot_budget:
-            logger.info(
-                "Skipping full-window theme cross-fade for a large surface "
-                "(%dx%d logical, DPR %.2f, approximately %d pixels; budget %d).",
-                self.width(),
-                self.height(),
-                device_scale,
-                snapshot_pixels,
-                snapshot_budget,
-            )
-
-        generation = getattr(self, "_theme_change_generation", 0) + 1
-        self._theme_change_generation = generation
-        snapshot_ms = 0.0
-        if should_animate:
-            self._cancel_theme_reveal()
-            capture_started = time.perf_counter()
-            old_snapshot = self.grab()
-            snapshot_ms = (time.perf_counter() - capture_started) * 1000.0
-            if not old_snapshot.isNull():
-                # Show and start the cached old frame first. The expensive theme
-                # update is queued to the next event-loop turn, so the transition
-                # is already active before QApplication and page styles are repolished.
-                proxy_widget = getattr(self, "proxyWidget", None)
-                connect_button = getattr(proxy_widget, "connect_btn", None)
-                live_widgets = (
-                    (connect_button,)
-                    if connect_button is not None and connect_button.isVisible()
-                    else ()
-                )
-                overlay = ThemeCrossfade(
-                    self,
-                    old_snapshot,
-                    duration_ms=300,
-                    live_widgets=live_widgets,
-                )
-                overlay.setGeometry(self.rect())
-                overlay.finished.connect(
-                    lambda current=overlay: self._finish_theme_reveal(current)
-                )
-                self._theme_reveal = overlay
-                overlay.show()
-                overlay.raise_()
-                # Keep the old frame fully opaque while all visible pages and
-                # controls are restyled. Connect is repainted independently by
-                # the overlay's live-control timer during this preparation phase.
-                overlay.repaint()
-                preparation_started_ms = (time.perf_counter() - theme_started) * 1000.0
-                QTimer.singleShot(
-                    0,
-                    lambda selected_mode=mode, selected_preference=preference,
-                    selected_visual_theme=visual_theme, selected_generation=generation,
-                    selected_start=theme_started, selected_motion_ms=motion_preference_ms,
-                    selected_snapshot_ms=snapshot_ms:
-                    self._apply_theme_change(
-                        selected_mode,
-                        preference=selected_preference,
-                        visual_theme=selected_visual_theme,
-                        generation=selected_generation,
-                        theme_started=selected_start,
-                        motion_preference_ms=selected_motion_ms,
-                        snapshot_ms=selected_snapshot_ms,
-                    ),
-                )
-                logger.info(
-                    "Theme transition preparation to %s shown %.1f ms after click "
-                    "(motion preference %.1f ms, snapshot %.1f ms).",
-                    mode,
-                    preparation_started_ms,
-                    motion_preference_ms,
-                    snapshot_ms,
-                )
-                return True
-
-        self._cancel_theme_reveal()
-        return self._apply_theme_change(
-            mode,
-            preference=preference,
-            visual_theme=visual_theme,
-            generation=generation,
-            theme_started=theme_started,
-            motion_preference_ms=motion_preference_ms,
-            snapshot_ms=snapshot_ms,
-        )
-
-    def _apply_theme_change(
-        self,
-        mode,
-        *,
-        preference=None,
-        visual_theme=None,
-        generation=None,
-        theme_started=None,
-        motion_preference_ms=0.0,
-        snapshot_ms=0.0,
-    ):
-        """Apply the theme after the transition overlay is already on screen."""
-        if generation != getattr(self, "_theme_change_generation", generation):
-            return False
-
-        theme_started = theme_started or time.perf_counter()
-        persist_started = time.perf_counter()
+        persist_started = theme_started
         try:
             updates = {}
             if CONFIG.get("mode") != mode:
                 updates["mode"] = mode
-            if preference is not None:
+            if preference is not None and CONFIG.get("theme_preference") != preference:
                 updates["theme_preference"] = preference
-            if visual_theme is not None:
+            if visual_theme is not None and CONFIG.get("visual_theme") != visual_theme:
                 updates["visual_theme"] = visual_theme
             if updates:
                 CONFIG.update_many(updates)
         except (ValueError, OSError, KeyError):
             logger.exception("Could not persist the selected theme preference.")
-            self._cancel_theme_reveal()
             return False
         persist_ms = (time.perf_counter() - persist_started) * 1000.0
 
@@ -3349,66 +3097,20 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         local_started = time.perf_counter()
 
-        def finish_theme_apply() -> None:
-            if generation != getattr(self, "_theme_change_generation", None):
-                return
-            self._apply_window_frame_border()
-
-            # All visible pages now use the same target palette. Capture that
-            # complete state behind the still-opaque old frame, then blend the
-            # two full-window images. This avoids background/input colors
-            # appearing in separate visual waves as individual QSS rules land.
-            overlay = getattr(self, "_theme_reveal", None)
-            if overlay is not None:
-                overlay.hide()
-                new_snapshot = self.grab()
-                if overlay.set_new_snapshot(new_snapshot):
-                    overlay.show()
-                    overlay.raise_()
-                    overlay.start()
-                    crossfade_started_ms = (
-                        time.perf_counter() - theme_started
-                    ) * 1000.0
-                    logger.info(
-                        "Theme cross-fade to %s started %.1f ms after click "
-                        "(style preparation %.1f ms, motion preference %.1f ms, "
-                        "old snapshot %.1f ms).",
-                        mode,
-                        crossfade_started_ms,
-                        (time.perf_counter() - local_started) * 1000.0,
-                        motion_preference_ms,
-                        snapshot_ms,
-                    )
-                else:
-                    self._cancel_theme_reveal()
-
-            local_styles_ms = (time.perf_counter() - local_started) * 1000.0
-            total_ms = (time.perf_counter() - theme_started) * 1000.0
-            logger.info(
-                "Theme styling for %s prepared in %.1f ms "
-                "(motion preference %.1f, old snapshot %.1f, config %.1f, "
-                "visible-page and shell styling %.1f).",
-                mode,
-                total_ms,
-                motion_preference_ms,
-                snapshot_ms,
-                persist_ms,
-                local_styles_ms,
-            )
-
-        if self.isVisible():
-            # Keep the GUI event loop responsive even when the cross-fade is
-            # disabled or skipped for a large window. Only the visible stacked
-            # page is themed, one event-loop turn at a time; hidden pages catch
-            # up through _ensure_page_theme when the user opens them.
-            self._apply_local_theme_styles_async(
-                mode,
-                generation=generation,
-                on_complete=finish_theme_apply,
-            )
-        else:
-            self._apply_local_theme_styles(mode, visible_only=True)
-            finish_theme_apply()
+        signature = (mode, visual_theme_key())
+        if getattr(self, "_shell_theme_signature", None) != signature:
+            self._apply_local_theme_styles(mode)
+            if not (IS_WINDOWS and self.isVisible()):
+                self._apply_window_frame_border()
+            self._shell_theme_signature = signature
+        local_styles_ms = (time.perf_counter() - local_started) * 1000.0
+        logger.info(
+            "Theme %s applied in %.1f ms (config %.1f, shell and visible page %.1f).",
+            mode,
+            (time.perf_counter() - theme_started) * 1000.0,
+            persist_ms,
+            local_styles_ms,
+        )
         return True
 
     def _set_language(self, language):
