@@ -972,12 +972,9 @@ def test_application_palette_updates_active_inactive_and_disabled_groups(
     palette = ui._build_desktop_palette(QPalette(), tokens)
     expected = {
         QPalette.ColorRole.Window: tokens.canvas,
-        QPalette.ColorRole.WindowText: tokens.text,
         QPalette.ColorRole.Base: tokens.field,
         QPalette.ColorRole.AlternateBase: tokens.surface,
-        QPalette.ColorRole.Text: tokens.text,
         QPalette.ColorRole.Button: tokens.surface,
-        QPalette.ColorRole.ButtonText: tokens.text,
         QPalette.ColorRole.Light: tokens.header,
         QPalette.ColorRole.Midlight: tokens.surface,
         QPalette.ColorRole.Dark: tokens.border,
@@ -992,6 +989,15 @@ def test_application_palette_updates_active_inactive_and_disabled_groups(
         for role, color in expected.items():
             assert palette.color(group, role) == QColor(color)
 
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        for role in (
+            QPalette.ColorRole.WindowText,
+            QPalette.ColorRole.Text,
+            QPalette.ColorRole.ButtonText,
+        ):
+            assert palette.color(group, role) == QColor(tokens.text)
+        assert palette.color(group, QPalette.ColorRole.PlaceholderText) == QColor(tokens.muted)
+
     for role in (
         QPalette.ColorRole.WindowText,
         QPalette.ColorRole.Text,
@@ -999,8 +1005,6 @@ def test_application_palette_updates_active_inactive_and_disabled_groups(
         QPalette.ColorRole.PlaceholderText,
     ):
         assert palette.color(QPalette.ColorGroup.Disabled, role) == QColor(tokens.disabled)
-    assert palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.PlaceholderText) == QColor(tokens.muted)
-    assert palette.color(QPalette.ColorGroup.Inactive, QPalette.ColorRole.PlaceholderText) == QColor(tokens.muted)
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
