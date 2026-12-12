@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import tarfile
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def _make_bundle(tmp_path: Path, *, preset_records: dict, plugin_map: dict):
     tor = root / "tor"
     plugin_dir = tor / "pluggable_transports"
     plugin_dir.mkdir(parents=True)
-    executable = tor / "tor"
+    executable = tor / ("tor.exe" if os.name == "nt" else "tor")
     executable.write_bytes(b"fake tor binary")
     executable.chmod(0o700)
     transport = plugin_dir / "lyrebird"
