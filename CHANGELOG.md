@@ -6,7 +6,13 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ### Desktop experience
 - Preserve the active Settings destination when replacing lazy-loading placeholders, so Privacy and other deferred pages become visible immediately after initialization.
-- Add regression coverage for replacing both the currently selected and a hidden stacked Settings page.
+- Build Privacy's blocked-host, excluded-host, and excluded-app views independently on first tab selection instead of constructing all three together.
+- Add regression coverage for replacing both the currently selected and a hidden stacked Settings page, active-only Settings styling, and lazy Privacy subpages.
+
+### Desktop performance
+- Scope Settings content stylesheets to the active destination and cache them by palette signature, avoiding synchronous repolishing of hidden page trees.
+- Apply navigation and Privacy tab chrome separately, and reduce theme-control and RTL layout updates to one traversal of the active widget tree.
+- Extend the UI benchmark to report Privacy container and per-tab construction times.
 
 
 ### Desktop performance
