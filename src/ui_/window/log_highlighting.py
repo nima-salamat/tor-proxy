@@ -127,7 +127,7 @@ def collect_log_token_spans(
     ):
         if any(occupied[start:end]):
             continue
-        occupied[start:end] = b"\\x01" * (end - start)
+        occupied[start:end] = b"\x01" * (end - start)
         spans.append(
             (_qt_offset(text, start), _qt_offset(text, end), key, bold, italic)
         )
