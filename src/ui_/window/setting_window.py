@@ -1312,13 +1312,9 @@ class SettingWindow(QWidget):
             """
             self._settings_stylesheet_cache[stylesheet_key] = stylesheet
         self._apply_settings_chrome_theme(p, mode)
-        self._apply_active_settings_stylesheet(mode, p)
-        # Only the selected Settings destination is live. Hidden destinations
-        # receive their cached content stylesheet and control palette when opened.
-        self._sync_settings_nav_icons(mode)
-        # Only the selected nested view needs its own local stylesheet/icon
-        # refresh. The selected index is reliable even while the whole Settings
-        # window is hidden and is about to be shown by the parent stack.
+        # Local nested views rebuild their own QSS, so refresh them before the
+        # generic active-page layer. Applying the shared layer first allowed a
+        # Privacy/Custom Tor page's apply_theme() to silently discard it.
         if self.page_setting.currentIndex() == self.TOR_PAGE_INDEX:
             tor_services_panel = getattr(self, "tor_services_panel", None)
             if tor_services_panel is not None:
@@ -1331,6 +1327,10 @@ class SettingWindow(QWidget):
             apply_theme = getattr(active_privacy_page, "apply_theme", None)
             if callable(apply_theme):
                 apply_theme(mode)
+        self._apply_active_settings_stylesheet(mode, p)
+        # Hidden destinations receive their cached content stylesheet and
+        # control palette when the user opens them.
+        self._sync_settings_nav_icons(mode)
         self._sync_theme_action_icons(p)
 
     @staticmethod
