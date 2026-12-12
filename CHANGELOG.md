@@ -14,6 +14,7 @@ All notable changes are recorded here. Dates and release numbers are added only 
 - Apply navigation and Privacy tab chrome separately, and reduce theme-control and RTL layout updates to one traversal of the active widget tree.
 - Extend the UI benchmark to report Privacy container and per-tab construction times.
 - Recolor Event Log documents in bounded GUI-thread batches, allowing input and paint events between batches instead of synchronously recoloring up to 2,000 lines during a theme switch.
+- Reuse one themed QIcon across each blocked/excluded-host list instead of regenerating an identical icon for every row on theme changes or list refreshes.
 
 
 ### Desktop performance
