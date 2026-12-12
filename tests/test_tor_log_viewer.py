@@ -498,3 +498,69 @@ def test_hidden_event_log_is_rethemed_when_drawer_is_opened(qt_app):
     ProxyWindow.apply_theme(shell, "dark")
     assert calls == [("home", "dark"), ("logs", "dark")]
 
+
+
+def test_settings_theme_styles_only_the_active_content_tree(qt_app):
+    from ui_.window.setting_window import SettingWindow
+
+    settings = SettingWindow()
+    try:
+        assert settings.styleSheet() == ""
+        assert settings.first_page.styleSheet()
+        assert settings.tor_page.styleSheet() == ""
+
+        settings.apply_theme("light")
+        assert "QLineEdit" in settings.first_page.styleSheet()
+        assert settings.tor_page.styleSheet() == ""
+
+        settings.page_setting.setCurrentIndex(settings.TOR_PAGE_INDEX)
+        settings._activate_settings_page(settings.TOR_PAGE_INDEX)
+        assert "QLineEdit" in settings.tor_page.styleSheet()
+    finally:
+        settings.close()
+        settings.deleteLater()
+        qt_app.processEvents()
+
+
+def test_privacy_tabs_construct_only_the_requested_rule_view(qt_app, monkeypatch):
+    import sys
+    from types import ModuleType
+
+    from PySide6.QtWidgets import QWidget
+
+    from ui_.window.setting_window import SettingWindow, _SettingsPageLoadingWidget
+
+    class FakeExcludeHostsWindow(QWidget):
+        pass
+
+    fake_module = ModuleType("ui_.window.exclude_host_window")
+    fake_module.ExcludeHostsWindow = FakeExcludeHostsWindow
+    monkeypatch.setitem(sys.modules, "ui_.window.exclude_host_window", fake_module)
+
+    settings = SettingWindow()
+    try:
+        settings._ensure_settings_page_initialized(settings.PRIVACY_PAGE_INDEX)
+        assert settings.privacy_tabs is not None
+        assert settings.privacy_tabs.count() == 3
+        assert settings.block_hosts_page is None
+        assert settings.exclude_hosts_page is None
+        assert settings.exclude_apps_page is None
+        assert all(
+            isinstance(settings.privacy_tabs.widget(index), _SettingsPageLoadingWidget)
+            for index in range(3)
+        )
+
+        settings.page_setting.setCurrentIndex(settings.PRIVACY_PAGE_INDEX)
+        settings.privacy_tabs.setCurrentIndex(1)
+        qt_app.processEvents()
+
+        assert isinstance(settings.exclude_hosts_page, FakeExcludeHostsWindow)
+        assert settings.privacy_tabs.widget(1) is settings.exclude_hosts_page
+        assert settings.block_hosts_page is None
+        assert settings.exclude_apps_page is None
+        assert isinstance(settings.privacy_tabs.widget(0), _SettingsPageLoadingWidget)
+        assert isinstance(settings.privacy_tabs.widget(2), _SettingsPageLoadingWidget)
+    finally:
+        settings.close()
+        settings.deleteLater()
+        qt_app.processEvents()
