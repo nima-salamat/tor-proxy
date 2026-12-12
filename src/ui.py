@@ -2900,13 +2900,13 @@ class Window(DeferredPagesMixin, QMainWindow):
         _theme_stylesheet(CONFIG.get("mode", "dark"))
         _theme_stylesheet("light" if CONFIG.get("mode", "dark") == "dark" else "dark")
 
-    def _ensure_page_theme(self, page, mode=None):
-        """Apply a page's local theme once, immediately before it becomes visible."""
+    def _ensure_page_theme(self, page, mode=None, *, force: bool = False):
+        """Apply a page's local theme before display, optionally forcing a refresh."""
         if page is None:
             return False
         mode = mode or CONFIG.get("mode", "dark")
         signature = (mode, visual_theme_key())
-        if getattr(page, "_torproxy_theme_signature", None) == signature:
+        if not force and getattr(page, "_torproxy_theme_signature", None) == signature:
             return False
 
         apply_theme = getattr(page, "_apply_local_styles", None)
@@ -2931,22 +2931,22 @@ class Window(DeferredPagesMixin, QMainWindow):
             getattr(self, "developerTorWidget", None),
         )
 
-    def _ensure_visible_theme_pages(self, mode=None):
-        """Catch up the visible pages, including when restoring from the tray."""
+    def _ensure_visible_theme_pages(self, mode=None, *, force: bool = False):
+        """Catch up visible pages, optionally bypassing their cached theme signature."""
         for page in self._theme_pages():
             if page is None or not page.isVisible():
                 continue
             started = time.perf_counter()
-            self._ensure_page_theme(page, mode)
+            self._ensure_page_theme(page, mode, force=force)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             if elapsed_ms >= 8.0:
                 name = page.objectName() or type(page).__name__
                 logger.info("Theme page styling: %s took %.1f ms.", name, elapsed_ms)
 
-    def _apply_local_theme_styles(self, mode):
+    def _apply_local_theme_styles(self, mode, *, force: bool = False):
         """Apply shell, visible pages and open dialogs before the next paint."""
         self._apply_shell_styles(mode)
-        self._ensure_visible_theme_pages(mode)
+        self._ensure_visible_theme_pages(mode, force=force)
         self._apply_visible_dialog_themes(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
@@ -3277,10 +3277,11 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         local_started = time.perf_counter()
         signature = (mode, visual_theme_key())
-        if getattr(self, "_shell_theme_signature", None) == signature:
-            return True
         try:
-            self._apply_local_theme_styles(mode)
+            # Always refresh theme-dependent child surfaces. Config may already
+            # have been updated by Settings or a platform callback before this
+            # method runs; a matching signature must not skip the actual repaint.
+            self._apply_local_theme_styles(mode, force=True)
         except Exception:
             self._cancel_theme_reveal()
             raise
