@@ -56,7 +56,6 @@ class LogWindow(QWidget):
         self._dark_mode = True
         self._theme_signature = None
         self._theme_recolor_pending = False
-        self._theme_recolor_generation = 0
         self._theme_recolor_cursor = None
         self._theme_recolor_format_cursor = None
         self._theme_recolor_timer = QTimer(self)
@@ -162,7 +161,6 @@ class LogWindow(QWidget):
 
     def _clear_logs(self):
         self._theme_recolor_timer.stop()
-        self._theme_recolor_generation += 1
         self._theme_recolor_pending = False
         self._theme_recolor_cursor = None
         self._theme_recolor_format_cursor = None
@@ -497,7 +495,8 @@ class LogWindow(QWidget):
             processed += 1
 
         if self._theme_recolor_pending:
-            self._theme_recolor_timer.start(0)
+            # A tiny delay gives pending input and paint events a chance to run.
+        self._theme_recolor_timer.start(1)
 
     def _finish_incremental_recolor(self) -> None:
         if not self._theme_recolor_pending:
