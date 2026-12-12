@@ -721,6 +721,8 @@ class ProxyWindow(QWidget):
         self._deferred_startup_enabled = False
         self._system_tunnel_status_worker = None
         self._system_tunnel_status_checked_at = 0.0
+        self._system_tunnel_status_generation = 0
+        self._system_tunnel_status_worker_generation = None
         self._system_tunnel_home_snapshot = {
             "checked": False,
             "installed_version": None,
@@ -5274,26 +5276,36 @@ class ProxyWindow(QWidget):
         })
 
     def _refresh_system_tunnel_status_async(self) -> None:
-        """Refresh the cached Home status without blocking Qt's event loop."""
+        """Refresh cached Home status without blocking or racing a newer tunnel action."""
         if (
             not self._deferred_startup_enabled
             or self._stopping
             or bool(getattr(self._parent, "_closing", False))
             or self.system_tunnel_manager is None
+            or self._system_tunnel_busy
             or self._system_tunnel_status_worker is not None
             or not hasattr(self, "thread_pool")
         ):
             return
+        self._system_tunnel_status_generation += 1
+        generation = self._system_tunnel_status_generation
         worker = Worker(self._read_system_tunnel_home_snapshot)
         worker.signals.finished.connect(self._on_system_tunnel_status_refreshed)
         worker.signals.error.connect(self._on_system_tunnel_status_failed)
         self._system_tunnel_status_worker = worker
+        self._system_tunnel_status_worker_generation = generation
         self._system_tunnel_status_checked_at = time.monotonic()
         self.thread_pool.start(worker)
 
     def _on_system_tunnel_status_refreshed(self, result: str) -> None:
-        self._system_tunnel_status_worker = None
+        request_generation = self._system_tunnel_status_worker_generation
+        if request_generation != self._system_tunnel_status_generation:
+            self._system_tunnel_status_worker = None
+            self._system_tunnel_status_worker_generation = None
+            return
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            self._system_tunnel_status_worker = None
+            self._system_tunnel_status_worker_generation = None
             return
         try:
             snapshot = json.loads(str(result))
@@ -5305,12 +5317,19 @@ class ProxyWindow(QWidget):
             self._on_system_tunnel_status_failed(str(exc))
             return
         self._system_tunnel_status_worker = None
+        self._system_tunnel_status_worker_generation = None
         self._system_tunnel_status_checked_at = time.monotonic()
         self._update_tunnel_hint()
 
     def _on_system_tunnel_status_failed(self, error: str) -> None:
-        self._system_tunnel_status_worker = None
+        request_generation = self._system_tunnel_status_worker_generation
+        if request_generation != self._system_tunnel_status_generation:
+            self._system_tunnel_status_worker = None
+            self._system_tunnel_status_worker_generation = None
+            return
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
+            self._system_tunnel_status_worker = None
+            self._system_tunnel_status_worker_generation = None
             return
         self._system_tunnel_home_snapshot = {
             "checked": True,
@@ -5322,6 +5341,7 @@ class ProxyWindow(QWidget):
             },
         }
         self._system_tunnel_status_worker = None
+        self._system_tunnel_status_worker_generation = None
         self._system_tunnel_status_checked_at = time.monotonic()
         self._update_tunnel_hint()
 
@@ -5337,6 +5357,7 @@ class ProxyWindow(QWidget):
         if (
             manager is not None
             and self._deferred_startup_enabled
+            and not self._system_tunnel_busy
             and self._system_tunnel_status_worker is None
             and time.monotonic() - self._system_tunnel_status_checked_at >= 8.0
         ):
