@@ -836,6 +836,11 @@ class TunnelManagerWindow(QWidget):
         self._operation = operation
         is_tunnel_transition = operation in {"start", "stop"}
         if self.proxy is not None and is_tunnel_transition:
+            # Invalidate any Home status read that started before this action.
+            # Its late result must not overwrite the state confirmed by Start/Stop.
+            self.proxy._system_tunnel_status_generation = (
+                int(getattr(self.proxy, "_system_tunnel_status_generation", 0) or 0) + 1
+            )
             self.proxy._system_tunnel_busy = True
         self.progress.show()
         self.progress.setRange(0, 0)
