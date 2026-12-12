@@ -3060,19 +3060,12 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         p = desktop_palette(mode)
         overrides = desktop_theme_overrides(mode)
-        # Some pages intentionally make their root transparent so cards can
-        # sit directly on the application canvas. A high-specificity root
-        # selector prevents the startup QDarkStyle surface from showing through.
-        page.setProperty("torproxyThemeSurface", True)
+        # Keep child controls palette-aware, but do not force an opaque styled
+        # surface onto the page root. Home hosts custom translucent widgets
+        # which must keep compositing over their own painted canvas.
         page_palette = _build_desktop_palette(page.palette(), p)
         page.setPalette(page_palette)
-        page.setBackgroundRole(QPalette.ColorRole.Window)
-        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root_surface_rule = (
-            '\nQWidget[torproxyThemeSurface="true"] '
-            f'{{ background-color: {p.canvas}; color: {p.text}; }}'
-        )
-        scoped_overrides = overrides + root_surface_rule
+        scoped_overrides = overrides
 
         local_stylesheet = page.styleSheet()
         combined = scoped_overrides + (

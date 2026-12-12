@@ -2557,6 +2557,9 @@ class ProxyWindow(QWidget):
                 background: {p.canvas}; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
+            /* This custom-painted capsule must stay transparent to QSS. Its
+               rounded surface is drawn in paintEvent and needs clean corners. */
+            QWidget#connectionStatusFrame {{ background: transparent; border: none; }}
             QLabel#connectionStatusIcon {{
                 background: transparent; border: none; padding: 0;
             }}

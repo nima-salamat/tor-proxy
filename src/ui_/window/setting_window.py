@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QSpinBox
 )
 from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QDesktopServices, QPalette, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QPalette, QPainter, QTextCursor
 import qtawesome as qta
 
 try:

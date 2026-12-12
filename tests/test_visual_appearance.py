@@ -1195,7 +1195,9 @@ def test_scoped_page_root_and_scroll_viewports_follow_live_theme(
     import ui
     from ui_.window.design import desktop_palette
 
-    tokens_by_mode = lambda selected: desktop_palette(selected, visual_theme)
+    def tokens_by_mode(selected):
+        return desktop_palette(selected, visual_theme)
+
     monkeypatch.setattr(ui, "desktop_palette", tokens_by_mode)
     monkeypatch.setattr(
         ui, "desktop_theme_overrides",
@@ -1213,13 +1215,11 @@ def test_scoped_page_root_and_scroll_viewports_follow_live_theme(
             tokens = tokens_by_mode(selected_mode)
             ui.Window._apply_scoped_theme_overrides(page, selected_mode)
 
-            assert page.property("torproxyThemeSurface") is True
-            assert page.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            assert page.property("torproxyThemeSurface") is not True
+            assert "torproxyThemeSurface" not in page.styleSheet()
             assert page.palette().color(
                 QPalette.ColorGroup.Active, QPalette.ColorRole.Window
             ) == QColor(tokens.canvas)
-            assert 'QWidget[torproxyThemeSurface="true"]' in page.styleSheet()
-            assert f"background-color: {tokens.canvas}" in page.styleSheet()
             assert "QWidget { background: transparent; }" in page.styleSheet()
 
             viewport = scroll.viewport()
@@ -1279,13 +1279,13 @@ def test_top_navigation_and_page_stack_surfaces_are_attached_to_their_owners(qt_
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
 @pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
-def test_settings_outer_navigation_and_content_surfaces_follow_live_palette(
+def test_settings_outer_navigation_and_content_surfaces_follow_live_theme(
     qt_app, mode, visual_theme
 ):
     from pathlib import Path
 
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtWidgets import QStackedWidget, QWidget
 
     from ui_.window.design import desktop_palette
@@ -1293,66 +1293,108 @@ def test_settings_outer_navigation_and_content_surfaces_follow_live_palette(
 
     root = QWidget()
     root.setObjectName("settingsWindowRoot")
-    root.setStyleSheet(
-        "QWidget#settingsWindowRoot { background-color: palette(window); }"
-    )
     navigation = QWidget(root)
     navigation.setObjectName("settingsNavigation")
     stack = QStackedWidget(root)
     stack.setObjectName("settingsPages")
-    stack.setStyleSheet(
-        "QStackedWidget#settingsPages { "
-        "background-color: palette(window); border: none; }"
-    )
     try:
         for selected_mode in (mode, "dark" if mode == "light" else "light"):
             tokens = desktop_palette(selected_mode, visual_theme)
-            for widget, surface in (
-                (root, tokens.canvas),
-                (navigation, tokens.header),
-                (stack, tokens.canvas),
-            ):
-                SettingWindow._apply_settings_surface_palette(
-                    widget, tokens, surface
-                )
-                assert widget.autoFillBackground()
-                assert widget.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-                for group in (
-                    QPalette.ColorGroup.Active,
-                    QPalette.ColorGroup.Inactive,
-                    QPalette.ColorGroup.Disabled,
-                ):
-                    assert widget.palette().color(
-                        group, QPalette.ColorRole.Window
-                    ) == QColor(surface)
-                    assert widget.palette().color(
-                        group, QPalette.ColorRole.Base
-                    ) == QColor(surface)
-                    assert widget.palette().color(
-                        group, QPalette.ColorRole.WindowText
-                    ) == QColor(tokens.text)
-                    assert widget.palette().color(
-                        group, QPalette.ColorRole.Text
-                    ) == QColor(tokens.text)
+            image = QImage(24, 24, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(image)
+            SettingWindow._paint_settings_canvas(
+                painter, QRect(0, 0, 24, 24), tokens.canvas
+            )
+            painter.end()
+            assert image.pixelColor(12, 12) == QColor(tokens.canvas)
+
+            navigation_style = (
+                f"QWidget#settingsNavigation {{ background: {tokens.header}; "
+                f"border: 1px solid {tokens.border}; }}"
+            )
+            navigation.setStyleSheet(navigation_style)
+            assert tokens.header in navigation.styleSheet()
+
+            stack_style = (
+                "QStackedWidget#settingsPages "
+                "{ background: transparent; border: none; }"
+            )
+            stack.setStyleSheet(stack_style)
+            assert "background: transparent" in stack.styleSheet()
+            assert root.autoFillBackground() is False
+            assert navigation.autoFillBackground() is False
+            assert stack.autoFillBackground() is False
 
         source = (
             Path(__file__).resolve().parents[1]
             / "src" / "ui_" / "window" / "setting_window.py"
         ).read_text(encoding="utf-8")
-        assert 'self.setObjectName("settingsWindowRoot")' in source
-        assert 'background-color: palette(window)' in source
-        assert 'self._apply_settings_surface_palette(self, p, p.canvas)' in source
-        assert 'self._apply_settings_surface_palette(\n            self.page_setting, p, p.canvas' in source
-        assert 'self._apply_settings_surface_palette(\n            self._settings_navigation, p, p.header' in source
-        chrome_source = source[
-            source.index('    def _apply_settings_chrome_theme'):source.index(
-                '    @staticmethod\n    def _apply_settings_dynamic_theme_layer'
-            )
-        ]
-        assert (
-            'QStackedWidget#settingsPages { border: none; background: transparent; }'
-            not in chrome_source
-        )
+        assert "background-color: palette(window)" not in source
+        assert 'self._settings_canvas_color = desktop_palette(' in source
+        assert "self._paint_settings_canvas(" in source
+        assert "QWidget#settingsWindowRoot { background: transparent;" in source
+        assert "QStackedWidget#settingsPages { background: transparent;" in source
+        assert "QWidget#settingsNavigation {{ background: {p.header};" in source
     finally:
         root.deleteLater()
+        qt_app.processEvents()
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_home_connection_status_capsule_keeps_its_custom_painted_surface(
+    qt_app, monkeypatch, mode, visual_theme
+):
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtWidgets import QWidget
+
+    import ui_.window.proxy_window as proxy_module
+    from ui_.window.design import desktop_palette
+    from ui_.window.proxy_window import ConnectionStatusPill
+
+    def selected_palette(selected_mode, selected_theme=None):
+        return desktop_palette(selected_mode, visual_theme)
+
+    def selected_theme():
+        return visual_theme
+
+    monkeypatch.setattr(proxy_module, "desktop_palette", selected_palette)
+    monkeypatch.setattr(proxy_module, "visual_theme_key", selected_theme)
+
+    parent = QWidget()
+    parent.setStyleSheet(
+        "QWidget { background-color: palette(window); color: palette(window-text); }"
+        "QWidget#connectionStatusFrame { background: transparent; border: none; }"
+    )
+    pill = ConnectionStatusPill(parent)
+    pill.setFixedSize(180, 48)
+    pill.set_theme_mode(mode)
+    parent.resize(180, 48)
+    try:
+        parent.show()
+        qt_app.processEvents()
+        image = QImage(
+            pill.size(),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        pill.render(painter)
+        painter.end()
+
+        expected = QColor(desktop_palette(mode, visual_theme).surface)
+        assert image.pixelColor(90, 24) == expected
+        assert pill.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert not pill.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        assert not pill.autoFillBackground()
+        assert "background: transparent" in pill.styleSheet()
+
+        source = Path(proxy_module.__file__).read_text(encoding="utf-8")
+        assert "QWidget#connectionStatusFrame {{ background: transparent; border: none; }}" in source
+    finally:
+        parent.deleteLater()
         qt_app.processEvents()
