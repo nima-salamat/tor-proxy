@@ -862,3 +862,34 @@ def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
     assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
     assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
     assert "page_stack.setStyleSheet" not in shell
+
+
+def test_settings_dynamic_theme_layer_replaces_old_palette_and_preserves_page_qss(
+    qt_app, monkeypatch
+):
+    from PySide6.QtWidgets import QWidget
+
+    from ui_.window import setting_window
+
+    monkeypatch.setattr(
+        setting_window,
+        "desktop_theme_overrides",
+        lambda mode: f"/* {mode} palette */",
+    )
+    page = QWidget()
+    try:
+        page.setStyleSheet("QLabel#privacyLabel { color: red; }")
+        setting_window.SettingWindow._apply_settings_dynamic_theme_layer(page, "light")
+        assert page.styleSheet().startswith("/* light palette */\\n")
+        assert "QLabel#privacyLabel { color: red; }" in page.styleSheet()
+
+        # A page's own apply_theme() is allowed to replace its local stylesheet.
+        page.setStyleSheet("QLabel#privacyLabel { color: blue; }")
+        setting_window.SettingWindow._apply_settings_dynamic_theme_layer(page, "dark")
+        assert page.styleSheet().startswith("/* dark palette */\\n")
+        assert "QLabel#privacyLabel { color: blue; }" in page.styleSheet()
+        assert "light palette" not in page.styleSheet()
+        assert page.styleSheet().count("dark palette") == 1
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
