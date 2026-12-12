@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPalette,
     QTextCharFormat,
     QTextCursor,
     QTextFormat,
@@ -175,6 +176,19 @@ class LogWindow(QWidget):
         self.btn_open_tor_log.setIcon(qta.icon("fa6s.file-lines", color=text))
         self.btn_clear.setIcon(qta.icon("fa6s.trash", color=text))
         self.btn_close.setIcon(qta.icon("fa6s.xmark", color=text))
+
+        # Keep the native QTextEdit palette synchronized as well as its QSS.
+        # Individual lines carry QTextCharFormats, so _recolor_existing_logs()
+        # below must update those stored foregrounds after every theme change.
+        editor_palette = self.text_edit.palette()
+        editor_palette.setColor(QPalette.ColorRole.Base, QColor(editor))
+        editor_palette.setColor(QPalette.ColorRole.Window, QColor(editor))
+        editor_palette.setColor(QPalette.ColorRole.Text, QColor(text))
+        editor_palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+        editor_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(muted))
+        editor_palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+        editor_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+        self.text_edit.setPalette(editor_palette)
         self._recolor_existing_logs()
 
     @staticmethod
