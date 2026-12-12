@@ -9,22 +9,38 @@ from PySide6.QtWidgets import (
     QLabel,
     QSizePolicy,
 )
+import logging
 import re
+import time
 
 import qtawesome as qta
 
-from ui_.window.design import desktop_palette
-from ui_.window.log_highlighting import apply_log_token_highlighting
+from ui_.window.design import desktop_palette, visual_theme_key
+from ui_.window.log_highlighting import collect_log_token_spans
 from PySide6.QtGui import (
     QColor,
     QPainter,
     QPainterPath,
     QPen,
     QPalette,
+    QTextBlockUserData,
     QTextCharFormat,
     QTextCursor,
     QTextFormat,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+class _LogBlockStyle(QTextBlockUserData):
+    """Theme-independent metadata cached alongside one Event Log paragraph."""
+
+    def __init__(self, text: str, category: str, spans: tuple) -> None:
+        super().__init__()
+        self.text = text
+        self.category = category
+        self.spans = spans
 
 
 class LogWindow(QWidget):
@@ -38,6 +54,7 @@ class LogWindow(QWidget):
         # replaces this default with the configured light/dark mode immediately
         # during normal application startup.
         self._dark_mode = True
+        self._theme_signature = None
         self.setObjectName("logsDrawer")
         self.setProperty("overlay", "false")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -150,6 +167,12 @@ class LogWindow(QWidget):
         self.update()
 
     def apply_theme(self, mode):
+        """Apply colors and reuse cached line semantics instead of reparsing log text."""
+        signature = (str(mode), visual_theme_key())
+        if self._theme_signature == signature:
+            return False
+
+        theme_started = time.perf_counter()
         self._dark_mode = mode == "dark"
         p = desktop_palette(mode)
         surface, border, text, muted, editor = p.header, p.border, p.text, p.muted, p.field
@@ -157,6 +180,8 @@ class LogWindow(QWidget):
         self._overlay_surface_color = overlay_surface
         self._overlay_border_color = overlay_border
         self._overlay_accent_color = accent
+
+        stylesheet_started = time.perf_counter()
         self.setStyleSheet(f"""
             QWidget#logsDrawer {{
                 background: {surface}; border-right: 1px solid {border};
@@ -176,10 +201,9 @@ class LogWindow(QWidget):
         self.btn_open_tor_log.setIcon(qta.icon("fa6s.file-lines", color=text))
         self.btn_clear.setIcon(qta.icon("fa6s.trash", color=text))
         self.btn_close.setIcon(qta.icon("fa6s.xmark", color=text))
+        stylesheet_ms = (time.perf_counter() - stylesheet_started) * 1000.0
 
-        # Keep the native QTextEdit palette synchronized as well as its QSS.
-        # Individual lines carry QTextCharFormats, so _recolor_existing_logs()
-        # below must update those stored foregrounds after every theme change.
+        palette_started = time.perf_counter()
         editor_palette = self.text_edit.palette()
         editor_palette.setColor(QPalette.ColorRole.Base, QColor(editor))
         editor_palette.setColor(QPalette.ColorRole.Window, QColor(editor))
@@ -191,14 +215,32 @@ class LogWindow(QWidget):
         self.text_edit.setPalette(editor_palette)
         viewport = self.text_edit.viewport()
         viewport.setPalette(editor_palette)
-        self._recolor_existing_logs()
+        palette_ms = (time.perf_counter() - palette_started) * 1000.0
+
+        recolor_started = time.perf_counter()
+        block_count, token_span_count = self._recolor_existing_logs()
+        recolor_ms = (time.perf_counter() - recolor_started) * 1000.0
 
         # In overlay mode the drawer background is painted manually from cached
         # palette colors, while QTextEdit paints its document through a viewport.
-        # Explicit updates keep both surfaces in sync immediately after a switch.
         viewport.update()
         self.text_edit.update()
         self.update()
+        self._theme_signature = signature
+
+        total_ms = (time.perf_counter() - theme_started) * 1000.0
+        logger.info(
+            "Event Log theme updated in %.1f ms "
+            "(stylesheet %.1f ms, palette %.1f ms, cached recolor %.1f ms, "
+            "%d blocks, %d token spans).",
+            total_ms,
+            stylesheet_ms,
+            palette_ms,
+            recolor_ms,
+            block_count,
+            token_span_count,
+        )
+        return True
 
     @staticmethod
     def _message_level(message, level=None):
@@ -273,10 +315,9 @@ class LogWindow(QWidget):
         return "info"
 
     def update_log(self, message, level=None):
-        """Append plain text with a severity color, without interpreting log text as HTML."""
+        """Append a plain-text event and cache its semantic formatting once."""
         text = str(message)
         category = self._message_level(text, level)
-        fmt = self._format_for_category(category)
 
         # Follow new events only when the reader is already at (or very close
         # to) the tail. Keep the current viewport position when they scroll up.
@@ -285,17 +326,24 @@ class LogWindow(QWidget):
         distance_from_bottom = scroll_bar.maximum() - previous_scroll_value
         follow_tail = distance_from_bottom <= max(2, scroll_bar.singleStep() * 2)
 
-        # Use a document cursor instead of moving QTextEdit's visible cursor to
-        # the end; setTextCursor()/ensureCursorVisible() would pull readers away
-        # from older entries even when they had intentionally scrolled upward.
+        # Keep the document cursor independent of the visible QTextEdit cursor.
         cursor = QTextCursor(self.text_edit.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not cursor.atStart():
             cursor.insertBlock()
-        line_start = cursor.position()
-        cursor.insertText(text, fmt)
-        apply_log_token_highlighting(
-            self.text_edit.document(), line_start, text, self._token_palette()
+        cursor.insertText(text)
+
+        # Regex parsing and Python-to-Qt UTF-16 offset conversion happen once,
+        # when this line arrives. Theme changes only replace the cached colors.
+        block = cursor.block()
+        style = _LogBlockStyle(text, category, collect_log_token_spans(text))
+        block.setUserData(style)
+        self._apply_cached_block_style(
+            QTextCursor(self.text_edit.document()),
+            block,
+            style,
+            category_formats={category: self._format_for_category(category)},
+            token_formats={},
         )
 
         if follow_tail:
@@ -312,29 +360,99 @@ class LogWindow(QWidget):
             fmt.setFontWeight(700 if category != "warning" else 600)
         return fmt
 
+    def _format_for_token(self, role, bold, italic, palette):
+        fmt = QTextCharFormat()
+        color = palette.get(role)
+        if color:
+            fmt.setForeground(QColor(color))
+        if bold:
+            fmt.setFontWeight(700)
+        if italic:
+            fmt.setFontItalic(True)
+        return fmt
+
+    def _apply_cached_block_style(
+        self,
+        cursor,
+        block,
+        style,
+        *,
+        category_formats,
+        token_formats,
+        token_palette=None,
+    ):
+        """Apply one paragraph's cached roles using a reused QTextCursor."""
+        category_format = category_formats.get(style.category)
+        if category_format is None:
+            category_format = self._format_for_category(style.category)
+            category_formats[style.category] = category_format
+
+        cursor.setPosition(block.position())
+        cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
+        cursor.mergeCharFormat(category_format)
+
+        base_position = block.position()
+        palette = token_palette if token_palette is not None else self._token_palette()
+        for start, end, role, bold, italic in style.spans:
+            key = (role, bold, italic)
+            char_format = token_formats.get(key)
+            if char_format is None:
+                char_format = self._format_for_token(role, bold, italic, palette)
+                token_formats[key] = char_format
+            cursor.setPosition(base_position + start)
+            cursor.setPosition(
+                base_position + end,
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            cursor.mergeCharFormat(char_format)
+
     def _recolor_existing_logs(self):
-        """Reapply severity colors after light/dark theme changes."""
-        block = self.text_edit.document().begin()
+        """Reapply cached severity/token roles without reparsing every line."""
+        document = self.text_edit.document()
+        block = document.begin()
+        cursor = QTextCursor(document)
+        category_formats = {}
+        token_formats = {}
+        token_palette = self._token_palette()
+        block_count = 0
+        token_span_count = 0
+
         while block.isValid():
             text = block.text()
             if text:
-                probe = QTextCursor(block)
-                probe.movePosition(QTextCursor.MoveOperation.NextCharacter)
-                stored_level = probe.charFormat().property(QTextFormat.Property.UserProperty)
-                if not isinstance(stored_level, str) or stored_level not in {
-                    "debug", "info", "success", "warning", "error", "critical"
-                }:
-                    stored_level = self._message_level(text)
-                cursor = QTextCursor(block)
-                cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
-                cursor.mergeCharFormat(self._format_for_category(stored_level))
-                apply_log_token_highlighting(
-                    self.text_edit.document(),
-                    block.position(),
-                    text,
-                    self._token_palette(),
+                style = block.userData()
+                if not isinstance(style, _LogBlockStyle) or style.text != text:
+                    # Recover safely if a block was created by an older caller
+                    # or changed without going through update_log().
+                    probe = QTextCursor(block)
+                    probe.movePosition(QTextCursor.MoveOperation.NextCharacter)
+                    stored_level = probe.charFormat().property(
+                        QTextFormat.Property.UserProperty
+                    )
+                    if not isinstance(stored_level, str) or stored_level not in {
+                        "debug", "info", "success", "warning", "error", "critical"
+                    }:
+                        stored_level = self._message_level(text)
+                    style = _LogBlockStyle(
+                        text,
+                        stored_level,
+                        collect_log_token_spans(text),
+                    )
+                    block.setUserData(style)
+
+                self._apply_cached_block_style(
+                    cursor,
+                    block,
+                    style,
+                    category_formats=category_formats,
+                    token_formats=token_formats,
+                    token_palette=token_palette,
                 )
+                block_count += 1
+                token_span_count += len(style.spans)
             block = block.next()
+
+        return block_count, token_span_count
 
     def _token_palette(self):
         palette = self._log_palette()
