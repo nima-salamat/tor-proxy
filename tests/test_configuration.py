@@ -2,7 +2,12 @@ import json
 
 import pytest
 
-from config import Config as AppConfig, ConfigError as AppConfigError, DEFAULT_DATA
+from config import (
+    CURRENT_CONFIG_SCHEMA,
+    Config as AppConfig,
+    ConfigError as AppConfigError,
+    DEFAULT_DATA,
+)
 from torproxy.configuration import ConfigStore, ConfigurationError, TorProxyConfig, migrate_legacy_config
 
 
@@ -524,7 +529,7 @@ def test_global_tor_log_size_preference_defaults_persists_and_validates(tmp_path
     store.path = tmp_path / "tor-log-config.json"
     loaded = store.load()
     assert loaded["tor_log_max_mb"] == 50
-    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 7
+    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == CURRENT_CONFIG_SCHEMA
 
     store["tor_log_max_mb"] = 128
     assert json.loads(store.path.read_text(encoding="utf-8"))["tor_log_max_mb"] == 128
