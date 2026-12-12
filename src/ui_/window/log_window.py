@@ -496,7 +496,7 @@ class LogWindow(QWidget):
 
         if self._theme_recolor_pending:
             # A tiny delay gives pending input and paint events a chance to run.
-        self._theme_recolor_timer.start(1)
+            self._theme_recolor_timer.start(1)
 
     def _finish_incremental_recolor(self) -> None:
         if not self._theme_recolor_pending:
