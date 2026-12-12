@@ -3766,7 +3766,9 @@ class SettingWindow(QWidget):
             self._sync_visual_theme_control()
             return
         mode = CONFIG.get("mode", "dark")
-        QApplication.instance().setStyleSheet(desktop_stylesheet(mode))
+        # Do not replace QApplication's global stylesheet here. The main
+        # window owns global theme coordination; this standalone fallback only
+        # updates this Settings subtree through its active-page theme pipeline.
         self.apply_theme(mode)
         self._sync_visual_theme_control()
 
@@ -3798,8 +3800,9 @@ class SettingWindow(QWidget):
             QMessageBox.warning(self, "Theme preference", str(exc))
             self._sync_theme_preference_controls()
             return
-        if app is not None:
-            app.setStyleSheet(desktop_stylesheet(mode))
+        # Runtime global stylesheet replacement would repolish every hidden
+        # page. The main-window path handles chrome and active page scopes; this
+        # fallback updates only this Settings window.
         self.apply_theme(mode)
         self.set_theme_mode(mode)
 
