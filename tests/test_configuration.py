@@ -594,7 +594,7 @@ def test_empty_legacy_snowflake_profile_migrates_to_builtin_mode(tmp_path):
     assert loaded["builtin_bridge"] == "snowflake"
     assert loaded["bridge"] is True
     assert loaded["bridges"] == ""
-    assert loaded["schema_version"] == 10
+    assert loaded["schema_version"] == CURRENT_CONFIG_SCHEMA
 
 
 def test_empty_legacy_meek_profile_migrates_to_builtin_mode(tmp_path):
