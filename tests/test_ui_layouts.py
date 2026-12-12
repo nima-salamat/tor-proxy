@@ -878,7 +878,7 @@ def test_updates_navigation_keeps_theme_text_color_on_hover():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     navigation_source = (repository / "src/ui_/widgets/navigation.py").read_text(encoding="utf-8")
-    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
     updates = navigation_source[
