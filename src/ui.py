@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QStackedWidget,
+    QDialog,
     QWidget,
     QLabel,
     QVBoxLayout,
@@ -339,7 +340,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._state_timer.timeout.connect(self._update_global_state)
         self._state_timer.start()
         self._update_global_state()
-        self._set_theme(CONFIG["mode"])
+        initial_theme_mode = (
+            resolve_system_theme(QApplication.instance())
+            if CONFIG.get("theme_preference", "system") == "system"
+            else CONFIG["mode"]
+        )
+        self._set_theme(initial_theme_mode)
         # Qt 6.5+ forwards native desktop appearance changes through QStyleHints.
         # Only follow these changes while the user preference remains System.
         try:
@@ -350,6 +356,18 @@ class Window(DeferredPagesMixin, QMainWindow):
         except (AttributeError, RuntimeError):
             self._system_theme_hints = None
             logger.debug("Live system theme notifications are unavailable.", exc_info=True)
+
+        # Some platform plugins expose colorScheme() but do not reliably emit
+        # colorSchemeChanged (notably across shell/desktop updates). Polling the
+        # tiny native scheme query is a cheap fallback; the handler is a no-op
+        # unless the user's preference is System and the actual mode changed.
+        self._system_theme_poll_timer = QTimer(self)
+        self._system_theme_poll_timer.setInterval(1000)
+        self._system_theme_poll_timer.timeout.connect(
+            self._on_system_color_scheme_changed
+        )
+        self._system_theme_poll_timer.start()
+
         # Cache stylesheet strings only. Reapplying alternate QSS to the hidden
         # widget tree would repolish every descendant before the first frame.
 
@@ -2882,13 +2900,13 @@ class Window(DeferredPagesMixin, QMainWindow):
         _theme_stylesheet(CONFIG.get("mode", "dark"))
         _theme_stylesheet("light" if CONFIG.get("mode", "dark") == "dark" else "dark")
 
-    def _ensure_page_theme(self, page, mode=None):
-        """Apply a page's local theme once, immediately before it becomes visible."""
+    def _ensure_page_theme(self, page, mode=None, *, force: bool = False):
+        """Apply a page's local theme before display, optionally forcing a refresh."""
         if page is None:
             return False
         mode = mode or CONFIG.get("mode", "dark")
         signature = (mode, visual_theme_key())
-        if getattr(page, "_torproxy_theme_signature", None) == signature:
+        if not force and getattr(page, "_torproxy_theme_signature", None) == signature:
             return False
 
         apply_theme = getattr(page, "_apply_local_styles", None)
@@ -2913,26 +2931,51 @@ class Window(DeferredPagesMixin, QMainWindow):
             getattr(self, "developerTorWidget", None),
         )
 
-    def _ensure_visible_theme_pages(self, mode=None):
-        """Catch up the visible pages, including when restoring from the tray."""
+    def _ensure_visible_theme_pages(self, mode=None, *, force: bool = False):
+        """Catch up visible pages, optionally bypassing their cached theme signature."""
         for page in self._theme_pages():
             if page is None or not page.isVisible():
                 continue
             started = time.perf_counter()
-            self._ensure_page_theme(page, mode)
+            self._ensure_page_theme(page, mode, force=force)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             if elapsed_ms >= 8.0:
                 name = page.objectName() or type(page).__name__
                 logger.info("Theme page styling: %s took %.1f ms.", name, elapsed_ms)
 
-    def _apply_local_theme_styles(self, mode):
-        """Apply the shell and visible page colors before the next paint."""
+    def _apply_local_theme_styles(self, mode, *, force: bool = False):
+        """Apply shell, visible pages and open dialogs before the next paint."""
         self._apply_shell_styles(mode)
-        self._ensure_visible_theme_pages(mode)
+        self._ensure_visible_theme_pages(mode, force=force)
+        self._apply_visible_dialog_themes(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
+
+    def _apply_visible_dialog_themes(self, mode: str) -> None:
+        """Update open modal windows that are outside the stacked page tree."""
+        application = QApplication.instance()
+        if application is None:
+            return
+
+        for widget in application.topLevelWidgets():
+            if widget is self or not isinstance(widget, QDialog) or not widget.isVisible():
+                continue
+            apply_theme = getattr(widget, "apply_theme", None)
+            if not callable(apply_theme):
+                continue
+            try:
+                apply_theme(mode)
+            except RuntimeError:
+                # A modal dialog may be closing while the OS appearance changes.
+                continue
+            except Exception:
+                logger.exception(
+                    "Could not apply the %s theme to open dialog %s.",
+                    mode,
+                    type(widget).__name__,
+                )
 
     def _sync_tray_menu_theme(self, mode=None):
         """Apply the current app theme to the floating system-tray menu."""
@@ -3234,10 +3277,11 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         local_started = time.perf_counter()
         signature = (mode, visual_theme_key())
-        if getattr(self, "_shell_theme_signature", None) == signature:
-            return True
         try:
-            self._apply_local_theme_styles(mode)
+            # Always refresh theme-dependent child surfaces. Config may already
+            # have been updated by Settings or a platform callback before this
+            # method runs; a matching signature must not skip the actual repaint.
+            self._apply_local_theme_styles(mode, force=True)
         except Exception:
             self._cancel_theme_reveal()
             raise

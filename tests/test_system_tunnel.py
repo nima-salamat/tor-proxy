@@ -1530,6 +1530,47 @@ def test_sing_box_process_identity_rejects_a_reused_pid_with_matching_image_and_
 
 
 
+def test_sing_box_process_identity_matches_windows_paths_case_insensitively(monkeypatch):
+    # Simulate Windows normcase semantics on every host so this regression is
+    # covered even when the test suite runs on Linux.
+    monkeypatch.setattr(system_tunnel.Path, "resolve", lambda self, *args, **kwargs: self)
+    monkeypatch.setattr(
+        system_tunnel.os.path,
+        "normcase",
+        lambda value: str(value).replace("\\", "/").casefold(),
+    )
+
+    engine = r"C:\Users\Nima\AppData\Local\TorProxy\system-tunnel\engine\sing-box.exe"
+    config = r"C:\Users\Nima\AppData\Local\TorProxy\state\system-tunnel\sing-box.json"
+
+    class FakeProcess:
+        def is_running(self):
+            return True
+
+        def status(self):
+            return "running"
+
+        def create_time(self):
+            return 123.456
+
+        def exe(self):
+            return engine.lower()
+
+        def cmdline(self):
+            return ["sing-box.exe", "run", "-c", config.lower()]
+
+    process = FakeProcess()
+    monkeypatch.setattr(system_tunnel.psutil, "Process", lambda _pid: process)
+    state = {
+        "pid": 44125,
+        "create_time": 123.456,
+        "engine": engine,
+        "config": config,
+    }
+
+    assert system_tunnel._process_matches(state) is process
+
+
 def test_sing_box_identity_requires_config_after_run_c_flag(tmp_path, monkeypatch):
     engine = tmp_path / "sing-box"
     config = tmp_path / "sing-box.json"

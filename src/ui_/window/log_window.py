@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPalette,
     QTextCharFormat,
     QTextCursor,
     QTextFormat,
@@ -175,6 +176,19 @@ class LogWindow(QWidget):
         self.btn_open_tor_log.setIcon(qta.icon("fa6s.file-lines", color=text))
         self.btn_clear.setIcon(qta.icon("fa6s.trash", color=text))
         self.btn_close.setIcon(qta.icon("fa6s.xmark", color=text))
+
+        # Keep the native QTextEdit palette synchronized as well as its QSS.
+        # Individual lines carry QTextCharFormats, so _recolor_existing_logs()
+        # below must update those stored foregrounds after every theme change.
+        editor_palette = self.text_edit.palette()
+        editor_palette.setColor(QPalette.ColorRole.Base, QColor(editor))
+        editor_palette.setColor(QPalette.ColorRole.Window, QColor(editor))
+        editor_palette.setColor(QPalette.ColorRole.Text, QColor(text))
+        editor_palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+        editor_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(muted))
+        editor_palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+        editor_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+        self.text_edit.setPalette(editor_palette)
         self._recolor_existing_logs()
 
     @staticmethod
@@ -320,12 +334,14 @@ class LogWindow(QWidget):
         return palette
 
     def _log_palette(self):
-        dark = getattr(self, "_dark_mode", True)
+        """Use the active desktop palette for every Event Log severity."""
+        mode = "dark" if getattr(self, "_dark_mode", True) else "light"
+        palette = desktop_palette(mode)
         return {
-            "debug": "#8793a3" if dark else "#778395",
-            "info": "#d6e1ed" if dark else "#344357",
-            "success": "#5bd49a" if dark else "#16824b",
-            "warning": "#ffc857" if dark else "#a56600",
-            "error": "#ff7b82" if dark else "#c62833",
-            "critical": "#ff4d5a" if dark else "#a50f1b",
+            "debug": palette.muted,
+            "info": palette.text,
+            "success": palette.success,
+            "warning": palette.warning,
+            "error": palette.danger,
+            "critical": palette.danger,
         }

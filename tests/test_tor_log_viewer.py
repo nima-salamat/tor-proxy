@@ -240,6 +240,7 @@ def _selected_color(editor, token: str) -> str:
 def test_both_log_views_highlight_timestamps_severity_and_network_details(
     qt_app, tmp_path
 ):
+    from ui_.window.design import desktop_palette
     from ui_.window.log_window import LogWindow
     from ui_.window.tor_log_dialog import TorLogDialog
 
@@ -249,6 +250,7 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         "2026-12-05 13:45:12 [WARN] Bridge retrying at 127.0.0.1:9155"
     )
     event_log.update_log(event_line, level="warning")
+    event_log.update_log("2026-12-05 13:45:13 [INFO] Event Log base text color")
     qt_app.processEvents()
 
     assert _selected_color(event_log.text_edit, "2026-12-05 13:45:12") == (
@@ -260,13 +262,20 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
         event_log._token_palette()["accent"]
     )
+    assert _selected_color(event_log.text_edit, "Event Log base text color") == (
+        desktop_palette("dark").text
+    )
 
     # Recoloring after a theme switch must preserve the inline formatting,
     # rather than flattening every character back to the line's base color.
     event_log.apply_theme("light")
     assert _selected_color(event_log.text_edit, "[WARN]") == (
-        event_log._token_palette()["warning"]
+        desktop_palette("light").warning
     )
+    assert _selected_color(event_log.text_edit, "Event Log base text color") == (
+        desktop_palette("light").text
+    )
+    assert event_log._log_palette()["info"] == desktop_palette("light").text
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
         event_log._token_palette()["accent"]
     )
@@ -303,6 +312,42 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         assert _selected_color(tor_log.log_view, "127.0.0.1:9155") == (
             tor_log._token_palette()["accent"]
         )
+
+        # A live dialog must recolor both stored QTextCharFormats and its
+        # background/controls when the OS switches between dark and light.
+        tor_log.apply_theme("dark")
+        qt_app.processEvents()
+        assert tor_log._dark is True
+        assert tor_log._token_palette()["info"] == desktop_palette("dark").text
+        assert _selected_color(tor_log.log_view, "[notice]") == (
+            desktop_palette("dark").text
+        )
+        assert tor_log._colors["panel"] == desktop_palette("dark").field
+
+        tor_log.apply_theme("light")
+        qt_app.processEvents()
+        assert tor_log._dark is False
+        assert tor_log._token_palette()["info"] == desktop_palette("light").text
+        assert _selected_color(tor_log.log_view, "[notice]") == (
+            desktop_palette("light").text
+        )
+        assert _selected_color(tor_log.log_view, "[warn]") == (
+            tor_log._token_palette()["warning"]
+        )
+        assert tor_log._colors["panel"] == desktop_palette("light").field
+
+        # Switching back to dark must not recolor intentionally white button
+        # foregrounds just because the light surface also uses #ffffff.
+        tor_log.apply_theme("dark")
+        stylesheet = tor_log.styleSheet()
+        primary_rule = stylesheet.split(
+            "QPushButton#dialogPrimaryButton {", 1
+        )[1].split("}", 1)[0]
+        surface_rule = stylesheet.split(
+            "QFrame#dialogSurface {", 1
+        )[1].split("}", 1)[0]
+        assert "color: #ffffff" in primary_rule
+        assert f"background: {desktop_palette('dark').surface};" in surface_rule
     finally:
         tor_log._timer.stop()
         tor_log.close()

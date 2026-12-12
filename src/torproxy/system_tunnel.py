@@ -363,6 +363,17 @@ def _saved_sing_box_pid_was_reused(state: dict[str, Any]) -> bool:
     return math.isfinite(actual_created) and abs(actual_created - expected_created) > 0.01
 
 
+def _normalized_process_identity_path(value: str | os.PathLike[str]) -> str:
+    """Resolve a process path using the host OS's path comparison semantics.
+
+    Windows paths are case-insensitive. Applying normcase to both sides is
+    essential: normalizing only the path read from the process command line
+    makes an otherwise identical saved config path fail when its casing
+    differs (for example, Users vs USERS).
+    """
+    return os.path.normcase(str(Path(value).resolve()))
+
+
 def _process_matches(state: dict[str, Any]) -> psutil.Process | None:
     """Return a process only when PID, image, start time and config all match."""
     try:
@@ -370,14 +381,14 @@ def _process_matches(state: dict[str, Any]) -> psutil.Process | None:
         expected_created = float(state["create_time"])
         if not math.isfinite(expected_created) or expected_created <= 0:
             return None
-        expected_exe = os.path.normcase(str(Path(state["engine"]).resolve()))
-        expected_config = str(Path(state["config"]).resolve())
+        expected_exe = _normalized_process_identity_path(state["engine"])
+        expected_config = _normalized_process_identity_path(state["config"])
         process = psutil.Process(pid)
         if not process.is_running() or process.status() == psutil.STATUS_ZOMBIE:
             return None
         if abs(process.create_time() - expected_created) > 0.01:
             return None
-        actual_exe = os.path.normcase(str(Path(process.exe()).resolve()))
+        actual_exe = _normalized_process_identity_path(process.exe())
         if actual_exe != expected_exe:
             return None
         command = process.cmdline()
@@ -386,7 +397,7 @@ def _process_matches(state: dict[str, Any]) -> psutil.Process | None:
             and command[index - 1] == "run"
             and command[index] == "-c"
             and index + 1 < len(command)
-            and os.path.normcase(str(Path(command[index + 1]).resolve())) == expected_config
+            and _normalized_process_identity_path(command[index + 1]) == expected_config
             for index in range(1, len(command))
         )
         if not uses_managed_config:
