@@ -4,6 +4,11 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+### Desktop experience
+- Preserve the active Settings destination when replacing lazy-loading placeholders, so Privacy and other deferred pages become visible immediately after initialization.
+- Add regression coverage for replacing both the currently selected and a hidden stacked Settings page.
+
+
 ### Desktop performance
 - Cache Event Log severity and token-highlight ranges when entries are appended, so theme switches reuse semantic formatting rather than rescanning every retained line.
 - Retheme the Event Log lazily when its drawer opens or while it is already open; closed and hidden log documents no longer block global theme changes.
