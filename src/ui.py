@@ -101,6 +101,11 @@ def _build_desktop_palette(base_palette: QPalette, colors) -> QPalette:
         QPalette.ColorRole.Text: colors.text,
         QPalette.ColorRole.Button: colors.surface,
         QPalette.ColorRole.ButtonText: colors.text,
+        # Qt's native styles still consult these bevel/highlight roles for
+        # some controls even when the main QSS is palette-driven.
+        QPalette.ColorRole.Light: colors.header,
+        QPalette.ColorRole.Midlight: colors.surface,
+        QPalette.ColorRole.Dark: colors.border,
         QPalette.ColorRole.BrightText: colors.danger,
         QPalette.ColorRole.Highlight: colors.primary,
         QPalette.ColorRole.HighlightedText: "#ffffff",
