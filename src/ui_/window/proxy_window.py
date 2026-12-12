@@ -3230,6 +3230,18 @@ class ProxyWindow(QWidget):
                 self.logs_widget.update_log(raw_value, level="info")
             return
         progress = max(0, min(100, int(percentage[:-1])))
+        # Primary Tor workers report independently, and their callbacks can
+        # arrive out of order. Keep the highest numeric percentage for this
+        # connection attempt so a slower worker cannot move Home backwards.
+        displayed_percentage = str(self.lbl_percent.text() or "").strip()
+        displayed_number = (
+            displayed_percentage[:-1]
+            if displayed_percentage.endswith("%")
+            else ""
+        )
+        if displayed_number.isdigit() and progress < int(displayed_number):
+            return
+
         self._bootstrap_full_text = detail.strip() or (
             "Bootstrap complete" if progress >= 100 else "Connecting to Tor…"
         )
