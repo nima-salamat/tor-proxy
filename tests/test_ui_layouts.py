@@ -1226,8 +1226,9 @@ def test_navigation_width_transition_does_not_flash_ellipsis_and_exclude_apps_us
     assert "self.proxy_hint" not in app_source
     assert "self.tunnel_hint" not in app_source
     assert "HostSearchLineEdit" in host_support
-    assert "self._search_icon.paint(" in host_support
-    assert "self._search_icon_rect()" in host_support
+    assert "self._leading_icon.paint(" in host_support
+    assert "self._leading_icon_rect()" in host_support
+    assert "self._search_icon = self._leading_icon" in host_support
     assert "QPainter(self)" in host_support
     assert "self.addAction(" not in host_support
     assert "setTextMargins(text_inset" in host_support
