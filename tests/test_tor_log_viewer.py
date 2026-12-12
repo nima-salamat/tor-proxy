@@ -325,6 +325,19 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
             tor_log._token_palette()["warning"]
         )
         assert tor_log._colors["panel"] == desktop_palette("light").field
+
+        # Switching back to dark must not recolor intentionally white button
+        # foregrounds just because the light surface also uses #ffffff.
+        tor_log.apply_theme("dark")
+        stylesheet = tor_log.styleSheet()
+        primary_rule = stylesheet.split(
+            "QPushButton#dialogPrimaryButton {", 1
+        )[1].split("}", 1)[0]
+        surface_rule = stylesheet.split(
+            "QFrame#dialogSurface {", 1
+        )[1].split("}", 1)[0]
+        assert "color: #ffffff" in primary_rule
+        assert f"background: {desktop_palette('dark').surface};" in surface_rule
     finally:
         tor_log._timer.stop()
         tor_log.close()
