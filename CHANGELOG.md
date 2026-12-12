@@ -6,7 +6,7 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ### Desktop experience
 - Preserve the active Settings destination when replacing lazy-loading placeholders, so Privacy and other deferred pages become visible immediately after initialization.
-- Build Privacy's blocked-host, excluded-host, and excluded-app views independently on first tab selection instead of constructing all three together.
+- Build Privacy's blocked-host, excluded-host, and excluded-app views independently on first tab selection; import each page module on a low-priority worker while keeping QWidget construction on the GUI thread.
 - Add regression coverage for replacing both the currently selected and a hidden stacked Settings page, active-only Settings styling, and lazy Privacy subpages.
 
 ### Desktop performance
