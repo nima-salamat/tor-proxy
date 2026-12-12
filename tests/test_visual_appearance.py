@@ -861,6 +861,7 @@ def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
     assert "self.setStyleSheet(" not in shell
     assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
     assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
+    assert "application.setPalette(window_palette)" in shell
     assert "page_stack.setStyleSheet" not in shell
 
     settings_source = Path(ui.__file__).parent.joinpath(
@@ -899,3 +900,11 @@ def test_settings_dynamic_theme_layer_replaces_old_palette_and_preserves_page_qs
     finally:
         page.deleteLater()
         qt_app.processEvents()
+
+
+def test_generic_desktop_theme_colors_follow_application_palette_roles():
+    from ui_.window.design import desktop_theme_overrides
+
+    stylesheet = desktop_theme_overrides("dark", "violet")
+    assert "QWidget { background-color: palette(window); color: palette(window-text); }" in stylesheet
+    assert "background-color: #18202B" not in stylesheet
