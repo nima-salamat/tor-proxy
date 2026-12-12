@@ -978,6 +978,9 @@ def test_application_palette_updates_active_inactive_and_disabled_groups(
         QPalette.ColorRole.Text: tokens.text,
         QPalette.ColorRole.Button: tokens.surface,
         QPalette.ColorRole.ButtonText: tokens.text,
+        QPalette.ColorRole.Light: tokens.header,
+        QPalette.ColorRole.Midlight: tokens.surface,
+        QPalette.ColorRole.Dark: tokens.border,
         QPalette.ColorRole.Highlight: tokens.primary,
         QPalette.ColorRole.Mid: tokens.border,
     }
