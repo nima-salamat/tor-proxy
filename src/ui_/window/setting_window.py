@@ -1000,16 +1000,21 @@ class SettingWindow(QWidget):
         if active_root is not None:
             self._apply_control_theme(active_root, p)
         self._sync_settings_nav_icons(mode)
-        for page in (
-            getattr(self, "tor_services_panel", None),
-            self.block_hosts_page,
-            self.exclude_hosts_page,
-            self.exclude_apps_page,
+        # Only the selected nested view needs its own local stylesheet/icon
+        # refresh. The selected index is reliable even while the whole Settings
+        # window is hidden and is about to be shown by the parent stack.
+        if self.page_setting.currentIndex() == self.TOR_PAGE_INDEX:
+            tor_services_panel = getattr(self, "tor_services_panel", None)
+            if tor_services_panel is not None:
+                tor_services_panel.apply_theme(mode)
+        elif (
+            self.page_setting.currentIndex() == self.PRIVACY_PAGE_INDEX
+            and self.privacy_tabs is not None
         ):
-            if page is not None and page.isVisible():
-                apply_theme = getattr(page, "apply_theme", None)
-                if callable(apply_theme):
-                    apply_theme(mode)
+            active_privacy_page = self.privacy_tabs.currentWidget()
+            apply_theme = getattr(active_privacy_page, "apply_theme", None)
+            if callable(apply_theme):
+                apply_theme(mode)
         self._sync_theme_action_icons(p)
 
     @staticmethod
