@@ -53,7 +53,7 @@ def _bridge_transport_for_text(text: str) -> str:
     return next(iter(transports)) if len(transports) == 1 else "mixed"
 
 
-CURRENT_CONFIG_SCHEMA = 9
+CURRENT_CONFIG_SCHEMA = 10
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -573,6 +573,20 @@ class Config:
             profiles[requested_transport] = str(active_text)
         elif "bridges" not in source and profiles.get(requested_transport):
             data["bridges"] = profiles[requested_transport]
+
+        # Migrate the former empty Snowflake/Meek profile choice to a
+        # bundle-supplied preset. Non-empty saved manual profiles remain custom.
+        if (
+            data.get("bridge_mode") == "custom"
+            and source.get("bridge") is True
+            and not str(active_text or "").strip()
+            and not str(profiles.get(requested_transport, "") or "").strip()
+            and requested_transport in {"snowflake", "meek_lite"}
+        ):
+            data["bridge_mode"] = "builtin"
+            data["builtin_bridge"] = (
+                "meek" if requested_transport == "meek_lite" else "snowflake"
+            )
 
         data["bridge_transport"] = requested_transport
         data["bridge_profiles"] = profiles

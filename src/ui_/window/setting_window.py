@@ -1505,49 +1505,31 @@ class SettingWindow(QWidget):
         bridge_mode_title.setObjectName("settingsFieldLabel")
         bridge_mode_copy.addWidget(bridge_mode_title)
         bridge_mode_copy.addWidget(self._description(
-            "Choose whether to use manually supplied bridge records or a preset shipped with your selected Tor Expert Bundle."
+            "Choose one connection mode. Built-in Snowflake and Meek do not need pasted bridge lines; Custom mode does."
         ))
         bridge_mode_layout.addLayout(bridge_mode_copy, 1)
         self.cmb_bridge_mode = QComboBox(bridge_mode_row)
         self.cmb_bridge_mode.setObjectName("bridgeModeSelector")
-        self.cmb_bridge_mode.setMinimumWidth(176)
+        self.cmb_bridge_mode.setMinimumWidth(204)
         self.cmb_bridge_mode.addItem("Custom bridge records", "custom")
-        self.cmb_bridge_mode.addItem("Built-in transport", "builtin")
+        self.cmb_bridge_mode.addItem("Built-in Snowflake (no manual lines)", "builtin:snowflake")
+        self.cmb_bridge_mode.addItem("Built-in Meek (no manual lines)", "builtin:meek")
         saved_mode = str(CONFIG.get("bridge_mode", "direct") or "direct")
-        selected_mode = "builtin" if saved_mode == "builtin" else "custom"
-        self.cmb_bridge_mode.setCurrentIndex(max(0, self.cmb_bridge_mode.findData(selected_mode)))
+        saved_preset = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
+        selected_mode = (
+            f"builtin:{saved_preset}"
+            if saved_mode == "builtin" and saved_preset in {"snowflake", "meek"}
+            else "custom"
+        )
+        self.cmb_bridge_mode.setCurrentIndex(
+            max(0, self.cmb_bridge_mode.findData(selected_mode))
+        )
         self.cmb_bridge_mode.currentIndexChanged.connect(self.bridge_mode_changed)
         bridge_mode_layout.addWidget(self.cmb_bridge_mode, 0, Qt.AlignmentFlag.AlignVCenter)
         self.bridges_page_layout.addWidget(bridge_mode_row)
 
-        builtin_bridge_row = QFrame(self)
-        self.bridge_builtin_row = builtin_bridge_row
-        builtin_bridge_row.setObjectName("settingsRowCard")
-        builtin_bridge_layout = QHBoxLayout(builtin_bridge_row)
-        builtin_bridge_layout.setContentsMargins(14, 9, 12, 9)
-        builtin_bridge_layout.setSpacing(12)
-        builtin_bridge_copy = QVBoxLayout()
-        builtin_bridge_copy.setSpacing(3)
-        builtin_bridge_title = QLabel("Built-in bridge transport", builtin_bridge_row)
-        builtin_bridge_title.setObjectName("settingsFieldLabel")
-        builtin_bridge_copy.addWidget(builtin_bridge_title)
-        builtin_bridge_copy.addWidget(self._description(
-            "Uses the preset included in the installed Tor Expert Bundle. Availability is checked when Tor starts."
-        ))
-        builtin_bridge_layout.addLayout(builtin_bridge_copy, 1)
-        self.cmb_builtin_bridge = QComboBox(builtin_bridge_row)
-        self.cmb_builtin_bridge.setObjectName("builtinBridgeSelector")
-        self.cmb_builtin_bridge.setMinimumWidth(176)
-        self.cmb_builtin_bridge.addItem("Built-in Snowflake", "snowflake")
-        self.cmb_builtin_bridge.addItem("Built-in Meek", "meek")
-        saved_builtin = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
-        builtin_index = self.cmb_builtin_bridge.findData(saved_builtin)
-        self.cmb_builtin_bridge.setCurrentIndex(builtin_index if builtin_index >= 0 else 0)
-        self.cmb_builtin_bridge.currentIndexChanged.connect(self.builtin_bridge_changed)
-        builtin_bridge_layout.addWidget(self.cmb_builtin_bridge, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.bridges_page_layout.addWidget(builtin_bridge_row)
-
         bridge_transport_row = QFrame(self)
+
         self.bridge_transport_row = bridge_transport_row
         bridge_transport_row.setObjectName("settingsRowCard")
         bridge_transport_layout = QHBoxLayout(bridge_transport_row)
@@ -1567,12 +1549,12 @@ class SettingWindow(QWidget):
         self.cmb_bridge_transport.setObjectName("bridgeTransportSelector")
         self.cmb_bridge_transport.setMinimumWidth(176)
         for label, transport in (
-            ("Direct (no pluggable transport)", "direct"),
-            ("obfs4", "obfs4"),
-            ("Snowflake", "snowflake"),
-            ("WebTunnel", "webtunnel"),
-            ("Meek (meek_lite)", "meek_lite"),
-            ("Mixed transports", "mixed"),
+            ("Manual direct bridge records", "direct"),
+            ("Manual obfs4 records", "obfs4"),
+            ("Manual Snowflake records", "snowflake"),
+            ("Manual WebTunnel records", "webtunnel"),
+            ("Manual Meek records (meek_lite)", "meek_lite"),
+            ("Mixed manual bridge records", "mixed"),
         ):
             self.cmb_bridge_transport.addItem(label, transport)
         selected_transport_index = self.cmb_bridge_transport.findData(self._bridge_transport)
@@ -1651,7 +1633,9 @@ class SettingWindow(QWidget):
             "failures do not by themselves prove a bridge is dead."
         )
         self.chk_auto_prune_bridges.setChecked(bool(CONFIG["auto_prune_bridges"]))
-        self.chk_auto_prune_bridges.setEnabled(bool(CONFIG["bridge"]))
+        self.chk_auto_prune_bridges.setEnabled(
+            bool(CONFIG["bridge"]) and str(CONFIG.get("bridge_mode", "direct")) == "custom"
+        )
         self.chk_auto_prune_bridges.toggled.connect(self.auto_prune_bridges_changed)
         self.bridges_page_layout.addWidget(self.chk_auto_prune_bridges)
         self.bridge_auto_prune_description = self._description(
@@ -1693,13 +1677,14 @@ class SettingWindow(QWidget):
             )
 
     def _sync_bridge_mode_ui(self) -> None:
-        """Display manual bridge controls only when Custom mode is selected."""
+        """Show the manual editor only for Custom bridge records."""
         mode = str(CONFIG.get("bridge_mode", "direct") or "direct")
         enabled = bool(CONFIG.get("bridge", False)) and mode != "direct"
         custom = enabled and mode == "custom"
         builtin = enabled and mode == "builtin"
+        preset = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
+        selected_mode = f"builtin:{preset}" if builtin and preset in {"snowflake", "meek"} else "custom"
 
-        selected_mode = "builtin" if mode == "builtin" else "custom"
         blocked = self.cmb_bridge_mode.blockSignals(True)
         try:
             index = self.cmb_bridge_mode.findData(selected_mode)
@@ -1710,11 +1695,10 @@ class SettingWindow(QWidget):
 
         self.bridge_mode_row.setVisible(enabled)
         self.cmb_bridge_mode.setEnabled(enabled)
-        self.bridge_builtin_row.setVisible(builtin)
         self.bridge_builtin_info.setVisible(builtin)
 
-        # These controls belong only to the custom-record editor. Hiding them
-        # also prevents accidental typing/import while a built-in preset is active.
+        # The old transport dropdown is explicitly for manually supplied
+        # profiles; hide every manual entry/import action in built-in mode.
         self.bridge_description.setVisible(custom)
         self.bridge_help_row.setVisible(custom)
         self.bridge_sni_row.setVisible(custom)
@@ -1733,19 +1717,42 @@ class SettingWindow(QWidget):
         self._update_bridge_card_statuses()
 
     def bridge_mode_changed(self, _index=None) -> None:
-        """Persist the choice between custom records and a bundle-supplied preset."""
+        """Persist Custom or one of the explicit built-in bridge presets."""
         selected = str(self.cmb_bridge_mode.currentData() or "custom")
-        if selected not in {"custom", "builtin"} or not self.btn_bridge.isChecked():
+        if not self.btn_bridge.isChecked():
             return
-        previous = str(CONFIG.get("bridge_mode", "custom") or "custom")
+
+        if selected == "custom":
+            bridge_mode = "custom"
+            preset = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
+        elif selected == "builtin:snowflake":
+            bridge_mode = "builtin"
+            preset = "snowflake"
+        elif selected == "builtin:meek":
+            bridge_mode = "builtin"
+            preset = "meek"
+        else:
+            return
+
+        previous_mode = str(CONFIG.get("bridge_mode", "custom") or "custom")
+        previous_preset = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
         try:
-            CONFIG.update_many({"bridge_mode": selected, "bridge": True})
+            CONFIG.update_many({
+                "bridge_mode": bridge_mode,
+                "builtin_bridge": preset,
+                "bridge": True,
+            })
         except (ValueError, OSError, KeyError, TypeError) as exc:
             logger.warning("Could not save the selected bridge mode: %s", exc)
+            restore = (
+                f"builtin:{previous_preset}"
+                if previous_mode == "builtin" else "custom"
+            )
             blocked = self.cmb_bridge_mode.blockSignals(True)
             try:
-                restore = "builtin" if previous == "builtin" else "custom"
-                self.cmb_bridge_mode.setCurrentIndex(max(0, self.cmb_bridge_mode.findData(restore)))
+                self.cmb_bridge_mode.setCurrentIndex(
+                    max(0, self.cmb_bridge_mode.findData(restore))
+                )
             finally:
                 self.cmb_bridge_mode.blockSignals(blocked)
             set_localized_text(
@@ -1753,40 +1760,15 @@ class SettingWindow(QWidget):
                 "Bridge settings could not be saved. Your previous bridge mode remains active.",
             )
             return
+
         self._sync_bridge_mode_ui()
-        set_localized_text(
-            self.bridge_builtin_info if selected == "builtin" else self.bridge_status_label,
-            "Bridge mode saved. It will be used the next time Main Tor starts.",
-        )
+        if bridge_mode == "custom":
+            set_localized_text(
+                self.bridge_status_label,
+                "Bridge mode saved. It will be used the next time Main Tor starts.",
+            )
 
-    def builtin_bridge_changed(self, _index=None) -> None:
-        """Save the bundle preset name; do not write generated Bridge lines to config.json."""
-        selected = str(self.cmb_builtin_bridge.currentData() or "snowflake")
-        if selected not in {"snowflake", "meek"}:
-            return
-        previous = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
-        try:
-            CONFIG.update_many({"builtin_bridge": selected})
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            logger.warning("Could not save built-in bridge preset selection: %s", exc)
-            blocked = self.cmb_builtin_bridge.blockSignals(True)
-            try:
-                self.cmb_builtin_bridge.setCurrentIndex(
-                    max(0, self.cmb_builtin_bridge.findData(previous))
-                )
-            finally:
-                self.cmb_builtin_bridge.blockSignals(blocked)
-            set_localized_text(self.bridge_builtin_info, "The selected built-in preset could not be saved.")
-            return
-        set_localized_text(
-            self.bridge_builtin_info,
-            "No manual bridge lines are required in Built-in mode. TorProxy reads the selected preset from the installed Tor Expert Bundle "
-            "and checks the preset, the transport declaration, and the transport executable before Tor starts. If that bundle does not "
-            "contain the selected preset, TorProxy reports an error instead of starting with an incomplete configuration.",
-        )
 
-    @staticmethod
-    def _bridge_transport_for_records(records) -> str:
         """Return the common transport for normalized records, or mixed."""
         transports = set()
         for record in records:

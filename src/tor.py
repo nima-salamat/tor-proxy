@@ -1985,7 +1985,9 @@ class TorRunner(QObject):
         )
         if distribution.unique_records == 0:
             raise TorManagerError(
-                "Bridge mode is enabled, but no valid bridge records are available for the primary Tor instances."
+                "Custom bridge mode is selected, but no valid manual Bridge records are saved. "
+                "Choose Built-in Snowflake/Meek in Settings → Bridges, or paste at least one complete "
+                "manual bridge record."
             )
 
         for index, manager in enumerate(managers):
