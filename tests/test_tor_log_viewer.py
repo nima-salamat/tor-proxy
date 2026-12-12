@@ -357,58 +357,46 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     qt_app.processEvents()
 
 
-
-def test_theme_pipeline_refreshes_event_log_when_home_page_is_hidden():
+def _run_event_log_theme_pipeline_for_visibility(home_visible, mode):
     from types import SimpleNamespace
 
     from ui import Window
 
     applied_modes = []
     home = SimpleNamespace(
-        isVisible=lambda: False,
+        isVisible=lambda: home_visible,
         logs_widget=SimpleNamespace(
-            apply_theme=lambda mode: applied_modes.append(mode)
+            apply_theme=lambda selected_mode: applied_modes.append(selected_mode)
         ),
     )
     calls = []
     shell = SimpleNamespace(
         proxyWidget=home,
-        _apply_shell_styles=lambda mode: calls.append(("shell", mode)),
-        _ensure_visible_theme_pages=lambda mode, force=False: calls.append(("pages", mode, force)),
-        _apply_visible_dialog_themes=lambda mode: calls.append(("dialogs", mode)),
+        _apply_shell_styles=lambda selected_mode: calls.append(("shell", selected_mode)),
+        _ensure_visible_theme_pages=lambda selected_mode, force=False: calls.append(
+            ("pages", selected_mode, force)
+        ),
+        _apply_visible_dialog_themes=lambda selected_mode: calls.append(
+            ("dialogs", selected_mode)
+        ),
+    )
+    shell._apply_home_event_log_theme = lambda selected_mode: (
+        Window._apply_home_event_log_theme(shell, selected_mode)
     )
 
-    Window._apply_local_theme_styles(shell, "light", force=True)
+    Window._apply_local_theme_styles(shell, mode, force=True)
 
-    assert applied_modes == ["light"]
+    assert applied_modes == [mode]
     assert calls == [
-        ("shell", "light"),
-        ("pages", "light", True),
-        ("dialogs", "light"),
+        ("shell", mode),
+        ("pages", mode, True),
+        ("dialogs", mode),
     ]
 
 
-def test_theme_pipeline_does_not_double_apply_visible_home_event_log():
-    from types import SimpleNamespace
+def test_theme_pipeline_refreshes_event_log_when_home_page_is_hidden():
+    _run_event_log_theme_pipeline_for_visibility(False, "light")
 
-    from ui import Window
 
-    applied_modes = []
-    home = SimpleNamespace(
-        isVisible=lambda: True,
-        logs_widget=SimpleNamespace(
-            apply_theme=lambda mode: applied_modes.append(mode)
-        ),
-    )
-    shell = SimpleNamespace(
-        proxyWidget=home,
-        _apply_shell_styles=lambda _mode: None,
-        _ensure_visible_theme_pages=lambda _mode, force=False: None,
-        _apply_visible_dialog_themes=lambda _mode: None,
-    )
-
-    Window._apply_local_theme_styles(shell, "dark", force=True)
-
-    # The visible Home page is styled by ProxyWindow.apply_theme(); the
-    # fallback must not recolor the same QTextDocument a second time.
-    assert applied_modes == []
+def test_theme_pipeline_refreshes_event_log_when_home_page_is_visible():
+    _run_event_log_theme_pipeline_for_visibility(True, "dark")
