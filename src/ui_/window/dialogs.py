@@ -694,6 +694,7 @@ class MessageDialog(_FramelessDialog):
         default_button=StandardButton.No,
     ):
         icon_name, role = self._LEVELS.get(level, self._LEVELS["info"])
+        self._accent_role = role
         accent = getattr(desktop_palette(CONFIG["mode"]), role)
         super().__init__(parent, str(title), icon_name, accent, width=460)
         self.choice = StandardButton.No if question else StandardButton.Ok
@@ -746,6 +747,15 @@ class MessageDialog(_FramelessDialog):
 
         self.adjustSize()
         self._remember_preferred_size()
+
+    def apply_theme(self, mode: str) -> None:
+        """Keep message severity accents semantic while the dialog follows the desktop theme."""
+        palette = desktop_palette(mode)
+        super().apply_theme(mode, accent=getattr(palette, self._accent_role))
+        if hasattr(self, "copy_button"):
+            self.copy_button.setIcon(
+                qta.icon("fa6s.copy", color=self._colors["text"])
+            )
 
     def _copy_message(self):
         """Copy the exact displayed plain-text message and give brief feedback."""
