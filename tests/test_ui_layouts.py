@@ -283,8 +283,9 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         # deliberately paused while its parent window is hidden.
         window.show()
         qt_app.processEvents()
-        # Entering visible Settings now warms every inner destination in paced
-        # GUI-thread turns; the user does not need to visit each tab manually.
+        # Settings constructs only its General page eagerly. Other destinations
+        # remain lightweight placeholders until explicitly selected, and Privacy
+        # builds each rule view only when its tab becomes active.
         QTest.qWait(2500)
 
         assert window.settingWidget is not None
@@ -293,11 +294,10 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert ui.Window.PAGE_SETTINGS not in window._page_placeholders
         assert window.stack.currentIndex() == ui.Window.PAGE_SETTINGS
         assert window.stack.count() == ui.Window.PAGE_DEVELOPER_TOR + 1
-        assert window.settingWidget._settings_initialized == set(range(6))
-        assert window.settingWidget.block_hosts_page is not None
-        assert window.settingWidget.exclude_hosts_page is not None
-        assert window.settingWidget.exclude_apps_page is not None
-        assert window.settingWidget.page_setting.widget(4).objectName() == "settingsPrivacyPage"
+        assert window.settingWidget._settings_initialized == {0}
+        assert window.settingWidget.block_hosts_page is None
+        assert window.settingWidget.exclude_hosts_page is None
+        assert window.settingWidget.exclude_apps_page is None
 
         settings_labels = [
             button.text() for button in window.settingWidget.settings_nav_buttons
@@ -311,16 +311,19 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert "Exclude Host" not in top_labels
 
         window._show_block_host()
+        QTest.qWait(1500)
         assert window.stack.currentWidget() is window.settingWidget
         assert window.settingWidget.page_setting.currentIndex() == 4
         assert window.block_host_window is not None
-        assert window.exclude_host_window is not None
+        assert window.exclude_host_window is None
         assert window.settingWidget.privacy_page is not None
         assert window.settingWidget.page_setting.indexOf(window.settingWidget.privacy_page) == 4
         assert window.settingWidget.privacy_tabs.indexOf(window.block_host_window) == 0
         window._show_exclude_host()
+        QTest.qWait(1500)
         assert window.stack.currentWidget() is window.settingWidget
         assert window.settingWidget.page_setting.currentIndex() == 4
+        assert window.exclude_host_window is not None
         assert window.settingWidget.privacy_tabs.indexOf(window.exclude_host_window) == 1
         assert window.settingWidget.privacy_tabs.currentWidget() is window.exclude_host_window
     finally:
