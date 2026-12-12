@@ -2440,10 +2440,11 @@ class Window(DeferredPagesMixin, QMainWindow):
             nav_button.setGlassPalette(*glass_colors)
 
         # Keep the application-wide QDarkStyle base unchanged at runtime.
-        # The compact theme overrides are scoped to this main-window subtree and
-        # avoid QApplication.setStyleSheet's full-process repolish.
+        # Generic widget overrides are applied to the active page only; shell
+        # styles are confined to the small chrome/menu subtrees. Setting a broad
+        # stylesheet on QMainWindow here used to repolish every hidden page.
         root_stylesheet_started = time.perf_counter()
-        self.setStyleSheet(desktop_theme_overrides(mode) + f"""
+        shell_stylesheet = f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QFrame#menuBarCorner {{
                 background: transparent;
@@ -2687,10 +2688,51 @@ class Window(DeferredPagesMixin, QMainWindow):
                 font-size: 8pt;
                 padding: 0;
             }}
-        """)
+        """
+        scoped_shell_stylesheet = desktop_theme_overrides(mode) + shell_stylesheet
+        for shell_widget in (
+            getattr(self, "menu_bar", None),
+            getattr(self, "title_bar", None),
+            getattr(self, "updates_menu", None),
+            getattr(self, "notifications_menu", None),
+        ):
+            if shell_widget is not None and shell_widget.styleSheet() != scoped_shell_stylesheet:
+                shell_widget.setStyleSheet(scoped_shell_stylesheet)
+
+        # The stack itself only needs a transparent frame/surface. It must not
+        # become a parent for generic QSS, otherwise all hidden pages are styled.
+        page_stack = getattr(self, "stack", None)
+        if page_stack is not None:
+            stack_stylesheet = (
+                "QStackedWidget#pageStack { border: none; outline: none; "
+                f"background: {surface}; padding: 0; margin: 0; }}"
+            )
+            if page_stack.styleSheet() != stack_stylesheet:
+                page_stack.setStyleSheet(stack_stylesheet)
+
+        # Keep the top-level surface palette correct without propagating a
+        # generic stylesheet over the entire widget hierarchy.
+        window_palette = self.palette()
+        window_palette.setColor(QPalette.ColorRole.Window, QColor(p.canvas))
+        window_palette.setColor(QPalette.ColorRole.WindowText, QColor(p.text))
+        window_palette.setColor(QPalette.ColorRole.Base, QColor(p.field))
+        window_palette.setColor(QPalette.ColorRole.Text, QColor(p.text))
+        window_palette.setColor(QPalette.ColorRole.Button, QColor(p.surface))
+        window_palette.setColor(QPalette.ColorRole.ButtonText, QColor(p.text))
+        window_palette.setColor(QPalette.ColorRole.Highlight, QColor(p.primary))
+        window_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+        window_palette.setColor(QPalette.ColorRole.Mid, QColor(p.border))
+        self.setPalette(window_palette)
+        main_surface = getattr(self, "main_widget", None)
+        if main_surface is not None:
+            main_surface.setPalette(window_palette)
+
         root_stylesheet_ms = (time.perf_counter() - root_stylesheet_started) * 1000.0
         if self.isVisible() and root_stylesheet_ms >= 8.0:
-            logger.info("Theme window root stylesheet: %.1f ms.", root_stylesheet_ms)
+            logger.info(
+                "Theme shell styles updated in %.1f ms (menu/title/menu surfaces only).",
+                root_stylesheet_ms,
+            )
         icon_color = text
         for index, (action, icon_name) in enumerate(zip(self.page_actions, self.page_icon_names)):
             color = p.accent if action.isChecked() else icon_color
@@ -2900,6 +2942,29 @@ class Window(DeferredPagesMixin, QMainWindow):
         _theme_stylesheet(CONFIG.get("mode", "dark"))
         _theme_stylesheet("light" if CONFIG.get("mode", "dark") == "dark" else "dark")
 
+    @staticmethod
+    def _strip_scoped_theme_overrides(page) -> None:
+        """Remove the previous inherited theme layer before a page rebuilds its QSS."""
+        previous = getattr(page, "_torproxy_scoped_theme_overrides", "")
+        if not previous:
+            return
+        stylesheet = page.styleSheet()
+        if stylesheet.startswith(previous):
+            page.setStyleSheet(stylesheet[len(previous):].lstrip())
+        page._torproxy_scoped_theme_overrides = ""
+
+    @staticmethod
+    def _apply_scoped_theme_overrides(page, mode: str) -> None:
+        """Apply generic palette rules to one page, never to the whole window tree."""
+        if page is None:
+            return
+        overrides = desktop_theme_overrides(mode)
+        local_stylesheet = page.styleSheet()
+        combined = overrides + (f"\n{local_stylesheet}" if local_stylesheet else "")
+        if local_stylesheet != combined:
+            page.setStyleSheet(combined)
+        page._torproxy_scoped_theme_overrides = overrides
+
     def _ensure_page_theme(self, page, mode=None, *, force: bool = False):
         """Apply a page's local theme before display, optionally forcing a refresh."""
         if page is None:
@@ -2909,13 +2974,23 @@ class Window(DeferredPagesMixin, QMainWindow):
         if not force and getattr(page, "_torproxy_theme_signature", None) == signature:
             return False
 
+        # SettingWindow owns many lazy child pages and has its own active-only
+        # styling pipeline. Do not put generic QSS on that root or it would
+        # repolish every hidden Settings destination again.
+        settings_manages_its_own_scope = callable(
+            getattr(page, "_apply_active_settings_stylesheet", None)
+        )
+        if not settings_manages_its_own_scope:
+            self._strip_scoped_theme_overrides(page)
+
         apply_theme = getattr(page, "_apply_local_styles", None)
         if not callable(apply_theme):
             apply_theme = getattr(page, "apply_theme", None)
-        if not callable(apply_theme):
-            return False
+        if callable(apply_theme):
+            apply_theme(mode)
 
-        apply_theme(mode)
+        if not settings_manages_its_own_scope:
+            self._apply_scoped_theme_overrides(page, mode)
         page._torproxy_theme_signature = signature
         return True
 
