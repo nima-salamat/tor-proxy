@@ -36,7 +36,7 @@ from PySide6.QtCore import (
 from datetime import datetime
 from pathlib import Path
 
-from ui_.window.design import desktop_palette, visual_theme_key
+from ui_.window.design import desktop_palette, desktop_theme_overrides, visual_theme_key
 from ui_.window.log_window import LogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
@@ -2550,7 +2550,7 @@ class ProxyWindow(QWidget):
         self._update_home_connection_status_icon()
         self.system_proxy_mode.set_indicator_color(p.muted)
         field, hover, text = p.field, p.hover, p.text
-        self.home_content.setStyleSheet(f"""
+        home_stylesheet = f"""
             /* Paint a real Home canvas so transparent child corners and overlays
                always composite over the selected dark/light surface. */
             QWidget#homeContent {{
@@ -2744,7 +2744,15 @@ class ProxyWindow(QWidget):
             QPushButton#systemTunnelManage:hover {{
                 background: {hover}; border-color: {accent};
             }}
-        """)
+        """
+        # The Home page owns a nested QSS scope. Inherited rules attached to
+        # ProxyWindow cannot override this child stylesheet, so keep the cached
+        # dynamic palette layer on the same root as the Home-specific rules.
+        # Object-name selectors above remain more specific and preserve the
+        # carefully tuned Home surfaces while generic controls follow changes.
+        self.home_content.setStyleSheet(
+            home_stylesheet + "\n" + desktop_theme_overrides(mode)
+        )
         # PulseButton owns its circular paint surface; never let the parent
         # stylesheet enable a rectangular styled background behind the circle.
         self.connect_btn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)

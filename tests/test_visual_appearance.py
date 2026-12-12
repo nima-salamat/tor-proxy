@@ -1057,3 +1057,42 @@ def test_home_theme_styles_the_canvas_instead_of_leaving_it_transparent():
     source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
     assert "QWidget#homeContent {{\n                background: {p.canvas}; border: none;" in source
     assert "QWidget#homeStatusRow {{ background: transparent; border: none; }}" in source
+
+
+
+def test_home_local_stylesheet_includes_the_live_theme_layer():
+    """The dynamic QSS must be attached where Home installs its own stylesheet."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1].joinpath(
+        "src", "ui_", "window", "proxy_window.py"
+    ).read_text(encoding="utf-8")
+    start = source.index("    def _apply_home_theme(self, mode=None):")
+    end = source.index("    def _sync_system_proxy_control_state", start)
+    method = source[start:end]
+
+    assert "home_stylesheet = f\"\"\"" in method
+    assert "self.home_content.setStyleSheet(" in method
+    assert 'home_stylesheet + "\\n" + desktop_theme_overrides(mode)' in method
+
+
+def test_event_log_local_stylesheet_tracks_live_theme(qt_app, monkeypatch):
+    """The hidden/lazy Event Log rebuilds its own QSS with the active palette."""
+    import ui_.window.log_window as log_module
+
+    monkeypatch.setattr(
+        log_module,
+        "desktop_theme_overrides",
+        lambda mode: f"/* live {mode} overrides */",
+    )
+    drawer = log_module.LogWindow()
+    try:
+        assert drawer.apply_theme("light") is not False
+        assert drawer.styleSheet().endswith("/* live light overrides */")
+
+        assert drawer.apply_theme("dark") is not False
+        assert drawer.styleSheet().endswith("/* live dark overrides */")
+        assert "live light overrides" not in drawer.styleSheet()
+    finally:
+        drawer.deleteLater()
+        qt_app.processEvents()

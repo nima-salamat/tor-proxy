@@ -15,7 +15,7 @@ import time
 
 import qtawesome as qta
 
-from ui_.window.design import desktop_palette, visual_theme_key
+from ui_.window.design import desktop_palette, desktop_theme_overrides, visual_theme_key
 from ui_.window.log_highlighting import collect_log_token_spans
 from PySide6.QtGui import (
     QColor,
@@ -192,7 +192,7 @@ class LogWindow(QWidget):
         self._overlay_accent_color = accent
 
         stylesheet_started = time.perf_counter()
-        self.setStyleSheet(f"""
+        log_stylesheet = f"""
             QWidget#logsDrawer {{
                 background: {surface}; border-right: 1px solid {border};
                 border-radius: 0;
@@ -207,7 +207,10 @@ class LogWindow(QWidget):
             QTextEdit#logText {{ background: {editor}; color: {text}; border: 1px solid {border}; border-radius: 8px; padding: 8px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10px; }}
             QPushButton#logIconButton {{ background: transparent; border: 1px solid {border}; border-radius: 7px; }}
             QPushButton#logIconButton:hover {{ background: {p.hover}; border-color: {accent}; }}
-        """)
+        """
+        self.setStyleSheet(
+            log_stylesheet + "\n" + desktop_theme_overrides(mode)
+        )
         self.btn_open_tor_log.setIcon(qta.icon("fa6s.file-lines", color=text))
         self.btn_clear.setIcon(qta.icon("fa6s.trash", color=text))
         self.btn_close.setIcon(qta.icon("fa6s.xmark", color=text))
