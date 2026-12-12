@@ -4,6 +4,15 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+## v1.8.6 — 2026-12-12
+
+### Desktop experience
+- Restore automatic Event Log theme synchronization when Home is hidden behind Settings or the system tray, without refreshing the complete Home page.
+- Keep visible Home theme updates single-pass and cover hidden and visible-page behavior with regression tests.
+
+### Packaging
+- Synchronize Python, native launcher, splash screen, and both Windows installer version metadata to 1.8.6.
+
 ## v1.8.5 — 2026-12-12
 
 ### Reliability
