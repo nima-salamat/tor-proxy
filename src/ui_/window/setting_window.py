@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSpinBox
 )
-from PySide6.QtCore import QElapsedTimer, QUrl, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPalette, QTextCursor
 import qtawesome as qta
 
@@ -267,6 +267,14 @@ class SettingWindow(QWidget):
         self._privacy_tab_placeholders: dict[int, _SettingsPageLoadingWidget] = {}
         self._privacy_tab_initializing: set[int] = set()
         self._privacy_tab_failures: dict[int, str] = {}
+        self._privacy_import_pool = QThreadPool(self)
+        self._privacy_import_pool.setMaxThreadCount(1)
+        self._privacy_import_pool.setExpiryTimeout(10000)
+        try:
+            self._privacy_import_pool.setThreadPriority(QThread.Priority.LowPriority)
+        except (AttributeError, RuntimeError, TypeError):
+            logger.debug("Could not lower Privacy import worker priority.", exc_info=True)
+        self._privacy_import_workers: dict[int, Worker] = {}
         self._settings_stylesheet_cache: dict[tuple[str, str], str] = {}
         self.block_hosts_page = None
         self.exclude_hosts_page = None
@@ -747,8 +755,68 @@ class SettingWindow(QWidget):
         placeholder.set_loading()
         self._style_settings_loading_widget(placeholder, desktop_palette(CONFIG["mode"]))
         self._privacy_tab_initializing.add(index)
-        # Let the tab's loading surface paint before creating its real widget.
+        # Importing page modules is ordinary Python work. Keep it away from
+        # the GUI thread; only the QWidget constructor runs after this finishes.
+        worker = Worker(self._import_privacy_tab_module, index)
+        worker.signals.finished.connect(self._on_privacy_tab_module_imported)
+        worker.signals.error.connect(
+            partial(self._on_privacy_tab_module_import_failed, index)
+        )
+        self._privacy_import_workers[index] = worker
+        self._privacy_import_pool.start(
+            worker, int(QThread.Priority.LowPriority.value)
+        )
+
+    @staticmethod
+    def _import_privacy_tab_module(index: int) -> str:
+        """Import one Privacy page module without creating any Qt widget."""
+        import importlib
+
+        specs = {
+            0: ("ui_.window.block_host_window", "BlcokHostsWindow"),
+            1: ("ui_.window.exclude_host_window", "ExcludeHostsWindow"),
+            2: ("ui_.window.exclude_apps_window", "ExcludeAppsWindow"),
+        }
+        try:
+            module_name, class_name = specs[int(index)]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Unsupported Privacy page index: {index}") from exc
+        module = importlib.import_module(module_name)
+        page_type = getattr(module, class_name, None)
+        if not isinstance(page_type, type) or not issubclass(page_type, QWidget):
+            raise ImportError(
+                f"Privacy page module {module_name!r} has no {class_name} QWidget class."
+            )
+        return str(int(index))
+
+    def _on_privacy_tab_module_imported(self, result: str) -> None:
+        try:
+            index = int(result)
+        except (TypeError, ValueError):
+            logger.error("Privacy page import returned an invalid index: %r", result)
+            return
+        self._privacy_import_workers.pop(index, None)
+        if (
+            getattr(self, "_closing", False)
+            or self.privacy_tabs is None
+            or self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX
+            or self.privacy_tabs.currentIndex() != index
+        ):
+            self._privacy_tab_initializing.discard(index)
+            return
+        # The module is now cached; this callback is delivered to the GUI thread.
         QTimer.singleShot(0, partial(self._initialize_privacy_tab, index))
+
+    def _on_privacy_tab_module_import_failed(self, index: int, error: str) -> None:
+        self._privacy_import_workers.pop(index, None)
+        self._privacy_tab_initializing.discard(index)
+        placeholder = self._privacy_tab_placeholders.get(index)
+        if placeholder is None:
+            return
+        detail = str(error or "Privacy page module import failed.")
+        self._privacy_tab_failures[index] = detail
+        placeholder.set_failed(detail, partial(self._retry_privacy_tab, index))
+        logger.warning("Could not import Privacy subpage %s: %s", index, detail)
 
     def _retry_privacy_tab(self, index: int) -> None:
         if index in self._privacy_tab_initializing:
