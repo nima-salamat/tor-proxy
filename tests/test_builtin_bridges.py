@@ -24,7 +24,8 @@ def _make_bundle(tmp_path: Path, *, preset_records: dict, plugin_map: dict):
     executable = tor / ("tor.exe" if os.name == "nt" else "tor")
     executable.write_bytes(b"fake tor binary")
     executable.chmod(0o700)
-    transport = plugin_dir / "lyrebird"
+    transport_name = "lyrebird.exe" if os.name == "nt" else "lyrebird"
+    transport = plugin_dir / transport_name
     transport.write_bytes(b"fake lyrebird binary")
     transport.chmod(0o700)
 
@@ -38,7 +39,7 @@ def _make_bundle(tmp_path: Path, *, preset_records: dict, plugin_map: dict):
     with tarfile.open(archive_path, "w:gz") as archive:
         for name, payload in (
             ("tor/pluggable_transports/pt_config.json", json.dumps(manifest).encode("utf-8")),
-            ("tor/pluggable_transports/lyrebird", b"fake lyrebird binary"),
+            (f"tor/pluggable_transports/{transport_name}", b"fake lyrebird binary"),
         ):
             info = tarfile.TarInfo(name)
             info.size = len(payload)
@@ -58,10 +59,10 @@ def test_load_builtin_snowflake_from_verified_expert_bundle(tmp_path, monkeypatc
         plugin_map={
             "lyrebird": (
                 "ClientTransportPlugin meek_lite,obfs2,obfs3,obfs4,scramblesuit,webtunnel "
-                "exec ./TorBrowser/Tor/PluggableTransports/lyrebird"
+                f"exec ./TorBrowser/Tor/PluggableTransports/{transport_name}"
             ),
             "snowflake": (
-                "ClientTransportPlugin snowflake exec ./TorBrowser/Tor/PluggableTransports/lyrebird"
+                f"ClientTransportPlugin snowflake exec ./TorBrowser/Tor/PluggableTransports/{transport_name}"
             ),
         },
     )
@@ -85,7 +86,7 @@ def test_meek_ignores_empty_legacy_alias_when_a_valid_alias_exists(tmp_path, mon
         preset_records={"meek-azure": [], "meek": [bridge]},
         plugin_map={
             "meek": (
-                "ClientTransportPlugin meek_lite exec ./TorBrowser/Tor/PluggableTransports/lyrebird"
+                f"ClientTransportPlugin meek_lite exec ./TorBrowser/Tor/PluggableTransports/{transport_name}"
             )
         },
     )
@@ -107,7 +108,7 @@ def test_builtin_meek_fails_closed_when_the_bundle_has_no_meek_preset(tmp_path, 
         preset_records={"snowflake": [bridge]},
         plugin_map={
             "snowflake": (
-                "ClientTransportPlugin snowflake exec ./TorBrowser/Tor/PluggableTransports/lyrebird"
+                f"ClientTransportPlugin snowflake exec ./TorBrowser/Tor/PluggableTransports/{transport_name}"
             )
         },
     )
