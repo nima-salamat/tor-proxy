@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from config import CONFIG
+from ui_.window.design import desktop_palette, visual_theme_key
 from ui_.window.dialogs import _FramelessDialog
 from ui_.window.i18n import get_language_manager, set_localized_text, translate_text
 
@@ -174,9 +176,15 @@ class _ScanOverlay(QWidget):
         self._frame: QImage | None = None
         self._placeholder = "Opening camera…"
         self._has_detection = False
+        self._palette = desktop_palette(CONFIG.get("mode", "dark"))
         self._timer = QTimer(self)
         self._timer.setInterval(28)
         self._timer.timeout.connect(self._advance)
+
+    def set_theme_palette(self, palette) -> None:
+        """Refresh preview chrome and scanner accents without touching camera frames."""
+        self._palette = palette
+        self.update()
 
     def start_animation(self):
         self._detected_corners = []
@@ -263,8 +271,8 @@ class _ScanOverlay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if self._frame is None or self._frame.isNull():
-            painter.fillRect(self.rect(), QColor("#090f18"))
-            painter.setPen(QColor("#a5b4c7"))
+            painter.fillRect(self.rect(), QColor(self._palette.canvas))
+            painter.setPen(QColor(self._palette.muted))
             painter.drawText(
                 self.rect().adjusted(18, 18, -18, -18),
                 Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
@@ -274,23 +282,27 @@ class _ScanOverlay(QWidget):
             return
 
         image_rect = self._image_rect()
-        painter.fillRect(self.rect(), QColor("#090f18"))
+        painter.fillRect(self.rect(), QColor(self._palette.canvas))
         painter.drawImage(image_rect, self._frame)
 
         if self._has_detection:
             polygon = self._mapped_polygon()
             if len(polygon) >= 3:
+                glow = QColor(self._palette.success)
+                glow.setAlpha(75)
                 painter.setPen(QPen(
-                    QColor(83, 217, 197, 75), 9,
+                    glow, 9,
                     Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin,
                 ))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawPolygon(polygon)
                 painter.setPen(QPen(
-                    QColor("#53d9c5"), 3,
+                    QColor(self._palette.success), 3,
                     Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin,
                 ))
-                painter.setBrush(QColor(83, 217, 197, 24))
+                fill = QColor(self._palette.success)
+                fill.setAlpha(24)
+                painter.setBrush(fill)
                 painter.drawPolygon(polygon)
                 bounds = polygon.boundingRect()
                 tag_width, tag_height = 98, 27
@@ -305,10 +317,10 @@ class _ScanOverlay(QWidget):
                 tag_width, tag_height = 98, 27
                 tag_x, tag_y = image_rect.right() - tag_width - 10, image_rect.top() + 10
             tag = QRectF(tag_x, tag_y, tag_width, tag_height)
-            painter.setPen(QPen(QColor("#53d9c5"), 1))
-            painter.setBrush(QColor(7, 24, 29, 230))
+            painter.setPen(QPen(QColor(self._palette.success), 1))
+            painter.setBrush(QColor(self._palette.header))
             painter.drawRoundedRect(tag, 8, 8)
-            painter.setPen(QColor("#baf8ee"))
+            painter.setPen(QColor(self._palette.text))
             painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, "✓  QR FOUND")
             painter.end()
             return
@@ -316,15 +328,21 @@ class _ScanOverlay(QWidget):
         painter.fillRect(image_rect, QColor(4, 10, 18, 17))
         band_height = max(20, int(image_rect.height() * 0.055))
         beam_y = image_rect.top() + (image_rect.height() - band_height) * self._phase / 100
+        beam_fill = QColor(self._palette.accent)
+        beam_fill.setAlpha(24)
+        beam_line = QColor(self._palette.accent)
+        beam_line.setAlpha(175)
+        beam_edge = QColor(self._palette.accent)
+        beam_edge.setAlpha(95)
         painter.fillRect(
             QRectF(image_rect.left(), beam_y, image_rect.width(), band_height),
-            QColor(83, 217, 197, 24),
+            beam_fill,
         )
         painter.fillRect(
             QRectF(image_rect.left(), beam_y + band_height * 0.48, image_rect.width(), 2),
-            QColor(83, 217, 197, 175),
+            beam_line,
         )
-        painter.setPen(QPen(QColor(83, 217, 197, 95), 1))
+        painter.setPen(QPen(beam_edge, 1))
         painter.drawLine(
             QPointF(image_rect.left(), image_rect.top() + 1),
             QPointF(image_rect.right(), image_rect.top() + 1),
@@ -343,13 +361,15 @@ class QrCodeFloatingWindow(_FramelessDialog):
             parent.window() if parent is not None else None,
             "Import bridges from QR code",
             "fa6s.qrcode",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=620,
         )
         self.parent_ = parent
         self._scanner: _QrScannerThread | None = None
         self._detected_bridges: list[str] = []
         self._finishing = False
+        self._theme_palette = desktop_palette(CONFIG.get("mode", "dark"))
+        self._status_level = "working"
 
         self.setObjectName("qrScannerDialog")
         self.resize(660, 610)
@@ -453,22 +473,7 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self.results_panel.hide()
         self.body_layout.addWidget(self.results_panel)
 
-        self.setStyleSheet(self.styleSheet() + f"""
-            QLabel#qrIntro {{ color: {self._colors["muted"]}; background: transparent; font-size: 9pt; }}
-            QLabel#qrCameraIcon {{ background: rgba(83, 217, 197, 0.11); border: 1px solid {self._colors["border"]}; border-radius: 8px; }}
-            QLabel#qrEyebrow {{ color: {self._colors["muted"]}; background: transparent; font-size: 8pt; font-weight: 850; letter-spacing: 1px; }}
-            QLabel#qrBadge {{ color: #53d9c5; background: rgba(83, 217, 197, 0.11); border: 1px solid rgba(83, 217, 197, 0.3); border-radius: 9px; padding: 4px 8px; font-size: 7.5pt; font-weight: 850; }}
-            QFrame#qrPreviewPanel {{ background: #090f18; border: 1px solid {self._colors["border"]}; border-radius: 13px; }}
-            QWidget#qrPreviewCanvas {{ background: #090f18; border: none; border-radius: 12px; }}
-            QLabel#qrStatusDot {{ background: #f4b860; border-radius: 4px; }}
-            QLabel#qrStatusText {{ color: {self._colors["text"]}; background: transparent; font-size: 9pt; font-weight: 650; }}
-            QLabel#qrDetails {{ color: {self._colors["muted"]}; background: transparent; font-size: 8pt; }}
-            QPushButton#qrResultsToggle {{ color: #53d9c5; background: transparent; border: none; text-align: left; padding: 5px 2px; font-size: 8.5pt; font-weight: 750; }}
-            QPushButton#qrResultsToggle:hover {{ color: #9bf0e3; background: rgba(83, 217, 197, 0.07); border-radius: 6px; }}
-            QFrame#qrResultsPanel {{ background: {self._colors["panel"]}; border: 1px solid {self._colors["border"]}; border-radius: 9px; }}
-            QLabel#qrResultsSummary {{ color: {self._colors["muted"]}; background: transparent; font-size: 7.5pt; font-weight: 750; }}
-            QPlainTextEdit#qrResultsText {{ color: {self._colors["text"]}; background: {self._colors["surface"]}; border: 1px solid {self._colors["border"]}; border-radius: 6px; padding: 5px; font-size: 8pt; }}
-        """)
+        self._apply_scanner_theme_styles(self._theme_palette)
 
         self.add_footer_spacer()
         self.retry_button = self.add_button(
@@ -503,6 +508,62 @@ class QrCodeFloatingWindow(_FramelessDialog):
         self._set_status("Starting camera…", level="working")
         self._remember_preferred_size()
 
+    @staticmethod
+    def _rgba(color: str, alpha: int) -> str:
+        value = QColor(color)
+        value.setAlpha(max(0, min(255, int(alpha))))
+        return value.name(QColor.NameFormat.HexArgb)
+
+    def _apply_scanner_theme_styles(self, palette) -> None:
+        accent = palette.accent
+        self.body_host.setStyleSheet(f"""
+            QLabel#qrIntro {{ color: {palette.muted}; background: transparent; font-size: 9pt; }}
+            QLabel#qrCameraIcon {{ background: {self._rgba(accent, 28)}; border: 1px solid {self._rgba(accent, 90)}; border-radius: 8px; }}
+            QLabel#qrEyebrow {{ color: {palette.muted}; background: transparent; font-size: 8pt; font-weight: 850; letter-spacing: 1px; }}
+            QLabel#qrBadge {{ background: transparent; border-radius: 9px; padding: 4px 8px; font-size: 7.5pt; font-weight: 850; }}
+            QFrame#qrPreviewPanel {{ background: {palette.canvas}; border: 1px solid {palette.border}; border-radius: 13px; }}
+            QWidget#qrPreviewCanvas {{ background: {palette.canvas}; border: none; border-radius: 12px; }}
+            QLabel#qrStatusDot {{ border-radius: 4px; }}
+            QLabel#qrStatusText {{ color: {palette.text}; background: transparent; font-size: 9pt; font-weight: 650; }}
+            QLabel#qrDetails {{ color: {palette.muted}; background: transparent; font-size: 8pt; }}
+            QPushButton#qrResultsToggle {{ color: {accent}; background: transparent; border: none; text-align: left; padding: 5px 2px; font-size: 8.5pt; font-weight: 750; }}
+            QPushButton#qrResultsToggle:hover {{ color: {palette.text}; background: {self._rgba(accent, 18)}; border-radius: 6px; }}
+            QFrame#qrResultsPanel {{ background: {palette.field}; border: 1px solid {palette.border}; border-radius: 9px; }}
+            QLabel#qrResultsSummary {{ color: {palette.muted}; background: transparent; font-size: 7.5pt; font-weight: 750; }}
+            QPlainTextEdit#qrResultsText {{ color: {palette.text}; background: {palette.surface}; border: 1px solid {palette.border}; border-radius: 6px; padding: 5px; font-size: 8pt; }}
+        """)
+
+    def _apply_status_colors(self) -> None:
+        palette = self._theme_palette
+        role = {
+            "working": palette.warning,
+            "scanning": palette.accent,
+            "success": palette.success,
+            "error": palette.danger,
+            "invalid": palette.warning,
+        }.get(self._status_level, palette.warning)
+        self.status_dot.setStyleSheet(f"background: {role}; border-radius: 4px;")
+        self.live_badge.setStyleSheet(
+            f"color: {role}; background: {self._rgba(role, 25)}; "
+            f"border: 1px solid {self._rgba(role, 95)}; "
+            "border-radius: 9px; padding: 4px 8px; font-size: 7.5pt; font-weight: 850;"
+        )
+
+    def apply_theme(self, mode: str) -> None:
+        palette = desktop_palette(mode)
+        super().apply_theme(mode, accent=palette.accent)
+        self._theme_palette = palette
+        self.scan_overlay.set_theme_palette(palette)
+        self.camera_icon.setPixmap(qta.icon("fa6s.video", color=palette.accent).pixmap(16, 16))
+        self.results_toggle.setIcon(qta.icon("fa6s.chevron-up" if self.results_toggle.isChecked() else "fa6s.chevron-down", color=palette.accent))
+        self.retry_button.setIcon(qta.icon("fa6s.rotate", color=palette.text))
+        self.cancel_button.setIcon(qta.icon("fa6s.xmark", color=palette.text))
+        self.import_button.setIcon(qta.icon("fa6s.file-import", color="#ffffff"))
+        self.replace_button.setIcon(qta.icon("fa6s.arrow-rotate-left", color=palette.text))
+        self.add_bridges_button.setIcon(qta.icon("fa6s.plus", color="#ffffff"))
+        self._apply_scanner_theme_styles(palette)
+        self._apply_status_colors()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "scan_overlay"):
@@ -511,7 +572,7 @@ class QrCodeFloatingWindow(_FramelessDialog):
     def _toggle_detected_results(self, expanded: bool):
         self.results_panel.setVisible(bool(expanded))
         icon = "fa6s.chevron-up" if expanded else "fa6s.chevron-down"
-        self.results_toggle.setIcon(qta.icon(icon, color="#53d9c5"))
+        self.results_toggle.setIcon(qta.icon(icon, color=self._theme_palette.accent))
         if expanded:
             # The result drawer should not push the dialog below the monitor's
             # work area when a long bridge payload is recognized.
@@ -567,6 +628,7 @@ class QrCodeFloatingWindow(_FramelessDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.apply_theme(CONFIG.get("mode", "dark"))
         QTimer.singleShot(0, self.start_scanning)
 
     @staticmethod
@@ -576,20 +638,16 @@ class QrCodeFloatingWindow(_FramelessDialog):
         return translate_text(message, language)
 
     def _set_status(self, message: str, *, level: str = "working"):
-        palette = {
-            "working": ("#f4b860", "CONNECTING", "rgba(244, 184, 96, 0.10)", "rgba(244, 184, 96, 0.35)"),
-            "scanning": ("#53d9c5", "SCANNING", "rgba(83, 217, 197, 0.10)", "rgba(83, 217, 197, 0.35)"),
-            "success": ("#53d9c5", "QR FOUND", "rgba(83, 217, 197, 0.10)", "rgba(83, 217, 197, 0.35)"),
-            "error": ("#f07178", "CAMERA ISSUE", "rgba(240, 113, 120, 0.10)", "rgba(240, 113, 120, 0.35)"),
-            "invalid": ("#f4b860", "NOT A BRIDGE", "rgba(244, 184, 96, 0.10)", "rgba(244, 184, 96, 0.35)"),
+        labels = {
+            "working": "CONNECTING",
+            "scanning": "SCANNING",
+            "success": "QR FOUND",
+            "error": "CAMERA ISSUE",
+            "invalid": "NOT A BRIDGE",
         }
-        color, badge, badge_background, badge_border = palette.get(level, palette["working"])
-        self.status_dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
-        set_localized_text(self.live_badge, badge)
-        self.live_badge.setStyleSheet(
-            f"color: {color}; background: {badge_background}; border: 1px solid {badge_border}; "
-            "border-radius: 9px; padding: 4px 8px; font-size: 7.5pt; font-weight: 850;"
-        )
+        self._status_level = level if level in labels else "working"
+        set_localized_text(self.live_badge, labels[self._status_level])
+        self._apply_status_colors()
         set_localized_text(self.status_label, message)
 
     def start_scanning(self):
