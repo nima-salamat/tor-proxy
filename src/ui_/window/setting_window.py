@@ -264,6 +264,10 @@ class SettingWindow(QWidget):
         self.privacy_page = None
         self.privacy_tabs = None
         self._privacy_target = "blocked"
+        self._privacy_tab_placeholders: dict[int, _SettingsPageLoadingWidget] = {}
+        self._privacy_tab_initializing: set[int] = set()
+        self._privacy_tab_failures: dict[int, str] = {}
+        self._settings_stylesheet_cache: dict[tuple[str, str], str] = {}
         self.block_hosts_page = None
         self.exclude_hosts_page = None
         self.exclude_apps_page = None
@@ -583,9 +587,6 @@ class SettingWindow(QWidget):
             initializer()
         elif index == self.PRIVACY_PAGE_INDEX:
             from PySide6.QtWidgets import QTabWidget
-            from ui_.window.block_host_window import BlcokHostsWindow
-            from ui_.window.exclude_host_window import ExcludeHostsWindow
-            from ui_.window.exclude_apps_window import ExcludeAppsWindow
 
             page = QWidget(self.page_setting)
             self._privacy_build_candidate = page
@@ -599,20 +600,19 @@ class SettingWindow(QWidget):
             tabs.setMovable(False)
             tabs.setUsesScrollButtons(False)
 
-            blocked = BlcokHostsWindow(self)
-            blocked.setObjectName("settingsBlockedHostsPage")
-            excluded = ExcludeHostsWindow(self)
-            excluded.setObjectName("settingsExcludedHostsPage")
-            apps = ExcludeAppsWindow(self)
-            apps.setObjectName("settingsExcludedAppsPage")
             language = str(CONFIG.get("language", "en"))
-            tabs.addTab(blocked, translate_text("Blocked Hosts", language))
-            tabs.addTab(excluded, translate_text("Excluded Hosts", language))
-            tabs.addTab(apps, translate_text("Excluded Apps", language))
+            tab_titles = ("Blocked Hosts", "Excluded Hosts", "Excluded Apps")
+            tab_placeholders = {}
+            for tab_index, title in enumerate(tab_titles):
+                loading = _SettingsPageLoadingWidget(tabs)
+                loading.setMinimumHeight(190)
+                tabs.addTab(loading, translate_text(title, language))
+                tab_placeholders[tab_index] = loading
             tabs.currentChanged.connect(self._on_privacy_tab_changed)
             page_layout.addWidget(tabs, 1)
 
-            # Each rule view initializes its own theme in its constructor.
+            # Construct only the selected rule view. The other tabs retain tiny
+            # placeholders until the user actually opens them.
             placeholder = self.page_setting.widget(index)
             if placeholder is None:
                 raise RuntimeError(f"Missing Privacy placeholder at index {index}.")
@@ -623,13 +623,9 @@ class SettingWindow(QWidget):
 
             self.privacy_page = page
             self.privacy_tabs = tabs
-            self.block_hosts_page = blocked
-            self.exclude_hosts_page = excluded
-            self.exclude_apps_page = apps
-            if self._parent is not None:
-                self._parent.block_host_window = blocked
-                self._parent.exclude_host_window = excluded
-                self._parent.exclude_apps_window = apps
+            self._privacy_tab_placeholders = tab_placeholders
+            self._privacy_tab_initializing.clear()
+            self._privacy_tab_failures.clear()
         else:
             return
 
@@ -686,7 +682,7 @@ class SettingWindow(QWidget):
         self.page_setting.setCurrentIndex(index)
         active_root = self._active_settings_theme_root()
         if active_root is not None:
-            self._apply_control_theme(active_root, desktop_palette(CONFIG["mode"]))
+            self._apply_active_settings_stylesheet(CONFIG["mode"])
 
         if index == self.PROXY_PAGE_INDEX and hasattr(self, "chk_http_proxy_enabled"):
             self._refresh_http_proxy_status()
@@ -701,12 +697,9 @@ class SettingWindow(QWidget):
             if callable(refresh):
                 refresh()
         elif index == self.PRIVACY_PAGE_INDEX:
-            if self._privacy_target == "excluded":
-                self.exclude_hosts_page._update_hosts_list()
-            elif self._privacy_target == "apps":
-                self.exclude_apps_page.refresh()
-            else:
-                self.block_hosts_page._update_hosts_list()
+            # The selected tab is initialized by _on_privacy_tab_changed. Its
+            # constructor already loads the initial snapshot and applies theme.
+            pass
 
     def _active_settings_theme_root(self):
         """Return the visible content subtree that needs non-QSS palette roles."""
@@ -728,6 +721,7 @@ class SettingWindow(QWidget):
             else self.exclude_apps_page
         )
         if page is None:
+            self._schedule_privacy_tab_initialization(index)
             return
 
         self._apply_control_theme(page, desktop_palette(CONFIG["mode"]))
@@ -738,6 +732,95 @@ class SettingWindow(QWidget):
             apply_theme = getattr(page, "apply_theme", None)
             if callable(apply_theme):
                 apply_theme(CONFIG["mode"])
+
+    def _schedule_privacy_tab_initialization(self, index: int) -> None:
+        if index in self._privacy_tab_initializing:
+            return
+        if self.privacy_tabs is None or index not in self._privacy_tab_placeholders:
+            return
+        placeholder = self._privacy_tab_placeholders[index]
+        detail = self._privacy_tab_failures.get(index)
+        if detail:
+            placeholder.set_failed(detail, partial(self._retry_privacy_tab, index))
+            return
+        placeholder.set_loading()
+        self._privacy_tab_initializing.add(index)
+        # Let the tab's loading surface paint before creating its real widget.
+        QTimer.singleShot(0, partial(self._initialize_privacy_tab, index))
+
+    def _retry_privacy_tab(self, index: int) -> None:
+        if index in self._privacy_tab_initializing:
+            return
+        if self._privacy_tab_widget(index) is not None:
+            return
+        self._privacy_tab_failures.pop(index, None)
+        self._schedule_privacy_tab_initialization(index)
+
+    def _privacy_tab_widget(self, index: int):
+        return (
+            self.block_hosts_page if index == 0
+            else self.exclude_hosts_page if index == 1
+            else self.exclude_apps_page if index == 2
+            else None
+        )
+
+    def _initialize_privacy_tab(self, index: int) -> None:
+        self._privacy_tab_initializing.discard(index)
+        if self.privacy_tabs is None or self._privacy_tab_widget(index) is not None:
+            return
+        placeholder = self._privacy_tab_placeholders.get(index)
+        if placeholder is None:
+            return
+
+        page = None
+        try:
+            if index == 0:
+                from ui_.window.block_host_window import BlcokHostsWindow
+                page = BlcokHostsWindow(self)
+                page.setObjectName("settingsBlockedHostsPage")
+            elif index == 1:
+                from ui_.window.exclude_host_window import ExcludeHostsWindow
+                page = ExcludeHostsWindow(self)
+                page.setObjectName("settingsExcludedHostsPage")
+            elif index == 2:
+                from ui_.window.exclude_apps_window import ExcludeAppsWindow
+                page = ExcludeAppsWindow(self)
+                page.setObjectName("settingsExcludedAppsPage")
+            else:
+                return
+
+            tab_text = self.privacy_tabs.tabText(index)
+            current_index = self.privacy_tabs.currentIndex()
+            self.privacy_tabs.removeTab(index)
+            self.privacy_tabs.insertTab(index, page, tab_text)
+            if current_index == index:
+                self.privacy_tabs.setCurrentIndex(index)
+            placeholder.deleteLater()
+            self._privacy_tab_placeholders.pop(index, None)
+
+            if index == 0:
+                self.block_hosts_page = page
+                parent_attribute = "block_host_window"
+            elif index == 1:
+                self.exclude_hosts_page = page
+                parent_attribute = "exclude_host_window"
+            else:
+                self.exclude_apps_page = page
+                parent_attribute = "exclude_apps_window"
+            if self._parent is not None:
+                setattr(self._parent, parent_attribute, page)
+
+            mode = CONFIG.get("mode", "dark")
+            self._apply_control_theme(page, desktop_palette(mode))
+            page._torproxy_theme_signature = (mode, visual_theme_key())
+        except Exception as exc:
+            detail = str(exc) or exc.__class__.__name__
+            self._privacy_tab_failures[index] = detail
+            if page is not None:
+                page.hide()
+                page.deleteLater()
+            placeholder.set_failed(detail, partial(self._retry_privacy_tab, index))
+            logger.exception("Could not initialize Privacy subpage %s.", index)
 
     def show_blocked_hosts(self):
         self._set_settings_page(
@@ -854,12 +937,85 @@ class SettingWindow(QWidget):
             icon_color = "#ffffff" if button.isChecked() else p.text
             button.setIcon(qta.icon(icon_name, color=icon_color))
 
+    def _apply_settings_chrome_theme(self, p, mode) -> None:
+        """Theme navigation and tab chrome without repolishing hidden page trees."""
+        signature = (str(mode), visual_theme_key())
+        if getattr(self._settings_navigation, "_torproxy_theme_style_key", None) != signature:
+            self._settings_navigation.setStyleSheet(f"""
+                QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {p.border}; border-radius: 9px; }}
+                QPushButton#settingsNavButton {{
+                    min-height: 34px; padding: 0 6px; spacing: 6px; font-size: 9pt;
+                    border: 1px solid transparent; border-radius: 7px;
+                    background: transparent; color: {p.text}; font-weight: 650;
+                }}
+                {navigation_styles(p, "QPushButton#settingsNavButton")}
+                QPushButton#settingsNavButton:checked {{
+                    color: #ffffff; background: {p.primary};
+                    border: 1px solid {p.primary}; font-weight: 750;
+                }}
+                QPushButton#settingsNavButton:checked:hover,
+                QPushButton#settingsNavButton:checked:pressed {{
+                    color: #ffffff; background: {p.primary_hover};
+                    border-color: {p.primary_hover};
+                }}
+            """)
+            self._settings_navigation._torproxy_theme_style_key = signature
+
+        if getattr(self.page_setting, "_torproxy_theme_style_key", None) != signature:
+            self.page_setting.setStyleSheet(
+                "QStackedWidget#settingsPages { border: none; background: transparent; }"
+            )
+            self.page_setting._torproxy_theme_style_key = signature
+
+        if self.privacy_tabs is not None and getattr(
+            self.privacy_tabs, "_torproxy_theme_style_key", None
+        ) != signature:
+            self.privacy_tabs.setStyleSheet(f"""
+                QTabWidget#privacyRuleTabs::pane {{
+                    background: transparent; border: 1px solid {p.border};
+                    border-radius: 9px; top: -1px;
+                }}
+                QTabWidget#privacyRuleTabs QTabBar::tab {{
+                    color: {p.muted}; background: transparent; border: 1px solid transparent;
+                    border-radius: 7px; padding: 7px 13px; margin: 0 3px 4px 0;
+                    min-height: 28px; font-weight: 650;
+                }}
+                QTabWidget#privacyRuleTabs QTabBar::tab:selected {{
+                    color: {p.accent}; background: {p.selected}; border-color: {p.border};
+                    font-weight: 750;
+                }}
+                QTabWidget#privacyRuleTabs QTabBar::tab:hover:!selected {{
+                    background: {p.hover}; border-color: {p.border};
+                }}
+            """)
+            self.privacy_tabs._torproxy_theme_style_key = signature
+
+    def _apply_active_settings_stylesheet(self, mode, p=None) -> None:
+        """Apply cached content QSS only to the active Settings destination."""
+        p = p or desktop_palette(mode)
+        self._apply_settings_chrome_theme(p, mode)
+        active_root = self._active_settings_theme_root()
+        if active_root is None:
+            return
+        if self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX:
+            signature = (str(mode), visual_theme_key())
+            stylesheet = self._settings_stylesheet_cache.get(signature)
+            if stylesheet is not None and getattr(
+                active_root, "_torproxy_settings_style_key", None
+            ) != signature:
+                active_root.setStyleSheet(stylesheet)
+                active_root._torproxy_settings_style_key = signature
+        self._apply_control_theme(active_root, p)
+
     def apply_theme(self, mode):
         p = desktop_palette(mode)
         border, accent, hover = p.border, p.accent, p.hover
         panel, field = p.surface, p.field
         text, muted, disabled = p.text, p.muted, p.disabled
-        self.setStyleSheet(f"""
+        stylesheet_key = (str(mode), visual_theme_key())
+        stylesheet = self._settings_stylesheet_cache.get(stylesheet_key)
+        if stylesheet is None:
+            stylesheet = f"""
             QWidget#settingsPageContent {{ background: transparent; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
             QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
@@ -1013,7 +1169,11 @@ class SettingWindow(QWidget):
             QCheckBox {{ spacing: 7px; color: {text}; background: transparent; }}
             QCheckBox::indicator {{ width: 16px; height: 16px; margin-left: 1px; }}
             QCheckBox:disabled {{ color: {disabled}; }}
-        """)
+
+            """
+            self._settings_stylesheet_cache[stylesheet_key] = stylesheet
+        self._apply_settings_chrome_theme(p, mode)
+        self._apply_active_settings_stylesheet(mode, p)
         # Only the selected Settings destination is live. Hidden destinations
         # inherit the parent QSS and receive their non-QSS palette/theme updates
         # when the user opens them, rather than doing unnecessary work on every
@@ -1041,27 +1201,22 @@ class SettingWindow(QWidget):
 
     @staticmethod
     def _apply_control_theme(root, p):
-        # Qt stylesheets don't expose a portable ::placeholder selector.
-        input_widgets = (
-            root.findChildren(QLineEdit)
-            + root.findChildren(QTextEdit)
-            + root.findChildren(QComboBox)
-            + root.findChildren(QAbstractSpinBox)
-        )
+        # One traversal is enough. Multiple findChildren() calls repeatedly walk
+        # the same (potentially large) Settings subtree on every theme change.
+        input_types = (QLineEdit, QTextEdit, QComboBox, QAbstractSpinBox)
         placeholder_color = QColor(p.muted)
-        for widget in input_widgets:
-            # QSS already owns every rounded input surface, including its text,
-            # selection, disabled and popup colors. Only Qt's placeholder role
-            # needs a palette override; setting Base/Window/Button plus
-            # auto-fill creates a rectangular layer behind rounded QSS edges.
-            palette = widget.palette()
-            if palette.color(QPalette.ColorRole.PlaceholderText) != placeholder_color:
-                palette.setColor(QPalette.ColorRole.PlaceholderText, placeholder_color)
-                widget.setPalette(palette)
-            if widget.autoFillBackground():
-                widget.setAutoFillBackground(False)
-        for checkbox in root.findChildren(ThemeAwareCheckBox):
-            checkbox.set_theme_palette(p)
+        for widget in (root, *root.findChildren(QWidget)):
+            if isinstance(widget, input_types):
+                # QSS owns the input surface; only the placeholder role needs
+                # an explicit palette override for Qt 6.
+                palette = widget.palette()
+                if palette.color(QPalette.ColorRole.PlaceholderText) != placeholder_color:
+                    palette.setColor(QPalette.ColorRole.PlaceholderText, placeholder_color)
+                    widget.setPalette(palette)
+                if widget.autoFillBackground():
+                    widget.setAutoFillBackground(False)
+            elif isinstance(widget, ThemeAwareCheckBox):
+                widget.set_theme_palette(p)
 
     def _sync_theme_action_icons(self, p, index=None):
         for page, name, icon in (
