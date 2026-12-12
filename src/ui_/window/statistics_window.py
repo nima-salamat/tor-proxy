@@ -132,20 +132,14 @@ class TrafficChart(QWidget):
         self.update()
 
     def _colors(self):
-        if self._dark:
-            return (
-                QColor("#272f3b"),
-                QColor("#526174"),
-                QColor("#afbac9"),
-                QColor("#52a8f5"),
-                QColor("#79d6b0"),
-            )
+        """Use the selected visual palette instead of legacy light/dark constants."""
+        palette = desktop_palette("dark" if self._dark else "light")
         return (
-            QColor("#ffffff"),
-            QColor("#dce3eb"),
-            QColor("#68778a"),
-            QColor("#167ac6"),
-            QColor("#188b68"),
+            QColor(palette.surface),
+            QColor(palette.border),
+            QColor(palette.muted),
+            QColor(palette.accent),
+            QColor(palette.success),
         )
 
     def _chart_values(self, now: float) -> list[float]:
