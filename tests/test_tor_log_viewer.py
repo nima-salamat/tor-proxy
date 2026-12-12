@@ -445,7 +445,15 @@ def test_event_log_theme_switch_reuses_cached_highlight_spans(qt_app, monkeypatc
             unexpected_reparse,
         )
         event_log.apply_theme("light")
+        from PySide6.QtTest import QTest
+        import time
+
+        deadline = time.monotonic() + 3.0
+        while event_log._theme_recolor_pending and time.monotonic() < deadline:
+            qt_app.processEvents()
+            QTest.qWait(1)
         qt_app.processEvents()
+        assert not event_log._theme_recolor_pending
 
         assert event_log.text_edit.document().blockCount() == 250
         assert _selected_color(event_log.text_edit, "[WARN]") == (
