@@ -445,6 +445,8 @@ def test_event_log_theme_switch_reuses_cached_highlight_spans(qt_app, monkeypatc
             unexpected_reparse,
         )
         event_log.apply_theme("light")
+        assert event_log._theme_recolor_pending
+        assert event_log._theme_recolor_block_count <= 64
         from PySide6.QtTest import QTest
         import time
 
