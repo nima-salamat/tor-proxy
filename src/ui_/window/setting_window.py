@@ -32,7 +32,8 @@ except ImportError:  # PySide6 normally ships Shiboken alongside its Qt bindings
         return widget is not None
 
 from ui_.window.design import (
-    VISUAL_THEMES, desktop_palette, desktop_stylesheet, navigation_styles, visual_theme_key,
+    VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
+    navigation_styles, visual_theme_key,
 )
 from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
 from ui_.window.numeric_controls import NoWheelSpinBox
@@ -1066,26 +1067,51 @@ class SettingWindow(QWidget):
             """)
             self.privacy_tabs._torproxy_theme_style_key = signature
 
+    @staticmethod
+    def _apply_settings_dynamic_theme_layer(root, mode: str, *, local_stylesheet=None) -> None:
+        """Layer current palette rules over one active Settings content subtree."""
+        previous = getattr(root, "_torproxy_settings_dynamic_overrides", "")
+        current = root.styleSheet()
+        if previous and current.startswith(previous):
+            current = current[len(previous):].lstrip()
+        if local_stylesheet is not None:
+            current = local_stylesheet
+
+        overrides = desktop_theme_overrides(mode)
+        combined = overrides + (f"\n{current}" if current else "")
+        if root.styleSheet() != combined:
+            root.setStyleSheet(combined)
+        root._torproxy_settings_dynamic_overrides = overrides
+
     def _apply_active_settings_stylesheet(self, mode, p=None) -> None:
-        """Apply cached content QSS only to the active Settings destination."""
+        """Apply cached content QSS and current palette only to the active destination."""
         p = p or desktop_palette(mode)
         self._apply_settings_chrome_theme(p, mode)
         active_root = self._active_settings_theme_root()
         if active_root is None:
             return
-        if (
-            self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX
-            or self.privacy_tabs is None
-        ):
-            signature = (str(mode), visual_theme_key())
-            stylesheet = self._settings_stylesheet_cache.get(signature)
-            if stylesheet is not None and getattr(
-                active_root, "_torproxy_settings_style_key", None
-            ) != signature:
-                active_root.setStyleSheet(stylesheet)
-                active_root._torproxy_settings_style_key = signature
+
+        is_privacy = (
+            self.page_setting.currentIndex() == self.PRIVACY_PAGE_INDEX
+            and self.privacy_tabs is not None
+        )
         if isinstance(active_root, _SettingsPageLoadingWidget):
             self._style_settings_loading_widget(active_root, p)
+        elif is_privacy:
+            # Privacy child views own local QSS; add generic colors only to the
+            # currently selected child, never to the QTabWidget or Settings root.
+            self._apply_settings_dynamic_theme_layer(active_root, mode)
+        else:
+            signature = (str(mode), visual_theme_key())
+            stylesheet = self._settings_stylesheet_cache.get(signature)
+            if stylesheet is not None:
+                self._apply_settings_dynamic_theme_layer(
+                    active_root, mode, local_stylesheet=stylesheet
+                )
+                active_root._torproxy_settings_style_key = signature
+            else:
+                self._apply_settings_dynamic_theme_layer(active_root, mode)
+
         self._apply_control_theme(active_root, p)
 
     @staticmethod
@@ -1991,6 +2017,16 @@ class SettingWindow(QWidget):
     def show_bridge_help_menu(self):
         """Show the official Tor Project website and Telegram bridge bot."""
         menu = QMenu(self)
+        palette = desktop_palette(CONFIG.get("mode", "dark"))
+        menu.setStyleSheet(f"""
+            QMenu {{
+                background: {palette.surface}; color: {palette.text};
+                border: 1px solid {palette.border}; padding: 5px;
+            }}
+            QMenu::item {{ padding: 6px 20px 6px 10px; border-radius: 5px; }}
+            QMenu::item:selected {{ background: {palette.selected}; color: {palette.text}; }}
+            QMenu::item:disabled {{ color: {palette.disabled}; }}
+        """)
         website_action = menu.addAction("Tor Project bridge website")
         telegram_action = menu.addAction("Telegram bot (@GetBridgesBot)")
         selected_action = menu.exec(
