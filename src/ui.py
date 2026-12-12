@@ -340,7 +340,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._state_timer.timeout.connect(self._update_global_state)
         self._state_timer.start()
         self._update_global_state()
-        self._set_theme(CONFIG["mode"])
+        initial_theme_mode = (
+            resolve_system_theme(QApplication.instance())
+            if CONFIG.get("theme_preference", "system") == "system"
+            else CONFIG["mode"]
+        )
+        self._set_theme(initial_theme_mode)
         # Qt 6.5+ forwards native desktop appearance changes through QStyleHints.
         # Only follow these changes while the user preference remains System.
         try:
@@ -351,6 +356,18 @@ class Window(DeferredPagesMixin, QMainWindow):
         except (AttributeError, RuntimeError):
             self._system_theme_hints = None
             logger.debug("Live system theme notifications are unavailable.", exc_info=True)
+
+        # Some platform plugins expose colorScheme() but do not reliably emit
+        # colorSchemeChanged (notably across shell/desktop updates). Polling the
+        # tiny native scheme query is a cheap fallback; the handler is a no-op
+        # unless the user's preference is System and the actual mode changed.
+        self._system_theme_poll_timer = QTimer(self)
+        self._system_theme_poll_timer.setInterval(1000)
+        self._system_theme_poll_timer.timeout.connect(
+            self._on_system_color_scheme_changed
+        )
+        self._system_theme_poll_timer.start()
+
         # Cache stylesheet strings only. Reapplying alternate QSS to the hidden
         # widget tree would repolish every descendant before the first frame.
 
