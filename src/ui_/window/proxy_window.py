@@ -443,6 +443,7 @@ class ConnectionStatusPill(QWidget):
         super().__init__(parent)
         self._state = "disconnected"
         self._dark = True
+        self._theme_signature = None
         self.setObjectName("connectionStatusFrame")
         # Override app-wide QWidget surfaces for this custom-painted child.
         # Its stylesheet is transparent; the antialiased capsule is painted
@@ -454,9 +455,11 @@ class ConnectionStatusPill(QWidget):
         self.set_theme_mode(CONFIG.get("mode", "dark"))
 
     def set_theme_mode(self, mode: str) -> None:
-        dark = str(mode).strip().lower() == "dark"
-        if dark != self._dark:
-            self._dark = dark
+        normalized = "dark" if str(mode).strip().lower() == "dark" else "light"
+        signature = (normalized, visual_theme_key())
+        if signature != self._theme_signature:
+            self._dark = normalized == "dark"
+            self._theme_signature = signature
             self.update()
     def set_connection_state(self, state: str) -> None:
         normalized = str(state or "disconnected").strip().lower()
@@ -539,7 +542,9 @@ class ConnectionStatusPill(QWidget):
         # the transparent corner areas.
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        p = desktop_palette("dark" if self._dark else "light")
+        p = desktop_palette(
+            "dark" if self._dark else "light", visual_theme_key()
+        )
         background, border = QColor(p.surface), QColor(p.border)
         if self._state == "connected":
             background, border = QColor(p.success), QColor(p.success)
@@ -2546,7 +2551,12 @@ class ProxyWindow(QWidget):
         self.system_proxy_mode.set_indicator_color(p.muted)
         field, hover, text = p.field, p.hover, p.text
         self.home_content.setStyleSheet(f"""
-            QWidget#homeContent {{ background: transparent; }}
+            /* Paint a real Home canvas so transparent child corners and overlays
+               always composite over the selected dark/light surface. */
+            QWidget#homeContent {{
+                background: {p.canvas}; border: none;
+            }}
+            QWidget#homeStatusRow {{ background: transparent; border: none; }}
             QLabel#connectionStatusIcon {{
                 background: transparent; border: none; padding: 0;
             }}
