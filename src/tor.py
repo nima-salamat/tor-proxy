@@ -648,6 +648,8 @@ class TorRunner(QObject):
                 mode = "custom" if bool(CONFIG.get("bridge", self.bridge)) else "direct"
             options = {
                 "bridge_mode": mode,
+                "bridge_transport": str(CONFIG.get("bridge_transport", "direct") or "direct")
+                if mode == "custom" else "",
                 "bridges_enabled": mode != "direct",
                 "bridges": str(CONFIG.get("bridges", self.bridges) or "") if mode == "custom" else "",
                 "builtin_bridge": str(CONFIG.get("builtin_bridge", self.builtin_bridge) or "snowflake")
@@ -659,6 +661,7 @@ class TorRunner(QObject):
             raise TorManagerError(f"Unsupported primary Tor bridge mode: {mode}")
         return {
             "bridge_mode": mode,
+            "bridge_transport": str(options.get("bridge_transport") or "") if mode == "custom" else "",
             "bridges_enabled": mode != "direct",
             "bridges": str(options.get("bridges") or "") if mode == "custom" else "",
             "builtin_bridge": str(options.get("builtin_bridge") or "snowflake")
@@ -1700,6 +1703,11 @@ class TorRunner(QObject):
 
         if self._stopping.is_set():
             return manager
+        # Resolve one launch snapshot before probing. If a valid custom list is
+        # reduced below, update only this captured snapshot so the retry manager
+        # cannot restore records that were just removed.
+        if self._bridge_runtime_options is None:
+            self._bridge_runtime_options = self._snapshot_bridge_options()
         self._verified_bridge_records = tuple(result.working)
         if result.issues:
             issue = result.issues[0]
@@ -1762,15 +1770,42 @@ class TorRunner(QObject):
         if not updated_bridges.strip():
             self.log_message.emit("Bridge cleanup was skipped because it produced an empty list.")
             return manager
+        options = self._bridge_runtime_options or self._snapshot_bridge_options()
+        expected_bridges = str(options.get("bridges") or self.bridges or "")
+        selected_transport = str(
+            options.get("bridge_transport")
+            or CONFIG.get("bridge_transport", "direct")
+            or "direct"
+        )
+        replace_custom = getattr(CONFIG, "replace_custom_bridges", None)
         try:
-            CONFIG["bridges"] = updated_bridges
+            if callable(replace_custom):
+                saved = replace_custom(expected_bridges, selected_transport, updated_bridges)
+                if not saved:
+                    self.log_message.emit(
+                        "Bridge cleanup was not saved because the active custom profile changed while checks were running. "
+                        "The current saved bridge list was preserved."
+                    )
+                    return manager
+            else:
+                current_mode = CONFIG.get("bridge_mode", "custom")
+                current_bridges = str(CONFIG.get("bridges", expected_bridges) or "")
+                if current_mode != "custom" or current_bridges != expected_bridges:
+                    self.log_message.emit(
+                        "Bridge cleanup was not saved because the active custom profile changed while checks were running."
+                    )
+                    return manager
+                CONFIG["bridges"] = updated_bridges
         except Exception as exc:
             logger.warning("Could not persist cleaned bridge list (%s); keeping it unchanged.", type(exc).__name__)
-            self.log_message.emit("Bridge cleanup was not saved; the configured list remains unchanged.")
+            self.log_message.emit("Bridge cleanup was not saved; the configured bridge list remains unchanged.")
             return manager
 
         removed_count = max(0, len(result.original) - len(retained))
         self.bridges = updated_bridges
+        options["bridges"] = updated_bridges
+        options["bridge_transport"] = selected_transport
+        self._bridge_runtime_options = options
         self.bridges_updated.emit(updated_bridges)
         self.log_message.emit(
             f"Automatic bridge cleanup removed {removed_count} unresponsive bridge record(s); {len(retained)} were retained."

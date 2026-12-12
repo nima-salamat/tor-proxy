@@ -53,7 +53,10 @@ def _member(archive: tarfile.TarFile, name: PurePosixPath, max_size: int):
         raise FileNotFoundError(str(name))
     if len(matches) != 1 or not matches[0].isfile() or not 0 < matches[0].size <= max_size:
         raise BuiltinBridgeError("Bundle contains an invalid or ambiguous transport file.")
-    return archive.extractfile(matches[0])
+    stream = archive.extractfile(matches[0])
+    if stream is None:
+        raise BuiltinBridgeError("A required file inside the Tor Expert Bundle could not be read.")
+    return stream
 
 
 def _transport_filename(browser_path: str) -> str:
@@ -165,12 +168,18 @@ def _read_preset(root: Path, archive: tarfile.TarFile, aliases, transport: str) 
     if not isinstance(metadata, dict) or not isinstance(metadata.get("bridges"), dict):
         raise BuiltinBridgeError("The bundle has no supported built-in bridge catalog.")
     catalog = metadata["bridges"]
-    selected_alias = next((key for key in aliases if key in catalog), None)
+    selected_alias = next(
+        (
+            key for key in aliases
+            if isinstance(catalog.get(key), list) and catalog[key]
+        ),
+        None,
+    )
     if selected_alias is None:
+        if any(key in catalog for key in aliases):
+            raise BuiltinBridgeError("The bundle's selected preset has no usable bridge records.")
         raise BuiltinBridgeError("This bundle does not ship that preset.")
     entry = catalog[selected_alias]
-    if not isinstance(entry, list) or not entry:
-        raise BuiltinBridgeError("The bundle's selected preset has no bridge records.")
     records = []
     for record in entry:
         if not isinstance(record, str) or any(ord(char) < 32 or ord(char) == 127 for char in record):
@@ -189,8 +198,18 @@ def _read_preset(root: Path, archive: tarfile.TarFile, aliases, transport: str) 
                 declarations = defaults.read().decode("utf-8").splitlines()
         except FileNotFoundError:
             raise BuiltinBridgeError("The bundle has no transport declarations.") from None
-    elif isinstance(plugins, dict):
+    elif isinstance(plugins, dict) and plugins:
         declarations = plugins.values()
+    elif isinstance(plugins, dict):
+        # Older managed bundles may have a placeholder object but keep the
+        # effective declarations in their standard torrc-defaults file.
+        try:
+            with _member(archive, _DEFAULTS, _MAX_CONFIG) as defaults:
+                declarations = defaults.read().decode("utf-8").splitlines()
+        except FileNotFoundError:
+            raise BuiltinBridgeError("The bundle has no transport declarations.") from None
+        except UnicodeDecodeError as exc:
+            raise BuiltinBridgeError("The bundle's torrc-defaults is not valid UTF-8.") from exc
     else:
         raise BuiltinBridgeError("The bundle has invalid managed transport declarations.")
     protocols, filename, arguments = _plugin_command(declarations, transport)

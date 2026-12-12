@@ -150,6 +150,7 @@ class Config:
             mode = self["bridge_mode"]
             return {
                 "bridge_mode": mode,
+                "bridge_transport": self["bridge_transport"] if mode == "custom" else "",
                 "bridges_enabled": mode != "direct",
                 "bridges": self["bridges"] if mode == "custom" else "",
                 "builtin_bridge": self["builtin_bridge"] if mode == "builtin" else "",

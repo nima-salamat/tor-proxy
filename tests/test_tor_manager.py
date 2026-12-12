@@ -6,6 +6,7 @@ import pytest
 
 import torproxy.tor_manager as tor_manager_module
 from torproxy.tor_manager import TorManager, TorManagerError, TorSettings, TorState
+from torproxy.builtin_bridges import BuiltinBridge
 
 
 def test_webtunnel_child_environment_disables_only_go_126_secp_mlkem(monkeypatch, tmp_path):
@@ -1529,3 +1530,75 @@ def test_tor_start_refuses_a_live_unverified_pid_without_reusing_data_directory(
 
     with pytest.raises(TorManagerError, match="identity cannot be verified"):
         manager.start()
+
+
+
+def test_builtin_snowflake_renders_verified_transport_and_bridge_in_managed_torrc(tmp_path):
+    tor_directory = tmp_path / "bundle" / "tor"
+    transport_directory = tor_directory / "pluggable_transports"
+    transport_directory.mkdir(parents=True)
+    executable = tor_directory / ("tor.exe" if os.name == "nt" else "tor")
+    executable.write_text("fake tor", encoding="utf-8")
+    transport = transport_directory / ("lyrebird.exe" if os.name == "nt" else "lyrebird")
+    transport.write_text("fake lyrebird", encoding="utf-8")
+    if os.name != "nt":
+        executable.chmod(0o700)
+        transport.chmod(0o700)
+
+    bridge = (
+        "snowflake 192.0.2.3:80 "
+        "fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 "
+        "url=https://bridge.example/ fronts=cdn.example"
+    )
+    descriptor = BuiltinBridge(
+        transport="snowflake",
+        records=(bridge,),
+        executable=transport,
+        protocols="snowflake",
+        arguments=(),
+    )
+    manager = TorManager(TorSettings(
+        executable=executable,
+        socks_port=0,
+        control_port=19660,
+        data_directory=tmp_path / "builtin-state",
+        bridges_enabled=True,
+        bridges="",
+        bridge_mode="builtin",
+        builtin_bridge="snowflake",
+        builtin_bridge_config=descriptor,
+    ))
+
+    torrc = manager.render_torrc()
+
+    assert "UseBridges 1" in torrc
+    assert f"ClientTransportPlugin snowflake exec {transport}" in torrc
+    assert "Bridge " + bridge in torrc
+    assert "Bridge obfs4 " not in torrc
+
+
+def test_builtin_meek_fails_closed_when_no_verified_preset_is_available(tmp_path, monkeypatch):
+    from torproxy.builtin_bridges import BuiltinBridgeError
+    import torproxy.tor_manager as manager_module
+
+    executable = tmp_path / "tor"
+    executable.write_text("fake tor", encoding="utf-8")
+    monkeypatch.setattr(
+        manager_module,
+        "load_builtin_bridge",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            BuiltinBridgeError("Built-in Meek is unavailable: this bundle does not ship that preset.")
+        ),
+    )
+    manager = TorManager(TorSettings(
+        executable=executable,
+        socks_port=0,
+        control_port=19661,
+        data_directory=tmp_path / "meek-state",
+        bridges_enabled=True,
+        bridge_mode="builtin",
+        builtin_bridge="meek",
+    ))
+
+    with pytest.raises(TorManagerError, match="Built-in Meek is unavailable"):
+        manager.render_torrc()
