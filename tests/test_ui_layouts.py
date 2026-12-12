@@ -279,13 +279,10 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window._page_states[ui.Window.PAGE_SETTINGS] in {"queued", "loading"}
         window._show_setting()
         assert window._page_placeholders[ui.Window.PAGE_SETTINGS] is settings_placeholder
-        # Exercise the real visible Settings lifecycle. The tab preloader is
-        # deliberately paused while its parent window is hidden.
+        # Settings constructs only its General page eagerly. Other destinations
+        # remain lightweight placeholders until explicitly selected.
         window.show()
         qt_app.processEvents()
-        # Settings constructs only its General page eagerly. Other destinations
-        # remain lightweight placeholders until explicitly selected, and Privacy
-        # builds each rule view only when its tab becomes active.
         QTest.qWait(2500)
 
         assert window.settingWidget is not None
@@ -5757,7 +5754,7 @@ def test_listener_port_sync_is_safe_before_ports_page_is_initialized():
     assert fake._listener_port_status_labels == {}
 
 
-def test_settings_tabs_are_preloaded_after_first_settings_show():
+def test_settings_destinations_are_initialized_on_demand():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     constructor = source[
@@ -5766,51 +5763,57 @@ def test_settings_tabs_are_preloaded_after_first_settings_show():
     ]
     show_event = source[
         source.index("    def showEvent(self, event):"):
+        source.index("    def hideEvent(self, event):")
+    ]
+    request_page = source[
+        source.index("    def _schedule_settings_page_initialization("):
+        source.index("    def _clear_settings_page_layout(")
+    ]
+    initialize_page = source[
+        source.index("    def _initialize_requested_settings_page("):
         source.index("    def _create_scroll_page(")
     ]
+    privacy_import = source[
+        source.index("    def _import_privacy_tab_module("):
+        source.index("    def _on_privacy_tab_module_imported(")
+    ]
+
     assert "self._ensure_settings_page_initialized(0)" in constructor
     assert "self.initialize_bridges_page()" not in constructor
     assert "self.initialize_second_page()" not in constructor
     assert "self.initialize_tor_services_page()" not in constructor
     assert "self.initialize_advanced_page()" not in constructor
-    assert "self._settings_preload_timer.timeout.connect(" in constructor
-    assert "self._start_settings_page_preload()" in show_event
-    assert "def _initialize_next_settings_page(self)" in show_event
-    assert "self._settings_preload_timer.start(65)" in source
-    assert "self._settings_preload_timer.start(35)" in source
-    assert "delay_ms = 0 if prioritize else 45" in source
-    assert "self._activate_settings_page(index)" in source
+    assert "self._settings_build_timer.timeout.connect(self._initialize_requested_settings_page)" in constructor
+    assert "if self._settings_requested_page is not None:" in show_event
+    assert "self._settings_build_timer.start(0)" in show_event
+    assert "self._settings_requested_page = index" in request_page
+    assert "if self.isVisible():" in request_page
+    assert "self._settings_build_timer.start(0)" in request_page
+    assert "index != self.page_setting.currentIndex()" in initialize_page
+    assert "self._ensure_settings_page_initialized(index)" in initialize_page
     assert "loading.set_failed(" in source
     assert "self._clear_settings_page_layout(layout, keep_widget=loading)" in source
-    assert "self._ensure_settings_page_initialized(index)" in show_event
     assert "if index in self._settings_initialized:" in source
+    assert "self._replace_settings_page_widget(" in source
+    assert "stack.removeWidget(placeholder)" in source
+    assert "stack.insertWidget(index, replacement)" in source
     assert "self.page_setting.replaceWidget(" not in source
-    assert source.count("self.page_setting.removeWidget(placeholder)") == 1
-    assert source.count("self.page_setting.insertWidget(index, page)") == 1
-    assert "BlcokHostsWindow(self)" in source
-    assert "ExcludeHostsWindow(self)" in source
+    assert '0: ("ui_.window.block_host_window", "BlcokHostsWindow")' in privacy_import
+    assert '1: ("ui_.window.exclude_host_window", "ExcludeHostsWindow")' in privacy_import
+    assert '2: ("ui_.window.exclude_apps_window", "ExcludeAppsWindow")' in privacy_import
+    assert "self._privacy_import_pool.start(" in source
     assert "self._bridge_normalize_timer" in constructor
 
 
-def test_settings_preload_prioritizes_clicked_page_and_shows_spinner(qt_app, monkeypatch):
+def test_settings_navigation_builds_only_the_requested_page_and_shows_spinner(qt_app, monkeypatch):
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QWidget
     from ui_.window.setting_window import SettingWindow
 
     initialized = []
 
     def fake_initialize(self, index):
         initialized.append(index)
-        if index == self.PRIVACY_PAGE_INDEX:
-            placeholder = self.page_setting.widget(index)
-            page = QWidget(self.page_setting)
-            page.setObjectName("settingsPrivacyPageTest")
-            self.page_setting.removeWidget(placeholder)
-            self.page_setting.insertWidget(index, page)
-            placeholder.deleteLater()
-            self._remove_settings_loading_widget(index)
-        else:
-            self._remove_settings_loading_widget(index)
+        self._remove_settings_loading_widget(index)
         self._settings_initialized.add(index)
 
     monkeypatch.setattr(
@@ -5820,12 +5823,13 @@ def test_settings_preload_prioritizes_clicked_page_and_shows_spinner(qt_app, mon
     )
     settings = SettingWindow()
     try:
-        # General is built synchronously; the other destinations remain queued.
+        # General is constructed immediately; every other destination remains
+        # deferred until the corresponding navigation button is selected.
         assert initialized == [0]
         assert settings._settings_initialized == {0}
 
         settings.show()
-        QTest.qWait(8)
+        qt_app.processEvents()
         settings.settings_nav_buttons[3].click()
 
         loading = settings._settings_loading_widgets[3]
@@ -5834,16 +5838,11 @@ def test_settings_preload_prioritizes_clicked_page_and_shows_spinner(qt_app, mon
         assert loading.progress.isVisible()
         assert initialized == [0]
 
-        # A selected destination is moved ahead of the remaining warm-up queue.
-        assert settings._settings_preload_queue[0] == 3
-        QTest.qWait(40)
-        assert initialized[:2] == [0, 3]
-        assert 3 in settings._settings_initialized
+        QTest.qWait(30)
+        assert initialized == [0, 3]
+        assert settings._settings_initialized == {0, 3}
         assert 3 not in settings._settings_loading_widgets
-
-        QTest.qWait(500)
-        assert initialized == [0, 3, 1, 2, 4, 5]
-        assert settings._settings_initialized == set(range(6))
+        assert set(settings._settings_loading_widgets) == {1, 2, 4, 5}
     finally:
         settings.close()
         settings.deleteLater()
