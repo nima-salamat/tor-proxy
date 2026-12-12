@@ -218,7 +218,21 @@ class TorLogDialog(_FramelessDialog):
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
         self._timer.timeout.connect(self._poll_file)
+        self.apply_theme(CONFIG["mode"])
         self._initialize_tail()
+
+    def apply_theme(self, mode: str) -> None:
+        """Update the dialog shell, Tor severity colors and inline tokens together."""
+        normalized = str(mode or "").strip().lower()
+        if normalized not in {"dark", "light"}:
+            return
+
+        palette = desktop_palette(normalized)
+        super().apply_theme(normalized, accent=palette.accent)
+        self.clear_button.setIcon(qta.icon("fa6s.trash-can", color=palette.text))
+        # QTextCharFormats store literal colors, so updating the stylesheet alone
+        # would leave already-rendered lines in the previous theme.
+        self._render_all(restore_scroll=True)
 
     def _initialize_tail(self):
         """Schedule the initial tail read; never scan a Tor log on the GUI thread."""
