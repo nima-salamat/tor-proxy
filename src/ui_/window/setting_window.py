@@ -544,6 +544,28 @@ class SettingWindow(QWidget):
             loading.hide()
             loading.deleteLater()
 
+    @staticmethod
+    def _replace_settings_page_widget(stack, index: int, placeholder, replacement) -> None:
+        """Replace one stacked page without losing the currently selected widget.
+
+        QStackedWidget may change currentIndex when its current widget is removed.
+        Re-inserting a replacement at the same numeric position does not guarantee
+        that the replacement becomes current again, which can leave a newly-built
+        lazy page hidden behind its loading placeholder until the user navigates
+        away and back.
+        """
+        current_widget = stack.currentWidget()
+        stack.removeWidget(placeholder)
+        stack.insertWidget(index, replacement)
+
+        # Preserve the selected widget by identity, not by its transient index.
+        if current_widget is placeholder:
+            stack.setCurrentWidget(replacement)
+        elif current_widget is not None and stack.indexOf(current_widget) >= 0:
+            stack.setCurrentWidget(current_widget)
+
+        placeholder.deleteLater()
+
     def _ensure_settings_page_initialized(self, index: int) -> None:
         """Build one Settings destination once on the GUI thread."""
         if index in self._settings_initialized:
@@ -594,9 +616,9 @@ class SettingWindow(QWidget):
             placeholder = self.page_setting.widget(index)
             if placeholder is None:
                 raise RuntimeError(f"Missing Privacy placeholder at index {index}.")
-            self.page_setting.removeWidget(placeholder)
-            self.page_setting.insertWidget(index, page)
-            placeholder.deleteLater()
+            self._replace_settings_page_widget(
+                self.page_setting, index, placeholder, page
+            )
             self._privacy_build_candidate = None
 
             self.privacy_page = page
