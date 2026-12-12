@@ -2028,10 +2028,14 @@ class SettingWindow(QWidget):
 
         self._bridge_status_labels = live_labels
 
-
+    def copy_bridge_record(self, record):
+        """Copy the complete manual bridge record to the system clipboard."""
         QApplication.clipboard().setText(str(record))
         if hasattr(self, "bridge_status_label"):
-            set_localized_text(self.bridge_status_label, "Copied one complete bridge record to the clipboard.")
+            set_localized_text(
+                self.bridge_status_label,
+                "Copied one complete bridge record to the clipboard.",
+            )
 
     def remove_bridge_record(self, record):
         current_text = self.inp_bridges.toPlainText()

@@ -42,3 +42,17 @@ def test_bridge_status_updates_discard_deleted_qt_wrappers(monkeypatch):
     setting_window.SettingWindow._update_bridge_card_statuses(fake_window)
 
     assert fake_window._bridge_status_labels == {}
+
+
+
+def test_copy_bridge_record_copies_the_complete_record(monkeypatch):
+    copied = []
+    monkeypatch.setattr(
+        setting_window.QApplication,
+        "clipboard",
+        lambda: SimpleNamespace(setText=copied.append),
+    )
+
+    setting_window.SettingWindow.copy_bridge_record(SimpleNamespace(), "snowflake bridge-record")
+
+    assert copied == ["snowflake bridge-record"]
