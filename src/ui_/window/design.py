@@ -177,12 +177,13 @@ def desktop_stylesheet(mode: str, visual_theme: str | None = None) -> str:
 
 
 def desktop_theme_overrides(mode: str, visual_theme: str | None = None) -> str:
-    """Return only the dynamic color rules, safe to apply to the main window.
+    """Return dynamic color rules for one active widget subtree.
 
     The large QDarkStyle base is installed once on QApplication at startup.
     Replacing that application-wide stylesheet for each theme change forces Qt
     to repolish every widget in every window. These compact overrides inherit
-    the existing native QDarkStyle artwork and update only this window subtree.
+    its native control artwork and should be scoped to visible pages, dialogs,
+    and small desktop-chrome widgets rather than a root containing hidden pages.
     """
     return _cached_theme_overrides(mode, visual_theme or visual_theme_key())
 
