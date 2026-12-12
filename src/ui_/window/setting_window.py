@@ -257,7 +257,7 @@ class SettingWindow(QWidget):
         self.bridges_page, self.bridges_page_layout = self._create_scroll_page()
         self.proxy_page, self.proxy_page_layout = self._create_scroll_page()
 
-        # Build the three Privacy rule views when Privacy is requested.
+        # Reserve Privacy tab slots; construct each rule view only on demand.
         self._privacy_placeholder = QWidget(self.page_setting)
         self._privacy_placeholder.setObjectName("deferredPrivacyPage")
         self.page_setting.addWidget(self._privacy_placeholder)
@@ -1018,8 +1018,9 @@ class SettingWindow(QWidget):
     @staticmethod
     def _style_settings_loading_widget(widget, p) -> None:
         """Keep small lazy-page placeholders aligned with the active palette."""
-        signature = (p.mode, visual_theme_key()) if hasattr(p, "mode") else (
-            str(CONFIG.get("mode", "dark")), visual_theme_key()
+        signature = (
+            p.text, p.danger, p.accent, p.field, p.border, p.hover,
+            visual_theme_key(),
         )
         if getattr(widget, "_torproxy_loading_style_key", None) == signature:
             return
