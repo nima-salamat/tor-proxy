@@ -32,8 +32,8 @@ except ImportError:  # PySide6 normally ships Shiboken alongside its Qt bindings
         return widget is not None
 
 from ui_.window.design import (
-    VISUAL_THEMES, desktop_palette, desktop_stylesheet, desktop_theme_overrides,
-    navigation_styles, visual_theme_key,
+    VISUAL_THEMES, desktop_palette, desktop_theme_overrides, navigation_styles,
+    visual_theme_key,
 )
 from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
 from ui_.window.numeric_controls import NoWheelSpinBox
@@ -3792,7 +3792,6 @@ class SettingWindow(QWidget):
             return
 
         mode = resolve_system_theme(QApplication.instance()) if preference == "system" else preference
-        app = QApplication.instance()
         try:
             CONFIG.update_many({"theme_preference": preference, "mode": mode})
         except (ValueError, OSError, KeyError) as exc:
