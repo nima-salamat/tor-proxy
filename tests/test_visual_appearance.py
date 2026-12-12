@@ -782,3 +782,83 @@ def test_tooltip_style_uses_theme_palette_instead_of_qdarkstyle_black(qt_app, mo
             assert active.color(group, QPalette.ColorRole.ToolTipText) == QColor(tokens.text)
     finally:
         QToolTip.setPalette(previous)
+
+
+def test_theme_overrides_are_scoped_to_the_active_page_and_preserve_local_qss(
+    qt_app, monkeypatch
+):
+    from types import SimpleNamespace
+
+    import ui
+    from PySide6.QtWidgets import QWidget
+
+    monkeypatch.setattr(ui, "desktop_theme_overrides", lambda mode: f"/* {mode} overrides */")
+
+    class ThemePage(QWidget):
+        def apply_theme(self, mode):
+            self.setStyleSheet(f"QLabel#pageLabel {{ color: {mode}; }}")
+
+    owner = SimpleNamespace(
+        _strip_scoped_theme_overrides=ui.Window._strip_scoped_theme_overrides,
+        _apply_scoped_theme_overrides=ui.Window._apply_scoped_theme_overrides,
+    )
+    page = ThemePage()
+    try:
+        assert ui.Window._ensure_page_theme(owner, page, "light")
+        assert page.styleSheet().startswith("/* light overrides */\\n")
+        assert "QLabel#pageLabel { color: light; }" in page.styleSheet()
+
+        assert ui.Window._ensure_page_theme(owner, page, "dark")
+        assert page.styleSheet().startswith("/* dark overrides */\\n")
+        assert "QLabel#pageLabel { color: dark; }" in page.styleSheet()
+        assert "light overrides" not in page.styleSheet()
+
+        assert not ui.Window._ensure_page_theme(owner, page, "dark")
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
+def test_settings_window_keeps_its_own_active_only_theme_scope(qt_app, monkeypatch):
+    from types import SimpleNamespace
+
+    import ui
+    from PySide6.QtWidgets import QWidget
+
+    monkeypatch.setattr(ui, "desktop_theme_overrides", lambda _mode: "SHOULD NOT BE APPLIED")
+
+    class FakeSettings(QWidget):
+        def _apply_active_settings_stylesheet(self, _mode):
+            return None
+
+        def apply_theme(self, _mode):
+            self.setStyleSheet("SETTINGS ACTIVE PAGE STYLES")
+
+    owner = SimpleNamespace(
+        _strip_scoped_theme_overrides=ui.Window._strip_scoped_theme_overrides,
+        _apply_scoped_theme_overrides=ui.Window._apply_scoped_theme_overrides,
+    )
+    settings = FakeSettings()
+    try:
+        assert ui.Window._ensure_page_theme(owner, settings, "light")
+        assert settings.styleSheet() == "SETTINGS ACTIVE PAGE STYLES"
+        assert not hasattr(settings, "_torproxy_scoped_theme_overrides")
+    finally:
+        settings.deleteLater()
+        qt_app.processEvents()
+
+
+def test_main_window_theme_qss_is_not_attached_to_the_root_widget():
+    from pathlib import Path
+
+    import ui
+
+    source = Path(ui.__file__).read_text(encoding="utf-8")
+    start = source.index("    def _apply_shell_styles(self, mode=None):")
+    end = source.index("    def _open_event_log(self):", start)
+    shell = source[start:end]
+
+    assert "self.setStyleSheet(" not in shell
+    assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
+    assert "desktop_theme_overrides(mode) + shell_stylesheet" in shell
+    assert "page_stack.setStyleSheet" not in shell
