@@ -672,3 +672,6 @@ class ShortcutsWindow(QWidget):
         self.page_icon.setPixmap(qta.icon("fa6s.keyboard", color=accent).pixmap(20, 20))
         for label, icon_name in self._icon_specs:
             label.setPixmap(qta.icon(icon_name, color=accent).pixmap(18, 18))
+        change_button = getattr(self, "change_shortcut_button", None)
+        if change_button is not None:
+            change_button.setIcon(qta.icon("fa6s.keyboard", color=accent))
