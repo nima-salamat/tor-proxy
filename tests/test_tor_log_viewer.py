@@ -250,6 +250,7 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         "2026-12-05 13:45:12 [WARN] Bridge retrying at 127.0.0.1:9155"
     )
     event_log.update_log(event_line, level="warning")
+    event_log.update_log("2026-12-05 13:45:13 [INFO] Event Log base text color")
     qt_app.processEvents()
 
     assert _selected_color(event_log.text_edit, "2026-12-05 13:45:12") == (
@@ -261,14 +262,18 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
         event_log._token_palette()["accent"]
     )
-    assert _selected_color(event_log.text_edit, "[WARN]") != desktop_palette("light").warning
-    assert _selected_color(event_log.text_edit, "Older") if "Older" in event_log.text_edit.toPlainText() else True
+    assert _selected_color(event_log.text_edit, "Event Log base text color") == (
+        desktop_palette("dark").text
+    )
 
     # Recoloring after a theme switch must preserve the inline formatting,
     # rather than flattening every character back to the line's base color.
     event_log.apply_theme("light")
     assert _selected_color(event_log.text_edit, "[WARN]") == (
         desktop_palette("light").warning
+    )
+    assert _selected_color(event_log.text_edit, "Event Log base text color") == (
+        desktop_palette("light").text
     )
     assert event_log._log_palette()["info"] == desktop_palette("light").text
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
