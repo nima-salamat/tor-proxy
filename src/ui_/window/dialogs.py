@@ -397,6 +397,11 @@ class _FramelessDialog(QDialog):
         replacements: dict[str, str] = {}
         for key, old_value in self._colors.items():
             new_value = next_colors.get(key, old_value)
+            if key == "surface" and old_value.lower() == "#ffffff":
+                # White is also intentionally used for primary-button text and
+                # selection foregrounds. Recolor only standalone background
+                # properties below, never every occurrence of this token.
+                continue
             if old_value in replacements and replacements[old_value] != new_value:
                 # A color shared by multiple semantic roles is ambiguous in a
                 # flattened stylesheet. Prefer its neutral surface mapping.
@@ -419,6 +424,19 @@ class _FramelessDialog(QDialog):
                 self.styleSheet(),
             )
             self.setStyleSheet(stylesheet)
+
+        old_surface = self._colors.get("surface", "")
+        new_surface = next_colors["surface"]
+        if old_surface.lower() == "#ffffff" and old_surface != new_surface:
+            # The light surface token can coexist with intentional white text.
+            # Only change QSS background declarations, not color or selection
+            # properties that must remain white in dark mode.
+            self.setStyleSheet(re.sub(
+                r"(?<![\\w-])background(?:-color)?(\\s*:\\s*)#ffffff\\b",
+                lambda match: match.group(0).replace("#ffffff", new_surface),
+                self.styleSheet(),
+                flags=re.IGNORECASE,
+            ))
 
         self._dark = normalized == "dark"
         self._accent = next_accent
