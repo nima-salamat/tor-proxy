@@ -558,8 +558,11 @@ def test_privacy_settings_expose_excluded_apps_and_independent_bypass_options():
     routing = (repository / "src/torproxy/app_exclusions.py").read_text(encoding="utf-8")
     tunnel = (repository / "src/torproxy/system_tunnel.py").read_text(encoding="utf-8")
 
-    assert 'tabs.addTab(apps, translate_text("Excluded Apps", language))' in settings
-    assert 'self.exclude_apps_page = apps' in settings
+    assert '2: ("ui_.window.exclude_apps_window", "ExcludeAppsWindow")' in settings
+    assert 'tab_titles = ("Blocked Hosts", "Excluded Hosts", "Excluded Apps")' in settings
+    assert 'tabs.addTab(loading, translate_text(title, language))' in settings
+    assert 'self.privacy_tabs.insertTab(index, page, tab_text)' in settings
+    assert 'self.exclude_apps_page = page' in settings
     assert 'def show_excluded_apps(self):' in settings
     assert '["Application", "Bypass Proxy", "Bypass Tunnel"]' in panel
     assert "HTTP or SOCKS5 proxy" in panel
