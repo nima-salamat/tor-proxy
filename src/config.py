@@ -755,6 +755,10 @@ class Config:
                 migrated = True
             self._prepare_bridge_profiles(merged, raw)
             if migrated or type(schema_version) is not int or schema_version < CURRENT_CONFIG_SCHEMA:
+                # _save_data() normalizes the persisted payload, but does not
+                # mutate its input. Keep the in-memory snapshot on the same
+                # schema version as the file written to disk.
+                merged["schema_version"] = CURRENT_CONFIG_SCHEMA
                 self._validate(merged)
                 self._save_data(merged)
             else:
