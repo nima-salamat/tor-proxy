@@ -1,6 +1,6 @@
 #define AppName "TorProxy"
 #ifndef AppVersion
-  #define AppVersion "1.8.3"
+  #define AppVersion "1.8.4"
 #endif
 
 [Setup]

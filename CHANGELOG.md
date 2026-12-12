@@ -1,23 +1,30 @@
 # Changelog
 
-- Before upgrade, the Windows installers request TorProxy's own verified asynchronous shutdown and abort without replacing files if its owned services or system tunnel cannot be stopped safely.
-- Keep the PySide6 dependency below Qt 6.13 so future dependency resolution retains the last Qt release with Windows 10 support.
+All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
 
 ## Unreleased
 
-- Prevent mouse-wheel gestures over closed drop-down selectors from changing their selected value anywhere in the application; preserve scrolling inside open lists and forward wheel input to the surrounding page scroll area.
+## v1.8.4 — 2026-12-12
 
-- Add an **Open application log** action beside the application Log level selector, and apply the configured severity to root and named child-logger handlers so DEBUG records from Stem are filtered consistently from both console and rotating file output.
+### Bridge configuration
+- Add built-in Snowflake and Meek modes that load pluggable-transport presets from the verified installed Tor Expert Bundle, so users do not need to paste manual Bridge lines.
+- Keep custom bridge records as a separate mode and fail closed with a clear error when the selected bundle does not provide a valid built-in preset.
 - Add official Tor bridge retrieval links for the Bridges website and `@GetBridgesBot`, automatically detect pasted bridge transports, and retain separate saved bridge lists for Direct, obfs4, Snowflake, WebTunnel, meek_lite, and mixed profiles.
+
+### Desktop experience
+- Prevent mouse-wheel gestures over closed drop-down selectors from changing their selected value anywhere in the application; preserve scrolling inside open lists and forward wheel input to the surrounding page scroll area.
+- Add an **Open application log** action beside the application Log level selector, and apply the configured severity to root and named child-logger handlers so DEBUG records from Stem are filtered consistently from both console and rotating file output.
 - Make the Recovery cleanup icon follow the active light/dark palette, align Open Browser's leading search and URL icons with the shared Blocked/Excluded Hosts line-edit renderer, and retain readable foreground text when bundle/release rows are hovered.
 - Avoid expensive full-window theme captures on large/high-DPI displays and apply visible-page theme styles one event-loop turn at a time to keep the interface responsive.
 - When the user declines replacing an active external system proxy in Manual mode, persist the policy as **Do not change** and synchronize the Home and system-tray selections; the prompt appears again only after the user explicitly selects Set.
-
 - Keep the custom window outline square on Windows 10 and use DWM rounded corners only on supported Windows 11 builds.
-- Install full-release Tor and sing-box bundles under `%LOCALAPPDATA%\TorProxy\bundles`, while retaining portable-archive discovery.
-- Improve Windows installer upgrade detection, Start menu/App Paths registration, legacy bundle migration, and opt-in user-data cleanup during uninstall.
 
-All notable changes are recorded here. Dates and release numbers are added only when a release is actually published.
+### Reliability and packaging
+- Before upgrade, the Windows installers request TorProxy's own verified asynchronous shutdown and abort without replacing files if its owned services or system tunnel cannot be stopped safely.
+- Keep the PySide6 dependency below Qt 6.13 so future dependency resolution retains the last Qt release supporting Windows 10.
+- Install full-release Tor and sing-box bundles under `%LOCALAPPDATA%\\TorProxy\\bundles`, while retaining portable-archive discovery.
+- Improve Windows installer upgrade detection, Start menu/App Paths registration, legacy bundle migration, and opt-in user-data cleanup during uninstall.
+- Synchronize Python, native launcher, splash screen, and both Windows installer version metadata to 1.8.4.
 
 ## v1.8.3 — 2026-12-12
 
