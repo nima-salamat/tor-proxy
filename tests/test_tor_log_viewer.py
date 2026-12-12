@@ -261,13 +261,16 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
         event_log._token_palette()["accent"]
     )
+    assert _selected_color(event_log.text_edit, "[WARN]") != desktop_palette("light").warning
+    assert _selected_color(event_log.text_edit, "Older") if "Older" in event_log.text_edit.toPlainText() else True
 
     # Recoloring after a theme switch must preserve the inline formatting,
     # rather than flattening every character back to the line's base color.
     event_log.apply_theme("light")
     assert _selected_color(event_log.text_edit, "[WARN]") == (
-        event_log._token_palette()["warning"]
+        desktop_palette("light").warning
     )
+    assert event_log._log_palette()["info"] == desktop_palette("light").text
     assert _selected_color(event_log.text_edit, "127.0.0.1:9155") == (
         event_log._token_palette()["accent"]
     )
@@ -310,16 +313,18 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
         tor_log.apply_theme("dark")
         qt_app.processEvents()
         assert tor_log._dark is True
+        assert tor_log._token_palette()["info"] == desktop_palette("dark").text
         assert _selected_color(tor_log.log_view, "[notice]") == (
-            tor_log._token_palette()["info"]
+            desktop_palette("dark").text
         )
         assert tor_log._colors["panel"] == desktop_palette("dark").field
 
         tor_log.apply_theme("light")
         qt_app.processEvents()
         assert tor_log._dark is False
+        assert tor_log._token_palette()["info"] == desktop_palette("light").text
         assert _selected_color(tor_log.log_view, "[notice]") == (
-            tor_log._token_palette()["info"]
+            desktop_palette("light").text
         )
         assert _selected_color(tor_log.log_view, "[warn]") == (
             tor_log._token_palette()["warning"]
