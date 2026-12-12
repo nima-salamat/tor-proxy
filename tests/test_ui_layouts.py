@@ -2013,7 +2013,9 @@ def test_event_log_classifies_levels_and_inserts_plain_text_in_color(qt_app):
 
     log.apply_theme("light")
     fragment_after_theme = log.text_edit.document().begin().begin().fragment()
-    assert fragment_after_theme.charFormat().foreground().color() == QColor("#c62833")
+    assert fragment_after_theme.charFormat().foreground().color() == QColor(
+        desktop_palette("light").danger
+    )
     log.deleteLater()
     qt_app.processEvents()
 
