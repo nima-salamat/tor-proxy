@@ -1215,12 +1215,23 @@ def test_scoped_page_root_and_scroll_viewports_follow_live_theme(
             tokens = tokens_by_mode(selected_mode)
             ui.Window._apply_scoped_theme_overrides(page, selected_mode)
 
-            assert page.property("torproxyThemeSurface") is not True
-            assert "torproxyThemeSurface" not in page.styleSheet()
+            assert page.property("torproxyThemeSurface") is True
+            assert page.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             assert page.palette().color(
                 QPalette.ColorGroup.Active, QPalette.ColorRole.Window
             ) == QColor(tokens.canvas)
+            assert 'QWidget[torproxyThemeSurface="true"]' in page.styleSheet()
+            assert f"background-color: {tokens.canvas}" in page.styleSheet()
             assert "QWidget { background: transparent; }" in page.styleSheet()
+
+            home_page = QWidget()
+            home_page.connection_status_frame = QWidget(home_page)
+            try:
+                ui.Window._apply_scoped_theme_overrides(home_page, selected_mode)
+                assert home_page.property("torproxyThemeSurface") is not True
+                assert "torproxyThemeSurface" not in home_page.styleSheet()
+            finally:
+                home_page.deleteLater()
 
             viewport = scroll.viewport()
             assert viewport.property("torproxyThemeViewport") is True

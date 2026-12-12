@@ -3060,12 +3060,23 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         p = desktop_palette(mode)
         overrides = desktop_theme_overrides(mode)
-        # Keep child controls palette-aware, but do not force an opaque styled
-        # surface onto the page root. Home hosts custom translucent widgets
-        # which must keep compositing over their own painted canvas.
+        # Keep child controls palette-aware. The Home page owns a custom
+        # translucent status capsule and paints its own canvas, so skip the
+        # opaque root surface only for that page. Other feature pages retain
+        # the explicit canvas which prevents QDarkStyle's startup color leaking.
         page_palette = _build_desktop_palette(page.palette(), p)
         page.setPalette(page_palette)
-        scoped_overrides = overrides
+        if getattr(page, "connection_status_frame", None) is not None:
+            scoped_overrides = overrides
+        else:
+            page.setProperty("torproxyThemeSurface", True)
+            page.setBackgroundRole(QPalette.ColorRole.Window)
+            page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            root_surface_rule = (
+                '\nQWidget[torproxyThemeSurface="true"] '
+                f'{{ background-color: {p.canvas}; color: {p.text}; }}'
+            )
+            scoped_overrides = overrides + root_surface_rule
 
         local_stylesheet = page.styleSheet()
         combined = scoped_overrides + (
