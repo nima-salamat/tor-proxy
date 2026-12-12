@@ -432,7 +432,7 @@ class _FramelessDialog(QDialog):
             # Only change QSS background declarations, not color or selection
             # properties that must remain white in dark mode.
             self.setStyleSheet(re.sub(
-                r"(?<![\\w-])background(?:-color)?(\\s*:\\s*)#ffffff\\b",
+                r"(?<![\w-])background(?:-color)?(\s*:\s*)#ffffff\b",
                 lambda match: match.group(0).replace("#ffffff", new_surface),
                 self.styleSheet(),
                 flags=re.IGNORECASE,
