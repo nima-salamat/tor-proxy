@@ -51,17 +51,15 @@ def _qt_offset(text: str, index: int) -> int:
     return len(text[:index].encode("utf-16-le")) // 2
 
 
-def apply_log_token_highlighting(
-    document: QTextDocument,
-    line_start: int,
+def collect_log_token_spans(
     text: str,
-    palette: dict[str, str],
-) -> None:
-    """Color timestamps, severity tags, Tor fields, endpoints and state tokens.
+) -> tuple[tuple[int, int, str, bool, bool], ...]:
+    """Parse one log line into cached UTF-16 ranges and semantic color roles.
 
-    The caller inserts the original text as plain text first, then passes its
-    document position here. Separate QTextCursors apply formatting without
-    changing the caller's insertion cursor or the document's textual content.
+    The returned ranges are independent of the active palette. Callers can
+    therefore recolor a large log document without rerunning the regular
+    expressions or repeatedly converting Python offsets during every theme
+    switch.
     """
     matches: list[tuple[int, int, int, str, bool, bool]] = []
 
@@ -76,9 +74,7 @@ def apply_log_token_highlighting(
     ) -> None:
         if start >= end:
             return
-        color = palette.get(key)
-        if color:
-            matches.append((priority, start, end, color, bold, italic))
+        matches.append((priority, start, end, key, bold, italic))
 
     timestamp = _TIMESTAMP.match(text)
     if timestamp:
@@ -125,24 +121,46 @@ def apply_log_token_highlighting(
             add(match.start(), match.end(), key, priority, bold=True)
 
     occupied = bytearray(len(text))
-    for _priority, start, end, color, bold, italic in sorted(
+    spans = []
+    for _priority, start, end, key, bold, italic in sorted(
         matches, key=lambda item: (-item[0], item[1], item[2])
     ):
         if any(occupied[start:end]):
             continue
-        occupied[start:end] = b"\x01" * (end - start)
+        occupied[start:end] = b"\\x01" * (end - start)
+        spans.append(
+            (_qt_offset(text, start), _qt_offset(text, end), key, bold, italic)
+        )
+    return tuple(spans)
 
-        char_format = QTextCharFormat()
-        char_format.setForeground(QColor(color))
-        if bold:
-            char_format.setFontWeight(700)
-        if italic:
-            char_format.setFontItalic(True)
+
+def apply_log_token_highlighting(
+    document: QTextDocument,
+    line_start: int,
+    text: str,
+    palette: dict[str, str],
+) -> None:
+    """Color timestamps, severity tags, Tor fields, endpoints and state tokens."""
+    format_cache: dict[tuple[str, bool, bool], QTextCharFormat] = {}
+    for start, end, key, bold, italic in collect_log_token_spans(text):
+        cache_key = (key, bold, italic)
+        char_format = format_cache.get(cache_key)
+        if char_format is None:
+            color = palette.get(key)
+            if not color:
+                continue
+            char_format = QTextCharFormat()
+            char_format.setForeground(QColor(color))
+            if bold:
+                char_format.setFontWeight(700)
+            if italic:
+                char_format.setFontItalic(True)
+            format_cache[cache_key] = char_format
 
         cursor = QTextCursor(document)
-        cursor.setPosition(line_start + _qt_offset(text, start))
+        cursor.setPosition(line_start + start)
         cursor.setPosition(
-            line_start + _qt_offset(text, end),
+            line_start + end,
             QTextCursor.MoveMode.KeepAnchor,
         )
         cursor.mergeCharFormat(char_format)
