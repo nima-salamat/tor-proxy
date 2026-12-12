@@ -875,8 +875,9 @@ class SettingWindow(QWidget):
         if timer is not None:
             timer.stop()
         self._reflow_settings_navigation()
-        # All Settings tabs are descendants of this widget. Their horizontal
-        # rows mirror with the language, including tabs that were built lazily.
+        # Layouts are a separate Qt object tree, so keep one layout pass and
+        # one widget pass. Repeated findChildren() calls used to walk the same
+        # large Settings hierarchy several times on every navigation change.
         for layout in self.findChildren(QHBoxLayout):
             parent_widget = layout.parentWidget()
             if parent_widget is not None and parent_widget.isWindow():
@@ -894,45 +895,36 @@ class SettingWindow(QWidget):
                 widget.verticalScrollBar().setLayoutDirection(
                     Qt.LayoutDirection.LeftToRight
                 )
-                continue
-            if isinstance(widget, technical_editors + (QAbstractButton,)):
-                # Keep hostnames, bridge records, credentials, numeric values and
-                # button icon/caption placement LTR even inside an RTL Settings page.
+            elif isinstance(widget, technical_editors + (QAbstractButton,)):
+                # Keep protocol values and icon/caption placement LTR in RTL pages.
                 widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             else:
                 widget.setLayoutDirection(direction)
 
-        # Reassert the physical scrollbar side after descendant direction updates.
-        for scroll in self.findChildren(QScrollArea):
-            scroll.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-            scroll.verticalScrollBar().setLayoutDirection(
-                Qt.LayoutDirection.LeftToRight
-            )
-
-        for label in self.findChildren(QLabel):
-            name = label.objectName()
-            if name in {"bridgeEndpoint", "bridgeRecordOptions"}:
-                label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-                label.setAlignment(
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            if isinstance(widget, QLabel):
+                name = widget.objectName()
+                if name in {"bridgeEndpoint", "bridgeRecordOptions"}:
+                    widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+                    widget.setAlignment(
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                    )
+                    continue
+                alignment = widget.alignment()
+                if alignment & Qt.AlignmentFlag.AlignHCenter:
+                    continue
+                vertical = alignment & (
+                    Qt.AlignmentFlag.AlignTop
+                    | Qt.AlignmentFlag.AlignVCenter
+                    | Qt.AlignmentFlag.AlignBottom
                 )
-                continue
-            alignment = label.alignment()
-            if alignment & Qt.AlignmentFlag.AlignHCenter:
-                continue
-            vertical = alignment & (
-                Qt.AlignmentFlag.AlignTop
-                | Qt.AlignmentFlag.AlignVCenter
-                | Qt.AlignmentFlag.AlignBottom
-            )
-            if not vertical:
-                vertical = Qt.AlignmentFlag.AlignVCenter
-            horizontal_alignment = (
-                Qt.AlignmentFlag.AlignRight
-                if direction == Qt.LayoutDirection.RightToLeft
-                else Qt.AlignmentFlag.AlignLeft
-            )
-            label.setAlignment(horizontal_alignment | vertical)
+                if not vertical:
+                    vertical = Qt.AlignmentFlag.AlignVCenter
+                horizontal_alignment = (
+                    Qt.AlignmentFlag.AlignRight
+                    if direction == Qt.LayoutDirection.RightToLeft
+                    else Qt.AlignmentFlag.AlignLeft
+                )
+                widget.setAlignment(horizontal_alignment | vertical)
 
         root_layout = self.layout()
         if root_layout is not None:
