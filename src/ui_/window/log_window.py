@@ -1,5 +1,5 @@
 """Theme-aware embedded event-log drawer for Home."""
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -55,6 +55,13 @@ class LogWindow(QWidget):
         # during normal application startup.
         self._dark_mode = True
         self._theme_signature = None
+        self._theme_recolor_pending = False
+        self._theme_recolor_generation = 0
+        self._theme_recolor_cursor = None
+        self._theme_recolor_format_cursor = None
+        self._theme_recolor_timer = QTimer(self)
+        self._theme_recolor_timer.setSingleShot(True)
+        self._theme_recolor_timer.timeout.connect(self._recolor_existing_logs_chunk)
         self.setObjectName("logsDrawer")
         self.setProperty("overlay", "false")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -154,6 +161,11 @@ class LogWindow(QWidget):
         painter.end()
 
     def _clear_logs(self):
+        self._theme_recolor_timer.stop()
+        self._theme_recolor_generation += 1
+        self._theme_recolor_pending = False
+        self._theme_recolor_cursor = None
+        self._theme_recolor_format_cursor = None
         self.text_edit.clear()
 
     def set_overlay_mode(self, enabled: bool) -> None:
@@ -218,8 +230,8 @@ class LogWindow(QWidget):
         palette_ms = (time.perf_counter() - palette_started) * 1000.0
 
         recolor_started = time.perf_counter()
-        block_count, token_span_count = self._recolor_existing_logs()
-        recolor_ms = (time.perf_counter() - recolor_started) * 1000.0
+        self._start_incremental_recolor()
+        recolor_queue_ms = (time.perf_counter() - recolor_started) * 1000.0
 
         # In overlay mode the drawer background is painted manually from cached
         # palette colors, while QTextEdit paints its document through a viewport.
@@ -230,15 +242,14 @@ class LogWindow(QWidget):
 
         total_ms = (time.perf_counter() - theme_started) * 1000.0
         logger.info(
-            "Event Log theme updated in %.1f ms "
-            "(stylesheet %.1f ms, palette %.1f ms, cached recolor %.1f ms, "
-            "%d blocks, %d token spans).",
+            "Event Log theme queued in %.1f ms "
+            "(stylesheet %.1f ms, palette %.1f ms, first recolor batch %.1f ms, "
+            "%d blocks pending).",
             total_ms,
             stylesheet_ms,
             palette_ms,
-            recolor_ms,
-            block_count,
-            token_span_count,
+            recolor_queue_ms,
+            self.text_edit.document().blockCount(),
         )
         return True
 
@@ -405,6 +416,105 @@ class LogWindow(QWidget):
                 QTextCursor.MoveMode.KeepAnchor,
             )
             cursor.mergeCharFormat(char_format)
+
+    def _start_incremental_recolor(self) -> None:
+        """Recolor the first small batch now and yield between later batches."""
+        self._theme_recolor_timer.stop()
+        self._theme_recolor_generation += 1
+        self._theme_recolor_pending = True
+        self._theme_recolor_started = time.perf_counter()
+        document = self.text_edit.document()
+        self._theme_recolor_cursor = QTextCursor(document)
+        self._theme_recolor_cursor.movePosition(QTextCursor.MoveOperation.Start)
+        self._theme_recolor_format_cursor = QTextCursor(document)
+        self._theme_recolor_category_formats = {}
+        self._theme_recolor_token_formats = {}
+        self._theme_recolor_token_palette = self._token_palette()
+        self._theme_recolor_block_count = 0
+        self._theme_recolor_token_span_count = 0
+        self._recolor_existing_logs_chunk()
+
+    def _recolor_existing_logs_chunk(self) -> None:
+        """Update a bounded number of document blocks per GUI event-loop turn."""
+        if not self._theme_recolor_pending:
+            return
+
+        document = self.text_edit.document()
+        cursor = self._theme_recolor_cursor
+        format_cursor = self._theme_recolor_format_cursor
+        if cursor is None or format_cursor is None:
+            self._finish_incremental_recolor()
+            return
+
+        block = cursor.block()
+        if not block.isValid():
+            self._finish_incremental_recolor()
+            return
+
+        processed = 0
+        batch_limit = 64
+        while block.isValid() and processed < batch_limit:
+            text = block.text()
+            if text:
+                style = block.userData()
+                if not isinstance(style, _LogBlockStyle) or style.text != text:
+                    # Recover safely if a block was created outside update_log().
+                    probe = QTextCursor(block)
+                    probe.movePosition(QTextCursor.MoveOperation.NextCharacter)
+                    stored_level = probe.charFormat().property(
+                        QTextFormat.Property.UserProperty
+                    )
+                    if not isinstance(stored_level, str) or stored_level not in {
+                        "debug", "info", "success", "warning", "error", "critical"
+                    }:
+                        stored_level = self._message_level(text)
+                    style = _LogBlockStyle(
+                        text,
+                        stored_level,
+                        collect_log_token_spans(text),
+                    )
+                    block.setUserData(style)
+
+                self._apply_cached_block_style(
+                    format_cursor,
+                    block,
+                    style,
+                    category_formats=self._theme_recolor_category_formats,
+                    token_formats=self._theme_recolor_token_formats,
+                    token_palette=self._theme_recolor_token_palette,
+                )
+                self._theme_recolor_block_count += 1
+                self._theme_recolor_token_span_count += len(style.spans)
+
+            next_block = block.next()
+            if not next_block.isValid():
+                self._finish_incremental_recolor()
+                return
+            # Keep a QTextCursor as the iterator so document edits before the
+            # current position adjust it safely while live events are appended.
+            cursor.setPosition(next_block.position())
+            block = next_block
+            processed += 1
+
+        if self._theme_recolor_pending:
+            self._theme_recolor_timer.start(0)
+
+    def _finish_incremental_recolor(self) -> None:
+        if not self._theme_recolor_pending:
+            return
+        self._theme_recolor_pending = False
+        self._theme_recolor_timer.stop()
+        elapsed_ms = (time.perf_counter() - self._theme_recolor_started) * 1000.0
+        self._theme_recolor_cursor = None
+        self._theme_recolor_format_cursor = None
+        self.text_edit.viewport().update()
+        self.text_edit.update()
+        logger.info(
+            "Event Log cached recolor completed in %.1f ms (%d blocks, %d token spans).",
+            elapsed_ms,
+            self._theme_recolor_block_count,
+            self._theme_recolor_token_span_count,
+        )
 
     def _recolor_existing_logs(self):
         """Reapply cached severity/token roles without reparsing every line."""
