@@ -2689,7 +2689,11 @@ def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_ma
     assert 'def toggle_tunnel_from_home(self, requested_action: str | None = None) -> None:' in tunnel_source
     assert 'self.manager.installed_version' in tunnel_source
     assert 'self.versions_list.setCurrentItem(item)' in tunnel_source
-    assert 'self.toggle_tunnel()' in tunnel_source
+    home_action = tunnel_source[
+        tunnel_source.index("def toggle_tunnel_from_home"):
+        tunnel_source.index("def toggle_tunnel(self)", tunnel_source.index("def toggle_tunnel_from_home"))
+    ]
+    assert "self._begin_tunnel_toggle(state, requested_action=action)" in home_action
 
 
 def test_tunnel_manager_is_a_versioned_updates_page_with_explicit_network_routes():
