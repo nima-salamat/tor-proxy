@@ -1332,6 +1332,13 @@ class SettingWindow(QWidget):
         # control palette when the user opens them.
         self._sync_settings_nav_icons(mode)
         self._sync_theme_action_icons(p)
+        bridge_cards_host = getattr(self, "bridge_cards_host", None)
+        if bridge_cards_host is not None:
+            for button in bridge_cards_host.findChildren(QPushButton):
+                if button.objectName() == "bridgeCardAction":
+                    button.setIcon(qta.icon("fa6s.copy", color=p.text))
+                elif button.objectName() == "bridgeCardRemove":
+                    button.setIcon(qta.icon("fa6s.trash-can", color=p.danger))
 
     @staticmethod
     def _apply_control_theme(root, p):
@@ -2260,7 +2267,8 @@ class SettingWindow(QWidget):
             self.bridge_cards_layout.addWidget(empty)
             return
 
-        icon_color = "#e8edf3" if CONFIG["mode"] == "dark" else "#253041"
+        icon_palette = desktop_palette(CONFIG.get("mode", "dark"))
+        icon_color = icon_palette.text
         for record in records:
             fields = record.split()
             has_transport = bool(fields and fields[0].casefold() in SUPPORTED_BRIDGE_TRANSPORTS)
@@ -2314,7 +2322,7 @@ class SettingWindow(QWidget):
 
             remove_button = QPushButton(card)
             remove_button.setObjectName("bridgeCardRemove")
-            remove_button.setIcon(qta.icon("fa6s.trash-can", color="#e36b75"))
+            remove_button.setIcon(qta.icon("fa6s.trash-can", color=icon_palette.danger))
             remove_button.setToolTip("Remove this bridge")
             remove_button.setAccessibleName(f"Remove {transport} bridge {address}")
             remove_button.setFixedSize(34, 32)
