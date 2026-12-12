@@ -1137,6 +1137,8 @@ class OnionHostingPage(QWidget):
         """)
         for button in self.findChildren(QPushButton):
             self._refresh_theme_icon(button, p)
+        for qr_button in self.findChildren(QrCodeButton):
+            qr_button.apply_theme(mode)
         self._update_page_title_minimum_width()
 
     def eventFilter(self, watched, event):
