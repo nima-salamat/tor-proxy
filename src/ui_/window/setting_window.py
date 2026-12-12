@@ -1395,9 +1395,11 @@ class SettingWindow(QWidget):
             "Paste complete Tor bridge records below. TorProxy detects adjacent records, fixes spacing, and stores one bridge per line. "
             "Each saved bridge appears as its own card so you can copy or remove it separately."
         )
+        self.bridge_description = description
         self.bridges_page_layout.addWidget(description)
 
         bridge_help_row = QFrame(self)
+        self.bridge_help_row = bridge_help_row
         bridge_help_row.setObjectName("settingsRowCard")
         bridge_help_layout = QHBoxLayout(bridge_help_row)
         bridge_help_layout.setContentsMargins(14, 8, 12, 8)
@@ -1415,6 +1417,7 @@ class SettingWindow(QWidget):
         self.bridges_page_layout.addWidget(bridge_help_row)
 
         sni_row = QFrame(self)
+        self.bridge_sni_row = sni_row
         sni_row.setObjectName("settingsRowCard")
         sni_layout = QVBoxLayout(sni_row)
         sni_layout.setContentsMargins(14, 10, 14, 10)
@@ -1490,17 +1493,72 @@ class SettingWindow(QWidget):
         self.btn_bridge.stateChanged.connect(self.bridge_state_changed)
         self.bridges_page_layout.addWidget(self.btn_bridge)
 
+        bridge_mode_row = QFrame(self)
+        self.bridge_mode_row = bridge_mode_row
+        bridge_mode_row.setObjectName("settingsRowCard")
+        bridge_mode_layout = QHBoxLayout(bridge_mode_row)
+        bridge_mode_layout.setContentsMargins(14, 9, 12, 9)
+        bridge_mode_layout.setSpacing(12)
+        bridge_mode_copy = QVBoxLayout()
+        bridge_mode_copy.setSpacing(3)
+        bridge_mode_title = QLabel("Bridge mode", bridge_mode_row)
+        bridge_mode_title.setObjectName("settingsFieldLabel")
+        bridge_mode_copy.addWidget(bridge_mode_title)
+        bridge_mode_copy.addWidget(self._description(
+            "Choose whether to use manually supplied bridge records or a preset shipped with your selected Tor Expert Bundle."
+        ))
+        bridge_mode_layout.addLayout(bridge_mode_copy, 1)
+        self.cmb_bridge_mode = QComboBox(bridge_mode_row)
+        self.cmb_bridge_mode.setObjectName("bridgeModeSelector")
+        self.cmb_bridge_mode.setMinimumWidth(176)
+        self.cmb_bridge_mode.addItem("Custom bridge records", "custom")
+        self.cmb_bridge_mode.addItem("Built-in transport", "builtin")
+        saved_mode = str(CONFIG.get("bridge_mode", "direct") or "direct")
+        selected_mode = "builtin" if saved_mode == "builtin" else "custom"
+        self.cmb_bridge_mode.setCurrentIndex(max(0, self.cmb_bridge_mode.findData(selected_mode)))
+        self.cmb_bridge_mode.currentIndexChanged.connect(self.bridge_mode_changed)
+        bridge_mode_layout.addWidget(self.cmb_bridge_mode, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.bridges_page_layout.addWidget(bridge_mode_row)
+
+        builtin_bridge_row = QFrame(self)
+        self.bridge_builtin_row = builtin_bridge_row
+        builtin_bridge_row.setObjectName("settingsRowCard")
+        builtin_bridge_layout = QHBoxLayout(builtin_bridge_row)
+        builtin_bridge_layout.setContentsMargins(14, 9, 12, 9)
+        builtin_bridge_layout.setSpacing(12)
+        builtin_bridge_copy = QVBoxLayout()
+        builtin_bridge_copy.setSpacing(3)
+        builtin_bridge_title = QLabel("Built-in bridge transport", builtin_bridge_row)
+        builtin_bridge_title.setObjectName("settingsFieldLabel")
+        builtin_bridge_copy.addWidget(builtin_bridge_title)
+        builtin_bridge_copy.addWidget(self._description(
+            "Uses the preset included in the installed Tor Expert Bundle. Availability is checked when Tor starts."
+        ))
+        builtin_bridge_layout.addLayout(builtin_bridge_copy, 1)
+        self.cmb_builtin_bridge = QComboBox(builtin_bridge_row)
+        self.cmb_builtin_bridge.setObjectName("builtinBridgeSelector")
+        self.cmb_builtin_bridge.setMinimumWidth(176)
+        self.cmb_builtin_bridge.addItem("Built-in Snowflake", "snowflake")
+        self.cmb_builtin_bridge.addItem("Built-in Meek", "meek")
+        saved_builtin = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
+        builtin_index = self.cmb_builtin_bridge.findData(saved_builtin)
+        self.cmb_builtin_bridge.setCurrentIndex(builtin_index if builtin_index >= 0 else 0)
+        self.cmb_builtin_bridge.currentIndexChanged.connect(self.builtin_bridge_changed)
+        builtin_bridge_layout.addWidget(self.cmb_builtin_bridge, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.bridges_page_layout.addWidget(builtin_bridge_row)
+
         bridge_transport_row = QFrame(self)
+        self.bridge_transport_row = bridge_transport_row
         bridge_transport_row.setObjectName("settingsRowCard")
         bridge_transport_layout = QHBoxLayout(bridge_transport_row)
         bridge_transport_layout.setContentsMargins(14, 9, 12, 9)
         bridge_transport_layout.setSpacing(12)
         bridge_transport_copy = QVBoxLayout()
         bridge_transport_copy.setSpacing(3)
-        bridge_transport_title = QLabel("Bridge transport", bridge_transport_row)
+        bridge_transport_title = QLabel("Custom bridge profile", bridge_transport_row)
         bridge_transport_title.setObjectName("settingsFieldLabel")
         bridge_transport_description = self._description(
-            "Detected from pasted bridge records automatically. Select a type to restore its separately saved bridge list."
+            "Detected from pasted custom records automatically. Select a type to restore its separately saved manual bridge list."
         )
         bridge_transport_copy.addWidget(bridge_transport_title)
         bridge_transport_copy.addWidget(bridge_transport_description)
@@ -1540,6 +1598,16 @@ class SettingWindow(QWidget):
         self.inp_bridges.textChanged.connect(self.set_bridges)
         self.bridges_page_layout.addWidget(self.inp_bridges)
 
+        self.bridge_builtin_info = QLabel(
+            "No manual bridge lines are required in Built-in mode. TorProxy reads the selected preset from the installed Tor Expert Bundle "
+            "and checks the preset, the transport declaration, and the transport executable before Tor starts. If that bundle does not "
+            "contain the selected preset, TorProxy reports an error instead of starting with an incomplete configuration.",
+            self,
+        )
+        self.bridge_builtin_info.setObjectName("builtinBridgeInformation")
+        self.bridge_builtin_info.setWordWrap(True)
+        self.bridges_page_layout.addWidget(self.bridge_builtin_info)
+
         self.bridge_status_label = QLabel(self)
         self.bridge_status_label.setObjectName("bridgeInputStatus")
         self.bridge_status_label.setWordWrap(True)
@@ -1547,6 +1615,7 @@ class SettingWindow(QWidget):
 
         bridge_list_header = QHBoxLayout()
         bridge_list_title = QLabel("Saved bridge cards", self)
+        self.bridge_list_title = bridge_list_title
         bridge_list_title.setObjectName("settingsSectionTitle")
         bridge_list_header.addWidget(bridge_list_title)
         bridge_list_header.addStretch(1)
@@ -1585,16 +1654,18 @@ class SettingWindow(QWidget):
         self.chk_auto_prune_bridges.setEnabled(bool(CONFIG["bridge"]))
         self.chk_auto_prune_bridges.toggled.connect(self.auto_prune_bridges_changed)
         self.bridges_page_layout.addWidget(self.chk_auto_prune_bridges)
-        self.bridges_page_layout.addWidget(self._description(
+        self.bridge_auto_prune_description = self._description(
             "OFF by default. When enabled, TorProxy checks multiple bridges independently before connecting, and may run one fresh "
             "check if the real Tor bootstrap times out. Startup can take longer. Only explicit per-bridge dial failures are eligible "
             "for removal, and only if at least one other bridge completes Tor bootstrap. Unsupported Lyrebird/TLS options, generic "
             "SOCKS errors, DNS-leak warnings, missing relay descriptors, and inconclusive results preserve the list. If every check "
             "fails or is uncertain, nothing is deleted and the list remains intact."
-        ))
+        )
+        self.bridges_page_layout.addWidget(self.bridge_auto_prune_description)
         self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
         self.qrcode_widget = QrCodeFloatingWindow(self)
         self.threadpool = QThreadPool(self)
+        self._sync_bridge_mode_ui()
         self.bridges_page_layout.addStretch(1)
 
     def show_bridge_help_menu(self):
@@ -1621,6 +1692,99 @@ class SettingWindow(QWidget):
                 f"TorProxy could not open this address: {url}",
             )
 
+    def _sync_bridge_mode_ui(self) -> None:
+        """Display manual bridge controls only when Custom mode is selected."""
+        mode = str(CONFIG.get("bridge_mode", "direct") or "direct")
+        enabled = bool(CONFIG.get("bridge", False)) and mode != "direct"
+        custom = enabled and mode == "custom"
+        builtin = enabled and mode == "builtin"
+
+        selected_mode = "builtin" if mode == "builtin" else "custom"
+        blocked = self.cmb_bridge_mode.blockSignals(True)
+        try:
+            index = self.cmb_bridge_mode.findData(selected_mode)
+            if index >= 0 and self.cmb_bridge_mode.currentIndex() != index:
+                self.cmb_bridge_mode.setCurrentIndex(index)
+        finally:
+            self.cmb_bridge_mode.blockSignals(blocked)
+
+        self.bridge_mode_row.setVisible(enabled)
+        self.cmb_bridge_mode.setEnabled(enabled)
+        self.bridge_builtin_row.setVisible(builtin)
+        self.bridge_builtin_info.setVisible(builtin)
+
+        # These controls belong only to the custom-record editor. Hiding them
+        # also prevents accidental typing/import while a built-in preset is active.
+        self.bridge_description.setVisible(custom)
+        self.bridge_help_row.setVisible(custom)
+        self.bridge_sni_row.setVisible(custom)
+        self.bridge_transport_row.setVisible(custom)
+        self.inp_bridges.setVisible(custom)
+        self.inp_bridges.setEnabled(custom)
+        self.bridge_status_label.setVisible(custom)
+        self.bridge_list_title.setVisible(custom)
+        self.bridge_count_label.setVisible(custom)
+        self.bridge_cards_host.setVisible(custom)
+        self.btn_qrcode.setVisible(custom)
+        self.chk_auto_prune_bridges.setVisible(custom)
+        self.chk_auto_prune_bridges.setEnabled(custom)
+        self.bridge_auto_prune_description.setVisible(custom)
+        self._bridge_usage_enabled = enabled
+        self._update_bridge_card_statuses()
+
+    def bridge_mode_changed(self, _index=None) -> None:
+        """Persist the choice between custom records and a bundle-supplied preset."""
+        selected = str(self.cmb_bridge_mode.currentData() or "custom")
+        if selected not in {"custom", "builtin"} or not self.btn_bridge.isChecked():
+            return
+        previous = str(CONFIG.get("bridge_mode", "custom") or "custom")
+        try:
+            CONFIG.update_many({"bridge_mode": selected, "bridge": True})
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            logger.warning("Could not save the selected bridge mode: %s", exc)
+            blocked = self.cmb_bridge_mode.blockSignals(True)
+            try:
+                restore = "builtin" if previous == "builtin" else "custom"
+                self.cmb_bridge_mode.setCurrentIndex(max(0, self.cmb_bridge_mode.findData(restore)))
+            finally:
+                self.cmb_bridge_mode.blockSignals(blocked)
+            set_localized_text(
+                self.bridge_status_label,
+                "Bridge settings could not be saved. Your previous bridge mode remains active.",
+            )
+            return
+        self._sync_bridge_mode_ui()
+        set_localized_text(
+            self.bridge_builtin_info if selected == "builtin" else self.bridge_status_label,
+            "Bridge mode saved. It will be used the next time Main Tor starts.",
+        )
+
+    def builtin_bridge_changed(self, _index=None) -> None:
+        """Save the bundle preset name; do not write generated Bridge lines to config.json."""
+        selected = str(self.cmb_builtin_bridge.currentData() or "snowflake")
+        if selected not in {"snowflake", "meek"}:
+            return
+        previous = str(CONFIG.get("builtin_bridge", "snowflake") or "snowflake")
+        try:
+            CONFIG.update_many({"builtin_bridge": selected})
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            logger.warning("Could not save built-in bridge preset selection: %s", exc)
+            blocked = self.cmb_builtin_bridge.blockSignals(True)
+            try:
+                self.cmb_builtin_bridge.setCurrentIndex(
+                    max(0, self.cmb_builtin_bridge.findData(previous))
+                )
+            finally:
+                self.cmb_builtin_bridge.blockSignals(blocked)
+            set_localized_text(self.bridge_builtin_info, "The selected built-in preset could not be saved.")
+            return
+        set_localized_text(
+            self.bridge_builtin_info,
+            "No manual bridge lines are required in Built-in mode. TorProxy reads the selected preset from the installed Tor Expert Bundle "
+            "and checks the preset, the transport declaration, and the transport executable before Tor starts. If that bundle does not "
+            "contain the selected preset, TorProxy reports an error instead of starting with an incomplete configuration.",
+        )
+
     @staticmethod
     def _bridge_transport_for_records(records) -> str:
         """Return the common transport for normalized records, or mixed."""
@@ -1636,7 +1800,9 @@ class SettingWindow(QWidget):
         return next(iter(transports)) if len(transports) == 1 else "mixed"
 
     def bridge_transport_changed(self, _index=None):
-        """Switch the active editor to the independently saved transport profile."""
+        """Switch between separately saved custom bridge profiles."""
+        if str(CONFIG.get("bridge_mode", "direct")) != "custom":
+            return
         if self._bridge_transport_switching:
             return
         selected_transport = str(self.cmb_bridge_transport.currentData() or "direct")
@@ -1702,13 +1868,7 @@ class SettingWindow(QWidget):
             removable=not self._bridge_input_invalid,
         )
 
-        proxy = getattr(self._parent, "proxyWidget", None)
-        tor_runner = getattr(proxy, "tor", None)
-        if tor_runner is not None:
-            try:
-                tor_runner.bridges = target_text
-            except Exception:
-                logger.debug("Could not update the live Tor adapter after a bridge profile switch.", exc_info=True)
+
 
         set_localized_text(
             self.bridge_status_label,
@@ -2985,7 +3145,9 @@ class SettingWindow(QWidget):
         self.lbl_NewCircuitPeriod.setText(CORRECT)
 
     def set_bridges(self):
-        """Validate, canonicalize, save and render the bridge records as one transaction."""
+        """Validate and save only the active custom Bridge editor."""
+        if str(CONFIG.get("bridge_mode", "direct")) != "custom":
+            return
         if not hasattr(self, "inp_bridges"):
             # Automatic bridge pruning can precede the first visit to the
             # Bridges tab. Keep the saved snapshot and profile cache coherent.
@@ -3049,13 +3211,6 @@ class SettingWindow(QWidget):
                 self.cmb_bridge_transport.blockSignals(was_blocked)
         self._saved_bridge_records = parsed.records
         self._bridge_input_invalid = False
-        try:
-            proxy = getattr(self._parent, "proxyWidget", None)
-            if proxy is not None and hasattr(proxy, "tor"):
-                proxy.tor.bridges = normalized
-        except Exception:
-            logger.debug("Could not update the live Tor adapter's bridge list.", exc_info=True)
-
         if records_changed or was_invalid:
             self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
         if normalized != text and not self._bridge_normalizing:
@@ -3135,16 +3290,23 @@ class SettingWindow(QWidget):
 
     def bridge_state_changed(self, state):
         checked = bool(state)
+        current_mode = str(CONFIG.get("bridge_mode", "direct") or "direct")
+        target_mode = (
+            current_mode if checked and current_mode in {"custom", "builtin"}
+            else "custom" if checked else "direct"
+        )
         try:
-            self._parent.proxyWidget.tor.bridge = checked
-        except Exception:
-            pass
-        self.inp_bridges.setEnabled(checked)
-        self._bridge_usage_enabled = checked
-        self._update_bridge_card_statuses()
-        if hasattr(self, "chk_auto_prune_bridges"):
-            self.chk_auto_prune_bridges.setEnabled(checked)
-        CONFIG["bridge"] = bool(checked)
+            CONFIG.update_many({"bridge_mode": target_mode, "bridge": checked})
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            logger.exception("Could not save the Tor bridge enablement state.")
+            blocked = self.btn_bridge.blockSignals(True)
+            try:
+                self.btn_bridge.setChecked(bool(CONFIG.get("bridge", False)))
+            finally:
+                self.btn_bridge.blockSignals(blocked)
+            QMessageBox.warning(self, "Settings could not be saved", str(exc))
+            return
+        self._sync_bridge_mode_ui()
 
     def auto_prune_bridges_changed(self, checked):
         enabled = bool(checked)

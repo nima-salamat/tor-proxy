@@ -2014,8 +2014,24 @@ class ProxyWindow(QWidget):
             geoip6_path = Path(self.tor.geoip6_path) if self.tor.geoip6_path else None
 
         use_primary_bridges = bool(profile.get("use_primary_bridges", False))
-        bridges_enabled = bool(self.tor.bridge) if use_primary_bridges else bool(profile.get("bridge_enabled", False))
-        bridges = str(self.tor.bridges or "") if use_primary_bridges else str(profile.get("bridges") or "")
+        builtin_bridge_config = None
+        builtin_bridge = "snowflake"
+        if use_primary_bridges:
+            primary_options = CONFIG.primary_bridge_options()
+            bridge_mode = str(primary_options["bridge_mode"])
+            bridges_enabled = bool(primary_options["bridges_enabled"])
+            bridges = str(primary_options["bridges"] or "")
+            builtin_bridge = str(primary_options["builtin_bridge"] or "snowflake")
+            if bridge_mode == "builtin":
+                from torproxy.builtin_bridges import BuiltinBridgeError, load_builtin_bridge
+                try:
+                    builtin_bridge_config = load_builtin_bridge(Path(executable), builtin_bridge)
+                except BuiltinBridgeError as exc:
+                    raise TorManagerError(str(exc)) from exc
+        else:
+            bridges_enabled = bool(profile.get("bridge_enabled", False))
+            bridges = str(profile.get("bridges") or "")
+            bridge_mode = "custom" if bridges_enabled else "direct"
         data_directory_value = profile.get("data_directory")
         dns_port_value = profile.get("dns_port")
         proxy_type = str(profile.get("upstream_proxy_type", "none"))
@@ -2034,6 +2050,10 @@ class ProxyWindow(QWidget):
             geoip6_path=geoip6_path,
             bridges_enabled=bridges_enabled,
             bridges=bridges,
+            bridge_mode=bridge_mode,
+            builtin_bridge=builtin_bridge,
+            builtin_bridge_config=builtin_bridge_config,
+            bridge_source="main" if use_primary_bridges else ("custom" if bridges_enabled else "direct"),
             # Legacy custom profiles inherited these two values from Main Tor.
             max_circuit_dirtiness_seconds=int(profile.get("max_circuit_dirtiness_seconds", self.tor.MaxCircuitDirtiness)),
             new_circuit_period_seconds=int(profile.get("new_circuit_period_seconds", self.tor.NewCircuitPeriod)),
@@ -2217,22 +2237,39 @@ class ProxyWindow(QWidget):
                 "Install or select a compatible Tor Expert Bundle before starting Developer Tor."
             )
         preferences = dict(CONFIG["developer_tor_settings"] or {})
-        bridge_mode = str(preferences.get("bridge_mode", "direct"))
+        bridge_source = str(preferences.get("bridge_mode", "direct"))
+        bridge_mode = "direct"
+        builtin_bridge = "snowflake"
+        builtin_bridge_config = None
         bridges = ""
         bridges_enabled = False
-        if bridge_mode == "main":
-            if not bool(CONFIG["bridge"]):
+        if bridge_source == "main":
+            primary_options = CONFIG.primary_bridge_options()
+            if not primary_options["bridges_enabled"]:
                 raise TorManagerError(
                     "Developer Tor is set to use Main Tor bridges, but bridge mode is disabled in Settings → Bridges."
                 )
-            bridges = str(CONFIG["bridges"] or "")
-            bridges_enabled = True
-        elif bridge_mode == "custom":
+            bridge_mode = str(primary_options["bridge_mode"])
+            bridges_enabled = bool(primary_options["bridges_enabled"])
+            bridges = str(primary_options["bridges"] or "")
+            builtin_bridge = str(primary_options["builtin_bridge"] or "snowflake")
+            if bridge_mode == "builtin":
+                from torproxy.builtin_bridges import BuiltinBridgeError, load_builtin_bridge
+                try:
+                    builtin_bridge_config = load_builtin_bridge(
+                        Path(self.tor.tor_path),
+                        builtin_bridge,
+                    )
+                except BuiltinBridgeError as exc:
+                    raise TorManagerError(str(exc)) from exc
+        elif bridge_source == "custom":
+            bridge_mode = "custom"
             bridges = str(preferences.get("bridges") or "")
             bridges_enabled = True
-        elif bridge_mode != "direct":
+        elif bridge_source != "direct":
             raise TorManagerError("Unknown Developer Tor bridge mode.")
-        if bridges_enabled:
+
+        if bridge_mode == "custom":
             parsed = parse_bridge_text(bridges)
             if parsed.invalid_records or not parsed.records:
                 details = " ".join(parsed.errors[:3]) or "No valid bridge records were found."
@@ -2261,7 +2298,10 @@ class ProxyWindow(QWidget):
             geoip6_path=Path(self.tor.geoip6_path) if self.tor.geoip6_path else None,
             bridges_enabled=bridges_enabled,
             bridges=bridges,
-            bridge_source=bridge_mode,
+            bridge_mode=bridge_mode,
+            builtin_bridge=builtin_bridge,
+            builtin_bridge_config=builtin_bridge_config,
+            bridge_source=bridge_source,
             webtunnel_sni_imitation=str(preferences.get("webtunnel_sni_imitation") or ""),
             webtunnel_use_default_tls=bool(preferences.get("webtunnel_use_default_tls", True)),
             max_circuit_dirtiness_seconds=int(preferences.get("max_circuit_dirtiness_seconds", 600)),
@@ -4640,8 +4680,11 @@ class ProxyWindow(QWidget):
                 self.tor_dns_port,
                 defer_path_discovery=True,
             )
-            self.tor.bridge = CONFIG["bridge"]
-            self.tor.bridges = CONFIG["bridges"]
+            bridge_options = CONFIG.primary_bridge_options()
+            self.tor.bridge_mode = str(bridge_options["bridge_mode"])
+            self.tor.bridge = bool(bridge_options["bridges_enabled"])
+            self.tor.bridges = str(bridge_options["bridges"] or "")
+            self.tor.builtin_bridge = str(bridge_options["builtin_bridge"] or "snowflake")
             self.tor.app_window = self
             self.proxy = Runner(self.proxy_port, self.tor_socks_port, self)
             self.tor.log_message.connect(self.logs_widget.update_log)

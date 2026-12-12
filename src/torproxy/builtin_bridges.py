@@ -32,6 +32,7 @@ class BuiltinBridge:
     transport: str
     records: tuple[str, ...]
     executable: Path
+    protocols: str
     arguments: tuple[str, ...]
 
 
@@ -55,29 +56,67 @@ def _member(archive: tarfile.TarFile, name: PurePosixPath, max_size: int):
     return archive.extractfile(matches[0])
 
 
-def _plugin_command(declarations, transport: str) -> tuple[str, tuple[str, ...]]:
+def _transport_filename(browser_path: str) -> str:
+    """Safely rebase Tor Browser's PT path to the sibling Expert Bundle directory."""
+    value = str(browser_path or "").replace("\\", "/").strip()
+    if not value or any(char in value for char in ("\x00", "\n", "\r")):
+        raise BuiltinBridgeError("The transport declaration contains an invalid executable path.")
+
+    path_placeholder = "$" + "{pt_path}"
+    extension_placeholder = "$" + "{pt_extension}"
+    if path_placeholder in value or extension_placeholder in value:
+        if value.count(path_placeholder) != 1 or not value.startswith(path_placeholder):
+            raise BuiltinBridgeError("The transport declaration has an unsupported path placeholder.")
+        value = value.replace(path_placeholder, "", 1)
+        value = value.replace(extension_placeholder, ".exe" if os.name == "nt" else "")
+        if "/" in value or "\\" in value:
+            raise BuiltinBridgeError("The transport declaration contains an unexpected path component.")
+        filename = value
+    else:
+        path = PurePosixPath(value)
+        if path.is_absolute() or ".." in path.parts:
+            raise BuiltinBridgeError("The transport declaration contains an unsafe executable path.")
+        if path.parent.parts not in (
+            ("TorBrowser", "Tor", "PluggableTransports"),
+            ("PluggableTransports",),
+            (),
+        ):
+            raise BuiltinBridgeError("The transport declaration has an unsupported executable path.")
+        filename = path.name
+
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", filename):
+        raise BuiltinBridgeError("The transport declaration has an invalid executable name.")
+    if os.name == "nt" and not filename.casefold().endswith(".exe"):
+        raise BuiltinBridgeError("The transport executable extension does not match Windows.")
+    if os.name != "nt" and filename.casefold().endswith(".exe"):
+        raise BuiltinBridgeError("The transport executable extension does not match this platform.")
+    return filename
+
+
+def _plugin_command(
+    declarations, transport: str
+) -> tuple[str, str, tuple[str, ...]]:
+    """Return one exact upstream ClientTransportPlugin declaration for a PT."""
     matches = set()
     for value in declarations:
         if not isinstance(value, str):
             continue
-        line = value.strip()
-        declaration = _PLUGIN.fullmatch(line)
-        if not declaration:
+        declaration = _PLUGIN.fullmatch(value.strip())
+        if declaration is None:
             continue
-        protocols, browser_path, argument_text = declaration.groups()
-        if transport not in protocols.split(","):
+        raw_protocols, browser_path, argument_text = declaration.groups()
+        protocols = ",".join(
+            item.strip().casefold()
+            for item in raw_protocols.split(",")
+            if item.strip()
+        )
+        if transport.casefold() not in protocols.split(","):
             continue
-        # The upstream command targets Tor Browser's directory, not our bundle.
-        # Rebase the filename only, and never resolve arbitrary paths or commands.
-        path = PurePosixPath(browser_path.replace("\\", "/"))
-        if path.parent.parts not in (("TorBrowser", "Tor", "PluggableTransports"), ("PluggableTransports",), ()):
-            raise BuiltinBridgeError("The transport declaration has an unsupported executable path.")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", path.name):
-            raise BuiltinBridgeError("The transport declaration has an invalid executable name.")
+        filename = _transport_filename(browser_path)
         arguments = tuple((argument_text or "").split())
         if any(not _ARGUMENT.fullmatch(argument) for argument in arguments):
             raise BuiltinBridgeError("The bundled transport uses unsupported command arguments.")
-        matches.add((path.name, arguments))
+        matches.add((protocols, filename, arguments))
     if len(matches) != 1:
         raise BuiltinBridgeError("No unique managed transport declaration was found for this preset.")
     return matches.pop()
@@ -126,13 +165,14 @@ def _read_preset(root: Path, archive: tarfile.TarFile, aliases, transport: str) 
     if not isinstance(metadata, dict) or not isinstance(metadata.get("bridges"), dict):
         raise BuiltinBridgeError("The bundle has no supported built-in bridge catalog.")
     catalog = metadata["bridges"]
-    entries = [catalog[key] for key in aliases if key in catalog]
-    if not entries or all(entry == [] for entry in entries):
+    selected_alias = next((key for key in aliases if key in catalog), None)
+    if selected_alias is None:
         raise BuiltinBridgeError("This bundle does not ship that preset.")
-    if any(not isinstance(entry, list) for entry in entries):
-        raise BuiltinBridgeError("The bundle's preset is not a list of bridge records.")
+    entry = catalog[selected_alias]
+    if not isinstance(entry, list) or not entry:
+        raise BuiltinBridgeError("The bundle's selected preset has no bridge records.")
     records = []
-    for record in (record for entry in entries for record in entry):
+    for record in entry:
         if not isinstance(record, str) or any(ord(char) < 32 or ord(char) == 127 for char in record):
             raise BuiltinBridgeError("The preset contains a malformed bridge record.")
         try:
@@ -153,7 +193,7 @@ def _read_preset(root: Path, archive: tarfile.TarFile, aliases, transport: str) 
         declarations = plugins.values()
     else:
         raise BuiltinBridgeError("The bundle has invalid managed transport declarations.")
-    filename, arguments = _plugin_command(declarations, transport)
+    protocols, filename, arguments = _plugin_command(declarations, transport)
     member_path = _PT_DIR / filename
     plugin = root.joinpath(*member_path.parts)
     if plugin.resolve() != plugin or not plugin.is_file() or (os.name != "nt" and not os.access(plugin, os.X_OK)):
@@ -164,4 +204,10 @@ def _read_preset(root: Path, archive: tarfile.TarFile, aliases, transport: str) 
                 raise BuiltinBridgeError("The installed transport differs from the verified archive. Reinstall this bundle.")
     except FileNotFoundError:
         raise BuiltinBridgeError("The transport executable is not in the verified archive.") from None
-    return BuiltinBridge(transport, tuple(dict.fromkeys(records)), plugin, arguments)
+    return BuiltinBridge(
+        transport=transport,
+        records=tuple(dict.fromkeys(records)),
+        executable=plugin,
+        protocols=protocols,
+        arguments=arguments,
+    )

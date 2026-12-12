@@ -656,35 +656,52 @@ class OnionHostingManager:
         parts: list[str] = []
         if settings.bridges_enabled:
             source = "Main" if getattr(settings, "bridge_source", "custom") == "main" else "Custom"
-            try:
-                records = TorManager._parse_bridges(settings.bridges)
-            except Exception:
-                records = []
-            transports = sorted({
-                transport or "vanilla"
-                for transport, _record in records
-            })
-            bridge_summary = f"{source} bridges · {len(records)} configured"
-            if transports:
-                bridge_summary += " · " + ", ".join(transports)
-            if state == "ready" and records:
-                try:
-                    active = set(manager.get_active_bridge_fingerprints())
-                except Exception:
-                    active = set()
-                fingerprints = {
-                    match.group(0).upper()
-                    for _transport, record in records
-                    for match in [re.search(r"\b[0-9A-Fa-f]{40}\b", record)]
-                    if match
-                }
-                if fingerprints:
-                    bridge_summary += f" · {len(active.intersection(fingerprints))}/{len(fingerprints)} first hops verified"
+            if getattr(settings, "bridge_mode", "custom") == "builtin":
+                preset = str(getattr(settings, "builtin_bridge", "snowflake")).capitalize()
+                bridge_summary = f"{source} built-in {preset} preset"
+                if state == "ready":
+                    try:
+                        active = set(manager.get_active_bridge_fingerprints())
+                    except Exception:
+                        active = set()
+                    bridge_summary += (
+                        " · first hop verified"
+                        if active else
+                        " · waiting for a built circuit"
+                    )
                 else:
-                    bridge_summary += " · first-hop identity unavailable"
+                    bridge_summary += " · waiting for Tor bootstrap"
+                parts.append(bridge_summary)
             else:
-                bridge_summary += " · waiting for a built circuit"
-            parts.append(bridge_summary)
+                try:
+                    records = TorManager._parse_bridges(settings.bridges)
+                except Exception:
+                    records = []
+                transports = sorted({
+                    transport or "vanilla"
+                    for transport, _record in records
+                })
+                bridge_summary = f"{source} bridges · {len(records)} configured"
+                if transports:
+                    bridge_summary += " · " + ", ".join(transports)
+                if state == "ready" and records:
+                    try:
+                        active = set(manager.get_active_bridge_fingerprints())
+                    except Exception:
+                        active = set()
+                    fingerprints = {
+                        match.group(0).upper()
+                        for _transport, record in records
+                        for match in [re.search(r"\b[0-9A-Fa-f]{40}\b", record)]
+                        if match
+                    }
+                    if fingerprints:
+                        bridge_summary += f" · {len(active.intersection(fingerprints))}/{len(fingerprints)} first hops verified"
+                    else:
+                        bridge_summary += " · first-hop identity unavailable"
+                else:
+                    bridge_summary += " · waiting for a built circuit"
+                parts.append(bridge_summary)
         else:
             parts.append("Direct connection")
         families = []

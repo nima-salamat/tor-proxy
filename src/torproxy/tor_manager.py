@@ -28,6 +28,12 @@ from .log_limits import (
 )
 from .process import hidden_subprocess_kwargs
 from .bridges import SUPPORTED_BRIDGE_TRANSPORTS, normalize_sni_hostname, parse_bridge_text
+from .builtin_bridges import (
+    BUILTIN_BRIDGE_TYPES,
+    BuiltinBridge,
+    BuiltinBridgeError,
+    load_builtin_bridge,
+)
 
 
 _ACTIVE_DATA_DIRECTORIES: set[str] = set()
@@ -77,6 +83,9 @@ class TorSettings:
     geoip6_path: Path | None = None
     bridges_enabled: bool = False
     bridges: str = ""
+    bridge_mode: str | None = None
+    builtin_bridge: str = "snowflake"
+    builtin_bridge_config: BuiltinBridge | None = field(default=None, repr=False, compare=False)
     max_circuit_dirtiness_seconds: int = 600
     new_circuit_period_seconds: int = 60
     startup_timeout_seconds: float = 180.0
@@ -124,6 +133,35 @@ class TorSettings:
             raise TorManagerError("Client IPv4 and IPv6 preferences must be true or false.")
         if not self.client_use_ipv4 and not self.client_use_ipv6:
             raise TorManagerError("At least one of IPv4 or IPv6 must be enabled for Tor.")
+        bridge_mode = self.bridge_mode
+        if bridge_mode is None:
+            bridge_mode = "custom" if self.bridges_enabled else "direct"
+            object.__setattr__(self, "bridge_mode", bridge_mode)
+        if bridge_mode not in {"direct", "custom", "builtin"}:
+            raise TorManagerError("Bridge mode must be direct, custom, or builtin.")
+        if bridge_mode == "direct" and self.bridges_enabled:
+            raise TorManagerError("Direct bridge mode cannot enable Tor bridges.")
+        if bridge_mode != "direct" and not self.bridges_enabled:
+            raise TorManagerError("Custom and built-in bridge modes require bridges to be enabled.")
+        if bridge_mode == "builtin":
+            if self.builtin_bridge not in BUILTIN_BRIDGE_TYPES:
+                raise TorManagerError("Unknown built-in bridge preset.")
+            if str(self.bridges or "").strip():
+                raise TorManagerError("Built-in bridge mode cannot also contain manual bridge records.")
+            resolved = self.builtin_bridge_config
+            if resolved is not None:
+                expected_transport = "snowflake" if self.builtin_bridge == "snowflake" else "meek_lite"
+                if (
+                    not isinstance(resolved, BuiltinBridge)
+                    or resolved.transport != expected_transport
+                    or not resolved.records
+                    or not resolved.protocols
+                ):
+                    raise TorManagerError(
+                        "The resolved built-in bridge does not match the selected preset."
+                    )
+        elif self.builtin_bridge_config is not None:
+            raise TorManagerError("A built-in bridge configuration was supplied outside built-in mode.")
         if self.bridge_source not in {"direct", "custom", "main"}:
             raise TorManagerError("Bridge source must be direct, custom, or main.")
         if self.upstream_proxy_type not in {"none", "socks5", "https"}:
@@ -162,6 +200,7 @@ class TorManager:
     def __init__(self, settings: TorSettings, *, popen_factory=subprocess.Popen,
                  run_factory=subprocess.run, controller_factory=None):
         self.settings = settings
+        self._builtin_bridge_config = settings.builtin_bridge_config
         self._popen_factory = popen_factory
         self._run_factory = run_factory
         self._controller_factory = controller_factory
@@ -819,6 +858,34 @@ class TorManager:
         """Return whether a configured bridge does not depend on WebTunnel TLS."""
         return any(transport != "webtunnel" for transport, _record in bridges)
 
+    def _resolve_builtin_bridge(self) -> BuiltinBridge:
+        """Resolve the selected preset from this manager's verified Expert Bundle."""
+        if self.settings.bridge_mode != "builtin":
+            raise TorManagerError("Built-in bridge resolution was requested outside built-in mode.")
+        resolved = self._builtin_bridge_config
+        if resolved is None:
+            try:
+                resolved = load_builtin_bridge(
+                    self.settings.executable,
+                    self.settings.builtin_bridge,
+                )
+            except BuiltinBridgeError as exc:
+                raise TorManagerError(str(exc)) from exc
+            self._builtin_bridge_config = resolved
+
+        expected_transport = "snowflake" if self.settings.builtin_bridge == "snowflake" else "meek_lite"
+        if resolved.transport != expected_transport or not resolved.records:
+            raise TorManagerError("The selected built-in bridge preset does not match the Tor configuration.")
+        return resolved
+
+    def _effective_bridge_text(self) -> str:
+        """Return the exact bridge records rendered into this manager's torrc."""
+        if not self.settings.bridges_enabled:
+            return ""
+        if self.settings.bridge_mode == "builtin":
+            return "\n".join(self._resolve_builtin_bridge().records)
+        return str(self.settings.bridges or "")
+
     def _child_process_environment(self) -> dict[str, str]:
         """Build an isolated environment for Tor and its managed PT subprocesses.
 
@@ -837,7 +904,7 @@ class TorManager:
         if not self.settings.bridges_enabled:
             return environment
         try:
-            bridge_records = self._parse_bridges(self.settings.bridges)
+            bridge_records = self._parse_bridges(self._effective_bridge_text())
         except TorManagerError:
             return environment
         if not any(transport == "webtunnel" for transport, _record in bridge_records):
@@ -948,31 +1015,56 @@ class TorManager:
         if settings.geoip6_path and Path(settings.geoip6_path).is_file():
             lines.append("GeoIPv6File " + self._torrc_quote(settings.geoip6_path))
         if settings.bridges_enabled:
-            bridge_records = self._parse_bridges(settings.bridges)
+            builtin_config = (
+                self._resolve_builtin_bridge()
+                if settings.bridge_mode == "builtin"
+                else None
+            )
+            bridge_text = (
+                "\n".join(builtin_config.records)
+                if builtin_config is not None
+                else settings.bridges
+            )
+            bridge_records = self._parse_bridges(bridge_text)
             if not bridge_records:
                 raise TorManagerError("Bridge mode is enabled but no valid bridge records were provided.")
-            executable = Path(settings.executable)
+
             lines.append("UseBridges 1")
-            needs_transport = any(transport for transport, _record in bridge_records)
-            if needs_transport:
-                transport_dir = executable.parent / "pluggable_transports"
-                transport_candidates = [
-                    transport_dir / ("lyrebird.exe" if os.name == "nt" else "lyrebird"),
-                    transport_dir / "lyrebird",
-                    transport_dir / "lyrebird.exe",
-                ]
-                transport = next((candidate for candidate in transport_candidates if candidate.is_file()), None)
-                if transport is None:
-                    raise TorManagerError(
-                        "Bridge transport executable (lyrebird) was not found beside the selected Tor bundle."
-                    )
-                # A single plugin declaration is important for Lyrebird: it registers
-                # all supported PT names from the same managed executable.
-                transport_exec = self._transport_exec_path(transport)
-                lines.append(
-                    "ClientTransportPlugin meek_lite,obfs4,snowflake,webtunnel exec "
-                    + transport_exec
+            if builtin_config is not None:
+                # The Expert Bundle manifest contains the authoritative
+                # ClientTransportPlugin protocol list and PT executable name.
+                # Rebase that filename to the installed bundle and put the
+                # declaration in the exact torrc used by both verification
+                # and the live Tor process.
+                transport_exec = self._transport_exec_path(builtin_config.executable)
+                plugin_line = (
+                    f"ClientTransportPlugin {builtin_config.protocols} exec {transport_exec}"
                 )
+                if builtin_config.arguments:
+                    plugin_line += " " + " ".join(builtin_config.arguments)
+                lines.append(plugin_line)
+            else:
+                executable = Path(settings.executable)
+                needs_transport = any(transport for transport, _record in bridge_records)
+                if needs_transport:
+                    transport_dir = executable.parent / "pluggable_transports"
+                    transport_candidates = [
+                        transport_dir / ("lyrebird.exe" if os.name == "nt" else "lyrebird"),
+                        transport_dir / "lyrebird",
+                        transport_dir / "lyrebird.exe",
+                    ]
+                    transport = next((candidate for candidate in transport_candidates if candidate.is_file()), None)
+                    if transport is None:
+                        raise TorManagerError(
+                            "Bridge transport executable (lyrebird) was not found beside the selected Tor bundle."
+                        )
+                    # Preserve the existing custom-record behavior.
+                    transport_exec = self._transport_exec_path(transport)
+                    lines.append(
+                        "ClientTransportPlugin meek_lite,obfs4,snowflake,webtunnel exec "
+                        + transport_exec
+                    )
+
             sni_imitation = normalize_sni_hostname(settings.webtunnel_sni_imitation or "")
             for bridge_transport, record in bridge_records:
                 if bridge_transport.casefold() == "webtunnel" and settings.webtunnel_use_default_tls:
@@ -1406,7 +1498,7 @@ class TorManager:
                         "A supplied bridge fingerprint must be the complete 40-character hexadecimal value. "
                         "Copy the bridge line directly from the Tor Project bridge source; do not paste a nickname, "
                         "partial fingerprint, or hashed fingerprint. "
-                        + self._bridge_input_shape_diagnostics(self.settings.bridges)
+                        + self._bridge_input_shape_diagnostics(self._effective_bridge_text())
                         + " Tor diagnostics: "
                         + (details or "no further details")
                     )

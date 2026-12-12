@@ -149,6 +149,7 @@ class Config:
         with self._lock:
             mode = self["bridge_mode"]
             return {
+                "bridge_mode": mode,
                 "bridges_enabled": mode != "direct",
                 "bridges": self["bridges"] if mode == "custom" else "",
                 "builtin_bridge": self["builtin_bridge"] if mode == "builtin" else "",

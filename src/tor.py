@@ -217,6 +217,11 @@ class TorRunner(QObject):
         self.socks_port = socks_port
         self.bridge = False
         self.bridges = ""
+        self.bridge_mode = "direct"
+        self.builtin_bridge = "snowflake"
+        self._bridge_runtime_options: dict[str, object] | None = None
+        self._builtin_bridge_config = None
+        self._builtin_bridge_preset: str | None = None
         self.contorl_port = contorl_port  # retained misspelled attribute for old callers
         self.control_port = contorl_port
         self.dns_port = dns_port
@@ -630,6 +635,45 @@ class TorRunner(QObject):
             + f" after 64 attempts ({detail})."
         )
 
+    def _snapshot_bridge_options(self) -> dict[str, object]:
+        """Capture a stable bridge-mode snapshot for one Main Tor connection."""
+        getter = getattr(CONFIG, "primary_bridge_options", None)
+        if callable(getter):
+            options = dict(getter())
+        else:
+            configured_mode = CONFIG.get("bridge_mode")
+            if configured_mode in {"direct", "custom", "builtin"}:
+                mode = str(configured_mode)
+            else:
+                mode = "custom" if bool(CONFIG.get("bridge", self.bridge)) else "direct"
+            options = {
+                "bridge_mode": mode,
+                "bridges_enabled": mode != "direct",
+                "bridges": str(CONFIG.get("bridges", self.bridges) or "") if mode == "custom" else "",
+                "builtin_bridge": str(CONFIG.get("builtin_bridge", self.builtin_bridge) or "snowflake")
+                if mode == "builtin" else "",
+            }
+
+        mode = str(options.get("bridge_mode") or "direct")
+        if mode not in {"direct", "custom", "builtin"}:
+            raise TorManagerError(f"Unsupported primary Tor bridge mode: {mode}")
+        return {
+            "bridge_mode": mode,
+            "bridges_enabled": mode != "direct",
+            "bridges": str(options.get("bridges") or "") if mode == "custom" else "",
+            "builtin_bridge": str(options.get("builtin_bridge") or "snowflake")
+            if mode == "builtin" else "",
+        }
+
+    def _current_bridge_mode(self) -> str:
+        """Return the active launch snapshot, or the current saved mode when stopped."""
+        if self._bridge_runtime_options is not None:
+            return str(self._bridge_runtime_options["bridge_mode"])
+        configured_mode = CONFIG.get("bridge_mode")
+        if configured_mode in {"direct", "custom", "builtin"}:
+            return str(configured_mode)
+        return "custom" if self.bridge else "direct"
+
     def _make_manager(self, worker_index: int = 0) -> TorManager:
         if not self.path_set or not self.tor_path:
             self.update_path(CONFIG["tor_path"])
@@ -672,6 +716,32 @@ class TorRunner(QObject):
             data_directory = dirs.data / "tor-workers" / f"instance-{worker_index + 1}"
             log_path = dirs.logs / "tor-workers" / f"instance-{worker_index + 1}.log"
 
+        options = self._bridge_runtime_options
+        if options is None:
+            options = self._snapshot_bridge_options()
+            self._bridge_runtime_options = options
+
+        bridge_mode = str(options["bridge_mode"])
+        bridges_enabled = bool(options["bridges_enabled"])
+        bridge_text = str(options["bridges"])
+        builtin_preset = str(options["builtin_bridge"] or "snowflake")
+        builtin_config = None
+        if bridge_mode == "builtin":
+            if (
+                self._builtin_bridge_config is None
+                or self._builtin_bridge_preset != builtin_preset
+            ):
+                from torproxy.builtin_bridges import BuiltinBridgeError, load_builtin_bridge
+                try:
+                    self._builtin_bridge_config = load_builtin_bridge(
+                        Path(self.tor_path),
+                        builtin_preset,
+                    )
+                    self._builtin_bridge_preset = builtin_preset
+                except BuiltinBridgeError as exc:
+                    raise TorManagerError(str(exc)) from exc
+            builtin_config = self._builtin_bridge_config
+
         return TorManager(TorSettings(
             executable=Path(self.tor_path),
             socks_port=backend_socks_port,
@@ -681,8 +751,12 @@ class TorRunner(QObject):
             log_path=log_path,
             geoip_path=Path(self.geoip_path) if self.geoip_path else None,
             geoip6_path=Path(self.geoip6_path) if self.geoip6_path else None,
-            bridges_enabled=bool(self.bridge),
-            bridges=str(self.bridges or ""),
+            bridges_enabled=bridges_enabled,
+            bridges=bridge_text,
+            bridge_mode=bridge_mode,
+            builtin_bridge=builtin_preset,
+            builtin_bridge_config=builtin_config,
+            bridge_source="main" if bridge_mode == "builtin" else bridge_mode,
             webtunnel_sni_imitation=str(CONFIG["webtunnel_sni_imitation"] or ""),
             webtunnel_use_default_tls=bool(CONFIG["webtunnel_use_default_tls"]),
             max_circuit_dirtiness_seconds=max(10, min(86400, int(self.MaxCircuitDirtiness))),
@@ -1146,7 +1220,13 @@ class TorRunner(QObject):
                     self._on_worker_status(index, manager, TorState.FAILED, None, str(exc))
 
     def generate_torcc(self):
-        return self._make_manager().render_torrc()
+        """Preview the currently saved bridge settings, not a stale live-run snapshot."""
+        previous_options = self._bridge_runtime_options
+        self._bridge_runtime_options = self._snapshot_bridge_options()
+        try:
+            return self._make_manager().render_torrc()
+        finally:
+            self._bridge_runtime_options = previous_options
 
     def start(self):
         with self._lifecycle_lock:
@@ -1176,6 +1256,14 @@ class TorRunner(QObject):
         self._last_pool_ready_count = -1
         self._bridge_distribution = None
         self._verified_bridge_records = ()
+        # Settings may have changed since the previous connection.
+        self._bridge_runtime_options = self._snapshot_bridge_options()
+        self.bridge_mode = str(self._bridge_runtime_options["bridge_mode"])
+        self.bridge = bool(self._bridge_runtime_options["bridges_enabled"])
+        self.bridges = str(self._bridge_runtime_options["bridges"])
+        self.builtin_bridge = str(self._bridge_runtime_options["builtin_bridge"] or "snowflake")
+        self._builtin_bridge_config = None
+        self._builtin_bridge_preset = None
         self._backend_managers = []
         self._backend_threads = []
         self._backend_start_locks = []
@@ -1538,7 +1626,12 @@ class TorRunner(QObject):
 
     def _auto_prune_bridges_before_start(self, manager: TorManager) -> TorManager:
         """Verify a multi-bridge list without deleting anything on ambiguous outcomes."""
-        if not self.bridge or not bool(CONFIG["auto_prune_bridges"]) or self._stopping.is_set():
+        if (
+            not self.bridge
+            or self._current_bridge_mode() != "custom"
+            or not bool(CONFIG["auto_prune_bridges"])
+            or self._stopping.is_set()
+        ):
             return manager
 
         from torproxy.bridge_health import DEFAULT_MAX_WORKERS
@@ -1689,6 +1782,7 @@ class TorRunner(QObject):
         if (
             self._stopping.is_set()
             or not self.bridge
+            or self._current_bridge_mode() != "custom"
             or not bool(CONFIG.get("auto_prune_bridges", False))
         ):
             return False
@@ -1806,7 +1900,9 @@ class TorRunner(QObject):
         worker_index: int,
         distribution: BridgeDistribution | None = None,
     ) -> None:
-        """Apply the worker's stable bridge shard before its Tor process starts."""
+        """Apply the worker's stable custom-record shard before its Tor process starts."""
+        if self._current_bridge_mode() != "custom":
+            return
         assignment = distribution or self._bridge_distribution
         if assignment is None:
             return
@@ -1837,7 +1933,9 @@ class TorRunner(QObject):
         distinct groups than workers, groups are intentionally shared rather
         than leaving a worker with no configured bridge.
         """
-        if not self.bridge:
+        if not self.bridge or self._current_bridge_mode() != "custom":
+            # Official bundle presets are complete runtime configurations and
+            # must not be split or passed through custom-list health pruning.
             self._bridge_distribution = None
             return None
         from torproxy.bridge_distribution import BridgeDistribution, distribute_bridge_records
