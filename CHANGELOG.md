@@ -4,6 +4,13 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+### Desktop performance
+- Cache Event Log severity and token-highlight ranges when entries are appended, so theme switches reuse semantic formatting rather than rescanning every retained line.
+- Retheme the Event Log lazily when its drawer opens or while it is already open; closed and hidden log documents no longer block global theme changes.
+- Apply non-QSS palette updates to the active Settings destination and defer nested Privacy/Custom Tor styling until the relevant view is selected.
+- Record separate Event Log stylesheet, palette, and cached-document recoloring timings.
+
+
 ## v1.8.7 — 2026-12-12
 
 ### Desktop experience
