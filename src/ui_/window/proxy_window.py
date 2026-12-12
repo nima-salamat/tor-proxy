@@ -1171,7 +1171,6 @@ class ProxyWindow(QWidget):
             self._tick_core_preparation_watchdog
         )
         self.apply_theme(CONFIG["mode"])
-        self.logs_widget.apply_theme(CONFIG["mode"])
         self._torproxy_theme_signature = (CONFIG["mode"], visual_theme_key())
         self._refresh_home_endpoint_display(resolve_lan_ip=False)
         self._sync_system_proxy_control_state()
@@ -2496,6 +2495,12 @@ class ProxyWindow(QWidget):
         self.logs_open = opening
         self.btn_log.setChecked(opening)
 
+        # The drawer may have remained closed across several theme changes.
+        # Bring it up to date before its first visible frame, not during every
+        # global theme switch while its document is hidden.
+        if opening:
+            self.logs_widget.apply_theme(CONFIG["mode"])
+
         # Opening at a narrow width starts as an overlay. Crossing the width
         # breakpoint while open is handled by resizeEvent using the same path.
         if self._sync_logs_overlay_mode():
@@ -2526,6 +2531,8 @@ class ProxyWindow(QWidget):
 
     def apply_theme(self, mode):
         self._apply_home_theme(mode)
+        if self.logs_open:
+            self.logs_widget.apply_theme(mode)
 
     def _apply_home_theme(self, mode=None):
         mode = mode or CONFIG["mode"]
