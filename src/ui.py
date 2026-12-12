@@ -3038,11 +3038,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         for widget in application.topLevelWidgets():
             if widget is self or not isinstance(widget, QDialog) or not widget.isVisible():
                 continue
+            self._strip_scoped_theme_overrides(widget)
             apply_theme = getattr(widget, "apply_theme", None)
-            if not callable(apply_theme):
-                continue
             try:
-                apply_theme(mode)
+                if callable(apply_theme):
+                    apply_theme(mode)
+                self._apply_scoped_theme_overrides(widget, mode)
             except RuntimeError:
                 # A modal dialog may be closing while the OS appearance changes.
                 continue
