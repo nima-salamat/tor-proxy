@@ -745,6 +745,7 @@ class SettingWindow(QWidget):
             placeholder.set_failed(detail, partial(self._retry_privacy_tab, index))
             return
         placeholder.set_loading()
+        self._style_settings_loading_widget(placeholder, desktop_palette(CONFIG["mode"]))
         self._privacy_tab_initializing.add(index)
         # Let the tab's loading surface paint before creating its real widget.
         QTimer.singleShot(0, partial(self._initialize_privacy_tab, index))
@@ -1010,7 +1011,38 @@ class SettingWindow(QWidget):
             ) != signature:
                 active_root.setStyleSheet(stylesheet)
                 active_root._torproxy_settings_style_key = signature
+        if isinstance(active_root, _SettingsPageLoadingWidget):
+            self._style_settings_loading_widget(active_root, p)
         self._apply_control_theme(active_root, p)
+
+    @staticmethod
+    def _style_settings_loading_widget(widget, p) -> None:
+        """Keep small lazy-page placeholders aligned with the active palette."""
+        signature = (p.mode, visual_theme_key()) if hasattr(p, "mode") else (
+            str(CONFIG.get("mode", "dark")), visual_theme_key()
+        )
+        if getattr(widget, "_torproxy_loading_style_key", None) == signature:
+            return
+        widget.setStyleSheet(f"""
+            QWidget#settingsPageLoading {{ background: transparent; }}
+            QLabel#settingsPageLoadingLabel {{ color: {p.text}; font-size: 10pt; font-weight: 650; }}
+            QLabel#settingsPageLoadingError {{ color: {p.danger}; font-size: 9pt; }}
+            QProgressBar#settingsPageLoadingProgress {{
+                background: {p.border}; border: none; border-radius: 3px;
+            }}
+            QProgressBar#settingsPageLoadingProgress::chunk {{
+                background: {p.accent}; border-radius: 3px; width: 28px;
+            }}
+            QPushButton#settingsPageRetryButton {{
+                min-height: 28px; padding: 0 12px; color: {p.text};
+                background: {p.field}; border: 1px solid {p.border}; border-radius: 7px;
+                font-weight: 650;
+            }}
+            QPushButton#settingsPageRetryButton:hover {{
+                background: {p.hover}; border-color: {p.accent};
+            }}
+        """)
+        widget._torproxy_loading_style_key = signature
 
     def apply_theme(self, mode):
         p = desktop_palette(mode)
