@@ -96,7 +96,7 @@ def _build_desktop_palette(base_palette: QPalette, colors) -> QPalette:
         QPalette.ColorRole.WindowText: colors.text,
         QPalette.ColorRole.Base: colors.field,
         QPalette.ColorRole.AlternateBase: colors.surface,
-        QPalette.ColorRole.ToolTipBase: colors.selected if colors.canvas != "#f6f5f8" else colors.surface,
+        QPalette.ColorRole.ToolTipBase: colors.surface,
         QPalette.ColorRole.ToolTipText: colors.text,
         QPalette.ColorRole.Text: colors.text,
         QPalette.ColorRole.Button: colors.surface,
