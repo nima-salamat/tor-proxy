@@ -6,6 +6,7 @@ keyboard behavior, regardless of which page raises the prompt.
 from __future__ import annotations
 
 from enum import IntFlag
+import re
 
 import qtawesome as qta
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
@@ -95,6 +96,7 @@ class DialogTitleBar(QWidget):
         self._dialog = dialog
         self._drag_origin: QPoint | None = None
         self._window_origin: QPoint | None = None
+        self._icon_name = str(icon_name)
         self.setObjectName("dialogTitleBar")
 
         layout = QHBoxLayout(self)
@@ -124,6 +126,11 @@ class DialogTitleBar(QWidget):
         self.close_button.setAccessibleName("Close dialog")
         self.close_button.clicked.connect(dialog.reject)
         layout.addWidget(self.close_button)
+
+    def apply_theme(self, accent: str, text: str) -> None:
+        """Refresh title and close glyphs when the owning dialog changes theme."""
+        self.icon.setPixmap(qta.icon(self._icon_name, color=accent).pixmap(20, 20))
+        self.close_button.setIcon(qta.icon("fa6s.xmark", color=text))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -192,6 +199,7 @@ class _FramelessDialog(QDialog):
         self._screen_change_connected = False
         self._active_screen = None
         self._screen_dpi_connected = None
+        self._input_theme_stylesheet_applied = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(1, 1, 1, 1)
@@ -360,6 +368,64 @@ class _FramelessDialog(QDialog):
             }}
         """)
 
+    def apply_theme(self, mode: str, *, accent: str | None = None) -> None:
+        """Recolor an open frameless dialog without rebuilding its widgets."""
+        normalized = str(mode or "").strip().lower()
+        if normalized not in {"dark", "light"}:
+            return
+
+        palette = desktop_palette(normalized)
+        next_colors = {
+            "surface": palette.surface,
+            "panel": palette.field,
+            "header": palette.header,
+            "border": palette.border,
+            "text": palette.text,
+            "muted": palette.muted,
+            "hover": palette.hover,
+            "focus": palette.accent,
+            "primary": palette.primary,
+            "primary_hover": palette.primary_hover,
+            "pressed": palette.pressed,
+        }
+        next_accent = str(accent or palette.accent)
+
+        # The stylesheet is generated once by the dialog constructor and may
+        # include subclass rules appended later. Replace the old palette tokens
+        # in one pass so every existing rule (including subclass log surfaces)
+        # changes together without duplicate stylesheet accumulation.
+        replacements: dict[str, str] = {}
+        for key, old_value in self._colors.items():
+            new_value = next_colors.get(key, old_value)
+            if old_value in replacements and replacements[old_value] != new_value:
+                # A color shared by multiple semantic roles is ambiguous in a
+                # flattened stylesheet. Prefer its neutral surface mapping.
+                continue
+            replacements[old_value] = new_value
+        replacements[self._accent] = next_accent
+        replacements = {
+            old: new for old, new in replacements.items()
+            if old and old != new
+        }
+        if replacements:
+            pattern = re.compile(
+                "|".join(
+                    re.escape(value)
+                    for value in sorted(replacements, key=len, reverse=True)
+                )
+            )
+            stylesheet = pattern.sub(
+                lambda match: replacements[match.group(0)],
+                self.styleSheet(),
+            )
+            self.setStyleSheet(stylesheet)
+
+        self._dark = normalized == "dark"
+        self._accent = next_accent
+        self._colors = next_colors
+        self.title_bar.apply_theme(next_accent, palette.text)
+        self.apply_input_theme()
+
     def apply_input_theme(self) -> None:
         """Apply explicit theme colors to editor fields, spin boxes and native popups."""
         panel = self._colors["panel"]
@@ -368,7 +434,8 @@ class _FramelessDialog(QDialog):
         text = self._colors["text"]
         muted = self._colors["muted"]
         accent = self._colors["primary"]
-        self.setStyleSheet(self.styleSheet() + f"""
+        if not self._input_theme_stylesheet_applied:
+            self.setStyleSheet(self.styleSheet() + f"""
             QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
                 background-color: {panel}; color: {text};
                 border: 1px solid {border};
@@ -395,7 +462,8 @@ class _FramelessDialog(QDialog):
             QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
                 background-color: {self._colors["hover"]};
             }}
-        """)
+            """)
+            self._input_theme_stylesheet_applied = True
 
         inputs = (
             self.findChildren(QLineEdit)
