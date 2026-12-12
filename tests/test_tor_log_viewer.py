@@ -399,46 +399,41 @@ def test_event_log_theme_switch_reuses_cached_highlight_spans(qt_app, monkeypatc
         qt_app.processEvents()
 
 
-def _run_event_log_theme_pipeline_for_visibility(home_visible, mode):
+def test_hidden_event_log_is_rethemed_when_drawer_is_opened(qt_app):
     from types import SimpleNamespace
 
-    from ui import Window
+    from config import CONFIG
+    from ui_.window.proxy_window import ProxyWindow
 
-    applied_modes = []
-    home = SimpleNamespace(
-        isVisible=lambda: home_visible,
-        logs_widget=SimpleNamespace(
-            apply_theme=lambda selected_mode: applied_modes.append(selected_mode)
-        ),
-    )
     calls = []
     shell = SimpleNamespace(
-        proxyWidget=home,
-        _apply_shell_styles=lambda selected_mode: calls.append(("shell", selected_mode)),
-        _ensure_visible_theme_pages=lambda selected_mode, force=False: calls.append(
-            ("pages", selected_mode, force)
+        logs_open=False,
+        _apply_home_theme=lambda mode: calls.append(("home", mode)),
+        logs_widget=SimpleNamespace(
+            apply_theme=lambda mode: calls.append(("logs", mode))
         ),
-        _apply_visible_dialog_themes=lambda selected_mode: calls.append(
-            ("dialogs", selected_mode)
-        ),
+        btn_log=SimpleNamespace(setChecked=lambda checked: calls.append(("checked", checked))),
+        _sync_logs_overlay_mode=lambda: False,
+        _logs_overlay_mode=False,
+        _logs_drawer_width=lambda: 260,
+        _logs_last_docked_width=0,
+        _start_logs_animation=lambda prop, value: calls.append(("animation", prop, value)),
+        height=lambda: 700,
     )
-    shell._apply_home_event_log_theme = lambda selected_mode: (
-        Window._apply_home_event_log_theme(shell, selected_mode)
-    )
 
-    Window._apply_local_theme_styles(shell, mode, force=True)
+    # A closed drawer is deliberately skipped during ordinary Home theme work.
+    ProxyWindow.apply_theme(shell, "light")
+    assert calls == [("home", "light")]
 
-    assert applied_modes == [mode]
-    assert calls == [
-        ("shell", mode),
-        ("pages", mode, True),
-        ("dialogs", mode),
-    ]
+    # Opening it catches up its palette before the drawer is shown.
+    calls.clear()
+    ProxyWindow.show_logs(shell)
+    assert ("logs", CONFIG["mode"]) in calls
+    assert ("checked", True) in calls
+    assert shell.logs_open is True
 
+    # Subsequent theme changes recolor the open drawer as part of Home theming.
+    calls.clear()
+    ProxyWindow.apply_theme(shell, "dark")
+    assert calls == [("home", "dark"), ("logs", "dark")]
 
-def test_theme_pipeline_refreshes_event_log_when_home_page_is_hidden():
-    _run_event_log_theme_pipeline_for_visibility(False, "light")
-
-
-def test_theme_pipeline_refreshes_event_log_when_home_page_is_visible():
-    _run_event_log_theme_pipeline_for_visibility(True, "dark")
