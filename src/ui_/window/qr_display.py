@@ -365,7 +365,9 @@ class QrCodeButton(QPushButton):
 
     def apply_theme(self, mode: str) -> None:
         """Tint the reusable action with the active visual theme."""
-        self.setIcon(qta.icon("fa6s.qrcode", color=desktop_palette(mode).accent))
+        color = desktop_palette(mode).accent
+        self.setProperty("qrThemeIconColor", color)
+        self.setIcon(qta.icon("fa6s.qrcode", color=color))
 
     def open_qr_code(self) -> int | None:
         value = self._payload() if callable(self._payload) else self._payload
