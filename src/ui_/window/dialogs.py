@@ -681,6 +681,12 @@ class _FramelessDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        # Dialogs are independent top-level windows and may be hidden while the
+        # desktop appearance changes. Always catch up with the current app theme
+        # before showing again, including live QTextDocument foreground formats.
+        apply_theme = getattr(self, "apply_theme", None)
+        if callable(apply_theme):
+            apply_theme(CONFIG.get("mode", "dark"))
         self._connect_screen_change_signal()
         # Qt may finalize the dialog size after showEvent; position again on
         # the next loop turn using the actual geometry.
