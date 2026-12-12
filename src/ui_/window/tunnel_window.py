@@ -62,6 +62,8 @@ class TunnelManagerWindow(QWidget):
         self._integrity_check_version: str | None = None
         self._integrity_check_result: bool | None = None
         self._integrity_check_worker = None
+        self._pending_home_tunnel_action: str | None = None
+        self._pending_home_tunnel_state: dict | None = None
         self._selected_release_asset: dict | None = None
         self._style_icon_color = "#dce8f4" if CONFIG.get("mode", "dark") == "dark" else "#334155"
 
@@ -278,7 +280,7 @@ class TunnelManagerWindow(QWidget):
         self._versions_populated = True
         self._populate_versions()
 
-    def _populate_versions(self) -> None:
+    def _populate_versions(self, *, status_override: dict | None = None) -> None:
         if self.manager is None:
             set_localized_text(self.status, "The system tunnel manager is unavailable.")
             return
@@ -326,7 +328,11 @@ class TunnelManagerWindow(QWidget):
         self.versions_list.blockSignals(False)
         if self.versions_list.currentItem() is None and self.versions_list.count():
             self.versions_list.setCurrentRow(0)
-        self._on_version_changed(self.versions_list.currentItem(), None)
+        self._on_version_changed(
+            self.versions_list.currentItem(),
+            None,
+            status_override=status_override,
+        )
 
     @staticmethod
     def _format_date(value: str) -> str:
@@ -342,7 +348,13 @@ class TunnelManagerWindow(QWidget):
         item = self.versions_list.currentItem()
         return str(item.data(Qt.ItemDataRole.UserRole)) if item else SING_BOX_LATEST_VERSION
 
-    def _on_version_changed(self, current, _previous) -> None:
+    def _on_version_changed(
+        self,
+        current,
+        _previous,
+        *,
+        status_override: dict | None = None,
+    ) -> None:
         if self.manager is None or current is None or self._busy:
             return
         version = str(current.data(Qt.ItemDataRole.UserRole) or "")
@@ -390,7 +402,7 @@ class TunnelManagerWindow(QWidget):
         except SystemTunnelError as exc:
             set_localized_text(self.version_meta, str(exc))
             self._platform_supported = False
-        self._refresh_state()
+        self._refresh_state(status_override=status_override)
 
     def _set_readiness_value(self, label: QLabel, value: str, state: str = "pending") -> None:
         set_localized_text(label, value)
@@ -586,6 +598,7 @@ class TunnelManagerWindow(QWidget):
         self._integrity_check_in_progress = False
         self._integrity_check_worker = None
         self._integrity_check_result = str(result).strip().lower() == "true"
+        self._resume_pending_home_tunnel_action()
         if self.isVisible():
             self._refresh_state()
 
@@ -595,8 +608,47 @@ class TunnelManagerWindow(QWidget):
         self._integrity_check_result = False
         set_localized_text(self.status, f"Could not verify the local sing-box installation: {error}")
         logger.warning("Background sing-box integrity check failed: %s", error)
+        self._resume_pending_home_tunnel_action(error=str(error))
         if self.isVisible():
             self._refresh_state()
+
+    def _resume_pending_home_tunnel_action(self, *, error: str = "") -> None:
+        """Continue a first-click Home Start after engine integrity is known."""
+        action = self._pending_home_tunnel_action
+        if action is None:
+            return
+
+        state = self._pending_home_tunnel_state or self._cached_tunnel_status() or {}
+        self._pending_home_tunnel_action = None
+        self._pending_home_tunnel_state = None
+
+        if self.proxy is not None:
+            self.proxy._home_tunnel_preparing = False
+
+        if error or self._integrity_check_result is not True:
+            detail = (
+                f"sing-box integrity verification failed: {error}"
+                if error
+                else "The installed sing-box engine is missing or failed integrity verification."
+            )
+            set_localized_text(self.status, detail)
+            if self.proxy is not None:
+                self.proxy._home_tunnel_action_error = (
+                    f"{detail} Open Updates → Tunnel to inspect or reinstall the engine."
+                )
+                self.proxy._update_tunnel_hint()
+            return
+
+        if self.proxy is not None:
+            self.proxy._home_tunnel_action_error = ""
+        QTimer.singleShot(
+            0,
+            lambda selected_state=dict(state), selected_action=action:
+                self._begin_tunnel_toggle(
+                    selected_state,
+                    requested_action=selected_action,
+                ),
+        )
 
     def _resolve_network_route(self, purpose: str) -> tuple[str | None, bool] | None:
         """Prefer the ready Tor SOCKS listener; direct bootstrap always needs consent."""
@@ -719,14 +771,52 @@ class TunnelManagerWindow(QWidget):
         return dict(page_status) if isinstance(page_status, dict) else None
 
     def toggle_tunnel_from_home(self, requested_action: str | None = None) -> None:
-        """Dispatch the exact Home action currently shown to the user."""
+        """Run the Home action using cached status; initialize only what Start needs."""
         if self._busy or self.manager is None or self.proxy is None:
             return
         state = self._cached_tunnel_status()
         if state is None:
             set_localized_text(self.status, "Checking the current system tunnel state…")
             self.proxy._refresh_system_tunnel_status_async()
+            self.proxy._home_tunnel_preparing = False
+            self.proxy._update_tunnel_hint()
             return
+
+        action = str(requested_action or "").strip().lower()
+        if action not in {"start", "stop", "reconcile"}:
+            action = (
+                "stop" if state.get("active")
+                else "reconcile" if not state.get("verified", True)
+                else "start"
+            )
+
+        if action == "start":
+            # The page may have been constructed invisibly for this Home action.
+            # Populate its release model now, but keep the main window on Home.
+            if not self._versions_populated:
+                self._versions_populated = True
+                self._populate_versions(status_override=state)
+
+            if self._integrity_check_result is None:
+                self._pending_home_tunnel_action = "start"
+                self._pending_home_tunnel_state = dict(state)
+                self.proxy._home_tunnel_preparing = True
+                self.proxy._home_tunnel_action_error = ""
+                self.proxy._update_tunnel_hint()
+                if not self._integrity_check_in_progress:
+                    self._refresh_state(status_override=state)
+                return
+
+            if self._integrity_check_result is not True:
+                self.proxy._home_tunnel_preparing = False
+                self.proxy._home_tunnel_action_error = (
+                    "The installed sing-box engine is missing or failed integrity verification. "
+                    "Open Updates → Tunnel to inspect or reinstall it."
+                )
+                set_localized_text(self.status, self.proxy._home_tunnel_action_error)
+                self.proxy._update_tunnel_hint()
+                return
+
         if not state.get("active") and state.get("verified", True):
             installed_version = self.manager.installed_version
             if installed_version:
@@ -735,7 +825,7 @@ class TunnelManagerWindow(QWidget):
                     if str(item.data(Qt.ItemDataRole.UserRole)) == installed_version:
                         self.versions_list.setCurrentItem(item)
                         break
-        self._begin_tunnel_toggle(state, requested_action=requested_action)
+        self._begin_tunnel_toggle(state, requested_action=action)
 
     def toggle_tunnel(self) -> None:
         if self._busy or self.manager is None or self.proxy is None:
@@ -849,6 +939,8 @@ class TunnelManagerWindow(QWidget):
         self._operation = operation
         is_tunnel_transition = operation in {"start", "stop"}
         if self.proxy is not None and is_tunnel_transition:
+            self.proxy._home_tunnel_preparing = False
+            self.proxy._home_tunnel_action_error = ""
             # This is the single source of truth for the transition direction
             # shown by Home and the Tunnel page until the operation completes.
             self.proxy._system_tunnel_transition = operation
