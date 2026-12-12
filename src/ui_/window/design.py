@@ -192,7 +192,7 @@ def desktop_theme_overrides(mode: str, visual_theme: str | None = None) -> str:
 def _cached_theme_overrides(mode: str, visual_theme: str) -> str:
     p = desktop_palette(mode, visual_theme)
     return f"""
-        QWidget {{ background-color: {p.canvas}; color: {p.text}; }}
+        QWidget {{ background-color: palette(window); color: palette(window-text); }}
         QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
         QToolTip {{
             background: palette(tooltip-base);
