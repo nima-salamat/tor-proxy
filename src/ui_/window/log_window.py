@@ -189,7 +189,16 @@ class LogWindow(QWidget):
         editor_palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
         editor_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
         self.text_edit.setPalette(editor_palette)
+        viewport = self.text_edit.viewport()
+        viewport.setPalette(editor_palette)
         self._recolor_existing_logs()
+
+        # In overlay mode the drawer background is painted manually from cached
+        # palette colors, while QTextEdit paints its document through a viewport.
+        # Explicit updates keep both surfaces in sync immediately after a switch.
+        viewport.update()
+        self.text_edit.update()
+        self.update()
 
     @staticmethod
     def _message_level(message, level=None):
