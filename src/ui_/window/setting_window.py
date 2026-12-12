@@ -632,8 +632,8 @@ class SettingWindow(QWidget):
         if index == self.BRIDGES_PAGE_INDEX:
             self.set_bridges()
         if initializer is not None and index != 0:
-            # Inherited QSS already applies to new children. Update only the
-            # controls that need colors outside the stylesheet.
+            # Content QSS is scoped to the active destination after activation.
+            # Apply only non-QSS palette roles while the page is assembled.
             palette = desktop_palette(CONFIG["mode"])
             self._apply_control_theme(self.page_setting.widget(index), palette)
             self._sync_theme_action_icons(palette, index)
@@ -657,6 +657,7 @@ class SettingWindow(QWidget):
 
         self._settings_requested_page = None
         self._settings_build_timer.stop()
+        self._apply_active_settings_stylesheet(CONFIG.get("mode", "dark"))
         if index not in self._settings_initialized:
             loading = self._settings_loading_widgets.get(index)
             if loading is not None and index not in self._settings_failed:
@@ -768,6 +769,11 @@ class SettingWindow(QWidget):
         self._privacy_tab_initializing.discard(index)
         if self.privacy_tabs is None or self._privacy_tab_widget(index) is not None:
             return
+        if (
+            self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX
+            or self.privacy_tabs.currentIndex() != index
+        ):
+            return
         placeholder = self._privacy_tab_placeholders.get(index)
         if placeholder is None:
             return
@@ -791,10 +797,14 @@ class SettingWindow(QWidget):
 
             tab_text = self.privacy_tabs.tabText(index)
             current_index = self.privacy_tabs.currentIndex()
-            self.privacy_tabs.removeTab(index)
-            self.privacy_tabs.insertTab(index, page, tab_text)
-            if current_index == index:
-                self.privacy_tabs.setCurrentIndex(index)
+            self.privacy_tabs.blockSignals(True)
+            try:
+                self.privacy_tabs.removeTab(index)
+                self.privacy_tabs.insertTab(index, page, tab_text)
+                if current_index == index:
+                    self.privacy_tabs.setCurrentIndex(index)
+            finally:
+                self.privacy_tabs.blockSignals(False)
             placeholder.deleteLater()
             self._privacy_tab_placeholders.pop(index, None)
 
@@ -997,7 +1007,10 @@ class SettingWindow(QWidget):
         active_root = self._active_settings_theme_root()
         if active_root is None:
             return
-        if self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX:
+        if (
+            self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX
+            or self.privacy_tabs is None
+        ):
             signature = (str(mode), visual_theme_key())
             stylesheet = self._settings_stylesheet_cache.get(signature)
             if stylesheet is not None and getattr(
@@ -1175,12 +1188,7 @@ class SettingWindow(QWidget):
         self._apply_settings_chrome_theme(p, mode)
         self._apply_active_settings_stylesheet(mode, p)
         # Only the selected Settings destination is live. Hidden destinations
-        # inherit the parent QSS and receive their non-QSS palette/theme updates
-        # when the user opens them, rather than doing unnecessary work on every
-        # global theme switch.
-        active_root = self._active_settings_theme_root()
-        if active_root is not None:
-            self._apply_control_theme(active_root, p)
+        # receive their cached content stylesheet and control palette when opened.
         self._sync_settings_nav_icons(mode)
         # Only the selected nested view needs its own local stylesheet/icon
         # refresh. The selected index is reliable even while the whole Settings
