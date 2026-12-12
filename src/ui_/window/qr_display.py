@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from config import CONFIG
+from ui_.window.design import desktop_palette, visual_theme_key
 from ui_.window.dialogs import _FramelessDialog
 from ui_.window.i18n import set_localized_text
 from utils import resource_path
@@ -37,7 +39,7 @@ class QrCodeDotWidget(QWidget):
         *,
         center_icon: str | None = None,
         parent: QWidget | None = None,
-        dark: bool = False,
+        dark: bool | None = None,
     ):
         super().__init__(parent)
         value = str(payload or "").strip()
@@ -58,7 +60,11 @@ class QrCodeDotWidget(QWidget):
 
         self._matrix = tuple(tuple(bool(cell) for cell in row) for row in qr.get_matrix())
         self._center_icon = str(center_icon or "")
-        self._dark = bool(dark)
+        self._mode = (
+            ("dark" if dark else "light")
+            if dark is not None else str(CONFIG.get("mode", "dark"))
+        )
+        self._palette = desktop_palette(self._mode)
         self._center_icon_path = resource_path("assets/icon.png") if not self._center_icon else None
         self._center_pixmap = QPixmap(self._center_icon_path) if self._center_icon_path else QPixmap()
         self.setObjectName("qrCodeDotCanvas")
@@ -67,6 +73,15 @@ class QrCodeDotWidget(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
+
+    def set_theme(self, mode: str, visual_theme: str | None = None) -> None:
+        """Refresh QR ink and center-mark colors for the selected desktop theme."""
+        normalized = str(mode or "").strip().lower()
+        if normalized not in {"dark", "light"}:
+            return
+        self._mode = normalized
+        self._palette = desktop_palette(normalized, visual_theme)
+        self.update()
 
     def sizeHint(self) -> QSize:
         return QSize(320, 320)
@@ -105,14 +120,9 @@ class QrCodeDotWidget(QWidget):
             QPointF(bounds.left(), bounds.top()),
             QPointF(bounds.right(), bounds.bottom()),
         )
-        if self._dark:
-            ink.setColorAt(0.0, QColor("#f0f7ff"))
-            ink.setColorAt(0.56, QColor("#c8e7f5"))
-            ink.setColorAt(1.0, QColor("#82c9e5"))
-        else:
-            ink.setColorAt(0.0, QColor("#102a43"))
-            ink.setColorAt(0.56, QColor("#164c69"))
-            ink.setColorAt(1.0, QColor("#087b83"))
+        ink.setColorAt(0.0, QColor(self._palette.text))
+        ink.setColorAt(0.56, QColor(self._palette.accent))
+        ink.setColorAt(1.0, QColor(self._palette.text))
 
         dots = QPainterPath()
         finder_blocks = QPainterPath()
@@ -147,9 +157,12 @@ class QrCodeDotWidget(QWidget):
         # tile behind it.
         icon_size = max(17, int(module_size * 2.6))
         if self._center_icon:
+            icon_color = (
+                self._palette.accent if self._mode == "light" else self._palette.text
+            )
             icon_pixmap = qta.icon(
                 self._center_icon,
-                color="#176b91" if not self._dark else "#d8f1ff",
+                color=icon_color,
             ).pixmap(icon_size, icon_size)
         else:
             icon_pixmap = self._center_pixmap.scaled(
@@ -190,7 +203,7 @@ class QrCodeDisplayDialog(_FramelessDialog):
             parent,
             title,
             "fa6s.qrcode",
-            "#287db5",
+            desktop_palette(CONFIG.get("mode", "dark")).accent,
             width=500,
         )
         self.setObjectName("qrCodeDisplayDialog")
@@ -199,6 +212,7 @@ class QrCodeDisplayDialog(_FramelessDialog):
         eyebrow = QLabel(self.body_host)
         set_localized_text(eyebrow, "SCAN TO OPEN")
         eyebrow.setObjectName("qrDisplayEyebrow")
+        self.eyebrow_label = eyebrow
         eyebrow.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         eyebrow.setAutoFillBackground(False)
         self.body_layout.addWidget(eyebrow)
@@ -223,6 +237,7 @@ class QrCodeDisplayDialog(_FramelessDialog):
             parent=preview,
             dark=self._dark,
         )
+        self.qr_widget.set_theme(CONFIG.get("mode", "dark"), visual_theme_key())
         preview_layout.addWidget(self.qr_widget, 0, Qt.AlignmentFlag.AlignCenter)
         self.body_layout.addWidget(preview, 0, Qt.AlignmentFlag.AlignCenter)
 
@@ -240,26 +255,7 @@ class QrCodeDisplayDialog(_FramelessDialog):
         self.value_label.setAutoFillBackground(False)
         self.body_layout.addWidget(self.value_label)
 
-        self.setStyleSheet(self.styleSheet() + f"""
-            QLabel#qrDisplayEyebrow {{
-                color: #35a7c2; background: transparent;
-                font-size: 8pt; font-weight: 850; letter-spacing: 1.3px;
-            }}
-            QFrame#qrDisplayPanel {{
-                background: transparent;
-                border: none;
-            }}
-            QLabel#qrDisplayValue {{
-                color: {self._colors["text"]};
-                background: transparent;
-                border: none;
-                border-radius: 0;
-                padding: 8px 12px;
-                font-family: Consolas, monospace;
-                font-size: 8.5pt;
-                font-weight: 650;
-            }}
-        """)
+        self._apply_qr_display_theme(desktop_palette(CONFIG.get("mode", "dark")))
 
         self.add_footer_spacer()
         self.copy_button = self.add_button(
@@ -281,16 +277,39 @@ class QrCodeDisplayDialog(_FramelessDialog):
         self._copy_timer.timeout.connect(self._restore_copy_button)
         self._remember_preferred_size()
 
+    def _apply_qr_display_theme(self, palette) -> None:
+        """Keep QR-specific colors on the body subtree, separate from the dialog shell."""
+        self.body_host.setStyleSheet(f"""
+            QLabel#qrDisplayEyebrow {{
+                color: {palette.accent}; background: transparent;
+                font-size: 8pt; font-weight: 850; letter-spacing: 1.3px;
+            }}
+            QFrame#qrDisplayPanel {{ background: transparent; border: none; }}
+            QLabel#qrDisplayValue {{
+                color: {palette.text}; background: transparent; border: none;
+                border-radius: 0; padding: 8px 12px;
+                font-family: Consolas, monospace; font-size: 8.5pt; font-weight: 650;
+            }}
+        """)
+
+    def apply_theme(self, mode: str) -> None:
+        palette = desktop_palette(mode)
+        super().apply_theme(mode, accent=palette.accent)
+        self.qr_widget.set_theme(mode, visual_theme_key())
+        self._apply_qr_display_theme(palette)
+        if not self._copy_timer.isActive():
+            self.copy_button.setIcon(qta.icon("fa6s.copy", color=palette.text))
+
     def copy_payload(self) -> None:
         QApplication.clipboard().setText(self.payload)
         self._copy_timer.stop()
         set_localized_text(self.copy_button, "Copied")
-        self.copy_button.setIcon(qta.icon("fa6s.check", color="#31b981"))
+        self.copy_button.setIcon(qta.icon("fa6s.check", color=desktop_palette(CONFIG.get("mode", "dark")).success))
         self._copy_timer.start()
 
     def _restore_copy_button(self) -> None:
         set_localized_text(self.copy_button, "Copy link")
-        self.copy_button.setIcon(qta.icon("fa6s.copy", color=self._colors["text"]))
+        self.copy_button.setIcon(qta.icon("fa6s.copy", color=desktop_palette(CONFIG.get("mode", "dark")).text))
 
 
 def show_qr_code(
@@ -336,13 +355,17 @@ class QrCodeButton(QPushButton):
         self._display_value = display_value
         self._center_icon = center_icon
         self.setObjectName("qrCodeButton")
-        self.setIcon(qta.icon("fa6s.qrcode", color="#287db5"))
+        self.setIcon(qta.icon("fa6s.qrcode", color=desktop_palette(CONFIG.get("mode", "dark")).accent))
         self.setIconSize(QSize(16, 16))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Show this value as a QR code")
         if isinstance(payload, str):
             self.setEnabled(bool(payload.strip()))
         self.clicked.connect(lambda _checked=False: self.open_qr_code())
+
+    def apply_theme(self, mode: str) -> None:
+        """Tint the reusable action with the active visual theme."""
+        self.setIcon(qta.icon("fa6s.qrcode", color=desktop_palette(mode).accent))
 
     def open_qr_code(self) -> int | None:
         value = self._payload() if callable(self._payload) else self._payload
