@@ -805,11 +805,11 @@ def test_theme_overrides_are_scoped_to_the_active_page_and_preserve_local_qss(
     page = ThemePage()
     try:
         assert ui.Window._ensure_page_theme(owner, page, "light")
-        assert page.styleSheet().startswith("/* light overrides */\\n")
+        assert page.styleSheet().startswith("/* light overrides */\n")
         assert "QLabel#pageLabel { color: light; }" in page.styleSheet()
 
         assert ui.Window._ensure_page_theme(owner, page, "dark")
-        assert page.styleSheet().startswith("/* dark overrides */\\n")
+        assert page.styleSheet().startswith("/* dark overrides */\n")
         assert "QLabel#pageLabel { color: dark; }" in page.styleSheet()
         assert "light overrides" not in page.styleSheet()
 
