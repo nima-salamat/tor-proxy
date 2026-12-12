@@ -118,7 +118,14 @@ def run(motion):
     window._benchmark_shell_mode = CONFIG['mode']
     window._apply_shell_styles = apply_shell
     track(window, '_apply_shell_styles', 'shell_ms')
-    track(window, 'setStyleSheet', 'root_qss_ms')
+    track(window.menu_bar, 'setStyleSheet', 'menu_bar_qss_ms')
+    for menu_name in ('updates_menu', 'notifications_menu'):
+        menu = getattr(window, menu_name, None)
+        if menu is not None:
+            track(menu, 'setStyleSheet', f'{menu_name}_qss_ms')
+    title_bar = getattr(window, 'title_bar', None)
+    if title_bar is not None:
+        track(title_bar, 'setStyleSheet', 'title_bar_qss_ms')
     track(window.proxyWidget, '_apply_home_theme', 'home_ms')
     track(window, 'grab', 'grab_ms')
 
