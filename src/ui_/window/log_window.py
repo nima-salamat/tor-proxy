@@ -331,7 +331,7 @@ class LogWindow(QWidget):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not cursor.atStart():
             cursor.insertBlock()
-        cursor.insertText(text)
+        cursor.insertText(text, self._format_for_category(category))
 
         # Regex parsing and Python-to-Qt UTF-16 offset conversion happen once,
         # when this line arrives. Theme changes only replace the cached colors.
