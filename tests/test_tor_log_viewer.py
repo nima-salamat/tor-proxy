@@ -599,6 +599,7 @@ def test_host_rule_theme_refresh_reuses_one_icon_for_all_rows(
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
 
+    from config import CONFIG
     from ui_.window.design import desktop_palette
 
     module = importlib.import_module(module_name)
@@ -615,6 +616,6 @@ def test_host_rule_theme_refresh_reuses_one_icon_for_all_rows(
     monkeypatch.setattr(module.qta, "icon", create_icon)
     getattr(module, class_name)._update_hosts_list_icons(owner)
 
-    assert calls == [(icon_name, desktop_palette(__import__("config").CONFIG["mode"]).accent)]
+    assert calls == [(icon_name, desktop_palette(CONFIG["mode"]).accent)]
     host_list.deleteLater()
     qt_app.processEvents()
