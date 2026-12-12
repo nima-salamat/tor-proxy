@@ -418,7 +418,6 @@ class LogWindow(QWidget):
     def _start_incremental_recolor(self) -> None:
         """Recolor the first small batch now and yield between later batches."""
         self._theme_recolor_timer.stop()
-        self._theme_recolor_generation += 1
         self._theme_recolor_pending = True
         self._theme_recolor_started = time.perf_counter()
         document = self.text_edit.document()
