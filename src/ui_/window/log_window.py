@@ -334,12 +334,14 @@ class LogWindow(QWidget):
         return palette
 
     def _log_palette(self):
-        dark = getattr(self, "_dark_mode", True)
+        """Use the active desktop palette for every Event Log severity."""
+        mode = "dark" if getattr(self, "_dark_mode", True) else "light"
+        palette = desktop_palette(mode)
         return {
-            "debug": "#8793a3" if dark else "#778395",
-            "info": "#d6e1ed" if dark else "#344357",
-            "success": "#5bd49a" if dark else "#16824b",
-            "warning": "#ffc857" if dark else "#a56600",
-            "error": "#ff7b82" if dark else "#c62833",
-            "critical": "#ff4d5a" if dark else "#a50f1b",
+            "debug": palette.muted,
+            "info": palette.text,
+            "success": palette.success,
+            "warning": palette.warning,
+            "error": palette.danger,
+            "critical": palette.danger,
         }
