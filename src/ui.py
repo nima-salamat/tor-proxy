@@ -2947,41 +2947,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         """Apply shell, visible pages and open dialogs before the next paint."""
         self._apply_shell_styles(mode)
         self._ensure_visible_theme_pages(mode, force=force)
-        self._apply_home_event_log_theme(mode)
         self._apply_visible_dialog_themes(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
 
-
-    def _apply_home_event_log_theme(self, mode: str) -> bool:
-        """Refresh Home's Event Log independently of the stacked-page visibility.
-
-        The Event Log is a persistent child of Home, but Home can be hidden behind
-        Settings or the system tray during a theme change. Keep this small widget
-        on the main theme pipeline instead of relying on Home's page visibility
-        or forcing its connection/runtime UI to refresh.
-        """
-        home = getattr(self, "proxyWidget", None)
-        if home is None:
-            return False
-
-        logs_widget = getattr(home, "logs_widget", None)
-        apply_theme = getattr(logs_widget, "apply_theme", None)
-        if not callable(apply_theme):
-            return False
-
-        try:
-            apply_theme(mode)
-        except RuntimeError:
-            # The Home page may be torn down while the application is closing.
-            logger.debug("Could not refresh the Home Event Log theme.", exc_info=True)
-            return False
-        except Exception:
-            logger.exception("Could not apply the %s theme to the Home Event Log.", mode)
-            return False
-        return True
 
     def _apply_visible_dialog_themes(self, mode: str) -> None:
         """Update open modal windows that are outside the stacked page tree."""
