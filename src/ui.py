@@ -2443,7 +2443,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         # Generic widget overrides are applied to the active page only; shell
         # styles are confined to the small chrome/menu subtrees. Setting a broad
         # stylesheet on QMainWindow here used to repolish every hidden page.
-        root_stylesheet_started = time.perf_counter()
+        shell_stylesheet_started = time.perf_counter()
         shell_stylesheet = f"""
             QWidget#topMenuBar {{ background-color: {menu_surface}; }}
             QFrame#menuBarCorner {{
@@ -2727,11 +2727,11 @@ class Window(DeferredPagesMixin, QMainWindow):
             main_surface.setPalette(window_palette)
             main_surface.setAutoFillBackground(True)
 
-        root_stylesheet_ms = (time.perf_counter() - root_stylesheet_started) * 1000.0
-        if self.isVisible() and root_stylesheet_ms >= 8.0:
+        shell_stylesheet_ms = (time.perf_counter() - shell_stylesheet_started) * 1000.0
+        if self.isVisible() and shell_stylesheet_ms >= 8.0:
             logger.info(
                 "Theme shell styles updated in %.1f ms (menu/title/menu surfaces only).",
-                root_stylesheet_ms,
+                shell_stylesheet_ms,
             )
         icon_color = text
         for index, (action, icon_name) in enumerate(zip(self.page_actions, self.page_icon_names)):
