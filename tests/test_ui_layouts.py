@@ -1754,7 +1754,7 @@ def test_dialog_recalculates_size_and_styles_after_screen_change():
 def test_primary_navigation_uses_slightly_larger_text_and_icons():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
-    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
     assert "font-size: 9pt; font-weight: 600;" in shell
@@ -3077,7 +3077,7 @@ def test_top_menu_tor_state_chip_uses_distinct_theme_aware_status_colors():
     status_start = chrome_source.index("class TopStatusButton")
     status_end = chrome_source.index("class TopMenuBar", status_start) if "class TopMenuBar" in chrome_source[status_start:] else len(chrome_source)
     status_class = chrome_source[status_start:status_end]
-    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
 
@@ -5705,7 +5705,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "_apply_local_theme_styles(mode, visible_only=True)" in theme_switch
     assert "_apply_local_theme_styles_async(" in theme_switch
 
-    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
     assert "desktop_theme_overrides(mode)" in shell
@@ -7111,7 +7111,7 @@ def test_notification_island_and_its_buttons_follow_the_active_visual_palette():
         chrome_source.index("class GlassIsland"):
         chrome_source.index("class _ReleaseSafeButton")
     ]
-    shell_start = source.index("def _apply_shell_styles(self, mode=None, *, apply_home=True):")
+    shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
 
