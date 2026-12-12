@@ -179,6 +179,12 @@ class SettingWindow(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("settingsWindowRoot")
+        # Install this selector once. The surface follows the widget palette,
+        # so a live mode switch only updates a small palette, not the Settings tree.
+        self.setStyleSheet(
+            "QWidget#settingsWindowRoot { background-color: palette(window); }"
+        )
         self._parent = parent
         self._tunnel_recovery_pool = QThreadPool(self)
         self._tunnel_recovery_worker = None
@@ -206,6 +212,10 @@ class SettingWindow(QWidget):
 
         self._settings_navigation = QWidget(self)
         self._settings_navigation.setObjectName("settingsNavigation")
+        self._settings_navigation.setAutoFillBackground(True)
+        self._settings_navigation.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, True
+        )
         navigation = QGridLayout(self._settings_navigation)
         self._settings_navigation_layout = navigation
         navigation.setContentsMargins(5, 5, 5, 5)
@@ -252,6 +262,16 @@ class SettingWindow(QWidget):
 
         self.page_setting = QStackedWidget(self)
         self.page_setting.setObjectName("settingsPages")
+        # The tab content stack is a real painted surface, not a transparent
+        # hole that can reveal the startup QDarkStyle background underneath.
+        self.page_setting.setStyleSheet(
+            "QStackedWidget#settingsPages { "
+            "background-color: palette(window); border: none; }"
+        )
+        self.page_setting.setAutoFillBackground(True)
+        self.page_setting.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, True
+        )
         main_layout.addWidget(self.page_setting, 1)
         self.first_page, self.first_page_layout = self._create_scroll_page()
         self.tor_page, self.tor_page_layout = self._create_scroll_page()
@@ -1016,8 +1036,41 @@ class SettingWindow(QWidget):
             icon_color = "#ffffff" if button.isChecked() else p.text
             button.setIcon(qta.icon(icon_name, color=icon_color))
 
+    @staticmethod
+    def _apply_settings_surface_palette(widget, p, surface: str) -> None:
+        """Set a complete palette for one of Settings' three shared paint surfaces."""
+        if widget is None:
+            return
+        palette = QPalette(widget.palette())
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Inactive,
+            QPalette.ColorGroup.Disabled,
+        ):
+            palette.setColor(group, QPalette.ColorRole.Window, QColor(surface))
+            palette.setColor(group, QPalette.ColorRole.Base, QColor(surface))
+            palette.setColor(group, QPalette.ColorRole.WindowText, QColor(p.text))
+            palette.setColor(group, QPalette.ColorRole.Text, QColor(p.text))
+            palette.setColor(group, QPalette.ColorRole.Button, QColor(p.surface))
+            palette.setColor(group, QPalette.ColorRole.ButtonText, QColor(p.text))
+        widget.setPalette(palette)
+        widget.setBackgroundRole(QPalette.ColorRole.Window)
+        widget.setAutoFillBackground(True)
+        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
     def _apply_settings_chrome_theme(self, p, mode) -> None:
-        """Theme navigation and tab chrome without repolishing hidden page trees."""
+        """Theme the Settings root, navigation shell and content stack."""
+        # The common Settings box is the parent paint surface behind both the
+        # tab navigation and the selected tab content. It must track the same
+        # palette as those two independently styled children.
+        self._apply_settings_surface_palette(self, p, p.canvas)
+        self._apply_settings_surface_palette(
+            self._settings_navigation, p, p.header
+        )
+        self._apply_settings_surface_palette(
+            self.page_setting, p, p.canvas
+        )
+
         signature = (str(mode), visual_theme_key())
         if getattr(self._settings_navigation, "_torproxy_theme_style_key", None) != signature:
             self._settings_navigation.setStyleSheet(f"""
@@ -1041,9 +1094,8 @@ class SettingWindow(QWidget):
             self._settings_navigation._torproxy_theme_style_key = signature
 
         if getattr(self.page_setting, "_torproxy_theme_style_key", None) != signature:
-            self.page_setting.setStyleSheet(
-                "QStackedWidget#settingsPages { border: none; background: transparent; }"
-            )
+            # Its stable QSS uses palette(window); update the palette above
+            # instead of replacing this stylesheet on every theme switch.
             self.page_setting._torproxy_theme_style_key = signature
 
         if self.privacy_tabs is not None and getattr(

@@ -1274,3 +1274,85 @@ def test_top_navigation_and_page_stack_surfaces_are_attached_to_their_owners(qt_
     finally:
         parent.deleteLater()
         qt_app.processEvents()
+
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_settings_outer_navigation_and_content_surfaces_follow_live_palette(
+    qt_app, mode, visual_theme
+):
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    from ui_.window.design import desktop_palette
+    from ui_.window.setting_window import SettingWindow
+
+    root = QWidget()
+    root.setObjectName("settingsWindowRoot")
+    root.setStyleSheet(
+        "QWidget#settingsWindowRoot { background-color: palette(window); }"
+    )
+    navigation = QWidget(root)
+    navigation.setObjectName("settingsNavigation")
+    stack = QStackedWidget(root)
+    stack.setObjectName("settingsPages")
+    stack.setStyleSheet(
+        "QStackedWidget#settingsPages { "
+        "background-color: palette(window); border: none; }"
+    )
+    try:
+        for selected_mode in (mode, "dark" if mode == "light" else "light"):
+            tokens = desktop_palette(selected_mode, visual_theme)
+            for widget, surface in (
+                (root, tokens.canvas),
+                (navigation, tokens.header),
+                (stack, tokens.canvas),
+            ):
+                SettingWindow._apply_settings_surface_palette(
+                    widget, tokens, surface
+                )
+                assert widget.autoFillBackground()
+                assert widget.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+                for group in (
+                    QPalette.ColorGroup.Active,
+                    QPalette.ColorGroup.Inactive,
+                    QPalette.ColorGroup.Disabled,
+                ):
+                    assert widget.palette().color(
+                        group, QPalette.ColorRole.Window
+                    ) == QColor(surface)
+                    assert widget.palette().color(
+                        group, QPalette.ColorRole.Base
+                    ) == QColor(surface)
+                    assert widget.palette().color(
+                        group, QPalette.ColorRole.WindowText
+                    ) == QColor(tokens.text)
+                    assert widget.palette().color(
+                        group, QPalette.ColorRole.Text
+                    ) == QColor(tokens.text)
+
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "src" / "ui_" / "window" / "setting_window.py"
+        ).read_text(encoding="utf-8")
+        assert 'self.setObjectName("settingsWindowRoot")' in source
+        assert 'background-color: palette(window)' in source
+        assert 'self._apply_settings_surface_palette(self, p, p.canvas)' in source
+        assert 'self._apply_settings_surface_palette(\n            self.page_setting, p, p.canvas' in source
+        assert 'self._apply_settings_surface_palette(\n            self._settings_navigation, p, p.header' in source
+        chrome_source = source[
+            source.index('    def _apply_settings_chrome_theme'):source.index(
+                '    @staticmethod\n    def _apply_settings_dynamic_theme_layer'
+            )
+        ]
+        assert (
+            'QStackedWidget#settingsPages { border: none; background: transparent; }'
+            not in chrome_source
+        )
+    finally:
+        root.deleteLater()
+        qt_app.processEvents()
