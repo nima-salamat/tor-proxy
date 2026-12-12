@@ -357,6 +357,48 @@ def test_both_log_views_highlight_timestamps_severity_and_network_details(
     qt_app.processEvents()
 
 
+
+def test_event_log_theme_switch_reuses_cached_highlight_spans(qt_app, monkeypatch):
+    import ui_.window.log_window as log_window_module
+    from ui_.window.design import desktop_palette
+    from ui_.window.log_window import LogWindow
+
+    event_log = LogWindow()
+    try:
+        event_log.apply_theme("dark")
+        for index in range(250):
+            event_log.update_log(
+                f"2026-12-12 20:20:{index:02d} [WARN] "
+                f"Bridge retrying at 127.0.0.1:{9000 + index}",
+                level="warning",
+            )
+
+        def unexpected_reparse(_text):
+            pytest.fail("A theme switch reparsed a cached Event Log line.")
+
+        # New entries are parsed once on append. Recoloring must use the
+        # QTextBlockUserData cache instead of running the token regexes again.
+        monkeypatch.setattr(
+            log_window_module,
+            "collect_log_token_spans",
+            unexpected_reparse,
+        )
+        event_log.apply_theme("light")
+        qt_app.processEvents()
+
+        assert event_log.text_edit.document().blockCount() == 250
+        assert _selected_color(event_log.text_edit, "[WARN]") == (
+            desktop_palette("light").warning
+        )
+        assert _selected_color(event_log.text_edit, "127.0.0.1:9000") == (
+            event_log._token_palette()["accent"]
+        )
+    finally:
+        event_log.close()
+        event_log.deleteLater()
+        qt_app.processEvents()
+
+
 def _run_event_log_theme_pipeline_for_visibility(home_visible, mode):
     from types import SimpleNamespace
 
