@@ -587,13 +587,7 @@ class SettingWindow(QWidget):
             tabs.addTab(blocked, translate_text("Blocked Hosts", language))
             tabs.addTab(excluded, translate_text("Excluded Hosts", language))
             tabs.addTab(apps, translate_text("Excluded Apps", language))
-            tabs.currentChanged.connect(
-                lambda tab: setattr(
-                    self,
-                    "_privacy_target",
-                    ("blocked", "excluded", "apps")[max(0, min(2, int(tab)))],
-                )
-            )
+            tabs.currentChanged.connect(self._on_privacy_tab_changed)
             page_layout.addWidget(tabs, 1)
 
             # Each rule view initializes its own theme in its constructor.
@@ -655,24 +649,23 @@ class SettingWindow(QWidget):
         self._activate_settings_page(index)
 
     def _activate_settings_page(self, index: int) -> None:
-        """Refresh page-specific state after a destination is ready and selected."""
+        """Refresh only the active Settings destination and its visible controls."""
         if index == self.PRIVACY_PAGE_INDEX and self.privacy_tabs is not None:
             privacy_index = {
                 "blocked": 0,
                 "excluded": 1,
                 "apps": 2,
             }.get(self._privacy_target, 0)
+            previous_tab = self.privacy_tabs.currentIndex()
             self.privacy_tabs.setCurrentIndex(privacy_index)
-            ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
-            if callable(ensure_theme):
-                privacy_page = (
-                    self.block_hosts_page if privacy_index == 0
-                    else self.exclude_hosts_page if privacy_index == 1
-                    else self.exclude_apps_page
-                )
-                ensure_theme(privacy_page)
+            if previous_tab == privacy_index:
+                self._on_privacy_tab_changed(privacy_index)
 
         self.page_setting.setCurrentIndex(index)
+        active_root = self._active_settings_theme_root()
+        if active_root is not None:
+            self._apply_control_theme(active_root, desktop_palette(CONFIG["mode"]))
+
         if index == self.PROXY_PAGE_INDEX and hasattr(self, "chk_http_proxy_enabled"):
             self._refresh_http_proxy_status()
         for page_index, button in enumerate(self.settings_nav_buttons):
@@ -681,6 +674,7 @@ class SettingWindow(QWidget):
         self.refresh_localized_geometry()
 
         if index == self.TOR_PAGE_INDEX and hasattr(self, "tor_services_panel"):
+            self.tor_services_panel.apply_theme(CONFIG["mode"])
             refresh = getattr(self.tor_services_panel, "refresh_health", None)
             if callable(refresh):
                 refresh()
@@ -691,6 +685,37 @@ class SettingWindow(QWidget):
                 self.exclude_apps_page.refresh()
             else:
                 self.block_hosts_page._update_hosts_list()
+
+    def _active_settings_theme_root(self):
+        """Return the visible content subtree that needs non-QSS palette roles."""
+        index = self.page_setting.currentIndex()
+        if index == self.PRIVACY_PAGE_INDEX and self.privacy_tabs is not None:
+            return self.privacy_tabs.currentWidget()
+        return self.page_setting.currentWidget()
+
+    def _on_privacy_tab_changed(self, tab: int) -> None:
+        """Bring a lazily hidden Privacy subpage up to the current theme on demand."""
+        index = max(0, min(2, int(tab)))
+        self._privacy_target = ("blocked", "excluded", "apps")[index]
+        if self.page_setting.currentIndex() != self.PRIVACY_PAGE_INDEX:
+            return
+
+        page = (
+            self.block_hosts_page if index == 0
+            else self.exclude_hosts_page if index == 1
+            else self.exclude_apps_page
+        )
+        if page is None:
+            return
+
+        self._apply_control_theme(page, desktop_palette(CONFIG["mode"]))
+        ensure_theme = getattr(self._parent, "_ensure_page_theme", None)
+        if callable(ensure_theme):
+            ensure_theme(page)
+        else:
+            apply_theme = getattr(page, "apply_theme", None)
+            if callable(apply_theme):
+                apply_theme(CONFIG["mode"])
 
     def show_blocked_hosts(self):
         self._set_settings_page(
@@ -967,12 +992,24 @@ class SettingWindow(QWidget):
             QCheckBox::indicator {{ width: 16px; height: 16px; margin-left: 1px; }}
             QCheckBox:disabled {{ color: {disabled}; }}
         """)
-        self._apply_control_theme(self, p)
+        # Only the selected Settings destination is live. Hidden destinations
+        # inherit the parent QSS and receive their non-QSS palette/theme updates
+        # when the user opens them, rather than doing unnecessary work on every
+        # global theme switch.
+        active_root = self._active_settings_theme_root()
+        if active_root is not None:
+            self._apply_control_theme(active_root, p)
         self._sync_settings_nav_icons(mode)
-        for page in (getattr(self, "tor_services_panel", None), self.block_hosts_page,
-                     self.exclude_hosts_page, self.exclude_apps_page):
-            if page is not None:
-                page.apply_theme(mode)
+        for page in (
+            getattr(self, "tor_services_panel", None),
+            self.block_hosts_page,
+            self.exclude_hosts_page,
+            self.exclude_apps_page,
+        ):
+            if page is not None and page.isVisible():
+                apply_theme = getattr(page, "apply_theme", None)
+                if callable(apply_theme):
+                    apply_theme(mode)
         self._sync_theme_action_icons(p)
 
     @staticmethod
