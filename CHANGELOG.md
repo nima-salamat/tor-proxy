@@ -11,6 +11,7 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ### Desktop performance
 - Scope generic dynamic theme overrides to the active stacked page, open dialogs, and lightweight desktop chrome; stop applying broad QSS to the main window and page stack, which repolished hidden page trees.
+- Drive generic application surfaces from QApplication palette roles, allowing the desktop canvas to follow theme changes without reinstalling its global stylesheet.
 - Remove remaining QApplication.setStyleSheet() calls from Settings theme fallback paths so interactive theme changes never trigger a process-wide repolish.
 - Scope Settings content stylesheets to the active destination and cache them by palette signature, avoiding synchronous repolishing of hidden page trees.
 - Apply navigation and Privacy tab chrome separately, and reduce theme-control and RTL layout updates to one traversal of the active widget tree.
