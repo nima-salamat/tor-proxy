@@ -3308,12 +3308,18 @@ class Window(DeferredPagesMixin, QMainWindow):
             old_snapshot = self.grab()
             snapshot_ms = (time.perf_counter() - capture_started) * 1000.0
             if not old_snapshot.isNull():
-                # Hold a complete old frame until both the shell and the
-                # visible page can be captured in the new theme.
+                # Keep the animated Connect artwork live above the frozen
+                # snapshot while the shell and visible pages are rethemed.
+                live_widgets = []
+                proxy_widget = getattr(self, "proxyWidget", None)
+                connect_button = getattr(proxy_widget, "connect_btn", None)
+                if callable(getattr(connect_button, "paint_theme_transition", None)):
+                    live_widgets.append(connect_button)
                 overlay = ThemeCrossfade(
                     self,
                     old_snapshot,
                     duration_ms=300,
+                    live_widgets=live_widgets,
                 )
                 overlay.setGeometry(self.rect())
                 overlay.finished.connect(
