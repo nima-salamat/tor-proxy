@@ -1171,6 +1171,7 @@ class ProxyWindow(QWidget):
             self._tick_core_preparation_watchdog
         )
         self.apply_theme(CONFIG["mode"])
+        self.logs_widget.apply_theme(CONFIG["mode"])
         self._torproxy_theme_signature = (CONFIG["mode"], visual_theme_key())
         self._refresh_home_endpoint_display(resolve_lan_ip=False)
         self._sync_system_proxy_control_state()
@@ -2753,7 +2754,6 @@ class ProxyWindow(QWidget):
         if hint_popup is not None and hint_popup.isVisible():
             self._show_system_proxy_auto_hint()
 
-        self.logs_widget.apply_theme(mode)
         icon_color = "#eff1f4" if dark else "#202832"
         self.btn_change_identity.setIcon(qta.icon("fa6s.arrows-rotate", color=icon_color))
         self.btn_log.setIcon(qta.icon("fa6s.list-ul", color=icon_color))

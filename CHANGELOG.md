@@ -4,6 +4,16 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+## v1.8.7 — 2026-12-12
+
+### Desktop experience
+- Apply Event Log theme changes directly from the main theme pipeline, independently of Home page visibility.
+- Keep the Event Log's custom drawer and text viewport repaint synchronized after light/dark theme switches.
+- Cover visible and hidden Home states with focused Event Log theme-pipeline regression tests.
+
+### Packaging
+- Synchronize Python, native launcher, splash screen, and both Windows installer version metadata to 1.8.7.
+
 ## v1.8.6 — 2026-12-12
 
 ### Desktop experience
