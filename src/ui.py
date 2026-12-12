@@ -77,6 +77,55 @@ logger = logging.getLogger(__name__)
 _THEME_STYLESHEET_CACHE = {}
 
 
+def _build_desktop_palette(base_palette: QPalette, colors) -> QPalette:
+    """Build a complete Qt palette for every state from TorProxy's color tokens.
+
+    Qt's one-argument setColor(role, color) only updates the Active group.
+    The application stylesheet uses palette(window) and palette(window-text),
+    so leaving Inactive/Disabled groups untouched can expose QDarkStyle's old
+    colors through otherwise theme-aware widgets.
+    """
+    palette = QPalette(base_palette)
+    groups = (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Inactive,
+        QPalette.ColorGroup.Disabled,
+    )
+    role_colors = {
+        QPalette.ColorRole.Window: colors.canvas,
+        QPalette.ColorRole.WindowText: colors.text,
+        QPalette.ColorRole.Base: colors.field,
+        QPalette.ColorRole.AlternateBase: colors.surface,
+        QPalette.ColorRole.ToolTipBase: colors.selected if colors.canvas != "#f6f5f8" else colors.surface,
+        QPalette.ColorRole.ToolTipText: colors.text,
+        QPalette.ColorRole.Text: colors.text,
+        QPalette.ColorRole.Button: colors.surface,
+        QPalette.ColorRole.ButtonText: colors.text,
+        QPalette.ColorRole.BrightText: colors.danger,
+        QPalette.ColorRole.Highlight: colors.primary,
+        QPalette.ColorRole.HighlightedText: "#ffffff",
+        QPalette.ColorRole.Link: colors.accent,
+        QPalette.ColorRole.LinkVisited: colors.accent,
+        QPalette.ColorRole.Mid: colors.border,
+        QPalette.ColorRole.Shadow: colors.border,
+    }
+    for group in groups:
+        for role, value in role_colors.items():
+            palette.setColor(group, role, QColor(value))
+        if group == QPalette.ColorGroup.Disabled:
+            for role in (
+                QPalette.ColorRole.WindowText,
+                QPalette.ColorRole.Text,
+                QPalette.ColorRole.ButtonText,
+                QPalette.ColorRole.PlaceholderText,
+            ):
+                palette.setColor(group, role, QColor(colors.disabled))
+        else:
+            palette.setColor(
+                group, QPalette.ColorRole.PlaceholderText, QColor(colors.muted)
+            )
+    return palette
+
 
 # Reusable desktop widgets live in focused modules; these imports preserve the
 # long-standing `from ui import ...` compatibility surface.
@@ -2699,34 +2748,12 @@ class Window(DeferredPagesMixin, QMainWindow):
             if shell_widget is not None and shell_widget.styleSheet() != scoped_shell_stylesheet:
                 shell_widget.setStyleSheet(scoped_shell_stylesheet)
 
-        # Paint the stack surface from its palette instead of assigning QSS
-        # to its parent, which would cascade into every hidden stacked page.
-        page_stack = getattr(self, "stack", None)
-        if page_stack is not None:
-            stack_palette = page_stack.palette()
-            stack_palette.setColor(QPalette.ColorRole.Window, QColor(surface))
-            stack_palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
-            page_stack.setPalette(stack_palette)
-            page_stack.setAutoFillBackground(True)
-
-        # Keep the top-level surface palette correct without propagating a
-        # generic stylesheet over the entire widget hierarchy.
-        # The application stylesheet is intentionally stable for the whole
-        # process. Generic QWidget rules read from palette roles, so changing
-        # the QApplication palette updates shared surfaces without replacing
-        # the stylesheet or repolishing every hidden page.
-        window_palette = application.palette() if application is not None else self.palette()
-        window_palette.setColor(QPalette.ColorRole.Window, QColor(p.canvas))
-        window_palette.setColor(QPalette.ColorRole.WindowText, QColor(p.text))
-        window_palette.setColor(QPalette.ColorRole.Base, QColor(p.field))
-        window_palette.setColor(QPalette.ColorRole.AlternateBase, QColor(p.surface))
-        window_palette.setColor(QPalette.ColorRole.Text, QColor(p.text))
-        window_palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(p.muted))
-        window_palette.setColor(QPalette.ColorRole.Button, QColor(p.surface))
-        window_palette.setColor(QPalette.ColorRole.ButtonText, QColor(p.text))
-        window_palette.setColor(QPalette.ColorRole.Highlight, QColor(p.primary))
-        window_palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
-        window_palette.setColor(QPalette.ColorRole.Mid, QColor(p.border))
+        # Keep the top-level palette authoritative for every widget state.
+        # QApplication's one-argument setColor(role, color) updates only the
+        # Active group; QSS palette(window) on inactive/disabled widgets would
+        # otherwise fall back to QDarkStyle's stale light/dark colors.
+        base_palette = application.palette() if application is not None else self.palette()
+        window_palette = _build_desktop_palette(base_palette, p)
         if application is not None:
             application.setPalette(window_palette)
         self.setPalette(window_palette)
@@ -2734,6 +2761,14 @@ class Window(DeferredPagesMixin, QMainWindow):
         if main_surface is not None:
             main_surface.setPalette(window_palette)
             main_surface.setAutoFillBackground(True)
+
+        # The stacked page surface is the canvas behind transparent page
+        # controls (including Home's status capsule). Give it the same complete
+        # palette instead of updating only two roles on its previous palette.
+        page_stack = getattr(self, "stack", None)
+        if page_stack is not None:
+            page_stack.setPalette(window_palette)
+            page_stack.setAutoFillBackground(True)
 
         shell_stylesheet_ms = (time.perf_counter() - shell_stylesheet_started) * 1000.0
         if self.isVisible() and shell_stylesheet_ms >= 8.0:
