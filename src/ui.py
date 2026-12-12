@@ -2699,16 +2699,15 @@ class Window(DeferredPagesMixin, QMainWindow):
             if shell_widget is not None and shell_widget.styleSheet() != scoped_shell_stylesheet:
                 shell_widget.setStyleSheet(scoped_shell_stylesheet)
 
-        # The stack itself only needs a transparent frame/surface. It must not
-        # become a parent for generic QSS, otherwise all hidden pages are styled.
+        # Paint the stack surface from its palette instead of assigning QSS
+        # to its parent, which would cascade into every hidden stacked page.
         page_stack = getattr(self, "stack", None)
         if page_stack is not None:
-            stack_stylesheet = (
-                "QStackedWidget#pageStack { border: none; outline: none; "
-                f"background: {surface}; padding: 0; margin: 0; }}"
-            )
-            if page_stack.styleSheet() != stack_stylesheet:
-                page_stack.setStyleSheet(stack_stylesheet)
+            stack_palette = page_stack.palette()
+            stack_palette.setColor(QPalette.ColorRole.Window, QColor(surface))
+            stack_palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+            page_stack.setPalette(stack_palette)
+            page_stack.setAutoFillBackground(True)
 
         # Keep the top-level surface palette correct without propagating a
         # generic stylesheet over the entire widget hierarchy.
@@ -2726,6 +2725,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         main_surface = getattr(self, "main_widget", None)
         if main_surface is not None:
             main_surface.setPalette(window_palette)
+            main_surface.setAutoFillBackground(True)
 
         root_stylesheet_ms = (time.perf_counter() - root_stylesheet_started) * 1000.0
         if self.isVisible() and root_stylesheet_ms >= 8.0:
