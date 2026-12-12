@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QStackedWidget,
+    QDialog,
     QWidget,
     QLabel,
     QVBoxLayout,
@@ -2926,13 +2927,38 @@ class Window(DeferredPagesMixin, QMainWindow):
                 logger.info("Theme page styling: %s took %.1f ms.", name, elapsed_ms)
 
     def _apply_local_theme_styles(self, mode):
-        """Apply the shell and visible page colors before the next paint."""
+        """Apply shell, visible pages and open dialogs before the next paint."""
         self._apply_shell_styles(mode)
         self._ensure_visible_theme_pages(mode)
+        self._apply_visible_dialog_themes(mode)
         if hasattr(self, "window_system_menu"):
             self._sync_window_system_menu_theme(mode)
         if hasattr(self, "tray_menu"):
             self._sync_tray_menu_theme(mode)
+
+    def _apply_visible_dialog_themes(self, mode: str) -> None:
+        """Update open modal windows that are outside the stacked page tree."""
+        application = QApplication.instance()
+        if application is None:
+            return
+
+        for widget in application.topLevelWidgets():
+            if widget is self or not isinstance(widget, QDialog) or not widget.isVisible():
+                continue
+            apply_theme = getattr(widget, "apply_theme", None)
+            if not callable(apply_theme):
+                continue
+            try:
+                apply_theme(mode)
+            except RuntimeError:
+                # A modal dialog may be closing while the OS appearance changes.
+                continue
+            except Exception:
+                logger.exception(
+                    "Could not apply the %s theme to open dialog %s.",
+                    mode,
+                    type(widget).__name__,
+                )
 
     def _sync_tray_menu_theme(self, mode=None):
         """Apply the current app theme to the floating system-tray menu."""
