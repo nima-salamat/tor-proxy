@@ -908,3 +908,51 @@ def test_generic_desktop_theme_colors_follow_application_palette_roles():
     stylesheet = desktop_theme_overrides("dark", "violet")
     assert "QWidget { background-color: palette(window); color: palette(window-text); }" in stylesheet
     assert "background-color: #18202B" not in stylesheet
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_statistics_chart_uses_every_selected_visual_palette(
+    qt_app, monkeypatch, mode, visual_theme
+):
+    from PySide6.QtGui import QColor
+
+    import ui_.window.statistics_window as statistics_module
+    from ui_.window.design import desktop_palette
+    from ui_.window.statistics_window import TrafficChart
+
+    tokens = desktop_palette(mode, visual_theme)
+    monkeypatch.setattr(
+        statistics_module,
+        "desktop_palette",
+        lambda selected_mode: desktop_palette(selected_mode, visual_theme),
+    )
+    chart = TrafficChart("rate")
+    chart.apply_theme(mode)
+
+    assert chart._colors() == (
+        QColor(tokens.surface),
+        QColor(tokens.border),
+        QColor(tokens.muted),
+        QColor(tokens.accent),
+        QColor(tokens.success),
+    )
+    chart.deleteLater()
+    qt_app.processEvents()
+
+
+def test_settings_nested_page_theme_is_applied_before_shared_active_layer():
+    from pathlib import Path
+
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    start = source.index("    def apply_theme(self, mode):")
+    end = source.index("    @staticmethod\n    def _apply_control_theme", start)
+    method = source[start:end]
+
+    assert method.index("tor_services_panel.apply_theme(mode)") < method.index(
+        "self._apply_active_settings_stylesheet(mode, p)"
+    )
+    assert method.index("apply_theme(mode)") < method.index(
+        "self._apply_active_settings_stylesheet(mode, p)"
+    )
