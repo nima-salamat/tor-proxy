@@ -70,6 +70,81 @@ class TrayPopupFrame(QFrame):
         painter.end()
 
 
+class NativeClientSurface(QWidget):
+    """Paint the Linux client canvas with transparent, rounded lower corners.
+
+    The native window manager keeps ownership of the title bar and outer frame.
+    Only the client-area background is antialiased here, so the compositor can
+    show the desktop through the lower corners without making the window
+    frameless or applying a coarse QWidget mask.
+    """
+
+    DEFAULT_CORNER_RADIUS = 14.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("nativeClientSurface")
+        self.setStyleSheet(
+            "QWidget#nativeClientSurface { background: transparent; border: none; }"
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self._corner_radius = self.DEFAULT_CORNER_RADIUS
+
+    def set_corner_radius(self, radius: float) -> None:
+        """Update only the lower client-corner radius; zero restores square edges."""
+        try:
+            radius = max(0.0, float(radius))
+        except (TypeError, ValueError, OverflowError):
+            radius = self.DEFAULT_CORNER_RADIUS
+        if radius != self._corner_radius:
+            self._corner_radius = radius
+            self.update()
+
+    def paintEvent(self, event):
+        del event
+        rect = QRectF(self.rect())
+        if rect.width() <= 0.0 or rect.height() <= 0.0:
+            return
+
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        # Clear any stale backing-store pixels before painting the rounded
+        # opaque canvas. The top-level Linux QMainWindow has an alpha channel.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 0))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
+        radius = min(
+            self._corner_radius,
+            rect.width() / 2.0,
+            rect.height() / 2.0,
+        )
+        path = QPainterPath()
+        if radius <= 0.0:
+            path.addRect(rect)
+        else:
+            left, top = rect.left(), rect.top()
+            right, bottom = rect.right(), rect.bottom()
+            path.moveTo(left, top)
+            path.lineTo(right, top)
+            path.lineTo(right, bottom - radius)
+            path.quadTo(right, bottom, right - radius, bottom)
+            path.lineTo(left + radius, bottom)
+            path.quadTo(left, bottom, left, bottom - radius)
+            path.closeSubpath()
+
+        painter.fillPath(
+            path,
+            self.palette().color(QPalette.ColorRole.Window),
+        )
+        painter.end()
+
+
 class WindowFrameOverlay(QWidget):
     """Transparent, non-interactive surface that paints one continuous window outline."""
 
