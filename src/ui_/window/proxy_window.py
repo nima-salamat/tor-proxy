@@ -2910,7 +2910,7 @@ class ProxyWindow(QWidget):
         popup = self._system_proxy_auto_hint_popup
         if popup is None:
             combo = self.system_proxy_mode
-            popup = SystemProxyAutoHintPopup(combo.window(), combo)
+            popup = SystemProxyAutoHintPopup(self, combo)
             popup.visibility_changed.connect(combo.set_popup_open)
             popup.dismiss_requested.connect(self._hide_system_proxy_auto_hint)
             popup.setMinimumWidth(max(230, self.system_proxy_mode.width()))
@@ -2977,8 +2977,9 @@ class ProxyWindow(QWidget):
             max(y, available.top()),
             max(available.top(), available.bottom() - popup.height() + 1),
         )
-        # The hint is a child overlay in the top-level window, so convert
-        # the available-screen position back into that parent's coordinates.
+        # The hint is a child of this ProxyWindow page, not QMainWindow.
+        # Keeping it on the active page's surface prevents the central widget
+        # from covering the popup on Linux while preserving global placement.
         popup_parent = popup.parentWidget()
         popup.move(popup_parent.mapFromGlobal(QPoint(x, y)))
         popup.show()
