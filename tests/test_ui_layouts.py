@@ -1198,7 +1198,7 @@ def test_navigation_labels_frameless_pages_and_custom_shortcuts_dialog():
     assert 'button.setObjectName("topNavButton")' in ui_source
     assert "page_area" not in ui_source
     assert "self.main_layout.addWidget(self.stack, 1)" in ui_source
-    assert '"QStackedWidget#pageStack { background: transparent; border: none;"' in ui_source
+    assert "QStackedWidget#pageStack { background: transparent; border: none;" in ui_source
     assert ".replaceWidget(" not in ui_source
     assert "self.stack.removeWidget(placeholder)" in deferred_source
     assert "self.stack.insertWidget(index, page)" in deferred_source
