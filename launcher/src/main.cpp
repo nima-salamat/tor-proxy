@@ -504,10 +504,9 @@ private:
         }
 
         // Python reports READY only after showing the main window and
-        // processing its first paint events. Keep just a short compositor
-        // hand-off interval; the old 220 ms overlap exposed two different
-        // window-frame policies at once on Linux.
-        QTimer::singleShot(60, this, [this]() {
+        // processing its first paint events. Yield one launcher event-loop
+        // turn, then remove the splash without an arbitrary minimum dwell time.
+        QTimer::singleShot(0, this, [this]() {
             m_splash->hide();
             QCoreApplication::quit();
         });
