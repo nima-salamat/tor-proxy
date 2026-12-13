@@ -666,6 +666,16 @@ class SystemTunnelActionButton(QPushButton):
 class ProxyWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        # The main window's central surface is the single canvas for all pages.
+        # Keep Home transparent so it cannot cover that surface's antialiased
+        # lower corners with another full-size opaque QWidget background.
+        self.setObjectName("proxyWindowSurface")
+        self.setStyleSheet(
+            "QWidget#proxyWindowSurface { background: transparent; border: none; }"
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
         self.data = Data()
         # Core startup checks are intentionally deferred until after Home's first
         # frame. No host-rule I/O, port probing, bundle discovery or tunnel-manager
@@ -2553,10 +2563,10 @@ class ProxyWindow(QWidget):
         self.system_proxy_mode.set_indicator_color(p.muted)
         field, hover, text = p.field, p.hover, p.text
         home_stylesheet = f"""
-            /* Paint a real Home canvas so transparent child corners and overlays
-               always composite over the selected dark/light surface. */
+            /* The central window surface paints the canvas; Home stays
+               transparent so it cannot cover the rounded client corners. */
             QWidget#homeContent {{
-                background: {p.canvas}; border: none;
+                background: transparent; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
             /* These fixed-size hosts provide spacing only; the global QWidget
