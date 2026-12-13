@@ -135,10 +135,10 @@ class VisualThemeComboBox(QComboBox):
         painter.end()
         return QIcon(pixmap)
 
-    def set_popup_theme(self, mode: str) -> None:
+    def set_popup_theme(self, mode: str, visual_theme: str | None = None) -> None:
         """Apply the exact rounded-menu surface and item treatment used elsewhere."""
         self._popup_mode = str(mode or "dark")
-        palette = desktop_palette(self._popup_mode)
+        palette = desktop_palette(self._popup_mode, visual_theme or visual_theme_key())
         self._popup_palette = palette
         self._popup_menu.set_surface_colors(palette.surface, palette.border)
         self._popup_menu.setStyleSheet(f"""
@@ -204,6 +204,7 @@ class VisualThemeComboBox(QComboBox):
         if index < 0:
             return
         self.setCurrentIndex(index)
+        self._sync_popup_selection()
         self.activated.emit(index)
 
     def _set_popup_open(self) -> None:
@@ -230,18 +231,31 @@ class VisualThemeComboBox(QComboBox):
         menu = self._popup_menu
         menu.adjustSize()
         menu_width = max(self.width(), menu.sizeHint().width())
-        menu.setFixedWidth(menu_width)
-
+        popup_height = menu.sizeHint().height()
         below = self.mapToGlobal(QPoint(0, self.height() + 5))
         popup_position = below
         screen = self.screen()
         if screen is not None:
             available = screen.availableGeometry()
-            popup_height = menu.sizeHint().height()
-            if below.y() + popup_height > available.bottom() + 1:
+            menu_width = min(menu_width, available.width())
+            menu.setFixedWidth(menu_width)
+            x = min(
+                max(below.x(), available.left()),
+                max(available.left(), available.right() - menu_width + 1),
+            )
+            y = below.y()
+            if y + popup_height > available.bottom() + 1:
                 above = self.mapToGlobal(QPoint(0, -popup_height - 5))
                 if above.y() >= available.top():
-                    popup_position = above
+                    y = above.y()
+                else:
+                    y = max(
+                        available.top(),
+                        available.bottom() - popup_height + 1,
+                    )
+            popup_position = QPoint(x, y)
+        else:
+            menu.setFixedWidth(menu_width)
         self._set_popup_open()
         menu.popup(popup_position)
 
@@ -1456,6 +1470,13 @@ class SettingWindow(QWidget):
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
                 border: 1px solid {accent}; border-left: 1px solid {accent};
             }}
+            QComboBox#visualThemeSelector:hover,
+            QComboBox#visualThemeSelector[popupOpen="true"] {{
+                border-color: {accent};
+            }}
+            QComboBox#visualThemeSelector[popupOpen="true"] {{
+                background: {p.selected};
+            }}
             QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
                 color: {disabled}; background: {panel}; border-color: {border};
             }}
@@ -1584,7 +1605,9 @@ class SettingWindow(QWidget):
                 if widget.autoFillBackground():
                     widget.setAutoFillBackground(False)
                 if isinstance(widget, VisualThemeComboBox):
-                    widget.set_popup_theme(CONFIG.get("mode", "dark"))
+                    widget.set_popup_theme(
+                        CONFIG.get("mode", "dark"), visual_theme_key()
+                    )
             elif isinstance(widget, ThemeAwareCheckBox):
                 widget.set_theme_palette(p)
 
