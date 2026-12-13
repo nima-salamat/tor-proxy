@@ -1469,7 +1469,7 @@ class SettingWindow(QWidget):
             QPushButton#settingsPageRetryButton:hover {{
                 background: {hover}; border-color: {accent};
             }}
-            QFrame#settingsRowCard {{
+            QFrame#settingsRowCard, QFrame#windowBorderRow {{
                 background: transparent; border: none; border-bottom: 1px solid {border}; border-radius: 0;
             }}
             QLineEdit, QTextEdit, QComboBox, QAbstractSpinBox {{
