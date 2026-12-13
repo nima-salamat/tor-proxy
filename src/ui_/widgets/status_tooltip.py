@@ -80,58 +80,111 @@ class StatusTooltipBubble(QWidget):
         self.update()
 
     def show_for(self, anchor_widget: QWidget, text: str) -> None:
-        """Display a tooltip below its owner, or above it when the screen is short."""
+        """Show a compact tooltip that always fits within its screen's work area."""
         value = str(text or "").strip()
         if not value:
             self.hide()
             return
 
-        self._label.setText(value)
-        metrics = QFontMetrics(self._label.font())
-        flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
-        content_rect = metrics.boundingRect(
-            QRect(0, 0, self._maximum_content_width, 2000),
-            flags,
-            value,
-        )
-        content_width = max(1, min(self._maximum_content_width, content_rect.width()))
-        content_height = max(metrics.height(), content_rect.height())
-        width = content_width + self._horizontal_padding * 2
-        height = content_height + self._vertical_padding * 2
-        self.setFixedSize(width, height)
-        self._label.setGeometry(
-            self._horizontal_padding,
-            self._vertical_padding,
-            width - self._horizontal_padding * 2,
-            height - self._vertical_padding * 2,
-        )
-
         below = anchor_widget.mapToGlobal(
             QPoint(anchor_widget.width() // 2, anchor_widget.height())
         )
         above = anchor_widget.mapToGlobal(QPoint(anchor_widget.width() // 2, 0))
+        anchor_center = anchor_widget.mapToGlobal(anchor_widget.rect().center())
         screen = (
-            QGuiApplication.screenAt(below)
+            QGuiApplication.screenAt(anchor_center)
+            or QGuiApplication.screenAt(below)
             or QGuiApplication.screenAt(QCursor.pos())
             or QGuiApplication.primaryScreen()
         )
-        if screen is None:
+
+        # A tooltip is transient help, not a diagnostic viewer. Bound both its
+        # geometry and its text before measuring so a traceback or long blocker
+        # can never create a giant off-screen window with only an edge visible.
+        horizontal_margin = 16
+        maximum_height = 320
+        if screen is not None:
+            area = screen.availableGeometry()
+            max_width = max(1, area.width() - horizontal_margin * 2)
+            max_height = max(1, min(maximum_height, area.height() - 32))
+        else:
+            area = None
+            max_width = self._maximum_content_width + self._horizontal_padding * 2
+            max_height = maximum_height
+
+        content_width_limit = max(
+            1,
+            min(
+                self._maximum_content_width,
+                max_width - self._horizontal_padding * 2,
+            ),
+        )
+        max_content_height = max(1, max_height - self._vertical_padding * 2)
+        metrics = QFontMetrics(self._label.font())
+        line_height = max(1, metrics.lineSpacing())
+        average_character_width = max(1, metrics.averageCharWidth())
+        visible_lines = max(1, max_content_height // line_height)
+        characters_per_line = max(
+            1, content_width_limit // average_character_width
+        )
+        character_limit = max(
+            80, min(1200, visible_lines * characters_per_line)
+        )
+        if len(value) > character_limit:
+            value = value[: character_limit - 1].rstrip() + "…"
+
+        self._label.setText(value)
+        flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
+        content_rect = metrics.boundingRect(
+            QRect(0, 0, content_width_limit, max_content_height),
+            flags,
+            value,
+        )
+        content_width = max(
+            1, min(content_width_limit, content_rect.width())
+        )
+        content_height = max(
+            1, min(max_content_height, max(metrics.height(), content_rect.height()))
+        )
+        width = max(
+            1,
+            min(max_width, content_width + self._horizontal_padding * 2),
+        )
+        height = max(
+            1,
+            min(max_height, content_height + self._vertical_padding * 2),
+        )
+        self.setFixedSize(width, height)
+        self._label.setGeometry(
+            self._horizontal_padding,
+            self._vertical_padding,
+            max(1, width - self._horizontal_padding * 2),
+            max(1, height - self._vertical_padding * 2),
+        )
+
+        if area is None:
             x = below.x() - width // 2
             y = below.y() + 8
         else:
-            area = screen.availableGeometry()
             gap = 8
+            min_x = area.left() + min(horizontal_margin, max(0, (area.width() - width) // 2))
+            max_x = max(min_x, area.right() - horizontal_margin - width + 1)
+            x = min(max(below.x() - width // 2, min_x), max_x)
+
             below_y = below.y() + gap
             above_y = above.y() - height - gap
+            space_below = max(0, area.bottom() + 1 - below_y)
+            space_above = max(0, above.y() - gap - area.top())
             max_y = max(area.top(), area.bottom() - height + 1)
-            if below_y + height <= area.bottom() + 1:
+
+            if height <= space_below:
                 y = below_y
-            elif above_y >= area.top():
+            elif height <= space_above:
                 y = above_y
-            else:
+            elif space_below >= space_above:
                 y = min(max(below_y, area.top()), max_y)
-            max_x = max(area.left(), area.right() - width + 1)
-            x = min(max(below.x() - width // 2, area.left()), max_x)
+            else:
+                y = min(max(above_y, area.top()), max_y)
 
         self.move(x, y)
         self.show()
