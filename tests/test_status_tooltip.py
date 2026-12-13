@@ -20,14 +20,17 @@ def qt_app():
 def test_shared_tooltip_controller_uses_active_palette(qt_app, mode, visual_theme):
     from PySide6.QtGui import QColor
     from ui_.window.design import desktop_palette
-    from ui_.widgets.status_tooltip import install_status_tooltip_controller
+    from ui_.widgets.status_tooltip import StatusTooltipBubble
 
-    controller = install_status_tooltip_controller(qt_app, mode, visual_theme)
+    bubble = StatusTooltipBubble()
+    bubble.set_theme_mode(mode, visual_theme)
     tokens = desktop_palette(mode, visual_theme)
 
-    assert controller.bubble.background_color == QColor(tokens.surface)
-    assert controller.bubble.foreground_color == QColor(tokens.text)
-    assert controller.bubble.corner_radius >= 8.0
+    assert bubble.background_color == QColor(tokens.surface)
+    assert bubble.foreground_color == QColor(tokens.text)
+    assert bubble.corner_radius >= 8.0
+    bubble.deleteLater()
+    qt_app.processEvents()
 
 
 def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_app):
@@ -66,8 +69,14 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
     assert not controller.bubble.isVisible()
     assert button.toolTip() == original_tooltip
 
-    controller.bubble.close()
+    bubble = controller.bubble
+    bubble.hide()
+    bubble.setParent(None)
+    qt_app.removeEventFilter(controller)
+    controller.deleteLater()
+    bubble.deleteLater()
     owner.close()
+    qt_app.processEvents()
 
 
 def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
@@ -93,8 +102,14 @@ def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
     assert controller.eventFilter(menu, event) is True
     assert controller.bubble.text == action.toolTip()
 
-    controller.bubble.close()
+    bubble = controller.bubble
+    bubble.hide()
+    bubble.setParent(None)
+    qt_app.removeEventFilter(controller)
+    controller.deleteLater()
+    bubble.deleteLater()
     menu.close()
+    qt_app.processEvents()
 
 
 
@@ -186,11 +201,19 @@ def test_custom_tooltip_hides_existing_native_qt_tooltip(qt_app, monkeypatch):
         QPoint(10, 10),
         button.mapToGlobal(QPoint(10, 10)),
     )
+    original_tooltip = button.toolTip()
     try:
         assert controller.eventFilter(button, event) is True
         assert native_hide_calls == [True]
         assert controller.bubble.isVisible()
-        assert controller.bubble.text == button.toolTip()
+        assert controller.bubble.text == original_tooltip
+        assert button.toolTip() == ""
     finally:
-        controller.bubble.close()
+        bubble = controller.bubble
+        bubble.hide()
+        bubble.setParent(None)
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        bubble.deleteLater()
         owner.close()
+        qt_app.processEvents()
