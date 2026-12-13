@@ -7,7 +7,7 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QStackedWidget, QToolTip, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolTip, QWidget
 
 from ui_.window.design import desktop_palette
 
@@ -219,21 +219,25 @@ class StatusTooltipBubble(QWidget):
 
 
 class StatusTooltipController(QObject):
-    """Replace native widget/menu-action tooltips with one consistent bubble."""
+    """Keep one tooltip path and let Qt own its native tooltip surface."""
 
     def __init__(self, app: QApplication):
         super().__init__(app)
         self._application = weakref.ref(app)
         self._active_widget = None
-        self._bubble = StatusTooltipBubble()
+        self._mode = "dark"
+        self._visual_theme = None
         app.installEventFilter(self)
 
     @property
-    def bubble(self) -> StatusTooltipBubble:
-        return self._bubble
+    def bubble(self):
+        # Compatibility shim for older callers/tests. No child overlay is
+        # created: Qt owns and paints the one native tooltip surface.
+        return None
 
     def set_theme_mode(self, mode: str, visual_theme: str | None = None) -> None:
-        self._bubble.set_theme_mode(mode, visual_theme)
+        self._mode = str(mode or "dark")
+        self._visual_theme = visual_theme
 
     @staticmethod
     def _tooltip_text(watched: QWidget, event: QEvent) -> str:
@@ -247,42 +251,22 @@ class StatusTooltipController(QObject):
     def eventFilter(self, watched, event) -> bool:
         event_type = event.type()
         if event_type == QEvent.Type.ToolTip:
-            # Keep the widget's real tooltip property intact. Clearing it while
-            # Qt is processing QHelpEvent can leave a blank native QTipLabel
-            # surface behind on some platform styles. Consume the event and
-            # explicitly close the native surface instead.
-            QToolTip.hideText()
             if not isinstance(watched, QWidget):
-                self._bubble.hide()
-                self._active_widget = None
+                QToolTip.hideText()
                 event.accept()
                 return True
 
             text = self._tooltip_text(watched, event)
-            if not text:
-                self._bubble.hide()
+            if text:
+                # Do not create a second in-window QLabel/QWidget overlay.
+                # A native Qt tooltip has its own correctly managed surface,
+                # geometry and clipping on X11, Wayland and Windows.
+                QToolTip.showText(event.globalPos(), text, watched)
+                self._active_widget = weakref.ref(watched)
+            else:
+                QToolTip.hideText()
                 self._active_widget = None
-                event.accept()
-                QTimer.singleShot(0, QToolTip.hideText)
-                return True
-
-            self._active_widget = weakref.ref(watched)
-            logger.debug(
-                "Custom tooltip shown: target=%s (%s), owner_page=%s",
-                type(watched).__name__,
-                watched.objectName() or "<unnamed>",
-                type(self._bubble._overlay_parent(watched)).__name__,
-            )
-            self._bubble.show_for(watched, text)
-            logger.debug(
-                "Custom tooltip overlay geometry: %s",
-                self._bubble.geometry().getRect(),
-            )
             event.accept()
-            # Some Qt platform styles schedule a native QTipLabel after the
-            # help event even though it has been consumed. Dismiss that native
-            # surface on the next event-loop turn without mutating toolTip().
-            QTimer.singleShot(0, QToolTip.hideText)
             return True
 
         active = self._active_widget() if self._active_widget is not None else None
@@ -292,13 +276,13 @@ class StatusTooltipController(QObject):
             QEvent.Type.Close,
             QEvent.Type.Destroy,
         ):
-            self._bubble.hide()
+            QToolTip.hideText()
             self._active_widget = None
         elif event_type in (
             QEvent.Type.ApplicationDeactivate,
             QEvent.Type.WindowDeactivate,
         ):
-            self._bubble.hide()
+            QToolTip.hideText()
             self._active_widget = None
         return False
 
