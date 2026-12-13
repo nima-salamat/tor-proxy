@@ -156,17 +156,18 @@ def test_startup_recovery_tooltip_does_not_expose_unbounded_diagnostics(qt_app):
 def test_custom_tooltip_hides_existing_native_qt_tooltip(qt_app, monkeypatch):
     from PySide6.QtCore import QEvent, QPoint
     from PySide6.QtGui import QHelpEvent
-    from PySide6.QtWidgets import QToolTip, QPushButton, QWidget
-    from ui_.widgets.status_tooltip import StatusTooltipController
+    from PySide6.QtWidgets import QPushButton, QWidget
+    import ui_.widgets.status_tooltip as tooltip_module
 
     native_hide_calls = []
-    monkeypatch.setattr(
-        QToolTip,
-        "hideText",
-        staticmethod(lambda: native_hide_calls.append(True)),
-    )
 
-    controller = StatusTooltipController(qt_app)
+    class NativeTooltipStub:
+        @staticmethod
+        def hideText():
+            native_hide_calls.append(True)
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
     owner = QWidget()
     button = QPushButton("Connect", owner)
     button.setToolTip("Connect to the verified Tor service.")
