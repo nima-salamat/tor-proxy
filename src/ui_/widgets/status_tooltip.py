@@ -7,7 +7,7 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolTip, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QStackedWidget, QToolTip, QWidget
 
 from ui_.window.design import desktop_palette
 
@@ -79,21 +79,33 @@ class StatusTooltipBubble(QWidget):
         )
         self.update()
 
+    @staticmethod
+    def _overlay_parent(anchor_widget: QWidget) -> QWidget:
+        """Choose the active page surface, not the QMainWindow behind its stack."""
+        if isinstance(anchor_widget, QMenu):
+            return anchor_widget
+
+        top_level = anchor_widget.window()
+        current = anchor_widget
+        while current is not None and current is not top_level:
+            parent = current.parentWidget()
+            if isinstance(parent, QStackedWidget):
+                # Page widgets are siblings inside the central QStackedWidget.
+                # Parenting to QMainWindow puts this overlay behind the native
+                # central client surface on some Linux window systems, leaving
+                # only a thin edge visible.
+                return current
+            current = parent
+        return top_level
+
     def show_for(self, anchor_widget: QWidget, text: str) -> None:
-        """Show the tooltip as a child overlay in the anchor's top-level window."""
+        """Show the tooltip inside the active page's own stacking surface."""
         value = str(text or "").strip()
         if not value:
             self.hide()
             return
 
-        # Menus are separate top-level popup widgets. Prefer their owning
-        # window when available so the tooltip is not clipped to the menu's
-        # small rectangle; ordinary controls use their own top-level window.
-        parent = anchor_widget.window()
-        if isinstance(anchor_widget, QMenu):
-            owner = anchor_widget.parentWidget()
-            if owner is not None:
-                parent = owner.window()
+        parent = self._overlay_parent(anchor_widget)
 
         if self.parentWidget() is not parent:
             self.hide()
@@ -110,9 +122,9 @@ class StatusTooltipBubble(QWidget):
         anchor_top_left = anchor_widget.mapTo(parent, QPoint(0, 0))
         anchor_rect = QRect(anchor_top_left, anchor_widget.size())
 
-        # The overlay is clipped to its owning window, so keep its full
-        # geometry within that window rather than relying on unsupported
-        # global placement of a parentless Qt.ToolTip on Wayland.
+        # The overlay is clipped to the active page, so keep its full
+        # geometry inside that page. It now shares the same native backing
+        # surface as the hovered controls and cannot be covered by the stack.
         margin = 8
         max_width = max(1, parent_rect.width() - margin * 2)
         max_height = max(1, min(320, parent_rect.height() - margin * 2))
