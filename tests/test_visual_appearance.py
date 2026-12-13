@@ -1420,6 +1420,18 @@ def test_home_connection_status_capsule_keeps_its_custom_painted_surface(
         qt_app.processEvents()
 
 
+def test_system_proxy_hint_popup_is_parented_to_the_home_page():
+    from pathlib import Path
+
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/proxy_window.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "SystemProxyAutoHintPopup(self, combo)" in source
+    assert "SystemProxyAutoHintPopup(combo.window(), combo)" not in source
+
+
 def test_home_status_row_recovery_action_slots_stay_transparent(qt_app):
     from pathlib import Path
 
