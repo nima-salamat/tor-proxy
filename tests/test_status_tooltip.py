@@ -52,6 +52,11 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
     assert controller.eventFilter(button, event) is True
     assert controller.bubble.isVisible()
     assert controller.bubble.text == button.toolTip()
+    # The custom tooltip must be a child overlay, not a second top-level
+    # Qt.ToolTip window whose position is controlled by the compositor.
+    assert controller.bubble.parentWidget() is owner
+    assert not controller.bubble.isWindow()
+    assert owner.rect().contains(controller.bubble.geometry())
 
     leave = QEvent(QEvent.Type.Leave)
     assert controller.eventFilter(button, leave) is False
