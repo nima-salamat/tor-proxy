@@ -173,9 +173,12 @@ The main-window frame is platform-specific. Windows uses a frameless
 for supported native rounded-corner preferences. Linux keeps the normal
 platform-decorated `QMainWindow`: it does not create the overlay, remove the
 native frame, or apply a coarse window mask. Instead, the top-level client
-surface uses per-pixel alpha and an antialiased canvas with rounded lower
-corners; the compositor blends those transparent pixels with the desktop while
-the window manager continues to own the title bar, outer frame and shadow.
+surface keeps an opaque palette-backed canvas underneath transparent pages
+and loading placeholders, while its custom paint pass clears only the two
+antialiased lower-corner cutouts. The compositor blends those corner pixels
+with the desktop; the window manager continues to own the title bar, outer
+frame and shadow. Home retains its own canvas surface rather than becoming
+transparent.
 The client-corner radius is removed in maximized and full-screen states. The
 border-thickness setting is therefore Windows-only. XDG decoration negotiation
 determines who draws the decoration; it is not a portable per-window
