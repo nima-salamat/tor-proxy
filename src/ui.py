@@ -69,7 +69,7 @@ from ui_.window.i18n import (
 )
 from torproxy.paths import resource_path
 import logging
-from config import CONFIG, IS_WINDOWS
+from config import CONFIG, IS_LINUX, IS_WINDOWS
 from ui_.window.proxy_window import ProxyWindow
 from ui_.window.custom_titlebar import CustomTitleBar
 from ui_.window.dialogs import QMessageBox, ExitConfirmDialog
@@ -233,6 +233,7 @@ from ui_.widgets.navigation import (
     UpdatesMenuButton,
 )
 from ui_.widgets.overlays import (
+    NativeClientSurface,
     RoundedPopupMenu,
     TrayPopupFrame,
     WindowFrameOverlay,
@@ -267,13 +268,33 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     toggle_visibility_signal = Signal()
     hotkey_error_signal = Signal(str)
+    @staticmethod
+    def _configure_linux_native_surface(window) -> None:
+        """Enable alpha only in the native client surface; keep OS decorations."""
+        if not IS_LINUX:
+            return
+        # The window manager still owns the title bar and frame. The alpha
+        # channel is used solely for the antialiased lower client-corner pixels.
+        # This must be configured before Qt creates/shows the native window.
+        window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        window.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        window.setAutoFillBackground(False)
+        window.setStyleSheet(
+            "QMainWindow { background: transparent; border: none; }"
+        )
+
     def __init__(self):
         super().__init__()
         # Read Reduce Motion outside the GUI thread before the first theme change.
         prefetch_system_animations_enabled()
         if IS_WINDOWS:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-        self.main_widget = QWidget(self)
+        elif IS_LINUX:
+            self._configure_linux_native_surface(self)
+        self.main_widget = (
+            NativeClientSurface(self) if IS_LINUX else QWidget(self)
+        )
         self.setCentralWidget(self.main_widget)
         self.main_layout = QVBoxLayout(self.main_widget)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
@@ -1586,6 +1607,21 @@ class Window(DeferredPagesMixin, QMainWindow):
             round_corners=round_corners,
         )
 
+    def _sync_linux_client_surface_corners(self) -> None:
+        """Round only the lower client corners in a normal decorated Linux window."""
+        if not IS_LINUX:
+            return
+        surface = getattr(self, "main_widget", None)
+        setter = getattr(surface, "set_corner_radius", None)
+        if not callable(setter):
+            return
+        radius = (
+            0.0
+            if self.isMaximized() or self.isFullScreen()
+            else NativeClientSurface.DEFAULT_CORNER_RADIUS
+        )
+        setter(radius)
+
     def _refresh_layout_after_restore(self):
         if self.isMinimized() or not hasattr(self, "stack"):
             return
@@ -1609,6 +1645,8 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._sync_tray_toggle_action()
         # The OS theme may have changed while TorProxy was hidden in the tray.
         self._ensure_visible_theme_pages()
+        if IS_LINUX:
+            self._sync_linux_client_surface_corners()
         if IS_WINDOWS:
             # Recheck in case Qt recreated the native HWND after a window-flag change.
             self._enable_native_snap_support()
@@ -1661,6 +1699,9 @@ class Window(DeferredPagesMixin, QMainWindow):
                 0, lambda: self._apply_window_frame_border(force_native=True)
             )
         if event.type() == QEvent.Type.WindowStateChange:
+            if IS_LINUX:
+                self._sync_linux_client_surface_corners()
+                QTimer.singleShot(0, self._sync_linux_client_surface_corners)
             if IS_WINDOWS:
                 # Keep the custom maximize/restore glyph in sync when Windows
                 # maximizes the window through Snap, Win+Arrow or the taskbar.
@@ -2826,7 +2867,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         main_surface = getattr(self, "main_widget", None)
         if main_surface is not None:
             main_surface.setPalette(window_palette)
-            main_surface.setAutoFillBackground(True)
+            # Linux paints the canvas with an antialiased path so its lower
+            # corners remain transparent; other platforms keep the opaque fill.
+            main_surface.setAutoFillBackground(not IS_LINUX)
+            if IS_LINUX:
+                self._sync_linux_client_surface_corners()
+                main_surface.update()
 
         # The stacked page surface is the canvas behind transparent page
         # controls (including Home's status capsule). Give it the same complete
