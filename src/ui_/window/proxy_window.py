@@ -805,6 +805,7 @@ class ProxyWindow(QWidget):
         self._home_status_row_layout.addStretch(1)
 
         self._home_status_left_spacer = QWidget(self._home_status_row)
+        self._home_status_left_spacer.setObjectName("homeStatusLeftSpacer")
         self._home_status_left_spacer.setFixedSize(QSize(36, 36))
         self._home_status_left_spacer.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
@@ -843,6 +844,7 @@ class ProxyWindow(QWidget):
         )
         status_frame_layout.addWidget(self.btn_status)
         self._home_status_action_slot = QWidget(self._home_status_row)
+        self._home_status_action_slot.setObjectName("homeStatusActionSlot")
         self._home_status_action_slot.setFixedSize(QSize(36, 36))
         self._home_status_action_layout = QHBoxLayout(self._home_status_action_slot)
         self._home_status_action_layout.setContentsMargins(0, 0, 0, 0)
@@ -2557,6 +2559,11 @@ class ProxyWindow(QWidget):
                 background: {p.canvas}; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
+            /* These fixed-size hosts provide spacing only; the global QWidget
+               surface rule must not turn them into visible square backgrounds. */
+            QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot {{
+                background: transparent; border: none;
+            }}
             /* This custom-painted capsule must stay transparent to QSS. Its
                rounded surface is drawn in paintEvent and needs clean corners. */
             QWidget#connectionStatusFrame {{ background: transparent; border: none; }}
