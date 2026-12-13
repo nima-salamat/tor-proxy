@@ -1075,6 +1075,32 @@ def test_home_keeps_its_canvas_over_the_shared_native_client_surface():
     assert "QWidget#homeStatusRow {{ background: transparent; border: none; }}" in home_source
 
 
+def test_connect_host_stays_transparent_after_home_theme_repolish():
+    """The expanding Connect viewport is geometry-only, not a painted frame."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1].joinpath(
+        "src", "ui_", "window", "proxy_window.py"
+    ).read_text(encoding="utf-8")
+    start = source.index("    def _apply_home_theme(self, mode=None):")
+    end = source.index("    def _sync_system_proxy_control_state", start)
+    method = source[start:end]
+
+    assert (
+        "QWidget#connectButtonHost,\\n"
+        "            QWidget#homeStatusLeftSpacer,\\n"
+        "            QWidget#homeStatusActionSlot" in method
+    )
+    style_applied = method.index("self.home_content.setStyleSheet(")
+    host_guard = method.index(
+        "self._home_connect_host.setAttribute("
+        "Qt.WidgetAttribute.WA_StyledBackground, False"
+    )
+    assert host_guard > style_applied
+    assert "self._home_connect_host.setAutoFillBackground(False)" in method
+    assert "self._home_connect_host.setFocusPolicy(Qt.FocusPolicy.NoFocus)" in method
+
+
 def test_home_local_stylesheet_includes_the_live_theme_layer():
     """The dynamic QSS must be attached where Home installs its own stylesheet."""
     from pathlib import Path
