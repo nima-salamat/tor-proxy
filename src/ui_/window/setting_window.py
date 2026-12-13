@@ -175,21 +175,35 @@ class VisualThemeComboBox(QComboBox):
                 margin: 5px 11px;
             }}
         """)
-        self._rebuild_popup_actions()
+        self._sync_popup_actions()
 
-    def _rebuild_popup_actions(self) -> None:
+    def _sync_popup_actions(self) -> None:
         menu = self._popup_menu
-        menu.clear()
-        self._popup_actions.clear()
-        for key, theme in VISUAL_THEMES.items():
-            action = menu.addAction(self._create_theme_swatch(key, self._popup_mode), theme.name)
-            action.setData(key)
-            action.setCheckable(True)
-            action.setChecked(key == self.currentData())
-            action.triggered.connect(
-                lambda _checked=False, selected=key: self._activate_theme(selected)
-            )
-            self._popup_actions[key] = action
+        if not self._popup_actions:
+            for key, theme in VISUAL_THEMES.items():
+                action = menu.addAction(
+                    self._create_theme_swatch(key, self._popup_mode),
+                    theme.name,
+                )
+                action.setData(key)
+                action.setCheckable(True)
+                action.triggered.connect(
+                    lambda _checked=False, selected=key: self._activate_theme(selected)
+                )
+                self._popup_actions[key] = action
+        else:
+            # Keep QAction identities stable while a popup is open. Theme
+            # changes can happen from the selected action itself; deleting
+            # that QAction during its triggered signal is unsafe on some Qt
+            # platform plugins.
+            for key, theme in VISUAL_THEMES.items():
+                action = self._popup_actions.get(key)
+                if action is None:
+                    continue
+                action.setText(theme.name)
+                action.setIcon(self._create_theme_swatch(key, self._popup_mode))
+                action.setData(key)
+        self._sync_popup_selection()
 
     def _sync_popup_selection(self) -> None:
         current = self.currentData()
@@ -226,7 +240,7 @@ class VisualThemeComboBox(QComboBox):
     def showPopup(self) -> None:
         """Open the same rounded, palette-aware menu used by the app chrome."""
         if not self._popup_actions:
-            self._rebuild_popup_actions()
+            self._sync_popup_actions()
         self._sync_popup_selection()
         menu = self._popup_menu
         menu.adjustSize()
