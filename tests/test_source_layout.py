@@ -69,6 +69,7 @@ def test_reusable_ui_widgets_are_split_into_focused_modules_and_reexported():
     assert ui.TopStatusButton is chrome.TopStatusButton
     assert ui.GlassNavigationButton is navigation.GlassNavigationButton
     assert ui.TrayPopupFrame is overlays.TrayPopupFrame
+    assert ui.NativeClientSurface is overlays.NativeClientSurface
     assert ui.WindowFrameOverlay is overlays.WindowFrameOverlay
     assert ui._native_resize_hit_test is native_geometry._native_resize_hit_test
     assert ui._native_titlebar_hit_test is native_geometry._native_titlebar_hit_test
