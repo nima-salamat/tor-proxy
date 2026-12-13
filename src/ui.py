@@ -1768,7 +1768,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         # running them during live sizing can make the frame compete with Qt's
         # child-layout repaints, especially when the left edge also moves.
         if (
-            self.window_frame_overlay is not None
+            getattr(self, "window_frame_overlay", None) is not None
             and not self._native_move_loop_active
             and not self._native_size_loop_active
         ):
@@ -1786,7 +1786,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             # WM_EXITSIZEMOVE performs the single final frame-policy refresh.
             return
 
-        if self.window_frame_overlay is not None:
+        if getattr(self, "window_frame_overlay", None) is not None:
             self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
