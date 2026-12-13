@@ -2589,10 +2589,14 @@ class ProxyWindow(QWidget):
                 background: {p.canvas}; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
-            /* These fixed-size hosts provide spacing only; the global QWidget
-               surface rule must not turn them into visible square backgrounds. */
-            QWidget#homeStatusLeftSlot, QWidget#homeStatusActionSlot {{
-                background: transparent; border: none;
+            /* These layout hosts are geometry-only. The full-size Connect
+               viewport must never paint a rectangular surface around the circle. */
+            QWidget#connectButtonHost,
+            QWidget#homeStatusLeftSlot,
+            QWidget#homeStatusActionSlot {{
+                background: transparent;
+                border: none;
+                outline: none;
             }}
             /* This custom-painted capsule must stay transparent to QSS. Its
                rounded surface is drawn in paintEvent and needs clean corners. */
@@ -2797,6 +2801,16 @@ class ProxyWindow(QWidget):
         self.home_content.setStyleSheet(
             home_stylesheet + "\n" + desktop_theme_overrides(mode)
         )
+        # Reassert the geometry-only viewport contract after the Home QSS is
+        # repolished. It must not acquire a rectangular background, border or
+        # focus frame from the broad QWidget theme rule.
+        self._home_connect_host.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._home_connect_host.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, False
+        )
+        self._home_connect_host.setAutoFillBackground(False)
+        self._home_connect_host.update()
+
         # PulseButton owns its circular paint surface; never let the parent
         # stylesheet enable a rectangular styled background behind the circle.
         self.connect_btn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
