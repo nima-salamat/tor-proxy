@@ -111,6 +111,20 @@ def test_native_client_surface_has_smooth_transparent_lower_corners(qt_app):
     ):
         palette.setColor(group, QPalette.ColorRole.Window, canvas)
     surface.setPalette(palette)
+    assert surface.autoFillBackground()
+    assert not surface.testAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+
+    # A transparent loading/page widget must reveal the shared canvas,
+    # not the desktop wallpaper underneath the top-level window.
+    from PySide6.QtWidgets import QWidget
+    page = QWidget(surface)
+    page.setObjectName("transparentLoadingPage")
+    page.setGeometry(surface.rect())
+    page.setStyleSheet(
+        "QWidget#transparentLoadingPage { background: transparent; border: none; }"
+    )
+    page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+    page.setAutoFillBackground(False)
 
     def render_surface():
         image = QImage(
@@ -135,6 +149,11 @@ def test_native_client_surface_has_smooth_transparent_lower_corners(qt_app):
         assert image.pixelColor(0, 89).alpha() == 0
         assert image.pixelColor(139, 89).alpha() == 0
         assert image.pixelColor(70, 89) == canvas
+        assert image.pixelColor(70, 40) == canvas
+
+        # Transparent loading pages still reveal the opaque shared canvas.
+        assert page.isVisible()
+        assert image.pixelColor(70, 40).alpha() == 255
 
         # A maximized/full-screen transition removes the client-corner radius.
         surface.set_corner_radius(0)
