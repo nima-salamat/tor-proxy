@@ -1532,3 +1532,29 @@ def test_connect_button_host_stays_transparent_after_home_theme_repolish():
     ]
     assert "self._home_connect_host.setFocusPolicy(Qt.FocusPolicy.NoFocus)" in method
     assert "self._home_connect_host.update()" in method
+
+
+
+def test_home_wrapped_tunnel_hint_is_not_fixed_to_a_stale_one_line_height():
+    """Responsive word-wrap must be allowed to increase the tunnel hint height."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1].joinpath(
+        "src", "ui_", "window", "proxy_window.py"
+    ).read_text(encoding="utf-8")
+    start = source.index("    def _update_home_responsive_layout(")
+    end = source.index("    def _apply_home_live_resize_update", start)
+    method = source[start:end]
+
+    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in method
+    assert "self.system_tunnel_hint_label.updateGeometry()" in method
+    assert "self.system_tunnel_hint.updateGeometry()" in method
+    assert "self._home_service_controls_layout.invalidate()" in method
+    assert "self.home_layout.invalidate()" in method
+    assert "self.system_tunnel_hint.setSizePolicy(" in method
+    assert "self._home_proxy_controls.setSizePolicy(" in method
+    assert "QSizePolicy.Policy.Preferred" in method
+    assert "shared_service_control_height" not in method
+    assert "self.system_tunnel_hint.setFixedHeight(" not in method
+    assert "self._home_proxy_controls.setFixedHeight(" not in method
+    assert "self.system_proxy_mode.setFixedHeight(" not in method
