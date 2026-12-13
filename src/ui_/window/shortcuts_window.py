@@ -101,11 +101,25 @@ class ShortcutRowFrame(QFrame):
         return QSize(600, self.heightForWidth(600))
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, self.heightForWidth(240))
+        # Do not bake a narrow (240 px) layout into the minimum height. That
+        # minimum is propagated through the QScrollArea and creates phantom
+        # scroll range on wide windows, even when all shortcut rows fit.
+        # Use the current width; before the first layout pass, fall back to the
+        # row's preferred width and refresh the hint after its first resize.
+        width = self.width()
+        if width <= 0:
+            width = self.sizeHint().width()
+        return QSize(0, self.heightForWidth(max(1, width)))
 
     def resizeEvent(self, event) -> None:
+        width_changed = event.oldSize().width() != event.size().width()
         super().resizeEvent(event)
         self._apply_group_geometry()
+        if width_changed:
+            # The row's minimum height depends on its available text width.
+            # Notify the parent layout when that width changes so the scroll
+            # content can discard an obsolete narrow-width minimum.
+            self.updateGeometry()
 
     def _apply_group_geometry(self) -> None:
         if self._content_widget is None or self._actions_widget is None:
