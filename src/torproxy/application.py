@@ -210,7 +210,7 @@ def main() -> int:
     import_phase_started = time.perf_counter()
     from ui_.window.button_focus import install_button_focus_policy
     from ui_.window.dialogs import QMessageBox
-    from ui_.window.theme import resolve_system_theme
+    from ui_.window.startup import resolve_startup_context
     from ui_.window.i18n import install_language_support
     from ui_.window.combo_wheel_guard import install_combo_box_wheel_guard
     from ui_.widgets.status_tooltip import install_status_tooltip_controller
@@ -242,15 +242,12 @@ def main() -> int:
     install_combo_box_wheel_guard(app)
     language_finished = time.perf_counter()
 
-    # Resolve System before the first stylesheet is installed, so first-run
-    # startup already matches the desktop appearance without a light/dark flash.
-    theme_preference = CONFIG.get("theme_preference", "system")
+    # Resolve platform and appearance once, before creating the first widget.
+    # The immutable snapshot is shared with the main window so its constructor
+    # cannot independently choose a different initial frame or theme.
     theme_started = time.perf_counter()
-    startup_mode = (
-        resolve_system_theme(app)
-        if theme_preference == "system"
-        else theme_preference
-    )
+    startup_context = resolve_startup_context(CONFIG, app)
+    startup_mode = startup_context.theme_mode
     theme_resolved = time.perf_counter()
     if CONFIG.get("mode") != startup_mode:
         CONFIG["mode"] = startup_mode
@@ -271,8 +268,17 @@ def main() -> int:
         (language_finished - language_started) * 1000.0,
     )
     LOGGER.info(
-        "Startup phase: theme resolution %.1f ms.",
+        "Startup phase: platform and appearance resolution %.1f ms.",
         (theme_resolved - theme_started) * 1000.0,
+    )
+    LOGGER.info(
+        "Startup appearance snapshot: platform=%s, decoration=%s, theme=%s, "
+        "visual_theme=%s, language=%s.",
+        startup_context.platform,
+        startup_context.window_decoration,
+        startup_context.theme_mode,
+        startup_context.visual_theme,
+        startup_context.language,
     )
     notify_launcher("starting", "Preparing TorProxy settings…")
     app.setApplicationName("TorProxy")
@@ -314,7 +320,7 @@ def main() -> int:
     try:
         with portalocker.Lock(str(lock_path), mode="a", timeout=0):
             stylesheet_started = time.perf_counter()
-            app.setStyleSheet(_theme_stylesheet(CONFIG["mode"]))
+            app.setStyleSheet(_theme_stylesheet(startup_context.theme_mode, startup_context.visual_theme))
             LOGGER.info(
                 "Startup phase: stylesheet generation and install %.1f ms.",
                 (time.perf_counter() - stylesheet_started) * 1000.0,
@@ -322,7 +328,7 @@ def main() -> int:
             app.setWindowIcon(QIcon(resource_path("assets/icon.png")))
             notify_launcher("starting", "Building the TorProxy window…")
             window_started = time.perf_counter()
-            win = Window()
+            win = Window(startup_context=startup_context)
             # Install once at the QApplication level so every widget and menu
             # action uses the same rounded, theme-aware tooltip surface.
             install_status_tooltip_controller(
