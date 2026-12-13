@@ -140,6 +140,7 @@ SplashWindow::SplashWindow(const QString &iconPath, QWidget *parent)
     // briefly showing a custom rounded border that disappears at hand-off.
     setWindowFlags(
         Qt::Window
+        | Qt::CustomizeWindowHint
         | Qt::WindowTitleHint
         | Qt::WindowSystemMenuHint
         | Qt::WindowCloseButtonHint
