@@ -109,7 +109,6 @@ class VisualThemeComboBox(QComboBox):
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._popup_palette = None
         self._popup_mode = str(CONFIG.get("mode", "dark"))
         self._popup_actions = {}
         self._popup_menu = RoundedPopupMenu(self)
@@ -139,7 +138,6 @@ class VisualThemeComboBox(QComboBox):
         """Apply the exact rounded-menu surface and item treatment used elsewhere."""
         self._popup_mode = str(mode or "dark")
         palette = desktop_palette(self._popup_mode, visual_theme or visual_theme_key())
-        self._popup_palette = palette
         self._popup_menu.set_surface_colors(palette.surface, palette.border)
         self._popup_menu.setStyleSheet(f"""
             QMenu#visualThemeSelectorMenu {{
@@ -159,6 +157,10 @@ class VisualThemeComboBox(QComboBox):
                 border-radius: 7px;
             }}
             QMenu#visualThemeSelectorMenu::item:selected {{
+                color: {palette.text};
+                background: {palette.selected};
+            }}
+            QMenu#visualThemeSelectorMenu::item:checked {{
                 color: {palette.text};
                 background: {palette.selected};
             }}
