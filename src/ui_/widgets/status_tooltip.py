@@ -1,4 +1,4 @@
-"""A consistent, rounded tooltip bubble for all TorProxy widgets."""
+"""Route application tooltips through one native Qt tooltip surface."""
 
 from __future__ import annotations
 
