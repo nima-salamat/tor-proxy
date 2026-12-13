@@ -1554,6 +1554,10 @@ class ProxyWindow(QWidget):
             )
 
         self.system_tunnel_hint_label.setWordWrap(compact)
+        # Word-wrap changes the label's height-for-width contract. Propagate
+        # that change before the peer service-control row is measured.
+        self.system_tunnel_hint_label.updateGeometry()
+        self.system_tunnel_hint.updateGeometry()
         for button in self._home_utility_buttons:
             button.setProperty("compact", "true" if compact else "false")
             button.setSizePolicy(
@@ -1584,30 +1588,36 @@ class ProxyWindow(QWidget):
         # Match the System Proxy side to the sing-box panel. Both containers
         # expand vertically, and the combo box fills the proxy row's available
         # height instead of remaining a short, fixed-height control.
+        # Let the wrapped hint participate in Qt's height-for-width layout.
+        # A fixed height copied from sizeHint() before the new width is applied
+        # can preserve the previous one-line height and clip the wrapped text.
+        # Keep both peer controls content-driven; the horizontal row itself
+        # aligns their outer heights, while the vertical compact layout lets
+        # each control request the height its own content actually needs.
         self._home_proxy_controls.setMinimumHeight(0)
         self._home_proxy_controls.setMaximumHeight(16777215)
+        self._home_proxy_controls.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         self.system_tunnel_hint.setMinimumHeight(0)
         self.system_tunnel_hint.setMaximumHeight(16777215)
+        self.system_tunnel_hint.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        self.system_tunnel_hint_label.setMinimumHeight(0)
+        self.system_tunnel_hint_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         self.system_proxy_mode.setMinimumHeight(32)
         self.system_proxy_mode.setMaximumHeight(16777215)
-        shared_service_control_height = max(
-            self._home_proxy_controls.sizeHint().height(),
-            self.system_tunnel_hint.sizeHint().height(),
+        self.system_proxy_mode.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        # The dropdown itself spans the same vertical dimension as the
-        # neighboring sing-box panel, rather than leaving a short selector
-        # floating inside a taller transparent container.
-        self._home_proxy_controls.setFixedHeight(shared_service_control_height)
-        self.system_tunnel_hint.setFixedHeight(shared_service_control_height)
-        proxy_combo_height = shared_service_control_height
-        if self._home_proxy_row.direction() == vertical:
-            proxy_combo_height = max(
-                32,
-                shared_service_control_height
-                - self._home_proxy_title.sizeHint().height()
-                - self._home_proxy_row.spacing(),
-            )
-        self.system_proxy_mode.setFixedHeight(proxy_combo_height)
+        self.system_tunnel_hint_label.updateGeometry()
+        self.system_tunnel_hint.updateGeometry()
+        self._home_proxy_controls.updateGeometry()
+        self._home_service_controls_layout.invalidate()
+        self.home_layout.invalidate()
 
         # The exit-IP card uses the exact same height as both listener cards.
         # Account for content-driven height in very narrow layouts where the
