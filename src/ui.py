@@ -57,6 +57,7 @@ from ui_.window.tray_placement import (
 )
 from ui_.window.theme import (
     prefetch_system_animations_enabled,
+    resolve_system_theme,
     system_animations_enabled,
 )
 from ui_.window.startup import StartupContext, resolve_startup_context
