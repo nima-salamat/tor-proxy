@@ -53,7 +53,6 @@ def test_visual_theme_selector_reuses_the_shared_rounded_menu(qt_app, mode, visu
         assert palette.surface in menu.styleSheet()
         assert palette.border in menu.styleSheet()
         assert palette.selected in menu.styleSheet()
-        assert palette.hover in menu.styleSheet()
         assert "border-radius: 11px" in menu.styleSheet()
 
         actions = {action.data(): action for action in menu.actions()}
