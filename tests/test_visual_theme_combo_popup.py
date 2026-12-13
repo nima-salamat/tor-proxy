@@ -62,14 +62,20 @@ def test_visual_theme_selector_reuses_the_shared_rounded_menu(qt_app, mode, visu
         assert actions[visual_theme].isChecked()
         assert not actions[next(key for key in VISUAL_THEMES if key != visual_theme)].isChecked()
         assert all(not action.icon().isNull() for action in actions.values())
+        original_actions = dict(actions)
 
-        # Changing the active light/dark palette updates the same menu instance.
+        # Changing the active light/dark palette updates the same menu and
+        # QAction objects, even when the update originates from a selection.
         next_mode = "dark" if mode == "light" else "light"
         combo.set_popup_theme(next_mode, visual_theme)
         next_palette = desktop_palette(next_mode, visual_theme)
         assert combo.popup_menu is menu
         assert next_palette.surface in menu.styleSheet()
         assert next_palette.border in menu.styleSheet()
+        assert all(
+            menu.actions()[index] is original_actions[key]
+            for index, key in enumerate(VISUAL_THEMES)
+        )
 
         # The control opens the custom menu, not QComboBox's platform popup.
         combo.setGeometry(20, 20, 180, 40)
