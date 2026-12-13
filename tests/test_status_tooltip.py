@@ -94,8 +94,8 @@ def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
 
 
 
-def test_long_tooltip_is_bounded_to_the_available_screen(qt_app):
-    from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+def test_long_tooltip_is_bounded_to_its_owner_window(qt_app):
+    from PySide6.QtWidgets import QPushButton, QWidget
     from ui_.widgets.status_tooltip import StatusTooltipBubble
 
     owner = QWidget()
@@ -105,9 +105,6 @@ def test_long_tooltip_is_bounded_to_the_available_screen(qt_app):
     owner.show()
     qt_app.processEvents()
 
-    screen = QApplication.primaryScreen()
-    assert screen is not None
-    area = screen.availableGeometry()
     original = ("Detailed startup diagnostic with stack information. " * 300).strip()
 
     bubble = StatusTooltipBubble()
