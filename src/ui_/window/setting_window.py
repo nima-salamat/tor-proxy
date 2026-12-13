@@ -1,7 +1,6 @@
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractButton,
-    QAbstractItemView,
     QAbstractSpinBox,
     QLabel,
     QWidget,
