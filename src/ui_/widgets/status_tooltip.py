@@ -213,7 +213,6 @@ class StatusTooltipController(QObject):
         super().__init__(app)
         self._application = weakref.ref(app)
         self._active_widget = None
-        self._active_tooltip_restore = None
         self._bubble = StatusTooltipBubble()
         app.installEventFilter(self)
 
