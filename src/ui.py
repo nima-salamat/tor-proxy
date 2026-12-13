@@ -2869,9 +2869,9 @@ class Window(DeferredPagesMixin, QMainWindow):
         main_surface = getattr(self, "main_widget", None)
         if main_surface is not None:
             main_surface.setPalette(window_palette)
-            # Linux paints the canvas with an antialiased path so its lower
-            # corners remain transparent; other platforms keep the opaque fill.
-            main_surface.setAutoFillBackground(not IS_LINUX)
+            # NativeClientSurface paints the shared opaque canvas first, then
+            # clears only its antialiased lower-corner cutouts in paintEvent.
+            main_surface.setAutoFillBackground(True)
             if IS_LINUX:
                 self._sync_linux_client_surface_corners()
                 main_surface.update()
