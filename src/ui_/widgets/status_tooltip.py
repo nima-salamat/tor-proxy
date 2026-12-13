@@ -224,9 +224,12 @@ class StatusTooltipController(QObject):
     def set_theme_mode(self, mode: str, visual_theme: str | None = None) -> None:
         self._bubble.set_theme_mode(mode, visual_theme)
 
-    @staticmethod
-    def _tooltip_text(watched: QWidget, event: QEvent) -> str:
+    def _tooltip_text(self, watched: QWidget, event: QEvent) -> str:
         text = str(watched.toolTip() or "").strip()
+        if not text and self._active_widget is not None:
+            active = self._active_widget()
+            if active is watched:
+                text = str(self._active_tooltip_restore or "").strip()
         if isinstance(watched, QMenu):
             action = watched.actionAt(event.pos())
             if action is not None:
@@ -246,6 +249,7 @@ class StatusTooltipController(QObject):
                 latest = str(
                     getattr(active, "_torproxy_i18n_rendered_toolTip", "") or original
                 )
+                setattr(active, "_torproxy_tooltip_suspended", False)
                 if not str(active.toolTip() or "").strip():
                     active.setToolTip(latest)
             except RuntimeError:
@@ -280,6 +284,7 @@ class StatusTooltipController(QObject):
             self._active_widget = weakref.ref(watched)
             self._active_tooltip_restore = native_text
             if native_text:
+                setattr(watched, "_torproxy_tooltip_suspended", True)
                 watched.setToolTip("")
 
             logger.info(
