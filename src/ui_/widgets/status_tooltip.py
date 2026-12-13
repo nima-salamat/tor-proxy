@@ -267,21 +267,16 @@ class StatusTooltipController(QObject):
                 return True
 
             self._active_widget = weakref.ref(watched)
-            logger.info(
-                "Custom tooltip shown: target=%s (%s), text=%r, owner=%s",
+            logger.debug(
+                "Custom tooltip shown: target=%s (%s), owner_page=%s",
                 type(watched).__name__,
                 watched.objectName() or "<unnamed>",
-                text[:180],
-                type(watched.window()).__name__,
+                type(self._bubble._overlay_parent(watched)).__name__,
             )
             self._bubble.show_for(watched, text)
-            logger.info(
-                "Custom tooltip overlay geometry: %s (%s) -> %s in %s",
-                type(watched).__name__,
-                watched.objectName() or "<unnamed>",
+            logger.debug(
+                "Custom tooltip overlay geometry: %s",
                 self._bubble.geometry().getRect(),
-                type(self._bubble.parentWidget()).__name__
-                if self._bubble.parentWidget() is not None else "<no parent>",
             )
             event.accept()
             # Some Qt platform styles schedule a native QTipLabel after the
