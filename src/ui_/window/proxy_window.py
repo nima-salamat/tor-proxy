@@ -2569,10 +2569,15 @@ class ProxyWindow(QWidget):
                 background: {p.canvas}; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
-            /* These fixed-size hosts provide spacing only; the global QWidget
-               surface rule must not turn them into visible square backgrounds. */
-            QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot {{
-                background: transparent; border: none;
+            /* These full-size/fixed-size layout hosts are geometry-only. The
+               global QWidget surface rule must never turn them into visible
+               rectangular backgrounds or borders. */
+            QWidget#connectButtonHost,
+            QWidget#homeStatusLeftSpacer,
+            QWidget#homeStatusActionSlot {{
+                background: transparent;
+                border: none;
+                outline: none;
             }}
             /* This custom-painted capsule must stay transparent to QSS. Its
                rounded surface is drawn in paintEvent and needs clean corners. */
@@ -2773,6 +2778,16 @@ class ProxyWindow(QWidget):
         self.home_content.setStyleSheet(
             home_stylesheet + "\n" + desktop_theme_overrides(mode)
         )
+        # QSS is repolished whenever the Home palette changes. Reassert the
+        # layout-only host's transparent surface after that repolish so the
+        # full-size viewport can never expose a rectangular frame/background.
+        self._home_connect_host.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._home_connect_host.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, False
+        )
+        self._home_connect_host.setAutoFillBackground(False)
+        self._home_connect_host.update()
+
         # PulseButton owns its circular paint surface; never let the parent
         # stylesheet enable a rectangular styled background behind the circle.
         self.connect_btn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
