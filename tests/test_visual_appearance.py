@@ -1420,7 +1420,7 @@ def test_home_connection_status_capsule_keeps_its_custom_painted_surface(
         qt_app.processEvents()
 
 
-def test_home_status_row_spacers_stay_transparent_over_native_client_surface(qt_app):
+def test_home_status_row_recovery_action_slots_stay_transparent(qt_app):
     from pathlib import Path
 
     from PySide6.QtCore import Qt
@@ -1449,27 +1449,31 @@ def test_home_status_row_spacers_stay_transparent_over_native_client_surface(qt_
     row.setObjectName("homeStatusRow")
     row.setGeometry(root.rect())
 
-    left_spacer = QWidget(row)
-    left_spacer.setObjectName("homeStatusLeftSpacer")
-    left_spacer.setGeometry(0, 6, 36, 36)
+    left_slot = QWidget(row)
+    left_slot.setObjectName("homeStatusLeftSlot")
+    left_slot.setGeometry(0, 6, 36, 36)
 
     action_slot = QWidget(row)
     action_slot.setObjectName("homeStatusActionSlot")
     action_slot.setGeometry(80, 6, 36, 36)
 
-    action_button = QToolButton(action_slot)
-    action_button.setObjectName("startupRecoveryButton")
-    action_button.setGeometry(0, 0, 36, 36)
+    retry_button = QToolButton(left_slot)
+    retry_button.setObjectName("startupRecoveryButton")
+    retry_button.setGeometry(0, 0, 36, 36)
 
-    # The Home page remains transparent over the central canvas. The later
-    # generic QWidget rule must not turn its spacing hosts into opaque tiles.
+    bundle_button = QToolButton(action_slot)
+    bundle_button.setObjectName("startupBundleButton")
+    bundle_button.setGeometry(0, 0, 36, 36)
+
+    # Both action slots remain transparent; only the round controls paint.
     root.setStyleSheet(
         "QWidget#homeContent { background: transparent; border: none; }"
         "QWidget#homeStatusRow { background: transparent; border: none; }"
-        "QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot "
+        "QWidget#homeStatusLeftSlot, QWidget#homeStatusActionSlot "
         "{ background: transparent; border: none; }"
-        "QToolButton#startupRecoveryButton { background: #2a2730; "
-        "border: 1px solid #554b60; border-radius: 18px; padding: 0px; }"
+        "QToolButton#startupRecoveryButton, QToolButton#startupBundleButton "
+        "{ background: #2a2730; border: 1px solid #554b60; "
+        "border-radius: 18px; padding: 0px; }"
         "QWidget { background-color: palette(window); color: palette(window-text); }"
     )
 
@@ -1483,9 +1487,8 @@ def test_home_status_row_spacers_stay_transparent_over_native_client_surface(qt_
         surface.render(painter)
         painter.end()
 
-        assert image.pixelColor(18, 24) == canvas
-        # The corner outside the circular button must reveal the same canvas,
-        # not the action slot's inherited QWidget palette surface.
+        assert image.pixelColor(2, 8) == canvas
+        assert image.pixelColor(18, 24) == QColor("#2a2730")
         assert image.pixelColor(82, 8) == canvas
         assert image.pixelColor(98, 24) == QColor("#2a2730")
 
@@ -1493,9 +1496,11 @@ def test_home_status_row_spacers_stay_transparent_over_native_client_surface(qt_
             Path(__file__).resolve().parents[1]
             / "src" / "ui_" / "window" / "proxy_window.py"
         ).read_text(encoding="utf-8")
-        assert 'self._home_status_left_spacer.setObjectName("homeStatusLeftSpacer")' in source
+        assert 'self._home_status_left_slot.setObjectName("homeStatusLeftSlot")' in source
         assert 'self._home_status_action_slot.setObjectName("homeStatusActionSlot")' in source
-        assert "QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot" in source
+        assert "QWidget#homeStatusLeftSlot, QWidget#homeStatusActionSlot" in source
+        assert "QToolButton#startupRecoveryButton," in source
+        assert "QToolButton#startupBundleButton" in source
     finally:
         surface.deleteLater()
         qt_app.processEvents()
