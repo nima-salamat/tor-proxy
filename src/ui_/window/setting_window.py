@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSpinBox
 )
-from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QDesktopServices, QPalette, QPainter, QTextCursor
+from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer, QPoint
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPainter, QPen, QPixmap, QTextCursor
 import qtawesome as qta
 
 try:
@@ -38,6 +38,7 @@ from ui_.window.design import (
 )
 from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
 from ui_.window.numeric_controls import NoWheelSpinBox
+from ui_.widgets.overlays import RoundedPopupMenu
 
 import logging
 from functools import partial
@@ -100,6 +101,155 @@ class _BridgeTextEdit(QTextEdit):
             self.insertPlainText("\n".join(parsed.records))
             return
         super().insertFromMimeData(source)
+
+
+class VisualThemeComboBox(QComboBox):
+    """Visual Theme selector using TorProxy's shared rounded popup menu."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._popup_palette = None
+        self._popup_mode = str(CONFIG.get("mode", "dark"))
+        self._popup_actions = {}
+        self._popup_menu = RoundedPopupMenu(self)
+        self._popup_menu.setObjectName("visualThemeSelectorMenu")
+        self._popup_menu.aboutToShow.connect(self._sync_popup_selection)
+        self._popup_menu.aboutToHide.connect(self._set_popup_closed)
+        self.setProperty("popupOpen", False)
+
+    @property
+    def popup_menu(self):
+        """Expose the shared menu for focused tests and theme coordination."""
+        return self._popup_menu
+
+    def _create_theme_swatch(self, key: str, mode: str) -> QIcon:
+        palette = desktop_palette(mode, key)
+        pixmap = QPixmap(18, 18)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(QColor(palette.border), 1.0))
+        painter.setBrush(QColor(palette.accent))
+        painter.drawEllipse(2, 2, 14, 14)
+        painter.end()
+        return QIcon(pixmap)
+
+    def set_popup_theme(self, mode: str) -> None:
+        """Apply the exact rounded-menu surface and item treatment used elsewhere."""
+        self._popup_mode = str(mode or "dark")
+        palette = desktop_palette(self._popup_mode)
+        self._popup_palette = palette
+        self._popup_menu.set_surface_colors(palette.surface, palette.border)
+        self._popup_menu.setStyleSheet(f"""
+            QMenu#visualThemeSelectorMenu {{
+                background: {palette.surface};
+                color: {palette.text};
+                border: 1px solid {palette.border};
+                border-radius: 11px;
+                padding: 6px;
+                margin: 0;
+            }}
+            QMenu#visualThemeSelectorMenu::item {{
+                color: {palette.text};
+                background: transparent;
+                padding: 8px 15px 8px 12px;
+                margin: 1px 3px;
+                min-height: 22px;
+                border-radius: 7px;
+            }}
+            QMenu#visualThemeSelectorMenu::item:selected {{
+                color: {palette.text};
+                background: {palette.selected};
+            }}
+            QMenu#visualThemeSelectorMenu::item:disabled {{
+                color: {palette.disabled};
+            }}
+            QMenu#visualThemeSelectorMenu::indicator {{
+                width: 14px;
+                height: 14px;
+            }}
+            QMenu#visualThemeSelectorMenu::separator {{
+                height: 1px;
+                background: {palette.border};
+                margin: 5px 11px;
+            }}
+        """)
+        self._rebuild_popup_actions()
+
+    def _rebuild_popup_actions(self) -> None:
+        menu = self._popup_menu
+        menu.clear()
+        self._popup_actions.clear()
+        for key, theme in VISUAL_THEMES.items():
+            action = menu.addAction(self._create_theme_swatch(key, self._popup_mode), theme.name)
+            action.setData(key)
+            action.setCheckable(True)
+            action.setChecked(key == self.currentData())
+            action.triggered.connect(
+                lambda _checked=False, selected=key: self._activate_theme(selected)
+            )
+            self._popup_actions[key] = action
+
+    def _sync_popup_selection(self) -> None:
+        current = self.currentData()
+        for key, action in self._popup_actions.items():
+            action.setChecked(key == current)
+            font = action.font()
+            font.setBold(key == current)
+            action.setFont(font)
+
+    def _activate_theme(self, key: str) -> None:
+        index = self.findData(key)
+        if index < 0:
+            return
+        self.setCurrentIndex(index)
+        self.activated.emit(index)
+
+    def _set_popup_open(self) -> None:
+        if self.property("popupOpen") is True:
+            return
+        self.setProperty("popupOpen", True)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def _set_popup_closed(self) -> None:
+        if self.property("popupOpen") is False:
+            return
+        self.setProperty("popupOpen", False)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def showPopup(self) -> None:
+        """Open the same rounded, palette-aware menu used by the app chrome."""
+        if not self._popup_actions:
+            self._rebuild_popup_actions()
+        self._sync_popup_selection()
+        menu = self._popup_menu
+        menu.adjustSize()
+        menu_width = max(self.width(), menu.sizeHint().width())
+        menu.setFixedWidth(menu_width)
+
+        below = self.mapToGlobal(QPoint(0, self.height() + 5))
+        popup_position = below
+        screen = self.screen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            popup_height = menu.sizeHint().height()
+            if below.y() + popup_height > available.bottom() + 1:
+                above = self.mapToGlobal(QPoint(0, -popup_height - 5))
+                if above.y() >= available.top():
+                    popup_position = above
+        self._set_popup_open()
+        menu.popup(popup_position)
+
+    def hidePopup(self) -> None:
+        if self._popup_menu.isVisible():
+            self._popup_menu.hide()
+        self._set_popup_closed()
 
 
 class _SettingsPageLoadingWidget(QWidget):
@@ -1419,109 +1569,6 @@ class SettingWindow(QWidget):
         viewport.setAutoFillBackground(True)
 
     @staticmethod
-    def _apply_visual_theme_popup_theme(combo, p) -> None:
-        """Style the Visual Theme popup and its native container as one surface."""
-        view = combo.view()
-        view.setObjectName("visualThemePopupView")
-        view.setFrameShape(QFrame.Shape.NoFrame)
-        view.setLineWidth(0)
-        view.setMidLineWidth(0)
-        view.setAutoFillBackground(True)
-        view.setAlternatingRowColors(False)
-        view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        if hasattr(view, "setUniformItemSizes"):
-            view.setUniformItemSizes(True)
-        if hasattr(view, "setSpacing"):
-            view.setSpacing(0)
-
-        popup_palette = view.palette()
-        for group in (
-            QPalette.ColorGroup.Active,
-            QPalette.ColorGroup.Inactive,
-            QPalette.ColorGroup.Disabled,
-        ):
-            foreground = QColor(p.text if group != QPalette.ColorGroup.Disabled else p.disabled)
-            for role in (
-                QPalette.ColorRole.Window,
-                QPalette.ColorRole.Base,
-                QPalette.ColorRole.AlternateBase,
-                QPalette.ColorRole.Button,
-            ):
-                popup_palette.setColor(group, role, QColor(p.surface))
-            for role in (
-                QPalette.ColorRole.WindowText,
-                QPalette.ColorRole.Text,
-                QPalette.ColorRole.ButtonText,
-            ):
-                popup_palette.setColor(group, role, foreground)
-            popup_palette.setColor(group, QPalette.ColorRole.Highlight, QColor(p.selected))
-            popup_palette.setColor(group, QPalette.ColorRole.HighlightedText, QColor(p.text))
-        view.setPalette(popup_palette)
-        view.viewport().setPalette(popup_palette)
-        view.viewport().setAutoFillBackground(True)
-
-        # QComboBox paints its list in a separate QFrame popup window. Styling
-        # only QAbstractItemView leaves that outer native frame using the
-        # platform/QDarkStyle black surface, visible as a dark rectangle around
-        # the otherwise themed options.
-        popup_container = view.parentWidget()
-        if popup_container is not None and isinstance(popup_container, QFrame):
-            popup_container.setObjectName("visualThemePopupContainer")
-            popup_container.setFrameShape(QFrame.Shape.NoFrame)
-            popup_container.setLineWidth(0)
-            popup_container.setMidLineWidth(0)
-            popup_container.setAutoFillBackground(True)
-            popup_container.setAttribute(
-                Qt.WidgetAttribute.WA_StyledBackground, True
-            )
-            popup_container.setPalette(popup_palette)
-            container_layout = popup_container.layout()
-            if container_layout is not None:
-                container_layout.setContentsMargins(3, 3, 3, 3)
-                container_layout.setSpacing(0)
-            popup_container.setStyleSheet(f"""
-                QFrame#visualThemePopupContainer {{
-                    background-color: {p.surface};
-                    color: {p.text};
-                    border: 1px solid {p.border};
-                    border-radius: 10px;
-                    padding: 0;
-                }}
-            """)
-
-        view.setStyleSheet(f"""
-            QAbstractItemView#visualThemePopupView {{
-                background-color: {p.surface};
-                color: {p.text};
-                border: none;
-                border-radius: 0;
-                outline: none;
-                padding: 3px;
-                selection-background-color: {p.selected};
-                selection-color: {p.text};
-            }}
-            QAbstractItemView#visualThemePopupView::item {{
-                min-height: 30px;
-                padding: 6px 12px;
-                margin: 1px 2px;
-                border: none;
-                border-radius: 6px;
-                background-color: transparent;
-                color: {p.text};
-            }}
-            QAbstractItemView#visualThemePopupView::item:hover {{
-                background-color: {p.hover};
-                color: {p.text};
-            }}
-            QAbstractItemView#visualThemePopupView::item:selected {{
-                background-color: {p.selected};
-                color: {p.text};
-            }}
-        """)
-
-    @staticmethod
     def _apply_control_theme(root, p):
         # One traversal is enough. Multiple findChildren() calls repeatedly walk
         # the same (potentially large) Settings subtree on every theme change.
@@ -1537,11 +1584,8 @@ class SettingWindow(QWidget):
                     widget.setPalette(palette)
                 if widget.autoFillBackground():
                     widget.setAutoFillBackground(False)
-                if (
-                    isinstance(widget, QComboBox)
-                    and widget.objectName() == "visualThemeSelector"
-                ):
-                    SettingWindow._apply_visual_theme_popup_theme(widget, p)
+                if isinstance(widget, VisualThemeComboBox):
+                    widget.set_popup_theme(CONFIG.get("mode", "dark"))
             elif isinstance(widget, ThemeAwareCheckBox):
                 widget.set_theme_palette(p)
 
@@ -1634,7 +1678,7 @@ class SettingWindow(QWidget):
             "Choose a color palette and Connect animation. Works in light and dark mode."
         ))
         visual_layout.addLayout(visual_copy, 1)
-        self.visual_theme_selector = QComboBox(visual_row)
+        self.visual_theme_selector = VisualThemeComboBox(visual_row)
         self.visual_theme_selector.setObjectName("visualThemeSelector")
         self.visual_theme_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         visual_label.setBuddy(self.visual_theme_selector)
