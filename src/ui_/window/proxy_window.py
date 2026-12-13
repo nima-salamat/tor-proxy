@@ -3712,11 +3712,10 @@ class ProxyWindow(QWidget):
             if mode == "install_bundle"
             else "Retry startup checks"
         )
+        # Keep the hover hint short. The complete blocker is already written
+        # to Event Log and must not be copied into a tiny recovery-button tooltip.
+        # Long diagnostic text can create a tooltip taller than the available screen.
         set_localized_tooltip(self.btn_retry_startup, tooltip_key)
-        if reason:
-            self.btn_retry_startup.setToolTip(
-                self.btn_retry_startup.toolTip() + "\n" + str(reason)
-            )
         self._refresh_startup_action_icon()
         self.btn_retry_startup.setVisible(True)
 
@@ -5171,7 +5170,10 @@ class ProxyWindow(QWidget):
         else:
             self._startup_block_reason = "\n".join(blockers)
             self.connect_btn.setEnabled(False)
-            set_localized_tooltip(self.connect_btn, self._startup_block_reason)
+            set_localized_tooltip(
+                self.connect_btn,
+                "TorProxy reported a startup failure. Open the log for details.",
+            )
             self._set_startup_action_mode(
                 "install_bundle" if not self.tor.path_set else "retry",
                 self._startup_block_reason,
@@ -5224,7 +5226,10 @@ class ProxyWindow(QWidget):
         self._reset_bootstrap_display()
         self._startup_block_reason = str(error or "Core startup preparation failed.")
         self.connect_btn.setEnabled(False)
-        set_localized_tooltip(self.connect_btn, self._startup_block_reason)
+        set_localized_tooltip(
+            self.connect_btn,
+            "TorProxy reported a startup failure. Open the log for details.",
+        )
         self._set_startup_action_mode("retry", self._startup_block_reason)
         self._set_home_status_text("NOT CONNECTED")
         self.set_btn_status_style("disconnected")
