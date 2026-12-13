@@ -1,4 +1,4 @@
-"""Regression tests for the shared application-wide tooltip bubble."""
+"""Regression tests for the application's single native Qt tooltip path."""
 
 import os
 
@@ -15,89 +15,80 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
-@pytest.mark.parametrize("mode", ["light", "dark"])
-@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
-def test_shared_tooltip_controller_uses_active_palette(qt_app, mode, visual_theme):
-    from PySide6.QtGui import QColor
-    from ui_.window.design import desktop_palette
-    from ui_.widgets.status_tooltip import StatusTooltipBubble
-
-    bubble = StatusTooltipBubble()
-    bubble.set_theme_mode(mode, visual_theme)
-    tokens = desktop_palette(mode, visual_theme)
-
-    assert bubble.background_color == QColor(tokens.surface)
-    assert bubble.foreground_color == QColor(tokens.text)
-    assert bubble.corner_radius >= 8.0
-    bubble.deleteLater()
-    qt_app.processEvents()
-
-
-def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_app):
+def test_global_tooltip_controller_uses_native_qt_surface(qt_app, monkeypatch):
     from PySide6.QtCore import QEvent, QPoint
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtWidgets import QPushButton, QWidget
-    from ui_.widgets.status_tooltip import StatusTooltipController
+    import ui_.widgets.status_tooltip as tooltip_module
 
-    controller = StatusTooltipController(qt_app)
+    shown = []
+    hidden = []
+
+    class NativeTooltipStub:
+        @staticmethod
+        def showText(position, text, widget=None):
+            shown.append((position, text, widget))
+
+        @staticmethod
+        def hideText():
+            hidden.append(True)
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
     owner = QWidget()
-    button = QPushButton("Check IP", owner)
-    button.setToolTip("Check the public IP observed through the Tor HTTP proxy.")
+    button = QPushButton("System Proxy", owner)
+    original = "Automatic mode sets the proxy on Tor connection."
+    button.setToolTip(original)
     owner.resize(360, 90)
     button.setGeometry(10, 10, 120, 32)
     owner.show()
 
-    event = QHelpEvent(
-        QEvent.Type.ToolTip,
-        QPoint(10, 10),
-        button.mapToGlobal(QPoint(10, 10)),
-    )
-    original_tooltip = button.toolTip()
-    assert controller.eventFilter(button, event) is True
-    assert controller.bubble.isVisible()
-    assert controller.bubble.text == original_tooltip
-    # Keep the source widget tooltip intact; the controller consumes the
-    # native help event rather than blanking the text and leaving an empty shell.
-    assert button.toolTip() == original_tooltip
-    from ui_.window.i18n import set_localized_tooltip
-    set_localized_tooltip(button, "Updated tooltip after theme or language refresh.")
-    assert button.toolTip() == "Updated tooltip after theme or language refresh."
-    repeated_event = QHelpEvent(
-        QEvent.Type.ToolTip,
-        QPoint(10, 10),
-        button.mapToGlobal(QPoint(10, 10)),
-    )
-    assert controller.eventFilter(button, repeated_event) is True
-    assert controller.bubble.text == "Updated tooltip after theme or language refresh."
-    assert button.toolTip() == "Updated tooltip after theme or language refresh."
-    # The custom tooltip must be a child overlay, not a second top-level
-    # Qt.ToolTip window whose position is controlled by the compositor.
-    assert controller.bubble.parentWidget() is owner
-    assert not controller.bubble.isWindow()
-    assert owner.rect().contains(controller.bubble.geometry())
+    try:
+        global_pos = button.mapToGlobal(QPoint(10, 10))
+        event = QHelpEvent(QEvent.Type.ToolTip, QPoint(10, 10), global_pos)
+        assert controller.eventFilter(button, event) is True
+        assert shown == [(global_pos, original, button)]
+        assert controller.bubble is None
+        assert button.toolTip() == original
 
-    leave = QEvent(QEvent.Type.Leave)
-    assert controller.eventFilter(button, leave) is False
-    assert not controller.bubble.isVisible()
-    assert button.toolTip() == "Updated tooltip after theme or language refresh."
+        updated = "Updated localized tooltip."
+        from ui_.window.i18n import set_localized_tooltip
+        set_localized_tooltip(button, updated)
+        event = QHelpEvent(QEvent.Type.ToolTip, QPoint(10, 10), global_pos)
+        assert controller.eventFilter(button, event) is True
+        assert shown[-1] == (global_pos, updated, button)
+        assert len(shown) == 2
+        assert button.toolTip() == updated
 
-    bubble = controller.bubble
-    bubble.hide()
-    bubble.setParent(None)
-    qt_app.removeEventFilter(controller)
-    controller.deleteLater()
-    bubble.deleteLater()
-    owner.close()
-    qt_app.processEvents()
+        leave = QEvent(QEvent.Type.Leave)
+        assert controller.eventFilter(button, leave) is False
+        assert hidden
+    finally:
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        owner.close()
+        qt_app.processEvents()
 
 
-def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
+def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app, monkeypatch):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtWidgets import QMenu
-    from ui_.widgets.status_tooltip import StatusTooltipController
+    import ui_.widgets.status_tooltip as tooltip_module
 
-    controller = StatusTooltipController(qt_app)
+    shown = []
+
+    class NativeTooltipStub:
+        @staticmethod
+        def showText(position, text, widget=None):
+            shown.append((position, text, widget))
+
+        @staticmethod
+        def hideText():
+            return None
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
     menu = QMenu()
     action = menu.addAction("Copy")
     action.setToolTip("Copy the selected value.")
@@ -105,55 +96,22 @@ def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
     menu.show()
     qt_app.processEvents()
 
-    position = menu.actionGeometry(action).center()
-    event = QHelpEvent(
-        QEvent.Type.ToolTip,
-        position,
-        menu.mapToGlobal(position),
-    )
-    assert controller.eventFilter(menu, event) is True
-    assert controller.bubble.text == action.toolTip()
-
-    bubble = controller.bubble
-    bubble.hide()
-    bubble.setParent(None)
-    qt_app.removeEventFilter(controller)
-    controller.deleteLater()
-    bubble.deleteLater()
-    menu.close()
-    qt_app.processEvents()
-
-
-
-def test_long_tooltip_is_bounded_to_its_owner_window(qt_app):
-    from PySide6.QtWidgets import QPushButton, QWidget
-    from ui_.widgets.status_tooltip import StatusTooltipBubble
-
-    owner = QWidget()
-    anchor = QPushButton("Recovery", owner)
-    owner.resize(360, 90)
-    anchor.setGeometry(150, 28, 36, 36)
-    owner.show()
-    qt_app.processEvents()
-
-    original = ("Detailed startup diagnostic with stack information. " * 300).strip()
-
-    bubble = StatusTooltipBubble()
     try:
-        bubble.show_for(anchor, original)
-        qt_app.processEvents()
-
-        assert bubble.isVisible()
-        assert len(bubble.text) < len(original)
-        assert bubble.text.endswith("…")
-        assert bubble.parentWidget() is owner
-        assert not bubble.isWindow()
-        assert bubble.width() <= max(1, owner.width() - 16)
-        assert bubble.height() <= max(1, min(320, owner.height() - 16))
-        assert owner.rect().contains(bubble.geometry())
+        position = menu.actionGeometry(action).center()
+        event = QHelpEvent(
+            QEvent.Type.ToolTip,
+            position,
+            menu.mapToGlobal(position),
+        )
+        assert controller.eventFilter(menu, event) is True
+        assert shown[-1][1] == action.toolTip()
+        assert shown[-1][2] is menu
+        assert controller.bubble is None
     finally:
-        bubble.close()
-        owner.close()
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        menu.close()
+        qt_app.processEvents()
 
 
 def test_startup_recovery_tooltip_does_not_expose_unbounded_diagnostics(qt_app):
