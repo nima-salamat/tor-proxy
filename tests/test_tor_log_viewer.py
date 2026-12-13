@@ -515,7 +515,11 @@ def test_settings_theme_styles_only_the_active_content_tree(qt_app):
 
     settings = SettingWindow()
     try:
-        assert settings.styleSheet() == ""
+        # The Settings root keeps only its fixed transparent canvas rule;
+        # dynamic control colors stay scoped to the currently active page.
+        assert settings.styleSheet() == (
+            "QWidget#settingsWindowRoot { background: transparent; border: none; }"
+        )
         assert settings.first_page.styleSheet()
         assert settings.tor_page.styleSheet() == ""
 
