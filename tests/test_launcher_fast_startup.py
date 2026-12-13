@@ -534,19 +534,32 @@ def test_core_startup_waits_for_deferred_runtime_import_and_qobject_construction
 
 
 
-def test_missing_tor_bundle_uses_a_separate_install_action_above_connect():
+def test_home_startup_recovery_actions_flank_the_status_capsule():
     repository = Path(__file__).resolve().parents[1]
     proxy = (repository / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     updater = (repository / "src" / "ui_" / "window" / "updater_window.py").read_text(encoding="utf-8")
 
     assert "self.connection_status_frame = ConnectionStatusPill(self._home_status_row)" in proxy
-    assert "self.btn_retry_startup = QToolButton(self._home_status_action_slot)" in proxy
-    assert "status_frame_layout.addWidget(self.btn_retry_startup)" not in proxy
-    assert 'self._set_startup_action_mode(\n                "install_bundle" if not self.tor.path_set else "retry",' in proxy
+    assert "self.btn_retry_startup = QToolButton(self._home_status_left_slot)" in proxy
+    assert "self.btn_install_bundle = QToolButton(self._home_status_action_slot)" in proxy
+    assert "self._home_status_row_layout.addWidget(\n            self._home_status_left_slot" in proxy
+    assert "self._home_status_row_layout.addWidget(\n            self.connection_status_frame" in proxy
+    assert "self._home_status_row_layout.addWidget(\n            self._home_status_action_slot" in proxy
+    assert "self.btn_retry_startup.clicked.connect(self._on_startup_retry_clicked)" in proxy
+    assert "self.btn_install_bundle.clicked.connect(self._on_startup_action_clicked)" in proxy
+    assert "self.btn_retry_startup.setVisible(bool(str(reason or \"\").strip()))" in proxy
+    assert "self.btn_install_bundle.setVisible(mode == \"install_bundle\")" in proxy
 
-    action = proxy[proxy.index("def _on_startup_action_clicked"):proxy.index("def _update_home_connection_status_icon")]
-    assert 'getattr(self._parent, "_show_updater", None)' in action
-    assert "self._start_core_preparation_async()" in action
+    bundle_action = proxy[
+        proxy.index("def _on_startup_action_clicked"):
+        proxy.index("def _on_startup_retry_clicked")
+    ]
+    retry_action = proxy[
+        proxy.index("def _on_startup_retry_clicked"):
+        proxy.index("def _update_home_connection_status_icon")
+    ]
+    assert 'getattr(self._parent, "_show_updater", None)' in bundle_action
+    assert "self._start_core_preparation_async()" in retry_action
 
     selection = updater[updater.index("def set_default_version"):updater.index("def delete_version")]
     assert 'CONFIG["tor_path"] = path' in selection
