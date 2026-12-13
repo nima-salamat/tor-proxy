@@ -200,7 +200,8 @@ def test_startup_stylesheet_is_reused_by_window_theme_setup():
 
     assert "from ui import Window, _theme_stylesheet" in main_source
     assert "app.setStyleSheet(_theme_stylesheet(startup_context.theme_mode, startup_context.visual_theme))" in main_source
-    assert "cache_key = (mode, visual_theme_key())" in ui_source
+    assert "selected_visual_theme = visual_theme or visual_theme_key()" in ui_source
+    assert "cache_key = (mode, selected_visual_theme)" in ui_source
     assert "cached = _THEME_STYLESHEET_CACHE.get(cache_key)" in ui_source
 
 
