@@ -41,7 +41,7 @@ def test_visual_theme_selector_reuses_the_shared_rounded_menu(qt_app, mode, visu
     combo.setCurrentIndex(selected_index)
 
     try:
-        combo.set_popup_theme(mode)
+        combo.set_popup_theme(mode, visual_theme)
         menu = combo.popup_menu
         palette = desktop_palette(mode, visual_theme)
 
@@ -65,11 +65,26 @@ def test_visual_theme_selector_reuses_the_shared_rounded_menu(qt_app, mode, visu
 
         # Changing the active light/dark palette updates the same menu instance.
         next_mode = "dark" if mode == "light" else "light"
-        combo.set_popup_theme(next_mode)
-        next_palette = desktop_palette(next_mode)
+        combo.set_popup_theme(next_mode, visual_theme)
+        next_palette = desktop_palette(next_mode, visual_theme)
         assert combo.popup_menu is menu
         assert next_palette.surface in menu.styleSheet()
         assert next_palette.border in menu.styleSheet()
+
+        # The control opens the custom menu, not QComboBox's platform popup.
+        combo.setGeometry(20, 20, 180, 40)
+        root.resize(360, 180)
+        root.show()
+        qt_app.processEvents()
+        combo.showPopup()
+        qt_app.processEvents()
+        assert menu.isVisible()
+        assert combo.property("popupOpen") is True
+        assert menu.width() >= combo.width()
+        combo.hidePopup()
+        qt_app.processEvents()
+        assert not menu.isVisible()
+        assert combo.property("popupOpen") is False
 
         # Selecting a menu action updates the combo model and emits its usual
         # activated(index) signal so existing Settings persistence code remains
