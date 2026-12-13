@@ -5,7 +5,7 @@ from __future__ import annotations
 import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen, QGuiApplication
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolTip, QWidget
 
 from ui_.window.design import desktop_palette
@@ -15,13 +15,10 @@ class StatusTooltipBubble(QWidget):
     """Paint a rounded tooltip surface instead of relying on the native QTipLabel."""
 
     def __init__(self, parent: QWidget | None = None):
-        super().__init__(
-            parent,
-            Qt.WindowType.ToolTip
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.NoDropShadowWindowHint,
-        )
+        # This is an in-window overlay, not a native Qt.ToolTip top-level
+        # window. Wayland compositors control the placement of unparented
+        # tooltip windows, which can leave a second misplaced text surface.
+        super().__init__(parent)
         self.setObjectName("torproxyTooltipBubble")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
@@ -80,38 +77,42 @@ class StatusTooltipBubble(QWidget):
         self.update()
 
     def show_for(self, anchor_widget: QWidget, text: str) -> None:
-        """Show a compact tooltip that always fits within its screen's work area."""
+        """Show the tooltip as a child overlay in the anchor's top-level window."""
         value = str(text or "").strip()
         if not value:
             self.hide()
             return
 
-        below = anchor_widget.mapToGlobal(
-            QPoint(anchor_widget.width() // 2, anchor_widget.height())
-        )
-        above = anchor_widget.mapToGlobal(QPoint(anchor_widget.width() // 2, 0))
-        anchor_center = anchor_widget.mapToGlobal(anchor_widget.rect().center())
-        screen = (
-            QGuiApplication.screenAt(anchor_center)
-            or QGuiApplication.screenAt(below)
-            or QGuiApplication.screenAt(QCursor.pos())
-            or QGuiApplication.primaryScreen()
-        )
+        # Menus are separate top-level popup widgets. Prefer their owning
+        # window when available so the tooltip is not clipped to the menu's
+        # small rectangle; ordinary controls use their own top-level window.
+        parent = anchor_widget.window()
+        if isinstance(anchor_widget, QMenu):
+            owner = anchor_widget.parentWidget()
+            if owner is not None:
+                parent = owner.window()
 
-        # A tooltip is transient help, not a diagnostic viewer. Bound both its
-        # geometry and its text before measuring so a traceback or long blocker
-        # can never create a giant off-screen window with only an edge visible.
-        horizontal_margin = 16
-        maximum_height = 320
-        if screen is not None:
-            area = screen.availableGeometry()
-            max_width = max(1, area.width() - horizontal_margin * 2)
-            max_height = max(1, min(maximum_height, area.height() - 32))
-        else:
-            area = None
-            max_width = self._maximum_content_width + self._horizontal_padding * 2
-            max_height = maximum_height
+        if self.parentWidget() is not parent:
+            self.hide()
+            self.setParent(parent)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+            self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            self.setAutoFillBackground(False)
+            self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+        parent_rect = parent.contentsRect()
+        anchor_top_left = anchor_widget.mapTo(parent, QPoint(0, 0))
+        anchor_rect = QRect(anchor_top_left, anchor_widget.size())
+
+        # The overlay is clipped to its owning window, so keep its full
+        # geometry within that window rather than relying on unsupported
+        # global placement of a parentless Qt.ToolTip on Wayland.
+        margin = 8
+        max_width = max(1, parent_rect.width() - margin * 2)
+        max_height = max(1, min(320, parent_rect.height() - margin * 2))
         content_width_limit = max(
             1,
             min(
@@ -120,6 +121,7 @@ class StatusTooltipBubble(QWidget):
             ),
         )
         max_content_height = max(1, max_height - self._vertical_padding * 2)
+
         metrics = QFontMetrics(self._label.font())
         line_height = max(1, metrics.lineSpacing())
         average_character_width = max(1, metrics.averageCharWidth())
@@ -128,7 +130,7 @@ class StatusTooltipBubble(QWidget):
             1, content_width_limit // average_character_width
         )
         character_limit = max(
-            80, min(1200, visible_lines * characters_per_line)
+            1, min(1200, visible_lines * characters_per_line)
         )
         if len(value) > character_limit:
             value = value[: character_limit - 1].rstrip() + "…"
@@ -140,9 +142,7 @@ class StatusTooltipBubble(QWidget):
             flags,
             value,
         )
-        content_width = max(
-            1, min(content_width_limit, content_rect.width())
-        )
+        content_width = max(1, min(content_width_limit, content_rect.width()))
         content_height = max(
             1, min(max_content_height, max(metrics.height(), content_rect.height()))
         )
@@ -162,31 +162,30 @@ class StatusTooltipBubble(QWidget):
             max(1, height - self._vertical_padding * 2),
         )
 
-        if area is None:
-            x = below.x() - width // 2
-            y = below.y() + 8
+        x = anchor_rect.center().x() - width // 2
+        min_x = parent_rect.left() + min(
+            margin, max(0, (parent_rect.width() - width) // 2)
+        )
+        max_x = max(min_x, parent_rect.right() - margin - width + 1)
+        x = min(max(x, min_x), max_x)
+
+        gap = 8
+        below_y = anchor_rect.bottom() + 1 + gap
+        above_y = anchor_rect.top() - height - gap
+        space_below = max(0, parent_rect.bottom() + 1 - margin - below_y)
+        space_above = max(0, anchor_rect.top() - margin - gap - parent_rect.top())
+        max_y = max(parent_rect.top() + margin, parent_rect.bottom() - margin - height + 1)
+
+        if height <= space_below:
+            y = below_y
+        elif height <= space_above:
+            y = above_y
+        elif space_below >= space_above:
+            y = min(max(below_y, parent_rect.top() + margin), max_y)
         else:
-            gap = 8
-            min_x = area.left() + min(horizontal_margin, max(0, (area.width() - width) // 2))
-            max_x = max(min_x, area.right() - horizontal_margin - width + 1)
-            x = min(max(below.x() - width // 2, min_x), max_x)
+            y = min(max(above_y, parent_rect.top() + margin), max_y)
 
-            below_y = below.y() + gap
-            above_y = above.y() - height - gap
-            space_below = max(0, area.bottom() + 1 - below_y)
-            space_above = max(0, above.y() - gap - area.top())
-            max_y = max(area.top(), area.bottom() - height + 1)
-
-            if height <= space_below:
-                y = below_y
-            elif height <= space_above:
-                y = above_y
-            elif space_below >= space_above:
-                y = min(max(below_y, area.top()), max_y)
-            else:
-                y = min(max(above_y, area.top()), max_y)
-
-        self.move(x, y)
+        self.setGeometry(x, y, width, height)
         self.show()
         self.raise_()
 
