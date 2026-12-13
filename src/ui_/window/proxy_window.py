@@ -814,13 +814,31 @@ class ProxyWindow(QWidget):
         self._home_status_row_layout.setSpacing(8)
         self._home_status_row_layout.addStretch(1)
 
-        self._home_status_left_spacer = QWidget(self._home_status_row)
-        self._home_status_left_spacer.setObjectName("homeStatusLeftSpacer")
-        self._home_status_left_spacer.setFixedSize(QSize(36, 36))
-        self._home_status_left_spacer.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        # Recovery actions flank the status capsule symmetrically. Retry is
+        # always on the left; downloading a missing Tor bundle stays on the right.
+        self._home_status_left_slot = QWidget(self._home_status_row)
+        self._home_status_left_slot.setObjectName("homeStatusLeftSlot")
+        self._home_status_left_slot.setFixedSize(QSize(36, 36))
+        self._home_status_left_layout = QHBoxLayout(self._home_status_left_slot)
+        self._home_status_left_layout.setContentsMargins(0, 0, 0, 0)
+        self._home_status_left_layout.setSpacing(0)
+        self.btn_retry_startup = QToolButton(self._home_status_left_slot)
+        self.btn_retry_startup.setObjectName("startupRecoveryButton")
+        self.btn_retry_startup.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonIconOnly
         )
-        self._home_status_row_layout.addWidget(self._home_status_left_spacer)
+        self.btn_retry_startup.setIconSize(QSize(16, 16))
+        self.btn_retry_startup.setAutoRaise(True)
+        self.btn_retry_startup.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_retry_startup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_retry_startup.setFixedSize(QSize(36, 36))
+        self.btn_retry_startup.setVisible(False)
+        set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")
+        self.btn_retry_startup.clicked.connect(self._on_startup_retry_clicked)
+        self._home_status_left_layout.addWidget(self.btn_retry_startup)
+        self._home_status_row_layout.addWidget(
+            self._home_status_left_slot, 0, Qt.AlignmentFlag.AlignVCenter
+        )
 
         self.connection_status_frame = ConnectionStatusPill(self._home_status_row)
         self.connection_status_frame.setMinimumHeight(48)
@@ -859,20 +877,22 @@ class ProxyWindow(QWidget):
         self._home_status_action_layout = QHBoxLayout(self._home_status_action_slot)
         self._home_status_action_layout.setContentsMargins(0, 0, 0, 0)
         self._home_status_action_layout.setSpacing(0)
-        self.btn_retry_startup = QToolButton(self._home_status_action_slot)
-        self.btn_retry_startup.setObjectName("startupRecoveryButton")
-        self.btn_retry_startup.setToolButtonStyle(
+        self.btn_install_bundle = QToolButton(self._home_status_action_slot)
+        self.btn_install_bundle.setObjectName("startupBundleButton")
+        self.btn_install_bundle.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonIconOnly
         )
-        self.btn_retry_startup.setIconSize(QSize(16, 16))
-        self.btn_retry_startup.setAutoRaise(True)
-        self.btn_retry_startup.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_retry_startup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.btn_retry_startup.setFixedSize(QSize(36, 36))
-        self.btn_retry_startup.setVisible(False)
-        set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")
-        self.btn_retry_startup.clicked.connect(self._on_startup_action_clicked)
-        self._home_status_action_layout.addWidget(self.btn_retry_startup)
+        self.btn_install_bundle.setIconSize(QSize(16, 16))
+        self.btn_install_bundle.setAutoRaise(True)
+        self.btn_install_bundle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_install_bundle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_install_bundle.setFixedSize(QSize(36, 36))
+        self.btn_install_bundle.setVisible(False)
+        set_localized_tooltip(
+            self.btn_install_bundle, "Install a Tor Expert Bundle from Updates"
+        )
+        self.btn_install_bundle.clicked.connect(self._on_startup_action_clicked)
+        self._home_status_action_layout.addWidget(self.btn_install_bundle)
         self._home_status_row_layout.addWidget(
             self.connection_status_frame, 0, Qt.AlignmentFlag.AlignVCenter
         )
@@ -2571,7 +2591,7 @@ class ProxyWindow(QWidget):
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
             /* These fixed-size hosts provide spacing only; the global QWidget
                surface rule must not turn them into visible square backgrounds. */
-            QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot {{
+            QWidget#homeStatusLeftSlot, QWidget#homeStatusActionSlot {{
                 background: transparent; border: none;
             }}
             /* This custom-painted capsule must stay transparent to QSS. Its
@@ -2595,17 +2615,21 @@ class ProxyWindow(QWidget):
             QLabel#connectionStatusText[connectionState="disconnected"] {{
                 color: {muted};
             }}
-            QToolButton#startupRecoveryButton {{
+            QToolButton#startupRecoveryButton,
+            QToolButton#startupBundleButton {{
                 background: {field}; border: 1px solid {border};
                 border-radius: 18px; padding: 0px;
             }}
-            QToolButton#startupRecoveryButton:hover {{
+            QToolButton#startupRecoveryButton:hover,
+            QToolButton#startupBundleButton:hover {{
                 background: {hover}; border-color: {accent};
             }}
-            QToolButton#startupRecoveryButton:pressed {{
+            QToolButton#startupRecoveryButton:pressed,
+            QToolButton#startupBundleButton:pressed {{
                 background: {surface};
             }}
-            QToolButton#startupRecoveryButton:disabled {{
+            QToolButton#startupRecoveryButton:disabled,
+            QToolButton#startupBundleButton:disabled {{
                 background: {field}; border-color: {border};
             }}
             QLabel#connectionStatusText[compact="true"] {{
@@ -3694,41 +3718,39 @@ class ProxyWindow(QWidget):
         self._refresh_home_status_geometry()
 
     def _refresh_startup_action_icon(self) -> None:
-        button = getattr(self, "btn_retry_startup", None)
-        if button is None:
-            return
+        """Refresh both independent recovery icons using the active palette."""
         palette = desktop_palette(CONFIG.get("mode", "dark"))
-        if getattr(self, "_startup_action_mode", "retry") == "install_bundle":
-            button.setIcon(qta.icon("fa6s.download", color=palette.accent))
-        else:
-            button.setIcon(qta.icon("fa6s.rotate", color=palette.muted))
+        retry_button = getattr(self, "btn_retry_startup", None)
+        if retry_button is not None:
+            retry_button.setIcon(qta.icon("fa6s.rotate", color=palette.muted))
+        bundle_button = getattr(self, "btn_install_bundle", None)
+        if bundle_button is not None:
+            bundle_button.setIcon(qta.icon("fa6s.download", color=palette.accent))
 
     def _set_startup_action_mode(self, mode: str, reason: str = "") -> None:
-        """Show the recovery action that matches the actual startup blocker."""
+        """Show Retry on the left and, when needed, Install Bundle on the right."""
         mode = "install_bundle" if mode == "install_bundle" else "retry"
         self._startup_action_mode = mode
-        tooltip_key = (
-            "Install a Tor Expert Bundle from Updates"
-            if mode == "install_bundle"
-            else "Retry startup checks"
+        set_localized_tooltip(self.btn_retry_startup, "Retry startup checks")
+        set_localized_tooltip(
+            self.btn_install_bundle, "Install a Tor Expert Bundle from Updates"
         )
-        set_localized_tooltip(self.btn_retry_startup, tooltip_key)
-        if reason:
-            self.btn_retry_startup.setToolTip(
-                self.btn_retry_startup.toolTip() + "\n" + str(reason)
-            )
         self._refresh_startup_action_icon()
-        self.btn_retry_startup.setVisible(True)
+        # The full diagnostic remains in Event Log. The small round controls
+        # expose independent actions instead of one button changing meaning.
+        self.btn_retry_startup.setVisible(bool(str(reason or "").strip()))
+        self.btn_install_bundle.setVisible(mode == "install_bundle")
 
     def _on_startup_action_clicked(self) -> None:
-        """Open bundle management when Tor is missing; retry only real checks otherwise."""
-        if getattr(self, "_startup_action_mode", "retry") == "install_bundle":
-            open_updates = getattr(self._parent, "_show_updater", None)
-            if callable(open_updates):
-                open_updates()
-                return
-            logger.warning("Could not open Updates from the missing Tor bundle action.")
+        """Open the Tor Expert Bundle manager from the right-hand download action."""
+        open_updates = getattr(self._parent, "_show_updater", None)
+        if callable(open_updates):
+            open_updates()
             return
+        logger.warning("Could not open Updates from the missing Tor bundle action.")
+
+    def _on_startup_retry_clicked(self) -> None:
+        """Retry the deferred core checks from the left-hand recovery action."""
         self._start_core_preparation_async()
 
     def _update_home_connection_status_icon(self) -> None:
@@ -4873,6 +4895,7 @@ class ProxyWindow(QWidget):
         )
         self.connect_btn.setEnabled(False)
         self.btn_retry_startup.setVisible(False)
+        self.btn_install_bundle.setVisible(False)
         set_localized_tooltip(self.connect_btn, "TorProxy is preparing the connection services.")
         self._set_home_status_text("NOT CONNECTED")
         self.set_btn_status_style("disconnected")
@@ -5166,12 +5189,16 @@ class ProxyWindow(QWidget):
             set_localized_tooltip(self.connect_btn, "Connect to the verified Tor service.")
             self._set_connect_enabled(True)
             self.btn_retry_startup.setVisible(False)
+            self.btn_install_bundle.setVisible(False)
             self._set_home_status_text("NOT CONNECTED")
             self.set_btn_status_style("disconnected")
         else:
             self._startup_block_reason = "\n".join(blockers)
             self.connect_btn.setEnabled(False)
-            set_localized_tooltip(self.connect_btn, self._startup_block_reason)
+            set_localized_tooltip(
+                self.connect_btn,
+                "TorProxy reported a startup failure. Open the log for details.",
+            )
             self._set_startup_action_mode(
                 "install_bundle" if not self.tor.path_set else "retry",
                 self._startup_block_reason,
@@ -5224,7 +5251,10 @@ class ProxyWindow(QWidget):
         self._reset_bootstrap_display()
         self._startup_block_reason = str(error or "Core startup preparation failed.")
         self.connect_btn.setEnabled(False)
-        set_localized_tooltip(self.connect_btn, self._startup_block_reason)
+        set_localized_tooltip(
+            self.connect_btn,
+            "TorProxy reported a startup failure. Open the log for details.",
+        )
         self._set_startup_action_mode("retry", self._startup_block_reason)
         self._set_home_status_text("NOT CONNECTED")
         self.set_btn_status_style("disconnected")
