@@ -56,11 +56,12 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
     assert controller.eventFilter(button, event) is True
     assert controller.bubble.isVisible()
     assert controller.bubble.text == original_tooltip
-    # Only the custom bubble owns tooltip rendering while the pointer hovers.
-    assert button.toolTip() == ""
+    # Keep the source widget tooltip intact; the controller consumes the
+    # native help event rather than blanking the text and leaving an empty shell.
+    assert button.toolTip() == original_tooltip
     from ui_.window.i18n import set_localized_tooltip
     set_localized_tooltip(button, "Updated tooltip after theme or language refresh.")
-    assert button.toolTip() == ""
+    assert button.toolTip() == "Updated tooltip after theme or language refresh."
     repeated_event = QHelpEvent(
         QEvent.Type.ToolTip,
         QPoint(10, 10),
@@ -68,7 +69,7 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
     )
     assert controller.eventFilter(button, repeated_event) is True
     assert controller.bubble.text == "Updated tooltip after theme or language refresh."
-    assert button.toolTip() == ""
+    assert button.toolTip() == "Updated tooltip after theme or language refresh."
     # The custom tooltip must be a child overlay, not a second top-level
     # Qt.ToolTip window whose position is controlled by the compositor.
     assert controller.bubble.parentWidget() is owner
@@ -79,7 +80,6 @@ def test_global_tooltip_controller_replaces_native_tooltips_for_every_widget(qt_
     assert controller.eventFilter(button, leave) is False
     assert not controller.bubble.isVisible()
     assert button.toolTip() == "Updated tooltip after theme or language refresh."
-    assert getattr(button, "_torproxy_tooltip_suspended", False) is False
 
     bubble = controller.bubble
     bubble.hide()
