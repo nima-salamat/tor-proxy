@@ -118,12 +118,11 @@ def test_long_tooltip_is_bounded_to_the_available_screen(qt_app):
         assert bubble.isVisible()
         assert len(bubble.text) < len(original)
         assert bubble.text.endswith("…")
-        assert bubble.width() <= max(1, area.width() - 32)
-        assert bubble.height() <= max(1, min(320, area.height() - 32))
-        assert bubble.geometry().left() >= area.left()
-        assert bubble.geometry().right() <= area.right()
-        assert bubble.geometry().top() >= area.top()
-        assert bubble.geometry().bottom() <= area.bottom()
+        assert bubble.parentWidget() is owner
+        assert not bubble.isWindow()
+        assert bubble.width() <= max(1, owner.width() - 16)
+        assert bubble.height() <= max(1, min(320, owner.height() - 16))
+        assert owner.rect().contains(bubble.geometry())
     finally:
         bubble.close()
         owner.close()
