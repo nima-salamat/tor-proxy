@@ -6,7 +6,7 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QCursor, QFontMetrics, QPainter, QPen, QGuiApplication
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolTip, QWidget
 
 from ui_.window.design import desktop_palette
 
@@ -233,10 +233,17 @@ class StatusTooltipController(QObject):
     def eventFilter(self, watched, event) -> bool:
         event_type = event.type()
         if event_type == QEvent.Type.ToolTip and isinstance(watched, QWidget):
+            # The custom bubble replaces Qt's native QTipLabel. Explicitly
+            # dismiss any native tooltip that may already be visible (including
+            # one opened by a direct QToolTip.showText() call) before showing
+            # the custom surface. Returning True below prevents this event
+            # from asking QWidget to create another native tooltip.
+            QToolTip.hideText()
             text = self._tooltip_text(watched, event)
             if not text:
                 self._bubble.hide()
                 self._active_widget = None
+                event.accept()
                 return True
             self._active_widget = weakref.ref(watched)
             self._bubble.show_for(watched, text)
