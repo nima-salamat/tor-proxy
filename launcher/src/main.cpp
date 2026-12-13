@@ -503,9 +503,12 @@ private:
             m_process = nullptr;
         }
 
-        m_splash->setStatus(QStringLiteral("TorProxy is ready"));
-        QTimer::singleShot(220, this, [this]() {
-            m_splash->close();
+        // Python reports READY only after showing the main window and
+        // processing its first paint events. Keep just a short compositor
+        // hand-off interval; the old 220 ms overlap exposed two different
+        // window-frame policies at once on Linux.
+        QTimer::singleShot(60, this, [this]() {
+            m_splash->hide();
             QCoreApplication::quit();
         });
     }
