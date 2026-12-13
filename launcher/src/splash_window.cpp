@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
+#include <QCloseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -133,8 +134,24 @@ QString actionButtonStyle(const QString &background, const QString &hover,
 SplashWindow::SplashWindow(const QString &iconPath, QWidget *parent)
     : QWidget(parent), m_logo(iconPath) {
     setObjectName(QStringLiteral("torProxySplash"));
+#ifdef Q_OS_LINUX
+    // The main Linux window keeps the desktop's native title bar and frame.
+    // Give the launcher splash the same native decoration policy instead of
+    // briefly showing a custom rounded border that disappears at hand-off.
+    setWindowFlags(
+        Qt::Window
+        | Qt::WindowTitleHint
+        | Qt::WindowSystemMenuHint
+        | Qt::WindowCloseButtonHint
+        | Qt::WindowStaysOnTopHint
+    );
+    setAttribute(Qt::WA_TranslucentBackground, false);
+    setAttribute(Qt::WA_NoSystemBackground, false);
+    setAutoFillBackground(true);
+#else
     setWindowFlags(Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
+#endif
     setAttribute(Qt::WA_DeleteOnClose, false);
     setFixedSize(kWindowWidth, kWindowHeight);
     setWindowTitle(QStringLiteral("TorProxy"));
@@ -150,6 +167,10 @@ SplashWindow::SplashWindow(const QString &iconPath, QWidget *parent)
         "QToolButton:hover { color: #F4FAFC; background: rgba(255,255,255,22); }"
     ));
     connect(m_closeButton, &QToolButton::clicked, this, &SplashWindow::closeRequested);
+#ifdef Q_OS_LINUX
+    // The native window manager already provides the close control.
+    m_closeButton->hide();
+#endif
 
     m_retryButton = new QPushButton(QStringLiteral("Try again"), this);
     m_retryButton->setCursor(Qt::PointingHandCursor);
@@ -267,8 +288,16 @@ void SplashWindow::centerOnPrimaryScreen() {
     QScreen *screen = QGuiApplication::primaryScreen();
     if (screen) {
         const QRect area = screen->availableGeometry();
-        move(area.center() - rect().center());
+        const QSize outerSize = frameGeometry().size();
+        move(area.center() - QPoint(outerSize.width() / 2, outerSize.height() / 2));
     }
+}
+
+void SplashWindow::closeEvent(QCloseEvent *event) {
+    // Let the launcher stop and reap the Python child before it exits. If
+    // cleanup fails, the controller keeps this window open and shows recovery.
+    emit closeRequested();
+    event->ignore();
 }
 
 void SplashWindow::beginLoading() {
@@ -336,9 +365,20 @@ void SplashWindow::rebuildBackgroundCache() {
     QPainter painter(&cache);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
+#ifdef Q_OS_LINUX
+    // The native window manager draws the outer frame. Keep the client canvas
+    // opaque and square so it joins cleanly to the same native decoration used
+    // by the main QMainWindow.
+    const QRectF panel = QRectF(rect());
+#else
     const QRectF panel = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+#endif
     QPainterPath panelPath;
+#ifdef Q_OS_LINUX
+    panelPath.addRect(panel);
+#else
     panelPath.addRoundedRect(panel, 23.0, 23.0);
+#endif
 
     const SplashPalette p = splashPalette(m_themeMode, m_visualTheme);
     QLinearGradient background(panel.topLeft(), panel.bottomRight());
@@ -351,8 +391,10 @@ void SplashWindow::rebuildBackgroundCache() {
     accentGlow.setColorAt(0.0, withAlpha(p.accent, m_themeMode == QStringLiteral("dark") ? 42 : 28));
     accentGlow.setColorAt(1.0, withAlpha(p.accent, 0));
     painter.fillPath(panelPath, accentGlow);
+#ifndef Q_OS_LINUX
     painter.setPen(QPen(withAlpha(p.border, 210), 1.0));
     painter.drawPath(panelPath);
+#endif
     painter.end();
 
     m_backgroundCache = cache;
@@ -483,12 +525,14 @@ void SplashWindow::paintEvent(QPaintEvent *event) {
 }
 
 void SplashWindow::mousePressEvent(QMouseEvent *event) {
+#ifndef Q_OS_LINUX
     if (event->button() == Qt::LeftButton && event->position().y() < 52.0) {
         m_dragging = true;
         m_dragOffset = event->globalPosition().toPoint() - frameGeometry().topLeft();
         event->accept();
         return;
     }
+#endif
     QWidget::mousePressEvent(event);
 }
 
