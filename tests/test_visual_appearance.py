@@ -1409,3 +1409,74 @@ def test_home_connection_status_capsule_keeps_its_custom_painted_surface(
     finally:
         parent.deleteLater()
         qt_app.processEvents()
+
+
+def test_home_status_row_spacers_stay_transparent_under_global_widget_surface(qt_app):
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPalette, QImage, QPainter
+    from PySide6.QtWidgets import QToolButton, QWidget
+
+    root = QWidget()
+    root.setObjectName("homeContent")
+    root.resize(116, 48)
+    palette = root.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#34313a"))
+    root.setPalette(palette)
+
+    row = QWidget(root)
+    row.setObjectName("homeStatusRow")
+    row.setGeometry(root.rect())
+
+    left_spacer = QWidget(row)
+    left_spacer.setObjectName("homeStatusLeftSpacer")
+    left_spacer.setGeometry(0, 6, 36, 36)
+
+    action_slot = QWidget(row)
+    action_slot.setObjectName("homeStatusActionSlot")
+    action_slot.setGeometry(80, 6, 36, 36)
+
+    action_button = QToolButton(action_slot)
+    action_button.setObjectName("startupRecoveryButton")
+    action_button.setGeometry(0, 0, 36, 36)
+
+    # Match Home's scoped selectors and the later application-wide QWidget
+    # override. The ID selectors must win so both layout hosts remain invisible.
+    root.setStyleSheet(
+        "QWidget#homeContent { background: #1d1b20; border: none; }"
+        "QWidget#homeStatusRow { background: transparent; border: none; }"
+        "QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot "
+        "{ background: transparent; border: none; }"
+        "QToolButton#startupRecoveryButton { background: #2a2730; "
+        "border: 1px solid #554b60; border-radius: 18px; padding: 0px; }"
+        "QWidget { background-color: palette(window); color: palette(window-text); }"
+    )
+
+    try:
+        root.show()
+        qt_app.processEvents()
+
+        image = QImage(root.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        root.render(painter)
+        painter.end()
+
+        canvas = QColor("#1d1b20")
+        assert image.pixelColor(18, 24) == canvas
+        # The corner outside the circular button must reveal Home, not the
+        # action slot's inherited QWidget palette surface.
+        assert image.pixelColor(82, 8) == canvas
+        assert image.pixelColor(98, 24) == QColor("#2a2730")
+
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "src" / "ui_" / "window" / "proxy_window.py"
+        ).read_text(encoding="utf-8")
+        assert 'self._home_status_left_spacer.setObjectName("homeStatusLeftSpacer")' in source
+        assert 'self._home_status_action_slot.setObjectName("homeStatusActionSlot")' in source
+        assert "QWidget#homeStatusLeftSpacer, QWidget#homeStatusActionSlot" in source
+    finally:
+        root.deleteLater()
+        qt_app.processEvents()
