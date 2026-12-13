@@ -171,11 +171,15 @@ Win32 constants live in `ui_.window.native_geometry`.
 The main-window frame is platform-specific. Windows uses a frameless
 `QMainWindow`, a `WindowFrameOverlay` for its client-painted outline, and DWM
 for supported native rounded-corner preferences. Linux keeps the normal
-platform-decorated `QMainWindow`: it does not create the overlay or apply a
-client-side window mask/translucency, leaving the outer border, shadow and
-corner clipping to the active window manager/compositor. The border-thickness
-setting is therefore Windows-only. XDG decoration negotiation determines who
-draws the decoration; it is not a portable per-window corner-radius API.
+platform-decorated `QMainWindow`: it does not create the overlay, remove the
+native frame, or apply a coarse window mask. Instead, the top-level client
+surface uses per-pixel alpha and an antialiased canvas with rounded lower
+corners; the compositor blends those transparent pixels with the desktop while
+the window manager continues to own the title bar, outer frame and shadow.
+The client-corner radius is removed in maximized and full-screen states. The
+border-thickness setting is therefore Windows-only. XDG decoration negotiation
+determines who draws the decoration; it is not a portable per-window
+corner-radius API.
 
 `ui.py` explicitly re-exports these names to preserve existing imports such as
 `from ui import TopMenuBar, WindowFrameOverlay`. The widget modules do not
