@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractButton,
+    QAbstractItemView,
     QAbstractSpinBox,
     QLabel,
     QWidget,
@@ -1418,6 +1419,109 @@ class SettingWindow(QWidget):
         viewport.setAutoFillBackground(True)
 
     @staticmethod
+    def _apply_visual_theme_popup_theme(combo, p) -> None:
+        """Style the Visual Theme popup and its native container as one surface."""
+        view = combo.view()
+        view.setObjectName("visualThemePopupView")
+        view.setFrameShape(QFrame.Shape.NoFrame)
+        view.setLineWidth(0)
+        view.setMidLineWidth(0)
+        view.setAutoFillBackground(True)
+        view.setAlternatingRowColors(False)
+        view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        if hasattr(view, "setUniformItemSizes"):
+            view.setUniformItemSizes(True)
+        if hasattr(view, "setSpacing"):
+            view.setSpacing(0)
+
+        popup_palette = view.palette()
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Inactive,
+            QPalette.ColorGroup.Disabled,
+        ):
+            foreground = QColor(p.text if group != QPalette.ColorGroup.Disabled else p.disabled)
+            for role in (
+                QPalette.ColorRole.Window,
+                QPalette.ColorRole.Base,
+                QPalette.ColorRole.AlternateBase,
+                QPalette.ColorRole.Button,
+            ):
+                popup_palette.setColor(group, role, QColor(p.surface))
+            for role in (
+                QPalette.ColorRole.WindowText,
+                QPalette.ColorRole.Text,
+                QPalette.ColorRole.ButtonText,
+            ):
+                popup_palette.setColor(group, role, foreground)
+            popup_palette.setColor(group, QPalette.ColorRole.Highlight, QColor(p.selected))
+            popup_palette.setColor(group, QPalette.ColorRole.HighlightedText, QColor(p.text))
+        view.setPalette(popup_palette)
+        view.viewport().setPalette(popup_palette)
+        view.viewport().setAutoFillBackground(True)
+
+        # QComboBox paints its list in a separate QFrame popup window. Styling
+        # only QAbstractItemView leaves that outer native frame using the
+        # platform/QDarkStyle black surface, visible as a dark rectangle around
+        # the otherwise themed options.
+        popup_container = view.parentWidget()
+        if popup_container is not None and isinstance(popup_container, QFrame):
+            popup_container.setObjectName("visualThemePopupContainer")
+            popup_container.setFrameShape(QFrame.Shape.NoFrame)
+            popup_container.setLineWidth(0)
+            popup_container.setMidLineWidth(0)
+            popup_container.setAutoFillBackground(True)
+            popup_container.setAttribute(
+                Qt.WidgetAttribute.WA_StyledBackground, True
+            )
+            popup_container.setPalette(popup_palette)
+            container_layout = popup_container.layout()
+            if container_layout is not None:
+                container_layout.setContentsMargins(3, 3, 3, 3)
+                container_layout.setSpacing(0)
+            popup_container.setStyleSheet(f"""
+                QFrame#visualThemePopupContainer {{
+                    background-color: {p.surface};
+                    color: {p.text};
+                    border: 1px solid {p.border};
+                    border-radius: 10px;
+                    padding: 0;
+                }}
+            """)
+
+        view.setStyleSheet(f"""
+            QAbstractItemView#visualThemePopupView {{
+                background-color: {p.surface};
+                color: {p.text};
+                border: none;
+                border-radius: 0;
+                outline: none;
+                padding: 3px;
+                selection-background-color: {p.selected};
+                selection-color: {p.text};
+            }}
+            QAbstractItemView#visualThemePopupView::item {{
+                min-height: 30px;
+                padding: 6px 12px;
+                margin: 1px 2px;
+                border: none;
+                border-radius: 6px;
+                background-color: transparent;
+                color: {p.text};
+            }}
+            QAbstractItemView#visualThemePopupView::item:hover {{
+                background-color: {p.hover};
+                color: {p.text};
+            }}
+            QAbstractItemView#visualThemePopupView::item:selected {{
+                background-color: {p.selected};
+                color: {p.text};
+            }}
+        """)
+
+    @staticmethod
     def _apply_control_theme(root, p):
         # One traversal is enough. Multiple findChildren() calls repeatedly walk
         # the same (potentially large) Settings subtree on every theme change.
@@ -1433,6 +1537,11 @@ class SettingWindow(QWidget):
                     widget.setPalette(palette)
                 if widget.autoFillBackground():
                     widget.setAutoFillBackground(False)
+                if (
+                    isinstance(widget, QComboBox)
+                    and widget.objectName() == "visualThemeSelector"
+                ):
+                    SettingWindow._apply_visual_theme_popup_theme(widget, p)
             elif isinstance(widget, ThemeAwareCheckBox):
                 widget.set_theme_palette(p)
 
