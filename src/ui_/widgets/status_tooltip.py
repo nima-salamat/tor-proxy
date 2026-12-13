@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import weakref
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolTip, QWidget
 
 from ui_.window.design import desktop_palette
+
+logger = logging.getLogger(__name__)
 
 
 class StatusTooltipBubble(QWidget):
@@ -210,6 +213,7 @@ class StatusTooltipController(QObject):
         super().__init__(app)
         self._application = weakref.ref(app)
         self._active_widget = None
+        self._active_tooltip_restore = None
         self._bubble = StatusTooltipBubble()
         app.installEventFilter(self)
 
@@ -229,24 +233,68 @@ class StatusTooltipController(QObject):
                 text = str(action.toolTip() or action.statusTip() or text).strip()
         return text
 
+    def _restore_native_tooltip(self) -> None:
+        """Restore the widget tooltip after the pointer leaves its custom bubble."""
+        active = self._active_widget() if self._active_widget is not None else None
+        original = self._active_tooltip_restore
+        self._active_widget = None
+        self._active_tooltip_restore = None
+        if active is not None and original:
+            try:
+                # LanguageManager may have updated the localized tooltip while
+                # it was suspended. Prefer its latest rendered value.
+                latest = str(
+                    getattr(active, "_torproxy_i18n_rendered_toolTip", "") or original
+                )
+                if not str(active.toolTip() or "").strip():
+                    active.setToolTip(latest)
+            except RuntimeError:
+                # The hovered widget may already have been deleted.
+                pass
+
     def eventFilter(self, watched, event) -> bool:
         event_type = event.type()
-        if event_type == QEvent.Type.ToolTip and isinstance(watched, QWidget):
-            # The custom bubble replaces Qt's native QTipLabel. Explicitly
-            # dismiss any native tooltip that may already be visible (including
-            # one opened by a direct QToolTip.showText() call) before showing
-            # the custom surface. Returning True below prevents this event
-            # from asking QWidget to create another native tooltip.
+        if event_type == QEvent.Type.ToolTip:
+            # One source of truth while hovering: the custom bubble. Temporarily
+            # clear the native tooltip property on the hovered widget as well
+            # as dismiss QTipLabel. This prevents Qt/platform code from opening
+            # a second native tooltip after the custom event has been handled.
             QToolTip.hideText()
+            previous = self._active_widget() if self._active_widget is not None else None
+            if previous is not watched:
+                self._restore_native_tooltip()
+
+            if not isinstance(watched, QWidget):
+                self._bubble.hide()
+                event.accept()
+                return True
+
             text = self._tooltip_text(watched, event)
             if not text:
                 self._bubble.hide()
-                self._active_widget = None
+                self._restore_native_tooltip()
                 event.accept()
                 return True
+
+            native_text = str(watched.toolTip() or "").strip()
             self._active_widget = weakref.ref(watched)
+            self._active_tooltip_restore = native_text
+            if native_text:
+                watched.setToolTip("")
+
+            logger.info(
+                "Custom tooltip shown: target=%s (%s), text=%r, owner=%s",
+                type(watched).__name__,
+                watched.objectName() or "<unnamed>",
+                text[:180],
+                type(watched.window()).__name__,
+            )
             self._bubble.show_for(watched, text)
             event.accept()
+
+            # A few platform styles schedule their native QTipLabel after the
+            # help event. Hide it once more on the next event-loop turn.
+            QTimer.singleShot(0, QToolTip.hideText)
             return True
 
         active = self._active_widget() if self._active_widget is not None else None
@@ -257,13 +305,13 @@ class StatusTooltipController(QObject):
             QEvent.Type.Destroy,
         ):
             self._bubble.hide()
-            self._active_widget = None
+            self._restore_native_tooltip()
         elif event_type in (
             QEvent.Type.ApplicationDeactivate,
             QEvent.Type.WindowDeactivate,
         ):
             self._bubble.hide()
-            self._active_widget = None
+            self._restore_native_tooltip()
         return False
 
 
