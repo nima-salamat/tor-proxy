@@ -26,7 +26,7 @@ def qt_app():
 )
 def test_visual_theme_combo_styles_the_popup_frame_and_list(qt_app, mode, visual_theme):
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QPalette
     from PySide6.QtWidgets import QComboBox, QFrame, QWidget
 
     from ui_.window.design import desktop_palette
@@ -58,13 +58,13 @@ def test_visual_theme_combo_styles_the_popup_frame_and_list(qt_app, mode, visual
         for widget in (view, view.viewport(), container):
             widget_palette = widget.palette()
             assert widget_palette.color(
-                QPaletteGroup.ACTIVE, QColorRole.BASE
+                QPalette.ColorGroup.Active, QPalette.ColorRole.Base
             ) == QColor(palette.surface)
             assert widget_palette.color(
-                QPaletteGroup.ACTIVE, QColorRole.TEXT
+                QPalette.ColorGroup.Active, QPalette.ColorRole.Text
             ) == QColor(palette.text)
             assert widget_palette.color(
-                QPaletteGroup.ACTIVE, QColorRole.HIGHLIGHT
+                QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight
             ) == QColor(palette.selected)
 
         assert palette.surface in view.styleSheet()
@@ -84,16 +84,9 @@ def test_visual_theme_combo_styles_the_popup_frame_and_list(qt_app, mode, visual
         assert next_palette.surface in view.styleSheet()
         assert next_palette.surface in container.styleSheet()
         assert view.palette().color(
-            QPaletteGroup.ACTIVE, QColorRole.BASE
+            QPalette.ColorGroup.Active, QPalette.ColorRole.Base
         ) == QColor(next_palette.surface)
     finally:
         root.deleteLater()
         qt_app.processEvents()
 
-
-# Keep enum aliases local to the test so assertions read consistently across
-# PySide6's generated enum wrappers.
-from PySide6.QtGui import QPalette
-
-QPaletteGroup = QPalette.ColorGroup
-QColorRole = QPalette.ColorRole
