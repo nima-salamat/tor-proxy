@@ -2413,9 +2413,14 @@ def set_localized_tooltip(obj: QObject, source_text: Any) -> None:
     language = manager.language if manager is not None else "en"
     rendered = translate_text(source, language)
     try:
+        setattr(obj, rendered_name, rendered)
+        # The shared custom tooltip controller temporarily suspends native
+        # widget tooltips while the pointer is over a managed control. Keep
+        # localization state current without re-enabling Qt's native tooltip.
+        if getattr(obj, "_torproxy_tooltip_suspended", False):
+            return
         if str(obj.toolTip()) != rendered:
             obj.setToolTip(rendered)
-        setattr(obj, rendered_name, rendered)
     except (AttributeError, RuntimeError, TypeError):
         return
 
