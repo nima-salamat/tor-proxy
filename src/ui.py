@@ -57,9 +57,9 @@ from ui_.window.tray_placement import (
 )
 from ui_.window.theme import (
     prefetch_system_animations_enabled,
-    resolve_system_theme,
     system_animations_enabled,
 )
+from ui_.window.startup import StartupContext, resolve_startup_context
 from ui_.window.i18n import (
     get_language_manager,
     set_application_language,
@@ -241,12 +241,13 @@ from ui_.widgets.overlays import (
 )
 from ui_.window.mixins.deferred_pages import DeferredPagesMixin
 
-def _theme_stylesheet(mode):
-    """Build each QDarkStyle stylesheet once, outside the first theme interaction."""
-    cache_key = (mode, visual_theme_key())
+def _theme_stylesheet(mode, visual_theme=None):
+    """Build each QDarkStyle stylesheet once for a resolved appearance snapshot."""
+    selected_visual_theme = visual_theme or visual_theme_key()
+    cache_key = (mode, selected_visual_theme)
     cached = _THEME_STYLESHEET_CACHE.get(cache_key)
     if cached is None:
-        cached = desktop_stylesheet(mode)
+        cached = desktop_stylesheet(mode, selected_visual_theme)
         _THEME_STYLESHEET_CACHE[cache_key] = cached
     return cached
 
@@ -269,9 +270,11 @@ class Window(DeferredPagesMixin, QMainWindow):
     toggle_visibility_signal = Signal()
     hotkey_error_signal = Signal(str)
     @staticmethod
-    def _configure_linux_native_surface(window) -> None:
+    def _configure_linux_native_surface(window, *, is_linux=None) -> None:
         """Enable alpha only in the native client surface; keep OS decorations."""
-        if not IS_LINUX:
+        if is_linux is None:
+            is_linux = IS_LINUX
+        if not is_linux:
             return
         # The window manager still owns the title bar and frame. The alpha
         # channel is used solely for the antialiased lower client-corner pixels.
@@ -286,16 +289,22 @@ class Window(DeferredPagesMixin, QMainWindow):
         window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         window.setAutoFillBackground(False)
 
-    def __init__(self):
+    def __init__(self, startup_context: StartupContext | None = None):
         super().__init__()
+        if startup_context is None:
+            startup_context = resolve_startup_context(
+                CONFIG, QApplication.instance()
+            )
+        self._startup_context = startup_context
+
         # Read Reduce Motion outside the GUI thread before the first theme change.
         prefetch_system_animations_enabled()
-        if IS_WINDOWS:
+        if startup_context.is_windows:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-        elif IS_LINUX:
-            self._configure_linux_native_surface(self)
+        elif startup_context.is_linux:
+            self._configure_linux_native_surface(self, is_linux=True)
         self.main_widget = (
-            NativeClientSurface(self) if IS_LINUX else QWidget(self)
+            NativeClientSurface(self) if startup_context.is_linux else QWidget(self)
         )
         self.setCentralWidget(self.main_widget)
         self.main_layout = QVBoxLayout(self.main_widget)
@@ -311,7 +320,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.setMinimumSize(780, 560)
 
         self._window_frame_refresh_timer = None
-        if IS_WINDOWS:
+        if startup_context.is_windows:
             self._window_frame_refresh_timer = QTimer(self)
             self._window_frame_refresh_timer.setSingleShot(True)
             self._window_frame_refresh_timer.setInterval(90)
@@ -431,7 +440,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.developerTorWidget = None
         self._traffic_session_state = self._create_traffic_session_state()
 
-        if IS_WINDOWS:
+        if startup_context.is_windows:
             self.title_bar = CustomTitleBar(self)
             self.main_layout.addWidget(self.title_bar)
         self.set_activity_status("startup", "Preparing TorProxy…", priority=5)
@@ -444,7 +453,9 @@ class Window(DeferredPagesMixin, QMainWindow):
         # The custom outline belongs only to TorProxy's frameless Windows
         # shell. Linux keeps the native decorated QMainWindow so its window
         # manager/compositor owns the outer border, shadow and corner clipping.
-        self.window_frame_overlay = self._create_window_frame_overlay(self.main_widget)
+        self.window_frame_overlay = self._create_window_frame_overlay(
+            self.main_widget, is_windows=startup_context.is_windows
+        )
         if self.window_frame_overlay is not None:
             self._apply_window_frame_border()
         # Select the first page after the stack has real geometry in the root layout.
@@ -455,12 +466,10 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._state_timer.timeout.connect(self._update_global_state)
         self._state_timer.start()
         self._update_global_state()
-        initial_theme_mode = (
-            resolve_system_theme(QApplication.instance())
-            if CONFIG.get("theme_preference", "system") == "system"
-            else CONFIG["mode"]
-        )
-        self._set_theme(initial_theme_mode)
+        # The effective appearance was resolved once by the application
+        # bootstrap. Applying it here styles the newly-created widget tree;
+        # it does not re-detect the OS theme or change the startup decision.
+        self._set_theme(startup_context.theme_mode)
         # Qt 6.5+ forwards native desktop appearance changes through QStyleHints.
         # Only follow these changes while the user preference remains System.
         try:
@@ -1555,9 +1564,11 @@ class Window(DeferredPagesMixin, QMainWindow):
             timer.start()
 
     @staticmethod
-    def _create_window_frame_overlay(parent):
+    def _create_window_frame_overlay(parent, *, is_windows=None):
         """Create a client-painted frame only for the custom-framed Windows shell."""
-        if not IS_WINDOWS:
+        if is_windows is None:
+            is_windows = IS_WINDOWS
+        if not is_windows:
             return None
         return WindowFrameOverlay(parent)
 
