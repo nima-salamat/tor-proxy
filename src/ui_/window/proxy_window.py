@@ -2563,10 +2563,10 @@ class ProxyWindow(QWidget):
         self.system_proxy_mode.set_indicator_color(p.muted)
         field, hover, text = p.field, p.hover, p.text
         home_stylesheet = f"""
-            /* The central window surface paints the canvas; Home stays
-               transparent so it cannot cover the rounded client corners. */
+            /* Home is the primary canvas; other pages can remain transparent
+               and reveal the shared central surface behind the page stack. */
             QWidget#homeContent {{
-                background: transparent; border: none;
+                background: {p.canvas}; border: none;
             }}
             QWidget#homeStatusRow {{ background: transparent; border: none; }}
             /* These fixed-size hosts provide spacing only; the global QWidget
