@@ -287,12 +287,14 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.resize(1080, 720)
         self.setMinimumSize(780, 560)
 
-        self._window_frame_refresh_timer = QTimer(self)
-        self._window_frame_refresh_timer.setSingleShot(True)
-        self._window_frame_refresh_timer.setInterval(90)
-        self._window_frame_refresh_timer.timeout.connect(
-            self._apply_window_frame_border
-        )
+        self._window_frame_refresh_timer = None
+        if IS_WINDOWS:
+            self._window_frame_refresh_timer = QTimer(self)
+            self._window_frame_refresh_timer.setSingleShot(True)
+            self._window_frame_refresh_timer.setInterval(90)
+            self._window_frame_refresh_timer.timeout.connect(
+                self._apply_window_frame_border
+            )
 
         # Home is the only feature page required for the first frame. Lightweight
         # placeholders reserve stable indices while page imports and heavyweight
@@ -416,10 +418,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         # Pages fill the central surface directly; no extra card/frame around Home,
         # Settings, or the other stacked pages.
         self.main_layout.addWidget(self.stack, 1)
-        # The overlay sits above the title bar and every stacked page without
-        # consuming layout space or intercepting mouse/resize input.
-        self.window_frame_overlay = WindowFrameOverlay(self.main_widget)
-        self._apply_window_frame_border()
+        # The custom outline belongs only to TorProxy's frameless Windows
+        # shell. Linux keeps the native decorated QMainWindow so its window
+        # manager/compositor owns the outer border, shadow and corner clipping.
+        self.window_frame_overlay = self._create_window_frame_overlay(self.main_widget)
+        if self.window_frame_overlay is not None:
+            self._apply_window_frame_border()
         # Select the first page after the stack has real geometry in the root layout.
         self._show_page(self.PAGE_HOME)
 
@@ -1527,8 +1531,17 @@ class Window(DeferredPagesMixin, QMainWindow):
         if timer is not None:
             timer.start()
 
+    @staticmethod
+    def _create_window_frame_overlay(parent):
+        """Create a client-painted frame only for the custom-framed Windows shell."""
+        if not IS_WINDOWS:
+            return None
+        return WindowFrameOverlay(parent)
+
     def _apply_window_frame_border(self, *, force_native: bool = False) -> None:
-        """Keep the custom frame pixel-aligned with the native Windows corner policy."""
+        """Keep the Windows-only custom frame aligned with DWM's corner policy."""
+        if not IS_WINDOWS:
+            return
         overlay = getattr(self, "window_frame_overlay", None)
         if overlay is None:
             return
@@ -1596,13 +1609,14 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._sync_tray_toggle_action()
         # The OS theme may have changed while TorProxy was hidden in the tray.
         self._ensure_visible_theme_pages()
-        # Recheck in case Qt recreated the native HWND after a window-flag change.
-        self._enable_native_snap_support()
-        self._apply_window_frame_border(force_native=True)
-        # Apply once more after the native HWND has completed its first show.
-        QTimer.singleShot(
-            0, lambda: self._apply_window_frame_border(force_native=True)
-        )
+        if IS_WINDOWS:
+            # Recheck in case Qt recreated the native HWND after a window-flag change.
+            self._enable_native_snap_support()
+            self._apply_window_frame_border(force_native=True)
+            # Apply once more after the native HWND has completed its first show.
+            QTimer.singleShot(
+                0, lambda: self._apply_window_frame_border(force_native=True)
+            )
         QTimer.singleShot(0, self._refresh_layout_after_restore)
         self._page_preloading_paused = False
         self._resume_deferred_page_loading()
@@ -1641,22 +1655,23 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange:
+        if IS_WINDOWS and event.type() == QEvent.Type.ActivationChange:
             # DWM can refresh the non-client frame when activation changes.
             QTimer.singleShot(
                 0, lambda: self._apply_window_frame_border(force_native=True)
             )
         if event.type() == QEvent.Type.WindowStateChange:
-            # Keep the custom maximize/restore glyph in sync when Windows
-            # maximizes the window through Snap, Win+Arrow or the taskbar.
-            titlebar = getattr(self, "title_bar", None)
-            if titlebar is not None:
-                titlebar._sync_maximize_button()
-            self._apply_window_frame_border(force_native=True)
-            # Window-state transitions can complete after the first notification.
-            QTimer.singleShot(
-                0, lambda: self._apply_window_frame_border(force_native=True)
-            )
+            if IS_WINDOWS:
+                # Keep the custom maximize/restore glyph in sync when Windows
+                # maximizes the window through Snap, Win+Arrow or the taskbar.
+                titlebar = getattr(self, "title_bar", None)
+                if titlebar is not None:
+                    titlebar._sync_maximize_button()
+                self._apply_window_frame_border(force_native=True)
+                # Window-state transitions can complete after the first notification.
+                QTimer.singleShot(
+                    0, lambda: self._apply_window_frame_border(force_native=True)
+                )
             if self.isMinimized():
                 self._pause_deferred_page_loading()
             else:
@@ -1753,7 +1768,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         # running them during live sizing can make the frame compete with Qt's
         # child-layout repaints, especially when the left edge also moves.
         if (
-            hasattr(self, "window_frame_overlay")
+            self.window_frame_overlay is not None
             and not self._native_move_loop_active
             and not self._native_size_loop_active
         ):
@@ -1771,7 +1786,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             # WM_EXITSIZEMOVE performs the single final frame-policy refresh.
             return
 
-        if hasattr(self, "window_frame_overlay"):
+        if self.window_frame_overlay is not None:
             self._schedule_window_frame_border_refresh()
         if (
             self._constraining_move
