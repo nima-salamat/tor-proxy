@@ -1,4 +1,4 @@
-"""Regression tests for the Visual Theme combo popup styling."""
+"""Regression coverage for the Visual Theme selector's shared rounded popup."""
 
 import os
 
@@ -24,69 +24,66 @@ def qt_app():
         ("dark", "glacier"),
     ],
 )
-def test_visual_theme_combo_styles_the_popup_frame_and_list(qt_app, mode, visual_theme):
+def test_visual_theme_selector_reuses_the_shared_rounded_menu(qt_app, mode, visual_theme):
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QPalette
-    from PySide6.QtWidgets import QComboBox, QFrame, QWidget
+    from PySide6.QtWidgets import QWidget
 
-    from ui_.window.design import desktop_palette
-    from ui_.window.setting_window import SettingWindow
+    from ui_.widgets.overlays import RoundedPopupMenu
+    from ui_.window.design import VISUAL_THEMES, desktop_palette
+    from ui_.window.setting_window import VisualThemeComboBox
 
     root = QWidget()
-    combo = QComboBox(root)
+    combo = VisualThemeComboBox(root)
     combo.setObjectName("visualThemeSelector")
-    for value in ("violet", "lagoon", "ember", "glacier"):
-        combo.addItem(value.title(), value)
+    for key, theme in VISUAL_THEMES.items():
+        combo.addItem(theme.name, key)
+    selected_index = combo.findData(visual_theme)
+    combo.setCurrentIndex(selected_index)
 
-    palette = desktop_palette(mode, visual_theme)
     try:
-        # Exercise the same path used when the active Settings page is themed.
-        SettingWindow._apply_control_theme(root, palette)
+        combo.set_popup_theme(mode)
+        menu = combo.popup_menu
+        palette = desktop_palette(mode, visual_theme)
 
-        view = combo.view()
-        container = view.parentWidget()
-        assert isinstance(container, QFrame)
-        assert view.objectName() == "visualThemePopupView"
-        assert container.objectName() == "visualThemePopupContainer"
-        assert view.frameShape() == QFrame.Shape.NoFrame
-        assert container.frameShape() == QFrame.Shape.NoFrame
-        assert container.lineWidth() == 0
-        assert container.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        assert container.autoFillBackground()
-        assert view.viewport().autoFillBackground()
+        assert isinstance(menu, RoundedPopupMenu)
+        assert menu.objectName() == "visualThemeSelectorMenu"
+        assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert menu.windowFlags() & Qt.WindowType.FramelessWindowHint
+        assert menu.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
+        assert palette.surface in menu.styleSheet()
+        assert palette.border in menu.styleSheet()
+        assert palette.selected in menu.styleSheet()
+        assert palette.hover in menu.styleSheet()
+        assert "border-radius: 11px" in menu.styleSheet()
 
-        for widget in (view, view.viewport(), container):
-            widget_palette = widget.palette()
-            assert widget_palette.color(
-                QPalette.ColorGroup.Active, QPalette.ColorRole.Base
-            ) == QColor(palette.surface)
-            assert widget_palette.color(
-                QPalette.ColorGroup.Active, QPalette.ColorRole.Text
-            ) == QColor(palette.text)
-            assert widget_palette.color(
-                QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight
-            ) == QColor(palette.selected)
+        actions = {action.data(): action for action in menu.actions()}
+        assert set(actions) == set(VISUAL_THEMES)
+        assert actions[visual_theme].isCheckable()
+        assert actions[visual_theme].isChecked()
+        assert not actions[next(key for key in VISUAL_THEMES if key != visual_theme)].isChecked()
+        assert all(not action.icon().isNull() for action in actions.values())
 
-        assert palette.surface in view.styleSheet()
-        assert palette.selected in view.styleSheet()
-        assert palette.hover in view.styleSheet()
-        assert palette.surface in container.styleSheet()
-        assert palette.border in container.styleSheet()
-        assert "border-radius: 10px" in container.styleSheet()
+        # Changing the active light/dark palette updates the same menu instance.
+        next_mode = "dark" if mode == "light" else "light"
+        combo.set_popup_theme(next_mode)
+        next_palette = desktop_palette(next_mode)
+        assert combo.popup_menu is menu
+        assert next_palette.surface in menu.styleSheet()
+        assert next_palette.border in menu.styleSheet()
 
-        # Switching the active palette must repaint the already-created popup,
-        # not leave it using the palette from the first Settings visit.
-        next_palette = desktop_palette(
-            "dark" if mode == "light" else "light",
-            "ember" if visual_theme != "ember" else "lagoon",
-        )
-        SettingWindow._apply_control_theme(root, next_palette)
-        assert next_palette.surface in view.styleSheet()
-        assert next_palette.surface in container.styleSheet()
-        assert view.palette().color(
-            QPalette.ColorGroup.Active, QPalette.ColorRole.Base
-        ) == QColor(next_palette.surface)
+        # Selecting a menu action updates the combo model and emits its usual
+        # activated(index) signal so existing Settings persistence code remains
+        # the single source of truth for saving the chosen theme.
+        activated = []
+        combo.activated.connect(activated.append)
+        target_key = next(key for key in VISUAL_THEMES if key != visual_theme)
+        target_index = combo.findData(target_key)
+        actions = {action.data(): action for action in menu.actions()}
+        actions[target_key].trigger()
+        assert combo.currentData() == target_key
+        assert activated == [target_index]
+        assert actions[target_key].isChecked()
+        assert not actions[visual_theme].isChecked()
     finally:
         root.deleteLater()
         qt_app.processEvents()
-
