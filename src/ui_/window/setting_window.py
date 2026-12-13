@@ -35,6 +35,7 @@ from ui_.window.design import (
     VISUAL_THEMES, desktop_palette, desktop_theme_overrides, navigation_styles,
     visual_theme_key,
 )
+from config import CONFIG, IS_WINDOWS
 from ui_.widgets.theme_checkbox import ThemeAwareCheckBox
 from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.widgets.overlays import RoundedPopupMenu
@@ -67,7 +68,6 @@ def _settings_navigation_mode(width: int, current: str | None = None) -> str:
     return "rail" if width >= 1180 else "row" if width >= 860 else "grid"
 
 
-from config import CONFIG
 from torproxy.socks_gateway_credentials import (
     SocksGatewayCredentialError,
     read_socks_gateway_credentials,
@@ -1760,7 +1760,7 @@ class SettingWindow(QWidget):
         self.first_page_layout.addWidget(image_row)
 
         border_row = QFrame(self)
-        border_row.setObjectName("settingsRowCard")
+        border_row.setObjectName("windowBorderRow")
         border_layout = QHBoxLayout(border_row)
         border_layout.setContentsMargins(14, 10, 14, 10)
         border_layout.setSpacing(12)
@@ -1794,6 +1794,9 @@ class SettingWindow(QWidget):
             self.window_border_width_input, 0, Qt.AlignmentFlag.AlignVCenter
         )
         self.first_page_layout.addWidget(border_row)
+        # This control adjusts TorProxy's custom Windows frame. Linux leaves
+        # the complete outer frame and corner policy to its window manager.
+        border_row.setVisible(IS_WINDOWS)
 
         language_row = QFrame(self)
         language_row.setObjectName("settingsRowCard")
@@ -4194,7 +4197,9 @@ class SettingWindow(QWidget):
             apply_mode(enabled)
 
     def _set_window_border_width(self, width: int) -> None:
-        """Persist the selected outline width and repaint the main window."""
+        """Persist the selected Windows outline width and repaint the main window."""
+        if not IS_WINDOWS:
+            return
         width = max(0, min(8, int(width)))
         try:
             CONFIG["window_border_width"] = width
