@@ -1056,7 +1056,7 @@ def test_home_status_capsule_transparent_corners_show_the_selected_canvas(
     qt_app.processEvents()
 
 
-def test_home_canvas_is_transparent_over_the_native_client_surface():
+def test_home_keeps_its_canvas_over_the_shared_native_client_surface():
     from pathlib import Path
 
     repository = Path(__file__).resolve().parents[1]
@@ -1064,11 +1064,14 @@ def test_home_canvas_is_transparent_over_the_native_client_surface():
         repository / "src/ui_/window/proxy_window.py"
     ).read_text(encoding="utf-8")
     window_source = (repository / "src/ui.py").read_text(encoding="utf-8")
+    overlay_source = (
+        repository / "src/ui_/widgets/overlays.py"
+    ).read_text(encoding="utf-8")
 
-    assert "QWidget#homeContent {{\n                background: transparent; border: none;" in home_source
-    assert "QWidget#proxyWindowSurface { background: transparent; border: none; }" in home_source
+    assert "QWidget#homeContent {{\n                background: {p.canvas}; border: none;" in home_source
     assert "NativeClientSurface(self) if IS_LINUX else QWidget(self)" in window_source
-    assert "main_surface.setAutoFillBackground(not IS_LINUX)" in window_source
+    assert "main_surface.setAutoFillBackground(True)" in window_source
+    assert "self.setAutoFillBackground(True)" in overlay_source
     assert "QWidget#homeStatusRow {{ background: transparent; border: none; }}" in home_source
 
 
