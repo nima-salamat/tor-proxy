@@ -86,3 +86,60 @@ def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app):
 
     controller.bubble.close()
     menu.close()
+
+
+
+def test_long_tooltip_is_bounded_to_the_available_screen(qt_app):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+    from ui_.widgets.status_tooltip import StatusTooltipBubble
+
+    owner = QWidget()
+    anchor = QPushButton("Recovery", owner)
+    owner.resize(360, 90)
+    anchor.setGeometry(150, 28, 36, 36)
+    owner.show()
+    qt_app.processEvents()
+
+    screen = QApplication.primaryScreen()
+    assert screen is not None
+    area = screen.availableGeometry()
+    original = ("Detailed startup diagnostic with stack information. " * 300).strip()
+
+    bubble = StatusTooltipBubble()
+    try:
+        bubble.show_for(anchor, original)
+        qt_app.processEvents()
+
+        assert bubble.isVisible()
+        assert len(bubble.text) < len(original)
+        assert bubble.text.endswith("…")
+        assert bubble.width() <= max(1, area.width() - 32)
+        assert bubble.height() <= max(1, min(320, area.height() - 32))
+        assert bubble.geometry().left() >= area.left()
+        assert bubble.geometry().right() <= area.right()
+        assert bubble.geometry().top() >= area.top()
+        assert bubble.geometry().bottom() <= area.bottom()
+    finally:
+        bubble.close()
+        owner.close()
+
+
+def test_startup_recovery_tooltip_does_not_expose_unbounded_diagnostics(qt_app):
+    from PySide6.QtWidgets import QToolButton
+    from ui_.window.proxy_window import ProxyWindow
+
+    button = QToolButton()
+    reason = "Traceback (most recent call last):\n" + ("diagnostic detail " * 500)
+    host = type("StartupHost", (), {})()
+    host.btn_retry_startup = button
+    host._refresh_startup_action_icon = lambda: None
+
+    ProxyWindow._set_startup_action_mode(host, "retry", reason)
+
+    assert getattr(button, "_torproxy_i18n_source_toolTip", None) == "Retry startup checks"
+    assert "Traceback" not in button.toolTip()
+    assert "diagnostic detail" not in button.toolTip()
+    assert not button.isHidden()
+    button.deleteLater()
+    qt_app.processEvents()
