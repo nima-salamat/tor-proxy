@@ -6,6 +6,7 @@
 #include <QToolButton>
 #include <QWidget>
 
+class QCloseEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
@@ -36,6 +37,7 @@ signals:
     void closeRequested();
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
