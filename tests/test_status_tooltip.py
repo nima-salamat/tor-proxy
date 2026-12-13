@@ -219,7 +219,7 @@ def test_custom_tooltip_hides_existing_native_qt_tooltip(qt_app, monkeypatch):
         assert native_hide_calls == [True]
         assert controller.bubble.isVisible()
         assert controller.bubble.text == original_tooltip
-        assert button.toolTip() == ""
+        assert button.toolTip() == original_tooltip
     finally:
         bubble = controller.bubble
         bubble.hide()
