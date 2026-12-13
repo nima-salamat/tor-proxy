@@ -278,11 +278,13 @@ class Window(DeferredPagesMixin, QMainWindow):
         # This must be configured before Qt creates/shows the native window.
         window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         window.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        window.setAutoFillBackground(False)
         window.setStyleSheet(
             "QMainWindow { background: transparent; border: none; }"
         )
+        # Setting a stylesheet can re-enable styled-background painting.
+        # Keep the top-level surface transparent after the rule is installed.
+        window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        window.setAutoFillBackground(False)
 
     def __init__(self):
         super().__init__()
