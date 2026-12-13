@@ -1086,17 +1086,18 @@ def test_connect_host_stays_transparent_after_home_theme_repolish():
     end = source.index("    def _sync_system_proxy_control_state", start)
     method = source[start:end]
 
-    assert (
-        "QWidget#connectButtonHost,\\n"
-        "            QWidget#homeStatusLeftSpacer,\\n"
-        "            QWidget#homeStatusActionSlot" in method
-    )
+    assert "QWidget#connectButtonHost," in method
+    assert "QWidget#homeStatusLeftSpacer," in method
+    assert "QWidget#homeStatusActionSlot" in method
     style_applied = method.index("self.home_content.setStyleSheet(")
-    host_guard = method.index(
-        "self._home_connect_host.setAttribute("
-        "Qt.WidgetAttribute.WA_StyledBackground, False"
+    host_guard = method.index("self._home_connect_host.setAttribute(")
+    guard_end = method.index(
+        "self._home_connect_host.setAutoFillBackground(False)", host_guard
     )
     assert host_guard > style_applied
+    assert "Qt.WidgetAttribute.WA_StyledBackground, False" in method[
+        host_guard:guard_end
+    ]
     assert "self._home_connect_host.setAutoFillBackground(False)" in method
     assert "self._home_connect_host.setFocusPolicy(Qt.FocusPolicy.NoFocus)" in method
 
