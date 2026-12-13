@@ -148,7 +148,7 @@ def test_native_client_surface_has_smooth_transparent_lower_corners(qt_app):
         qt_app.processEvents()
 
 
-def test_linux_client_surface_corner_policy_tracks_maximized_and_fullscreen(monkeypatch):
+def test_linux_client_surface_corner_policy_tracks_maximized_and_fullscreen(qt_app, monkeypatch):
     from types import SimpleNamespace
 
     import ui
@@ -181,5 +181,4 @@ def test_linux_client_surface_corner_policy_tracks_maximized_and_fullscreen(monk
         assert surface._corner_radius == NativeClientSurface.DEFAULT_CORNER_RADIUS
     finally:
         surface.deleteLater()
-        qt_app = __import__("PySide6.QtWidgets", fromlist=["QApplication"]).QApplication
-        qt_app.instance().processEvents()
+        qt_app.processEvents()
