@@ -229,7 +229,11 @@ class StatusTooltipController(QObject):
         if not text and self._active_widget is not None:
             active = self._active_widget()
             if active is watched:
-                text = str(self._active_tooltip_restore or "").strip()
+                text = str(
+                    getattr(watched, "_torproxy_i18n_rendered_toolTip", "")
+                    or self._active_tooltip_restore
+                    or ""
+                ).strip()
         if isinstance(watched, QMenu):
             action = watched.actionAt(event.pos())
             if action is not None:
@@ -281,6 +285,12 @@ class StatusTooltipController(QObject):
                 return True
 
             native_text = str(watched.toolTip() or "").strip()
+            if not native_text and previous is watched:
+                native_text = str(
+                    getattr(watched, "_torproxy_i18n_rendered_toolTip", "")
+                    or self._active_tooltip_restore
+                    or ""
+                ).strip()
             self._active_widget = weakref.ref(watched)
             self._active_tooltip_restore = native_text
             if native_text:
@@ -295,6 +305,14 @@ class StatusTooltipController(QObject):
                 type(watched.window()).__name__,
             )
             self._bubble.show_for(watched, text)
+            logger.info(
+                "Custom tooltip overlay geometry: %s (%s) -> %s in %s",
+                type(watched).__name__,
+                watched.objectName() or "<unnamed>",
+                self._bubble.geometry().getRect(),
+                type(self._bubble.parentWidget()).__name__
+                if self._bubble.parentWidget() is not None else "<no parent>",
+            )
             event.accept()
 
             # A few platform styles schedule their native QTipLabel after the
