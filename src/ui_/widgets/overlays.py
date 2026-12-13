@@ -84,12 +84,12 @@ class NativeClientSurface(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("nativeClientSurface")
-        self.setStyleSheet(
-            "QWidget#nativeClientSurface { background: transparent; border: none; }"
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        # This is the opaque canvas underneath transparent pages and loading
+        # placeholders. Qt fills its palette before paintEvent; paintEvent then
+        # clears only the two lower-corner cutouts and redraws the rounded canvas.
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, False)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        self.setAutoFillBackground(False)
+        self.setAutoFillBackground(True)
         self._corner_radius = self.DEFAULT_CORNER_RADIUS
 
     def set_corner_radius(self, radius: float) -> None:
