@@ -114,6 +114,112 @@ def test_global_tooltip_controller_uses_menu_action_tooltip(qt_app, monkeypatch)
         qt_app.processEvents()
 
 
+def test_global_tooltip_hides_stale_text_when_next_widget_has_no_tooltip(qt_app, monkeypatch):
+    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QPushButton, QWidget
+    import ui_.widgets.status_tooltip as tooltip_module
+
+    shown = []
+    hidden = []
+
+    class NativeTooltipStub:
+        @staticmethod
+        def showText(position, text, widget=None):
+            shown.append((position, text, widget))
+
+        @staticmethod
+        def hideText():
+            hidden.append(True)
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
+    owner = QWidget()
+    owner.resize(320, 100)
+    described = QPushButton("Described", owner)
+    undescribed = QPushButton("Undescribed", owner)
+    described.setGeometry(8, 8, 130, 32)
+    undescribed.setGeometry(150, 8, 150, 32)
+    described.setToolTip("Helpful explanation.")
+    owner.show()
+    qt_app.processEvents()
+
+    try:
+        first_pos = described.mapToGlobal(QPoint(8, 8))
+        first = QHelpEvent(QEvent.Type.ToolTip, QPoint(8, 8), first_pos)
+        assert controller.eventFilter(described, first) is True
+        assert shown[-1][1] == "Helpful explanation."
+
+        second_pos = undescribed.mapToGlobal(QPoint(8, 8))
+        second = QHelpEvent(QEvent.Type.ToolTip, QPoint(8, 8), second_pos)
+        assert controller.eventFilter(undescribed, second) is True
+        assert hidden
+        assert controller._active_widget is None
+
+        deactivate = QEvent(QEvent.Type.ApplicationDeactivate)
+        assert controller.eventFilter(qt_app, deactivate) is False
+        assert len(hidden) >= 2
+    finally:
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        owner.close()
+        qt_app.processEvents()
+
+
+def test_menu_tooltip_falls_back_to_action_status_tip(qt_app, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QMenu
+    import ui_.widgets.status_tooltip as tooltip_module
+
+    shown = []
+
+    class NativeTooltipStub:
+        @staticmethod
+        def showText(position, text, widget=None):
+            shown.append((position, text, widget))
+
+        @staticmethod
+        def hideText():
+            return None
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
+    menu = QMenu()
+    action = menu.addAction("Open")
+    action.setStatusTip("Open the selected page.")
+    menu.resize(180, 90)
+    menu.show()
+    qt_app.processEvents()
+
+    try:
+        position = menu.actionGeometry(action).center()
+        event = QHelpEvent(
+            QEvent.Type.ToolTip,
+            position,
+            menu.mapToGlobal(position),
+        )
+        assert controller.eventFilter(menu, event) is True
+        assert shown[-1][1] == "Open the selected page."
+    finally:
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        menu.close()
+        qt_app.processEvents()
+
+
+def test_status_tooltip_controller_is_installed_only_once(qt_app):
+    from ui_.widgets.status_tooltip import install_status_tooltip_controller
+
+    first = install_status_tooltip_controller(qt_app, "light", "lagoon")
+    second = install_status_tooltip_controller(qt_app, "dark", "ember")
+
+    assert first is second
+    assert getattr(qt_app, "_torproxy_tooltip_controller") is first
+    assert first._mode == "dark"
+    assert first._visual_theme == "ember"
+
+
 def test_startup_recovery_tooltip_does_not_expose_unbounded_diagnostics(qt_app):
     from PySide6.QtWidgets import QToolButton
     from ui_.window.proxy_window import ProxyWindow
