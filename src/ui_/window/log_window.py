@@ -98,6 +98,7 @@ class LogWindow(QWidget):
         self.btn_clear = QPushButton(qta.icon("fa6s.trash"), "")
         self.btn_clear.setObjectName("logIconButton")
         self.btn_clear.setToolTip("Clear the visible event list (does not clear tor.log)")
+        self.btn_clear.setAccessibleName("Clear visible event log")
         self.btn_clear.setFixedSize(30, 30)
         self.btn_clear.clicked.connect(self._clear_logs)
         header.addWidget(self.btn_clear)
@@ -105,6 +106,7 @@ class LogWindow(QWidget):
         self.btn_close = QPushButton(qta.icon("fa6s.xmark"), "")
         self.btn_close.setObjectName("logIconButton")
         self.btn_close.setToolTip("Close event log")
+        self.btn_close.setAccessibleName("Close event log")
         self.btn_close.setFixedSize(30, 30)
         if self.parent_ is not None and hasattr(self.parent_, "show_logs"):
             self.btn_close.clicked.connect(self.parent_.show_logs)

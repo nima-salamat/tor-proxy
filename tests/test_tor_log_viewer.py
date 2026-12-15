@@ -623,3 +623,17 @@ def test_host_rule_theme_refresh_reuses_one_icon_for_all_rows(
     assert calls == [(icon_name, desktop_palette(CONFIG["mode"]).accent)]
     host_list.deleteLater()
     qt_app.processEvents()
+
+
+def test_event_log_icon_buttons_have_accessible_names(qt_app):
+    from ui_.window.log_window import LogWindow
+
+    event_log = LogWindow()
+    try:
+        assert event_log.btn_clear.accessibleName() == "Clear visible event log"
+        assert event_log.btn_close.accessibleName() == "Close event log"
+        assert event_log.btn_open_tor_log.accessibleName() == "Open live Tor log file"
+    finally:
+        event_log.close()
+        event_log.deleteLater()
+        qt_app.processEvents()
