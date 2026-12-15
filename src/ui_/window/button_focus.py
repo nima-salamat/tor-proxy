@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from config import CONFIG
-from ui_.window.design import desktop_palette, visual_theme_key
+from ui_.window.design import desktop_palette
 
 
 class _ButtonFocusRing(QWidget):
@@ -20,7 +20,7 @@ class _ButtonFocusRing(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(desktop_palette(CONFIG.get("mode", "dark"), visual_theme_key()).accent), 2))
+        painter.setPen(QPen(QColor(desktop_palette(CONFIG.get("mode", "dark")).accent), 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
         painter.end()
