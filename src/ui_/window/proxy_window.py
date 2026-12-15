@@ -3911,6 +3911,26 @@ class ProxyWindow(QWidget):
             except (RuntimeError, AttributeError):
                 logger.debug("Could not append a connection failure to Event Log.", exc_info=True)
 
+    def _present_connection_failure(
+        self, title: str, detail, *, critical: bool = False
+    ) -> None:
+        """Keep modal connection errors on Home; notify instead after navigation."""
+        from ui_.window.feedback import notify_if_page_inactive
+
+        message = str(detail or "Unknown connection error.")
+        if notify_if_page_inactive(
+            self,
+            self._parent,
+            title,
+            "The connection attempt failed. Open Home and the Event Log to review the details.",
+            "warning",
+        ):
+            return
+        if critical:
+            QMessageBox.critical(self, title, message)
+        else:
+            QMessageBox.warning(self, title, message)
+
     def _on_port_check_error(self, error):
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             with self._operation_lock:
@@ -3929,7 +3949,7 @@ class ProxyWindow(QWidget):
         self._apply_pending_listener_ports()
         self._update_proxy_buttons()
         self._record_connection_failure("Connection preflight failed", error)
-        QMessageBox.warning(self, "Connection preflight", str(error))
+        self._present_connection_failure("Connection preflight", error)
 
     # ===== slot that runs on main thread with the result =====
     def _on_ports_checked(self, result):
@@ -3969,8 +3989,7 @@ class ProxyWindow(QWidget):
             self._set_home_status_text("PORT CHECK FAILED")
             self._set_connect_enabled(True)
             self._apply_pending_listener_ports()
-            QMessageBox.warning(
-                self,
+            self._present_connection_failure(
                 "Connection preflight",
                 "\n".join(messages[-5:]) if messages else "Listener port validation failed.",
             )
@@ -4037,7 +4056,9 @@ class ProxyWindow(QWidget):
             self.logs_widget.update_log("Local proxy started; Tor bootstrap is in progress. Wait for the verified CONNECTED state.")
         except Exception as e:
             self._record_connection_failure("Connection start failed", e)
-            QMessageBox.critical(self, "Error", f"Start failed: {e}")
+            self._present_connection_failure(
+                "Connection start failed", f"Start failed: {e}", critical=True
+            )
             self._reset_bootstrap_display()
             self.running = False
             self.connected = False
