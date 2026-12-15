@@ -3899,6 +3899,18 @@ class ProxyWindow(QWidget):
         self._update_proxy_buttons()
         self._update_tunnel_hint()
 
+    def _record_connection_failure(self, operation: str, detail) -> None:
+        """Keep actionable connection errors in Event Log after dialogs close."""
+        message = str(detail or "Unknown error.").strip()
+        entry = f"{operation}: {message}"
+        logger.error("%s", entry)
+        log_widget = getattr(self, "logs_widget", None)
+        if log_widget is not None:
+            try:
+                log_widget.update_log(entry, level="error")
+            except (RuntimeError, AttributeError):
+                logger.debug("Could not append a connection failure to Event Log.", exc_info=True)
+
     def _on_port_check_error(self, error):
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
             with self._operation_lock:
@@ -3916,6 +3928,7 @@ class ProxyWindow(QWidget):
         self.set_btn_status_style("disconnected")
         self._apply_pending_listener_ports()
         self._update_proxy_buttons()
+        self._record_connection_failure("Connection preflight failed", error)
         QMessageBox.warning(self, "Connection preflight", str(error))
 
     # ===== slot that runs on main thread with the result =====
@@ -4023,6 +4036,7 @@ class ProxyWindow(QWidget):
             # Don't mark connected True until your Data signals 100% (existing logic)
             self.logs_widget.update_log("Local proxy started; Tor bootstrap is in progress. Wait for the verified CONNECTED state.")
         except Exception as e:
+            self._record_connection_failure("Connection start failed", e)
             QMessageBox.critical(self, "Error", f"Start failed: {e}")
             self._reset_bootstrap_display()
             self.running = False
