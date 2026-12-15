@@ -159,10 +159,11 @@ def test_keyboard_focus_ring_uses_the_active_visual_theme(qt_app, monkeypatch, m
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QPushButton
     import ui_.window.button_focus as focus_module
+    import ui_.window.design as design_module
     from ui_.window.design import desktop_palette
 
     monkeypatch.setattr(focus_module, "CONFIG", {"mode": mode})
-    monkeypatch.setattr(focus_module, "visual_theme_key", lambda: visual_theme)
+    monkeypatch.setattr(design_module, "visual_theme_key", lambda: visual_theme)
     button = QPushButton("Keyboard action")
     button.resize(180, 42)
     button.show()
