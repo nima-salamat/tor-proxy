@@ -931,6 +931,7 @@ class UpdaterWindow(QWidget):
         )
         if already_installed:
             self._set_busy(False)
+            self._operation_route = None
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(100)
             self.progress_bar.setFormat("Already installed")
@@ -939,6 +940,10 @@ class UpdaterWindow(QWidget):
             )
             set_localized_text(self.lbl_progress_details, 
                 "No download was started. Select the installed bundle on the right to make it the default."
+            )
+            self._notify_if_page_inactive(
+                "Tor bundle already installed",
+                "The selected version is already installed. Reopen Bundles to choose it as the default.",
             )
             return
         if not links:
@@ -960,6 +965,28 @@ class UpdaterWindow(QWidget):
                 "No compatible bundle", message, "warning"
             )
             return
+        if not self.isVisible():
+            # Artifact discovery is asynchronous. Do not open a download/trust
+            # confirmation over another page after the user has navigated away.
+            self._set_busy(False)
+            self._operation_route = None
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("Ready to download")
+            set_localized_text(
+                self.lbl_status,
+                "A compatible Tor Expert Bundle is available for {}.".format(version),
+            )
+            set_localized_text(
+                self.lbl_progress_details,
+                "Reopen Bundles and select this release to review the trust details and confirm the download.",
+            )
+            self._notify_if_page_inactive(
+                "Compatible Tor bundle available",
+                "Reopen Bundles and select the release to review the trust details and confirm its download.",
+            )
+            return
+
         bundle = links[0]
         if verify_signature:
             title = "Download and verify Tor bundle"
@@ -986,8 +1013,10 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Ready")
         if reply != QMessageBox.StandardButton.Yes:
+            self._operation_route = None
             set_localized_text(self.lbl_status, "Download cancelled before starting.")
             return
+        self._operation_route = None
         self._start_download(bundle, version, verify_signature)
 
     def _start_download(self, bundle: str, version: str, verify_signature: bool | None = None) -> None:
