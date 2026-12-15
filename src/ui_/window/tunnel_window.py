@@ -1058,9 +1058,17 @@ class TunnelManagerWindow(QWidget):
         set_localized_text(self.status, f"{operation.title()} failed: {detail}")
         if self.proxy is not None:
             self.proxy.logs_widget.update_log(f"System tunnel {operation} failed: {detail}", level="error")
-        QMessageBox.warning(self, "System tunnel", detail)
         if operation == "install":
             self._populate_versions()
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            self._parent,
+            "System Tunnel operation failed",
+            f"{operation.title()} failed. Reopen System Tunnel to review the details and retry.",
+            "warning",
+        )
 
     def _finish_operation(self, status_override: dict | None = None) -> None:
         self._busy = False
