@@ -2651,13 +2651,13 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_responsive_surfaces()
     assert 'QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding' in source
     assert 'proxy_controls.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)' in source
     assert 'proxy_controls.setAutoFillBackground(False)' in source
-    assert "QWidget#systemProxyControls {{\\n                background: transparent; border: none;" in source
+    assert "QWidget#systemProxyControls {{\n                background: transparent; border: none;" in source
     assert "QFrame#systemProxyControls" not in source
     assert "QFrame#systemTunnelHint" in source
-    assert 'QComboBox#systemProxyMode {{\\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\\n                border-radius: 9px;' in source
-    assert 'QComboBox#systemProxyMode[compact="true"] {{\\n                min-height: 28px; padding: 0 24px 0 6px;' in source
+    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode[compact="true"] {{\n                min-height: 28px; padding: 0 24px 0 6px;' in source
     assert 'QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}' in source
-    assert 'QFrame#systemTunnelHint {{\\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
+    assert 'QFrame#systemTunnelHint {{\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
 
     responsive_start = source.index("    def _update_home_responsive_layout(")
     responsive_end = source.index("    def _apply_home_live_resize_update", responsive_start)
@@ -2686,6 +2686,7 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_responsive_surfaces()
     assert "self._home_proxy_controls.setFixedHeight(" not in responsive
     assert "self.system_tunnel_hint.setFixedHeight(" not in responsive
     assert "self.system_proxy_mode.setFixedHeight(" not in responsive
+
 
 def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_manage():
     repository = Path(__file__).resolve().parents[1]
