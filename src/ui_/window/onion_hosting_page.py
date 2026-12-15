@@ -1193,7 +1193,22 @@ class OnionHostingPage(QWidget):
         logger.warning("Developer Tor operation '%s' failed: %s", key, error)
         self.refresh_dashboard()
         self._update_action_states()
-        QMessageBox.warning(self, "Developer Tor", error)
+        if self._proxy is not None:
+            logs = getattr(self._proxy, "logs_widget", None)
+            if logs is not None:
+                logs.update_log(
+                    f"Developer Tor operation '{key}' failed: {error}",
+                    level="error",
+                )
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            self._app_window,
+            "Developer Tor operation failed",
+            "A Developer Tor operation failed. Reopen Developer Tor or the Event Log to review the details.",
+            "warning",
+        )
 
     @Slot(str, str)
     def _on_worker_cancelled(self, key: str, detail: str):
