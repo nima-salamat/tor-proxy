@@ -99,6 +99,58 @@ def test_async_updater_result_also_reaches_tray_when_main_window_is_hidden():
     assert tray_messages == [("Tor bundle failed", "Review Bundles.")]
 
 
+def test_available_bundle_does_not_open_confirmation_after_user_leaves_page(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QLabel, QProgressBar
+    from ui_.window.updater_window import UpdaterWindow
+    import ui_.window.updater_window as updater_module
+
+    app = QApplication.instance() or QApplication([])
+    notifications = []
+    busy_states = []
+    host = SimpleNamespace(
+        _verified_bundles_cache=[],
+        _operation_route=None,
+        _parse_result=lambda _data, _expected: (
+            "16.0",
+            ["https://dist.torproject.org/tor-expert-bundle-linux-x86_64-16.0.tar.gz"],
+            True,
+            "socks5h://127.0.0.1:9050",
+            False,
+        ),
+        _set_busy=lambda busy: busy_states.append(busy),
+        progress_bar=QProgressBar(),
+        lbl_status=QLabel(),
+        lbl_progress_details=QLabel(),
+        isVisible=lambda: False,
+        parent_=SimpleNamespace(
+            notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+            isHidden=lambda: False,
+            isMinimized=lambda: False,
+        ),
+        _start_download=lambda *_args: (_ for _ in ()).throw(
+            AssertionError("A hidden page must not start a download.")
+        ),
+    )
+    host._notify_if_page_inactive = lambda *args: UpdaterWindow._notify_if_page_inactive(
+        host, *args
+    )
+    monkeypatch.setattr(
+        updater_module.QMessageBox,
+        "question",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("A hidden page must not open a confirmation dialog.")
+        ),
+    )
+
+    UpdaterWindow._on_links_checked(host, "unused")
+
+    assert busy_states == [False]
+    assert host._operation_route is None
+    assert "available" in host.lbl_status.text().lower()
+    assert len(notifications) == 1
+    app.processEvents()
+
+
 def test_empty_bundle_inventory_is_inline_while_updater_is_visible(monkeypatch):
     import ui_.window.updater_window as updater_module
 
