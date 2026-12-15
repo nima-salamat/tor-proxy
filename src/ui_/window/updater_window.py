@@ -458,6 +458,44 @@ class UpdaterWindow(QWidget):
         route = (None, True) if reply == QMessageBox.StandardButton.Yes else None
         return route
 
+    def _notify_if_page_inactive(
+        self, title: str, message: str, level: str = "info"
+    ) -> bool:
+        """Notify away from the page without opening a modal over another task."""
+        try:
+            if self.isVisible():
+                return False
+        except RuntimeError:
+            return False
+
+        owner = getattr(self, "parent_", None)
+        notified = False
+        add_notification = getattr(owner, "notify_user", None)
+        if callable(add_notification):
+            try:
+                add_notification(title, message, level=level)
+                notified = True
+            except Exception:
+                logger.debug("Could not add an updater notification.", exc_info=True)
+
+        owner_hidden = False
+        for state_name in ("isHidden", "isMinimized"):
+            state = getattr(owner, state_name, None)
+            if callable(state):
+                try:
+                    owner_hidden = owner_hidden or bool(state())
+                except RuntimeError:
+                    pass
+        if owner_hidden:
+            tray_notify = getattr(owner, "_notify", None)
+            if callable(tray_notify):
+                try:
+                    tray_notify(title, message)
+                    notified = True
+                except Exception:
+                    logger.debug("Could not show an updater tray notification.", exc_info=True)
+        return notified
+
     def _update_install_state(self) -> None:
         if self._bundle_scan_in_progress and not self._verified_bundles_cache:
             set_localized_text(self.lbl_install_state, "CHECKING LOCAL BUNDLES")
@@ -576,6 +614,11 @@ class UpdaterWindow(QWidget):
         if not self._verified_bundles_cache:
             set_localized_text(self.lbl_install_state, "Bundle inspection failed")
             set_localized_text(self.lbl_default, "Could not verify local bundle metadata. Rescan or inspect the application log.")
+            self._notify_if_page_inactive(
+                "Bundle inspection failed",
+                "TorProxy could not verify the local bundle metadata. Reopen Bundles and rescan.",
+                "warning",
+            )
 
     def set_default_version(self) -> None:
         item = self.list_tor_versions.currentItem()
@@ -753,6 +796,10 @@ class UpdaterWindow(QWidget):
         )
         self.refresh_version()
         self._update_install_state()
+        self._notify_if_page_inactive(
+            "Tor bundle imported",
+            "The local bundle was imported. Reopen Bundles to review its trust status and set it as the default.",
+        )
 
     def _on_local_import_error(self, error: str) -> None:
         self._set_busy(False)
@@ -763,7 +810,12 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setFormat("Import failed")
         set_localized_text(self.lbl_status, "The local bundle was not installed.")
         set_localized_text(self.lbl_progress_details, str(error))
-        QMessageBox.warning(self, "Local Tor bundle import failed", str(error))
+        logger.error("Local Tor bundle import failed: %s", error)
+        self._notify_if_page_inactive(
+            "Local Tor bundle import failed",
+            "The bundle was not installed. Reopen Bundles to review the error and choose another archive.",
+            "warning",
+        )
 
     def get_available_versions(self) -> None:
         if self._busy:
@@ -824,7 +876,12 @@ class UpdaterWindow(QWidget):
         set_localized_text(self.lbl_status, 
             "Discovery failed. Installed bundles remain available; check the network route and retry."
         )
-        QMessageBox.warning(self, "Tor release discovery failed", error)
+        logger.error("Tor release discovery failed: %s", error)
+        self._notify_if_page_inactive(
+            "Tor release discovery failed",
+            "The installed bundles are unchanged. Reopen Bundles to inspect the error and retry.",
+            "warning",
+        )
 
     def selected_version(self, item: QListWidgetItem) -> None:
         if self._busy:
@@ -899,11 +956,9 @@ class UpdaterWindow(QWidget):
                 + ("and its matching .asc signature for this platform." if verify_signature else " for this platform.")
                 + " No download was attempted."
             )
-            notify = getattr(self.parent_, "notify_user", None)
-            if callable(notify):
-                notify("No compatible bundle", message, "warning")
-            else:
-                QMessageBox.information(self, "No compatible bundle", message)
+            self._notify_if_page_inactive(
+                "No compatible bundle", message, "warning"
+            )
             return
         bundle = links[0]
         if verify_signature:
@@ -1090,6 +1145,10 @@ class UpdaterWindow(QWidget):
         self._operation_route = None
         self.refresh_version()
         self._update_install_state()
+        self._notify_if_page_inactive(
+            "Tor bundle installed",
+            "The bundle is installed. Reopen Bundles to review its trust status and set it as the default before connecting.",
+        )
 
     def _on_download_error(self, error: str) -> None:
         logger.error("Tor bundle download/verification failed: %s", error)
@@ -1113,7 +1172,11 @@ class UpdaterWindow(QWidget):
             term in message.lower() for term in ("could not be found", "could not be started", "install gnu")
         ):
             self.btn_gpg_help.show()
-        QMessageBox.warning(self, "Tor bundle operation failed", message)
+        self._notify_if_page_inactive(
+            "Tor bundle operation failed",
+            "The bundle was not installed. Reopen Bundles to inspect the error and retry.",
+            "warning",
+        )
 
     def _retry_last_download(self) -> None:
         if self._busy or self._last_download is None:
