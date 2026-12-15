@@ -566,6 +566,22 @@ class StatisticsWindow(QWidget):
         history_controls.addStretch(1)
         root.addLayout(history_controls)
 
+        history_status_row = QHBoxLayout()
+        history_status_row.setContentsMargins(0, 0, 0, 0)
+        history_status_row.setSpacing(8)
+        self.history_status_label = QLabel("", self)
+        self.history_status_label.setObjectName("statisticsHistoryStatus")
+        self.history_status_label.setWordWrap(True)
+        self.history_status_label.hide()
+        self.history_retry_button = QPushButton("Retry", self)
+        self.history_retry_button.setObjectName("statisticsHistoryRetry")
+        self.history_retry_button.setToolTip("Retry loading saved traffic history")
+        self.history_retry_button.clicked.connect(self.refresh_persistent_history)
+        self.history_retry_button.hide()
+        history_status_row.addWidget(self.history_status_label, 1)
+        history_status_row.addWidget(self.history_retry_button)
+        root.addLayout(history_status_row)
+
         charts = QGridLayout()
         self.charts_grid = charts
         charts.setContentsMargins(0, 0, 0, 0)
@@ -779,9 +795,12 @@ class StatisticsWindow(QWidget):
                 payload.get("buckets") or [], int(payload.get("period_seconds") or 3600)
             )
             self._history_loaded = True
+            self.history_status_label.hide()
+            self.history_retry_button.hide()
             self._refresh_metrics()
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError) as exc:
             logger.exception("Could not apply the traffic history snapshot.")
+            self._show_history_error(str(exc))
         if self._history_refresh_pending:
             self._history_refresh_pending = False
             if self.isVisible():
@@ -790,10 +809,28 @@ class StatisticsWindow(QWidget):
     def _on_history_load_failed(self, error: str) -> None:
         self._history_load_worker = None
         logger.warning("Could not load traffic history in the background: %s", error)
+        self._show_history_error(str(error))
         if self._history_refresh_pending:
             self._history_refresh_pending = False
             if self.isVisible():
                 self.refresh_persistent_history()
+
+    def _show_history_error(self, detail: str) -> None:
+        """Show a recoverable history warning without hiding live telemetry."""
+        set_localized_text(
+            self.history_status_label,
+            "Saved traffic history is unavailable. Live throughput still works; retry or change the time range.",
+        )
+        self.history_status_label.show()
+        self.history_retry_button.show()
+
+        proxy_widget = getattr(self._owner, "proxyWidget", None)
+        logs_widget = getattr(proxy_widget, "logs_widget", None)
+        if logs_widget is not None:
+            logs_widget.update_log(
+                "Could not load saved traffic history: " + str(detail),
+                level="warning",
+            )
 
     def _sync_session_tracker(self) -> bool:
         tracker = self._session_tracker
@@ -918,6 +955,12 @@ class StatisticsWindow(QWidget):
             QWidget#statisticsPage QLabel {{ color: {text}; background: transparent; border: none; }}
             QLabel#statisticsTitle {{ font-size: 14pt; font-weight: 700; }}
             QLabel#statisticsSubtle, QLabel#statisticsChartDetail {{ color: {muted}; font-size: 10px; }}
+            QLabel#statisticsHistoryStatus {{ color: {p.warning}; font-size: 10px; }}
+            QPushButton#statisticsHistoryRetry {{
+                min-height: 24px; padding: 0 10px; color: {accent};
+                background: {surface}; border: 1px solid {border}; border-radius: 7px;
+            }}
+            QPushButton#statisticsHistoryRetry:hover {{ border-color: {accent}; background: {p.hover}; }}
             QLabel#statisticsMetricCaption, QLabel#statisticsChartTitle {{ color: {muted}; font-size: 10px; font-weight: 750; letter-spacing: 1px; }}
             QLabel#statisticsMetricValue {{ color: {accent}; font-size: 18px; font-weight: 750; }}
             QFrame#statisticsMetricCard[compact="true"] QLabel#statisticsMetricValue {{ font-size: 16px; }}

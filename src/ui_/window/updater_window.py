@@ -569,14 +569,13 @@ class UpdaterWindow(QWidget):
             # bell notification. Keep one only if the background scan finishes
             # after the user has navigated away.
             self._missing_bundle_notified = True
-            notify = getattr(self.parent_, "notify_user", None)
-            if callable(notify):
-                notify(
-                    "Tor bundle required",
-                    "No compatible Tor Expert Bundle is installed. Open Bundles to download one. OpenPGP publisher-signature verification is "
-                    + ("enabled." if CONFIG["verify_tor_signatures"] else "disabled in Settings → Advanced."),
-                    "warning",
-                )
+            message = (
+                "No compatible Tor Expert Bundle is installed. Open Bundles to download one. OpenPGP publisher-signature verification is "
+                + ("enabled." if CONFIG["verify_tor_signatures"] else "disabled in Settings → Advanced.")
+            )
+            self._notify_if_page_inactive(
+                "Tor bundle required", message, "warning"
+            )
 
     def _on_bundle_scan_failed(self, error: str) -> None:
         logger.error("Could not inspect installed Tor bundles: %s", error)

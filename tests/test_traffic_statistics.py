@@ -114,6 +114,67 @@ def test_volume_chart_keeps_persistent_upload_and_download_series(qt_app, monkey
     qt_app.processEvents()
 
 
+def test_history_read_failure_is_inline_and_retryable(qt_app, monkeypatch):
+    pytest.importorskip("qtawesome")
+    import json
+    from types import SimpleNamespace
+
+    import ui_.window.statistics_window as statistics
+
+    monkeypatch.setattr(
+        statistics,
+        "CONFIG",
+        {"mode": "dark", "data_usage": 0},
+    )
+    monkeypatch.setattr(
+        statistics,
+        "get_traffic_direction_snapshot",
+        lambda: {"upload": 0, "download": 0},
+    )
+
+    class FakeHistoryStore:
+        def get_totals(self):
+            return {
+                "total_bytes": 0,
+                "upload_bytes": 0,
+                "download_bytes": 0,
+                "updated_at": 0,
+            }
+
+        def load_buckets(self, start, end, *, bucket_count=60):
+            return []
+
+    page = statistics.StatisticsWindow(
+        proxy_widget=SimpleNamespace(running=False, connected=False),
+        history_store=FakeHistoryStore(),
+    )
+    page.timer.stop()
+    page.history_refresh_timer.stop()
+
+    page._on_history_load_failed("database is temporarily locked")
+
+    assert not page.history_status_label.isHidden()
+    assert not page.history_retry_button.isHidden()
+    assert "Saved traffic history is unavailable" in page.history_status_label.text()
+    assert page.metric_values["current"].text() == "0 B/s"
+
+    page._on_history_loaded(json.dumps({
+        "totals": {
+            "total_bytes": 0,
+            "upload_bytes": 0,
+            "download_bytes": 0,
+            "updated_at": 0,
+        },
+        "buckets": [],
+        "period_seconds": 3600,
+    }))
+
+    assert page.history_status_label.isHidden()
+    assert page.history_retry_button.isHidden()
+    page.deleteLater()
+    qt_app.processEvents()
+
+
 def test_statistics_sampling_tracks_session_deltas_rate_and_peak(qt_app, monkeypatch):
     pytest.importorskip("qtawesome")
     import ui_.window.statistics_window as statistics
