@@ -101,9 +101,10 @@ def test_session_can_disable_retries_for_shutdown_cancellable_reads():
     )
     assert set(session.adapters) == {"http://", "https://"}
     for adapter in session.adapters.values():
+        # urllib3 represents disabled component-level retries as None/False
+        # when total=0; the effective contract is that no retry can occur.
         assert adapter.max_retries.total == 0
-        assert adapter.max_retries.connect == 0
-        assert adapter.max_retries.read == 0
+        assert not adapter.max_retries.is_retry("GET", status_code=503)
 
 
 def test_network_route_labels_distinguish_tor_and_direct_bootstrap():
