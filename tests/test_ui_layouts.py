@@ -5760,12 +5760,21 @@ def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypa
         apply_theme=lambda mode: applied.append(mode),
     )
 
-    owner = SimpleNamespace()
+    stripped = []
+    scoped = []
+    owner = SimpleNamespace(
+        _strip_scoped_theme_overrides=lambda target: stripped.append(target),
+        _apply_scoped_theme_overrides=lambda target, mode: scoped.append((target, mode)),
+    )
     assert ui.Window._ensure_page_theme(owner, page, "dark") is False
     assert applied == []
+    assert stripped == []
+    assert scoped == []
 
     assert ui.Window._ensure_page_theme(owner, page, "light") is True
     assert applied == ["light"]
+    assert stripped == [page]
+    assert scoped == [(page, "light")]
     assert page._torproxy_theme_signature == ("light", "violet")
     assert ui.Window._ensure_page_theme(owner, page, "light") is False
 
@@ -5773,6 +5782,8 @@ def test_page_theme_is_applied_only_when_its_cached_appearance_is_stale(monkeypa
     assert ui.Window._ensure_page_theme(owner, page, "light") is True
     assert page._torproxy_theme_signature == ("light", "ember")
     assert applied == ["light", "light"]
+    assert stripped == [page, page]
+    assert scoped == [(page, "light"), (page, "light")]
 
 
 def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages():
