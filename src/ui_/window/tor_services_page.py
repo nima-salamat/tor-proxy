@@ -1606,7 +1606,21 @@ class TorServicesPage(QWidget):
             self._busy_services.discard(operation_key)
         set_localized_text(self.lbl_runtime_status, error)
         self.refresh_services()
-        QMessageBox.warning(self, "Tor service operation failed", error)
+        message = f"Custom Tor operation '{operation_key}' failed: {error}"
+        logger.error("%s", message)
+        if self._proxy is not None:
+            logs = getattr(self._proxy, "logs_widget", None)
+            if logs is not None:
+                logs.update_log(message, level="error")
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            self._app_window,
+            "Custom Tor operation failed",
+            "A Custom Tor operation failed. Reopen Custom Tor or the Event Log to review the details.",
+            "warning",
+        )
 
     def _update_global_actions(self) -> None:
         busy = self._busy_all or bool(self._workers) or self._pool_restore_in_progress
