@@ -543,6 +543,29 @@ def test_release_discovery_falls_back_to_official_archive_on_connection_failure(
     assert calls == [TOR_BUNDLE_BASE_URL, TOR_BUNDLE_FALLBACK_URL]
 
 
+def test_release_discovery_does_not_try_mirror_after_shutdown_cancellation(monkeypatch):
+    from threading import Event
+    from torproxy.errors import BackgroundTaskCancelled
+    from config import TOR_BUNDLE_BASE_URL
+
+    cancel_event = Event()
+    calls = []
+
+    def fetch(url, *_args, **_kwargs):
+        calls.append(url)
+        cancel_event.set()
+        raise requests.ConnectionError("connection refused during shutdown")
+
+    monkeypatch.setattr(updater, "_fetch_listing", fetch)
+    with pytest.raises(BackgroundTaskCancelled, match="shutdown"):
+        updater.get_tor_versions(
+            allow_direct=True,
+            cancel_event=cancel_event,
+        )
+
+    assert calls == [TOR_BUNDLE_BASE_URL]
+
+
 def test_release_discovery_reports_both_hosts_if_all_official_endpoints_fail(monkeypatch):
     calls = []
 

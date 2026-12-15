@@ -20,6 +20,24 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
+def test_application_exit_cancels_bundle_lookups_before_tor_cleanup():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui.py").read_text(encoding="utf-8")
+    close_start = source.index("def closeEvent(self, event):")
+    close_end = source.index("def _on_proxy_shutdown_complete", close_start)
+    close_handler = source[close_start:close_end]
+
+    assert "cancel_background_operations" in close_handler
+    assert close_handler.index("cancel_background_operations") < close_handler.index(
+        "_request_stop_services"
+    )
+
+    shutdown_start = source.index("def _on_proxy_shutdown_complete")
+    shutdown_end = source.index("\n    def ", shutdown_start + 5)
+    rollback_handler = source[shutdown_start:shutdown_end]
+    assert "resume_background_operations" in rollback_handler
+
+
 def test_connect_button_image_preference_is_available_in_appearance_settings():
     repository = Path(__file__).resolve().parents[1]
     config = (repository / "src" / "config.py").read_text(encoding="utf-8")

@@ -26,11 +26,20 @@ from torproxy.bundle import (
     sha256_file,
     verify_tor_signature,
 )
+from torproxy.errors import BackgroundTaskCancelled
 from torproxy.network import NetworkRouteError, create_session, network_error_message
 from utils import resource_path
 
 logger = logging.getLogger(__name__)
 REQUEST_TIMEOUT = (8.0, 20.0)
+DISCOVERY_REQUEST_TIMEOUT = (3.0, 5.0)
+
+
+def _check_cancelled(cancel_event, purpose: str) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise BackgroundTaskCancelled(
+            f"{purpose} stopped because application shutdown was requested."
+        )
 
 # Tor stable releases may use X.Y or X.Y.Z; alpha releases use X.YaN.
 # A future naming convention must be added deliberately rather than accepted generically.
@@ -114,27 +123,47 @@ def _raise_distribution_failure(
 
 
 def _fetch_listing(
-    url: str, proxy_url: str | None = None, *, allow_direct: bool = False
+    url: str,
+    proxy_url: str | None = None,
+    *,
+    allow_direct: bool = False,
+    cancel_event=None,
 ) -> BeautifulSoup:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DISTRIBUTION_HOSTS:
         raise BundleVerificationError("Refusing to query an untrusted Tor distribution host.")
+    _check_cancelled(cancel_event, "Tor distribution lookup")
     try:
-        with create_session(proxy_url, allow_direct=allow_direct) as session:
-            with session.get(url, timeout=REQUEST_TIMEOUT, allow_redirects=False) as response:
+        with create_session(
+            proxy_url,
+            allow_direct=allow_direct,
+            use_retries=cancel_event is None,
+        ) as session:
+            timeout = DISCOVERY_REQUEST_TIMEOUT if cancel_event is not None else REQUEST_TIMEOUT
+            with session.get(url, timeout=timeout, allow_redirects=False) as response:
                 if 300 <= response.status_code < 400:
                     raise BundleVerificationError("Redirects are refused when discovering Tor releases.")
                 final = urlsplit(response.url)
                 if final.scheme != "https" or final.hostname not in ALLOWED_DISTRIBUTION_HOSTS:
                     raise BundleVerificationError("Tor distribution listing redirected to an untrusted host.")
                 response.raise_for_status()
-                return BeautifulSoup(response.text, "html.parser")
+                soup = BeautifulSoup(response.text, "html.parser")
+                _check_cancelled(cancel_event, "Tor distribution lookup")
+                return soup
     except NetworkRouteError as exc:
+        _check_cancelled(cancel_event, "Tor distribution lookup")
         raise BundleVerificationError(str(exc)) from exc
+    except requests.RequestException:
+        _check_cancelled(cancel_event, "Tor distribution lookup")
+        raise
 
 
 def get_tor_versions(
-    url: str = TOR_BUNDLE_BASE_URL, *, proxy_url: str | None = None, allow_direct: bool = False
+    url: str = TOR_BUNDLE_BASE_URL,
+    *,
+    proxy_url: str | None = None,
+    allow_direct: bool = False,
+    cancel_event=None,
 ) -> list[str]:
     """Return every recognized release directory, sorted stables first then alphas.
 
@@ -144,9 +173,18 @@ def get_tor_versions(
     failures: list[str] = []
     last_error: requests.RequestException | None = None
     for source_base in _distribution_base_urls(url):
+        _check_cancelled(cancel_event, "Tor release discovery")
         try:
-            soup = _fetch_listing(source_base, proxy_url, allow_direct=allow_direct)
+            if cancel_event is None:
+                soup = _fetch_listing(source_base, proxy_url, allow_direct=allow_direct)
+            else:
+                soup = _fetch_listing(
+                    source_base, proxy_url,
+                    allow_direct=allow_direct,
+                    cancel_event=cancel_event,
+                )
         except requests.RequestException as exc:
+            _check_cancelled(cancel_event, "Tor release discovery")
             last_error = exc
             message = network_error_message(
                 exc, purpose="Tor release discovery",
@@ -159,6 +197,7 @@ def get_tor_versions(
             )
             continue
 
+        _check_cancelled(cancel_event, "Tor release discovery")
         versions: set[str] = set()
         for link in soup.find_all("a", href=True):
             href = unquote(str(link.get("href", "")).strip())
@@ -222,6 +261,7 @@ def get_bundle_links(
     require_signature: bool = False,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    cancel_event=None,
 ) -> list[str]:
     """Return the exact platform artifact, requiring .asc only when signature checks are enabled."""
     release = str(version).strip().strip("/")
@@ -233,10 +273,19 @@ def get_bundle_links(
     last_error: requests.RequestException | None = None
     sources = _distribution_base_urls(base_url)
     for source_base in sources:
+        _check_cancelled(cancel_event, f"Artifact lookup for Tor release {release}")
         listing_url = urljoin(source_base, release + "/")
         try:
-            soup = _fetch_listing(listing_url, proxy_url, allow_direct=allow_direct)
+            if cancel_event is None:
+                soup = _fetch_listing(listing_url, proxy_url, allow_direct=allow_direct)
+            else:
+                soup = _fetch_listing(
+                    listing_url, proxy_url,
+                    allow_direct=allow_direct,
+                    cancel_event=cancel_event,
+                )
         except requests.RequestException as exc:
+            _check_cancelled(cancel_event, f"Artifact lookup for Tor release {release}")
             last_error = exc
             message = network_error_message(
                 exc,
@@ -251,6 +300,7 @@ def get_bundle_links(
             )
             continue
 
+        _check_cancelled(cancel_event, f"Artifact lookup for Tor release {release}")
         anchors = soup.find_all("a", href=True)
         if not anchors:
             logger.warning(

@@ -45,7 +45,19 @@ class _Worker:
         self.target = target
         self.args = args
         self.kwargs = kwargs
-        self.signals = SimpleNamespace(finished=_Signal(), error=_Signal())
+        self.signals = SimpleNamespace(finished=_Signal(), error=_Signal(), cancelled=_Signal())
+        self.cancel_event = None
+        self.detached = False
+
+    def set_cancel_event(self, event):
+        self.cancel_event = event
+
+    def cancel(self):
+        if self.cancel_event is not None:
+            self.cancel_event.set()
+
+    def detach_signals(self):
+        self.detached = True
 
 
 class _ThreadPool:
@@ -123,6 +135,10 @@ def _host(**overrides):
         _local_mutation_busy=False,
         _discovery_busy=False,
         _discovery_worker=None,
+        _discovery_cancel_event=None,
+        _artifact_check_worker=None,
+        _artifact_check_cancel_event=None,
+        _application_closing=False,
         _bundle_scan_in_progress=False,
         _bundle_scan_completed=False,
         _bundle_scan_worker=None,
@@ -152,6 +168,51 @@ def _wire_helpers(host, updater_type):
     host._set_discovery_busy = lambda busy: updater_type._set_discovery_busy(host, busy)
 
 
+def test_shutdown_cancels_and_detaches_only_remote_bundle_lookups():
+    from threading import Event
+    from ui_.window.updater_window import UpdaterWindow
+
+    host = _host(
+        _discovery_busy=True,
+        _bundle_scan_in_progress=True,
+    )
+    _wire_helpers(host, UpdaterWindow)
+    host._discovery_cancel_event = Event()
+    host._artifact_check_cancel_event = Event()
+    host._discovery_worker = _Worker(lambda: None)
+    host._artifact_check_worker = _Worker(lambda: None)
+    host._discovery_worker.set_cancel_event(host._discovery_cancel_event)
+    host._artifact_check_worker.set_cancel_event(host._artifact_check_cancel_event)
+    host._set_busy = lambda busy: setattr(host, "_busy", bool(busy))
+
+    discovery_event = host._discovery_cancel_event
+    artifact_event = host._artifact_check_cancel_event
+    discovery_worker = host._discovery_worker
+    artifact_worker = host._artifact_check_worker
+
+    UpdaterWindow.cancel_background_operations(host)
+
+    assert host._application_closing is True
+    assert discovery_event.is_set()
+    assert artifact_event.is_set()
+    assert discovery_worker.detached and artifact_worker.detached
+    assert host._discovery_worker is None
+    assert host._artifact_check_worker is None
+    assert host._discovery_cancel_event is None
+    assert host._artifact_check_cancel_event is None
+    assert host._discovery_busy is False
+    assert host._busy is False
+    assert host._bundle_scan_in_progress is True
+
+
+def test_shutdown_cancellation_can_be_rolled_back_without_restarting_old_requests():
+    from ui_.window.updater_window import UpdaterWindow
+
+    host = SimpleNamespace(_application_closing=True)
+    UpdaterWindow.resume_background_operations(host)
+    assert host._application_closing is False
+
+
 def test_release_refresh_only_locks_the_refresh_button(monkeypatch):
     import ui_.window.updater_window as updater_module
 
@@ -175,6 +236,7 @@ def test_release_refresh_only_locks_the_refresh_button(monkeypatch):
     assert host._discovery_busy is True
     assert host._busy is False
     assert host._discovery_worker is host.thread_pool.started[0]
+    assert host._discovery_worker.cancel_event is host._discovery_cancel_event
     assert host._operation_route == ("keep-this-route", False)
     assert host.btn_get_versions.enabled is False
 

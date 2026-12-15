@@ -67,6 +67,10 @@ class UpdaterWindow(QWidget):
         self._local_mutation_busy = False
         self._discovery_busy = False
         self._discovery_worker = None
+        self._discovery_cancel_event: Event | None = None
+        self._artifact_check_worker = None
+        self._artifact_check_cancel_event: Event | None = None
+        self._application_closing = False
         self._available_versions: list[str] = []
         self._verified_bundles_cache: list[str] = []
         self._bundle_scan_in_progress = False
@@ -838,7 +842,7 @@ class UpdaterWindow(QWidget):
 
     def get_available_versions(self) -> None:
         """Refresh only the remote release index; leave local bundle controls usable."""
-        if self._discovery_busy:
+        if self._application_closing or self._discovery_busy:
             return
         route = self._resolve_network_route("Tor release discovery", remember=False)
         if route is None:
@@ -849,14 +853,22 @@ class UpdaterWindow(QWidget):
             self.lbl_discovery,
             "Contacting the official Tor distribution index… The installed bundle list remains available.",
         )
+        self._discovery_cancel_event = Event()
         self._discovery_worker = Worker(
-            get_tor_versions, proxy_url=proxy_url, allow_direct=allow_direct
+            get_tor_versions,
+            proxy_url=proxy_url,
+            allow_direct=allow_direct,
+            cancel_event=self._discovery_cancel_event,
         )
+        self._discovery_worker.set_cancel_event(self._discovery_cancel_event)
         self._discovery_worker.signals.finished.connect(self.set_tor_versions)
         self._discovery_worker.signals.error.connect(self._on_release_discovery_error)
+        self._discovery_worker.signals.cancelled.connect(self._on_release_discovery_cancelled)
         self.thread_pool.start(self._discovery_worker)
 
     def set_tor_versions(self, data) -> None:
+        self._discovery_worker = None
+        self._discovery_cancel_event = None
         versions = self._parse_result(data, list)
         versions = [item.strip().strip("/") for item in versions if isinstance(item, str)]
         valid_versions = []
@@ -887,6 +899,7 @@ class UpdaterWindow(QWidget):
     def _on_release_discovery_error(self, error: str) -> None:
         """Report a remote index failure without touching local or transfer state."""
         self._discovery_worker = None
+        self._discovery_cancel_event = None
         self._set_discovery_busy(False)
         set_localized_text(
             self.lbl_discovery,
@@ -899,8 +912,18 @@ class UpdaterWindow(QWidget):
             "warning",
         )
 
+    def _on_artifact_check_cancelled(self, reason: str = "") -> None:
+        self._artifact_check_worker = None
+        self._artifact_check_cancel_event = None
+        self._set_busy(False)
+        set_localized_text(self.lbl_status, "Release availability check cancelled.")
+        if reason:
+            set_localized_text(self.lbl_progress_details, str(reason))
+
     def _on_artifact_check_error(self, error: str) -> None:
         """Report an artifact lookup failure without overwriting release-list status."""
+        self._artifact_check_worker = None
+        self._artifact_check_cancel_event = None
         self._set_busy(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -916,8 +939,44 @@ class UpdaterWindow(QWidget):
             "warning",
         )
 
+    def _on_release_discovery_cancelled(self, _reason: str = "") -> None:
+        self._discovery_worker = None
+        self._discovery_cancel_event = None
+        self._set_discovery_busy(False)
+
+    def cancel_background_operations(self) -> None:
+        """Stop read-only release lookups before the application tears down Qt."""
+        self._application_closing = True
+
+        discovery_event = self._discovery_cancel_event
+        discovery_worker = self._discovery_worker
+        if discovery_event is not None:
+            discovery_event.set()
+        if discovery_worker is not None:
+            discovery_worker.cancel()
+            discovery_worker.detach_signals()
+        self._discovery_cancel_event = None
+        self._discovery_worker = None
+        if self._discovery_busy:
+            self._set_discovery_busy(False)
+
+        artifact_event = self._artifact_check_cancel_event
+        artifact_worker = self._artifact_check_worker
+        if artifact_event is not None:
+            artifact_event.set()
+        if artifact_worker is not None:
+            artifact_worker.cancel()
+            artifact_worker.detach_signals()
+            self._artifact_check_worker = None
+            self._artifact_check_cancel_event = None
+            self._set_busy(False)
+
+    def resume_background_operations(self) -> None:
+        """Allow read-only release lookups again if application exit is rolled back."""
+        self._application_closing = False
+
     def selected_version(self, item: QListWidgetItem) -> None:
-        if self._busy:
+        if self._application_closing or self._busy:
             return
         version = str(item.data(Qt.ItemDataRole.UserRole) or "").strip()
         if not version:
@@ -928,6 +987,7 @@ class UpdaterWindow(QWidget):
         proxy_url, allow_direct = route
         verify_signature = bool(CONFIG["verify_tor_signatures"])
         self._set_busy(True)
+        self._artifact_check_cancel_event = Event()
         set_localized_text(self.lbl_status, 
             "Checking for a compatible Expert Bundle"
             + (" and detached signature…" if verify_signature else "…")
@@ -935,22 +995,41 @@ class UpdaterWindow(QWidget):
         set_localized_text(self.lbl_progress_details, "A release directory alone does not mean a compatible archive is available.")
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setFormat("Checking artifact…")
-        self.worker = Worker(self._check_selected_release, version, verify_signature, proxy_url, allow_direct)
-        self.worker.signals.finished.connect(self._on_links_checked)
-        self.worker.signals.error.connect(self._on_artifact_check_error)
-        self.thread_pool.start(self.worker)
+        self._artifact_check_worker = Worker(
+            self._check_selected_release,
+            version,
+            verify_signature,
+            proxy_url,
+            allow_direct,
+            self._artifact_check_cancel_event,
+        )
+        self._artifact_check_worker.set_cancel_event(self._artifact_check_cancel_event)
+        self._artifact_check_worker.signals.finished.connect(self._on_links_checked)
+        self._artifact_check_worker.signals.error.connect(self._on_artifact_check_error)
+        self._artifact_check_worker.signals.cancelled.connect(self._on_artifact_check_cancelled)
+        self.worker = self._artifact_check_worker
+        self.thread_pool.start(self._artifact_check_worker)
 
     def _check_selected_release(
-        self, version: str, verify_signature: bool = True,
-        proxy_url: str | None = None, allow_direct: bool = False,
+        self,
+        version: str,
+        verify_signature: bool = True,
+        proxy_url: str | None = None,
+        allow_direct: bool = False,
+        cancel_event: Event | None = None,
     ):
         links = get_bundle_links(
-            version, require_signature=verify_signature,
-            proxy_url=proxy_url, allow_direct=allow_direct,
+            version,
+            require_signature=verify_signature,
+            proxy_url=proxy_url,
+            allow_direct=allow_direct,
+            cancel_event=cancel_event,
         )
         return version, links, bool(verify_signature), proxy_url, bool(allow_direct)
 
     def _on_links_checked(self, data: str) -> None:
+        self._artifact_check_worker = None
+        self._artifact_check_cancel_event = None
         result = self._parse_result(data, tuple)
         version = str(result[0]) if len(result) >= 1 else ""
         links = result[1] if len(result) >= 2 and isinstance(result[1], list) else []

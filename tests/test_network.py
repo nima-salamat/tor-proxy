@@ -93,6 +93,19 @@ def test_session_mounts_bounded_retries_for_idempotent_requests():
         assert retry.respect_retry_after_header is False
 
 
+def test_session_can_disable_retries_for_shutdown_cancellable_reads():
+    session = create_session(
+        "socks5h://127.0.0.1:19050",
+        use_retries=False,
+        session_factory=FakeSession,
+    )
+    assert set(session.adapters) == {"http://", "https://"}
+    for adapter in session.adapters.values():
+        assert adapter.max_retries.total == 0
+        assert adapter.max_retries.connect == 0
+        assert adapter.max_retries.read == 0
+
+
 def test_network_route_labels_distinguish_tor_and_direct_bootstrap():
     assert network_route_label("socks5h://127.0.0.1:19050") == "TOR_SOCKS"
     assert network_route_label("http://127.0.0.1:8080") == "LOCAL_HTTP_PROXY"

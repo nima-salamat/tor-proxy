@@ -148,6 +148,7 @@ def create_session(
     proxy_url: str | None = None,
     *,
     allow_direct: bool = False,
+    use_retries: bool = True,
     session_factory=requests.Session,
 ) -> requests.Session:
     """Create a session with a bounded retry policy and one explicit route."""
@@ -170,8 +171,9 @@ def create_session(
         session.proxies.clear()
 
     if hasattr(session, "mount"):
-        session.mount("http://", _retry_adapter())
-        session.mount("https://", _retry_adapter())
+        adapter = _retry_adapter() if use_retries else HTTPAdapter(max_retries=0)
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
 
     route = network_route_label(proxy_url, allow_direct=allow_direct)
     logger.info("HTTP network route selected: %s", route)

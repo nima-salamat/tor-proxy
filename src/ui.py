@@ -3867,6 +3867,15 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         self._shutdown_in_progress = True
         self._closing = True
+        updater_page = getattr(self, "updater_window", None)
+        cancel_bundle_lookups = getattr(
+            updater_page, "cancel_background_operations", None
+        )
+        if callable(cancel_bundle_lookups):
+            try:
+                cancel_bundle_lookups()
+            except RuntimeError:
+                logger.debug("Bundle discovery was already closing with the Updates page.")
         self._pause_deferred_page_loading()
         if hasattr(self, "_state_timer"):
             self._state_timer.stop()
@@ -3900,6 +3909,12 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._closing = False
         self._exit_authorized = False
         self._shutdown_complete = False
+        updater_page = getattr(self, "updater_window", None)
+        resume_bundle_lookups = getattr(
+            updater_page, "resume_background_operations", None
+        )
+        if callable(resume_bundle_lookups):
+            resume_bundle_lookups()
         # The exit worker may have stopped Developer Tor successfully before
         # another child (for example the system tunnel) failed. Re-open the
         # Developer Tor lifecycle when the application exit is rolled back.
