@@ -2778,8 +2778,8 @@ def test_bundle_source_url_is_copyable_in_the_existing_title_row_without_extra_h
 def test_failed_release_discovery_keeps_installed_bundles_available():
     repository = Path(__file__).resolve().parents[1]
     updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
-    start = updater_source.index("def _on_discovery_error")
-    end = updater_source.index("def selected_version", start)
+    start = updater_source.index("def _on_release_discovery_error")
+    end = updater_source.index("def _on_artifact_check_error", start)
     error_handler = updater_source[start:end]
     assert "Installed bundles remain available" in error_handler
     assert "self.list_tor_versions.clear()" not in error_handler

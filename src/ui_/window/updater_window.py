@@ -896,20 +896,20 @@ class UpdaterWindow(QWidget):
             "warning",
         )
 
-    def _on_discovery_error(self, error: str) -> None:
-        # Keep installed bundles intact: discovery needs the network, local bundles do not.
+    def _on_artifact_check_error(self, error: str) -> None:
+        """Report an artifact lookup failure without overwriting release-list status."""
         self._set_busy(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat("Discovery failed")
-        set_localized_text(self.lbl_discovery, "The official release list could not be retrieved.")
-        set_localized_text(self.lbl_status, 
-            "Discovery failed. Installed bundles remain available; check the network route and retry."
+        self.progress_bar.setFormat("Artifact check failed")
+        set_localized_text(
+            self.lbl_status,
+            "The selected release could not be checked. Check the network route and try again.",
         )
-        logger.error("Tor release discovery failed: %s", error)
+        logger.error("Tor bundle artifact check failed: %s", error)
         self._notify_if_page_inactive(
-            "Tor release discovery failed",
-            "The installed bundles are unchanged. Reopen Bundles to inspect the error and retry.",
+            "Tor bundle availability check failed",
+            "The selected release could not be checked. The installed bundle list was not changed.",
             "warning",
         )
 
@@ -934,7 +934,7 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setFormat("Checking artifact…")
         self.worker = Worker(self._check_selected_release, version, verify_signature, proxy_url, allow_direct)
         self.worker.signals.finished.connect(self._on_links_checked)
-        self.worker.signals.error.connect(self._on_discovery_error)
+        self.worker.signals.error.connect(self._on_artifact_check_error)
         self.thread_pool.start(self.worker)
 
     def _check_selected_release(
