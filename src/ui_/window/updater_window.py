@@ -462,22 +462,7 @@ class UpdaterWindow(QWidget):
         self, title: str, message: str, level: str = "info"
     ) -> bool:
         """Notify away from the page without opening a modal over another task."""
-        try:
-            if self.isVisible():
-                return False
-        except RuntimeError:
-            return False
-
         owner = getattr(self, "parent_", None)
-        notified = False
-        add_notification = getattr(owner, "notify_user", None)
-        if callable(add_notification):
-            try:
-                add_notification(title, message, level=level)
-                notified = True
-            except Exception:
-                logger.debug("Could not add an updater notification.", exc_info=True)
-
         owner_hidden = False
         for state_name in ("isHidden", "isMinimized"):
             state = getattr(owner, state_name, None)
@@ -486,6 +471,20 @@ class UpdaterWindow(QWidget):
                     owner_hidden = owner_hidden or bool(state())
                 except RuntimeError:
                     pass
+        try:
+            if self.isVisible() and not owner_hidden:
+                return False
+        except RuntimeError:
+            return False
+
+        notified = False
+        add_notification = getattr(owner, "notify_user", None)
+        if callable(add_notification):
+            try:
+                add_notification(title, message, level=level)
+                notified = True
+            except Exception:
+                logger.debug("Could not add an updater notification.", exc_info=True)
         if owner_hidden:
             tray_notify = getattr(owner, "_notify", None)
             if callable(tray_notify):
