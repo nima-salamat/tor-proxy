@@ -4947,23 +4947,35 @@ def test_home_resize_breakpoints_use_hysteresis_dead_bands():
     assert not _hysteretic_below(699, 680, True, margin=18)
 
 
-def test_pulse_button_keeps_pulses_running_during_live_resize(qt_app, monkeypatch):
+def test_pulse_button_keeps_visual_phase_running_during_live_resize(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtTest import QTest
     from ui_.btn import pulse_button
 
     monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
     monkeypatch.setattr(pulse_button, "system_animations_enabled", lambda: True)
     button = pulse_button.PulseButton()
     button.show()
+    qt_app.processEvents()
     try:
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
+        # Native sizing pauses the Qt animation drivers to avoid competing with
+        # WM_SIZING, but the 33 ms refresh timer must keep the monotonic visual
+        # phase moving so the Connect pulse never appears frozen.
         button.set_live_resize_active(True)
-        assert button.outer_anim.state() == QAbstractAnimation.State.Running
-        assert button.halo_anim.state() == QAbstractAnimation.State.Running
+        assert button.outer_anim.state() == QAbstractAnimation.State.Paused
+        assert button.halo_anim.state() == QAbstractAnimation.State.Paused
+        assert button._live_resize_refresh_timer.isActive()
+        pulse_before = button._pulse_radius
+        halo_before = button._halo_radius
+        QTest.qWait(100)
+        assert button._pulse_radius != pytest.approx(pulse_before)
+        assert button._halo_radius != pytest.approx(halo_before)
 
         button.set_live_resize_active(False)
+        assert not button._live_resize_refresh_timer.isActive()
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
     finally:
