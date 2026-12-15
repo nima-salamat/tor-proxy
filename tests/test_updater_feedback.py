@@ -99,6 +99,27 @@ def test_async_updater_result_also_reaches_tray_when_main_window_is_hidden():
     assert tray_messages == [("Tor bundle failed", "Review Bundles.")]
 
 
+def test_async_updater_result_notifies_if_main_window_is_minimized():
+    from ui_.window.updater_window import UpdaterWindow
+
+    notifications = []
+    tray_messages = []
+    parent = SimpleNamespace(
+        notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+        isHidden=lambda: False,
+        isMinimized=lambda: True,
+        _notify=lambda *args: tray_messages.append(args),
+    )
+    # QWidget.isVisible() can remain true while its top-level window is minimized.
+    host = SimpleNamespace(parent_=parent, isVisible=lambda: True)
+
+    assert UpdaterWindow._notify_if_page_inactive(
+        host, "Tor bundle installed", "Review Bundles."
+    )
+    assert len(notifications) == 1
+    assert tray_messages == [("Tor bundle installed", "Review Bundles.")]
+
+
 def test_available_bundle_does_not_open_confirmation_after_user_leaves_page(monkeypatch):
     from PySide6.QtWidgets import QApplication, QLabel, QProgressBar
     from ui_.window.updater_window import UpdaterWindow
@@ -134,13 +155,12 @@ def test_available_bundle_does_not_open_confirmation_after_user_leaves_page(monk
     host._notify_if_page_inactive = lambda *args: UpdaterWindow._notify_if_page_inactive(
         host, *args
     )
-    monkeypatch.setattr(
-        updater_module.QMessageBox,
-        "question",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("A hidden page must not open a confirmation dialog.")
-        ),
-    )
+    class MessageBoxStub:
+        @staticmethod
+        def question(*_args, **_kwargs):
+            raise AssertionError("A hidden page must not open a confirmation dialog.")
+
+    monkeypatch.setattr(updater_module, "QMessageBox", MessageBoxStub)
 
     UpdaterWindow._on_links_checked(host, "unused")
 
