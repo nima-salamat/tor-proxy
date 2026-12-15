@@ -3625,7 +3625,9 @@ def test_connection_preflight_treats_declined_tunnel_recovery_as_cancellation():
 
     assert "worker.signals.cancelled.connect(self._on_port_check_cancelled)" in source
     assert "except SystemTunnelCancelled:" in source
-    callback = source[source.index("def _on_port_check_cancelled"):source.index("def _on_port_check_error")]
+    callback_start = source.index("def _on_port_check_cancelled")
+    callback_end = source.index("def _record_connection_failure", callback_start)
+    callback = source[callback_start:callback_end]
     assert "self._connect_operation_busy = False" in callback
     assert "self._set_connect_enabled(True)" in callback
     assert 'level="info"' in callback

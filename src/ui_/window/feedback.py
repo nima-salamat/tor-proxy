@@ -18,7 +18,16 @@ def is_page_active(page, owner_window) -> bool:
         page_visible = bool(page is not None and page.isVisible())
     except RuntimeError:
         page_visible = False
-    return page_visible and not owner_hidden
+    if not page_visible or owner_hidden:
+        return False
+
+    is_active_window = getattr(owner_window, "isActiveWindow", None)
+    if callable(is_active_window):
+        try:
+            return bool(is_active_window())
+        except RuntimeError:
+            return False
+    return True
 
 
 def notify_if_page_inactive(

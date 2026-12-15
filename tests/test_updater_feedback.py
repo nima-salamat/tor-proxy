@@ -57,6 +57,25 @@ def test_page_active_predicate_accounts_for_hidden_and_minimized_windows():
     assert not is_page_active(SimpleNamespace(isVisible=lambda: False), visible)
 
 
+def test_page_active_predicate_rejects_a_visible_but_deactivated_window():
+    from ui_.window.feedback import is_page_active
+
+    page = SimpleNamespace(isVisible=lambda: True)
+    active = SimpleNamespace(
+        isHidden=lambda: False,
+        isMinimized=lambda: False,
+        isActiveWindow=lambda: True,
+    )
+    deactivated = SimpleNamespace(
+        isHidden=lambda: False,
+        isMinimized=lambda: False,
+        isActiveWindow=lambda: False,
+    )
+
+    assert is_page_active(page, active)
+    assert not is_page_active(page, deactivated)
+
+
 def test_async_updater_result_does_not_notify_while_page_is_visible():
     from ui_.window.updater_window import UpdaterWindow
 
