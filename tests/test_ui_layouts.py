@@ -5827,13 +5827,16 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "desktop_theme_overrides(mode)" in shell
     assert "self.setStyleSheet(desktop_theme_overrides(mode) + f\"\"\"" in shell
 
-    async_start = source.index("def _apply_local_theme_styles_async(")
-    async_end = source.index("def _sync_tray_menu_theme", async_start)
-    staged = source[async_start:async_end]
-    assert "def apply_next(index: int)" in staged
-    assert "QTimer.singleShot(0," in staged
-    assert "_ensure_page_theme(page, mode)" in staged
-    assert "page.isVisible()" in staged
+    local_styles_start = source.index(
+        "def _apply_local_theme_styles(self, mode, *, force: bool = False):"
+    )
+    local_styles_end = source.index("\\n    def ", local_styles_start + 10)
+    local_styles = source[local_styles_start:local_styles_end]
+    assert "self._apply_shell_styles(mode)" in local_styles
+    assert "self._ensure_visible_theme_pages(mode, force=force)" in local_styles
+    assert "self._apply_visible_dialog_themes(mode)" in local_styles
+    assert "self._sync_window_system_menu_theme(mode)" in local_styles
+    assert "self._sync_tray_menu_theme(mode)" in local_styles
 
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
     assert "widget.setAutoFillBackground(False)" in settings_source
