@@ -153,6 +153,45 @@ def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_a
         panel.deleteLater()
 
 
+def test_reenabled_action_does_not_steal_focus_from_the_users_current_editor(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
+    from ui_.window.button_focus import has_keyboard_focus, install_button_focus_policy
+
+    install_button_focus_policy(qt_app)
+    panel = QWidget()
+    layout = QVBoxLayout(panel)
+    action = QPushButton("Connect", panel)
+    editor = QLineEdit(panel)
+    layout.addWidget(action)
+    layout.addWidget(editor)
+    panel.show()
+    panel.activateWindow()
+    qt_app.processEvents()
+
+    try:
+        action.setFocus(Qt.FocusReason.TabFocusReason)
+        qt_app.processEvents()
+        assert has_keyboard_focus(action)
+
+        # A long-running action disables its initiating control. The user may
+        # continue elsewhere while it runs; completion must not steal focus.
+        action.setEnabled(False)
+        editor.setFocus(Qt.FocusReason.OtherFocusReason)
+        qt_app.processEvents()
+        assert editor.hasFocus()
+
+        action.setEnabled(True)
+        qt_app.processEvents()
+        assert editor.hasFocus()
+        assert not has_keyboard_focus(action)
+    finally:
+        panel.close()
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
 def test_modifier_only_keypress_does_not_show_a_separate_focus_ring(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
