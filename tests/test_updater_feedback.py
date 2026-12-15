@@ -43,6 +43,62 @@ def _bundle_scan_host(visible: bool, notifications: list):
     return host, UpdaterWindow
 
 
+def test_async_updater_result_does_not_notify_while_page_is_visible():
+    from ui_.window.updater_window import UpdaterWindow
+
+    notifications = []
+    parent = SimpleNamespace(
+        notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+        isHidden=lambda: False,
+        isMinimized=lambda: False,
+    )
+    host = SimpleNamespace(parent_=parent, isVisible=lambda: True)
+
+    assert not UpdaterWindow._notify_if_page_inactive(
+        host, "Tor bundle failed", "Review Bundles.", "warning"
+    )
+    assert notifications == []
+
+
+def test_async_updater_result_uses_bell_when_user_has_left_the_page():
+    from ui_.window.updater_window import UpdaterWindow
+
+    notifications = []
+    parent = SimpleNamespace(
+        notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+        isHidden=lambda: False,
+        isMinimized=lambda: False,
+    )
+    host = SimpleNamespace(parent_=parent, isVisible=lambda: False)
+
+    assert UpdaterWindow._notify_if_page_inactive(
+        host, "Tor bundle failed", "Review Bundles.", "warning"
+    )
+    assert notifications == [
+        (("Tor bundle failed", "Review Bundles."), {"level": "warning"})
+    ]
+
+
+def test_async_updater_result_also_reaches_tray_when_main_window_is_hidden():
+    from ui_.window.updater_window import UpdaterWindow
+
+    notifications = []
+    tray_messages = []
+    parent = SimpleNamespace(
+        notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+        isHidden=lambda: True,
+        isMinimized=lambda: False,
+        _notify=lambda *args: tray_messages.append(args),
+    )
+    host = SimpleNamespace(parent_=parent, isVisible=lambda: False)
+
+    assert UpdaterWindow._notify_if_page_inactive(
+        host, "Tor bundle failed", "Review Bundles.", "warning"
+    )
+    assert len(notifications) == 1
+    assert tray_messages == [("Tor bundle failed", "Review Bundles.")]
+
+
 def test_empty_bundle_inventory_is_inline_while_updater_is_visible(monkeypatch):
     import ui_.window.updater_window as updater_module
 
