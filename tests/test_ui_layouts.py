@@ -5796,18 +5796,30 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "snapshot_ms" in theme_switch
     assert "motion_preference_ms" in theme_switch
     assert "motion_allowed = system_animations_enabled() if transition_requested else False" in theme_switch
-    assert "crossfade_started_ms" in theme_switch
-    assert "QTimer.singleShot(" in theme_switch
     assert "def _apply_theme_change(" in theme_switch
+    assert "self._cancel_theme_reveal()" in theme_switch
+    assert "ThemeCrossfade(" in theme_switch
+    assert "self._theme_reveal = overlay" in theme_switch
+    assert "overlay.finished.connect(" in theme_switch
+    assert "QTimer.singleShot(" in theme_switch
+    assert "new_snapshot = self.grab()" in theme_switch
+    assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
+    assert "overlay.start()" in theme_switch
+    assert "crossfade_started_ms" in theme_switch
     assert "app_stylesheet_ms" not in theme_switch
     assert "app.setStyleSheet(" not in theme_switch
     assert "local_styles_ms" in theme_switch
     assert "logger.info(" in theme_switch
-    assert "new_snapshot = self.grab()" in theme_switch
-    assert "overlay.set_new_snapshot(new_snapshot)" in theme_switch
-    assert 'if getattr(self, "_theme_reveal", None) is None:' in theme_switch
-    assert "_apply_local_theme_styles(mode, visible_only=True)" in theme_switch
-    assert "_apply_local_theme_styles_async(" in theme_switch
+    assert "if getattr(self, \"_theme_reveal\", None) is None:" not in theme_switch
+    assert "self._apply_local_theme_styles(mode, force=True)" in theme_switch
+    assert "_apply_local_theme_styles_async(" not in source
+
+    visible_start = source.index("def _ensure_visible_theme_pages(")
+    visible_end = source.index("\\n    def ", visible_start + 10)
+    visible_pages = source[visible_start:visible_end]
+    assert "for page in self._theme_pages()" in visible_pages
+    assert "if page is None or not page.isVisible():" in visible_pages
+    assert "self._ensure_page_theme(page, mode, force=force)" in visible_pages
 
     shell_start = source.index("def _apply_shell_styles(self, mode=None):")
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
