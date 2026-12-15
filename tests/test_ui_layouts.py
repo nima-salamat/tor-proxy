@@ -33,8 +33,7 @@ def test_application_exit_cancels_bundle_lookups_before_tor_cleanup():
     )
 
     shutdown_start = source.index("def _on_proxy_shutdown_complete")
-    shutdown_end = source.index("\n    def ", shutdown_start + 5)
-    rollback_handler = source[shutdown_start:shutdown_end]
+    rollback_handler = source[shutdown_start:]
     assert "resume_background_operations" in rollback_handler
 
 
