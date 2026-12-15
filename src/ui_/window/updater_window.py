@@ -551,7 +551,11 @@ class UpdaterWindow(QWidget):
         self._update_install_state()
         if self._verified_bundles_cache:
             self._missing_bundle_notified = False
-        elif not self._missing_bundle_notified:
+        elif not self._missing_bundle_notified and not self.isVisible():
+            # When the user is still on Bundles, the empty inventory and the
+            # Home recovery status are already visible; do not add a duplicate
+            # bell notification. Keep one only if the background scan finishes
+            # after the user has navigated away.
             self._missing_bundle_notified = True
             notify = getattr(self.parent_, "notify_user", None)
             if callable(notify):
