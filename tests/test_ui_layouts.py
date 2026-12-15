@@ -5060,10 +5060,10 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     resize_state_start = home_source.index("def set_live_resize_active(self, active: bool)")
     resize_state_end = home_source.index("\n    def ", resize_state_start + 10)
     resize_state = home_source[resize_state_start:resize_state_end]
-    assert "self._home_live_resize_timer.start()" in resize_state
-    assert "self._home_live_resize_timer.stop()" in resize_state
-    assert "self._home_resize_timer.stop()" in resize_state
-    assert "self._home_resize_timer.start()" in resize_state
+    assert "live_timer.start()" in resize_state
+    assert "live_timer.stop()" in resize_state
+    assert "resize_timer.stop()" in resize_state
+    assert "resize_timer.start()" in resize_state
 
     assert "self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)" in home_source
     assert "self.home_layout.addWidget(self._home_connect_host, 1)" in home_source
