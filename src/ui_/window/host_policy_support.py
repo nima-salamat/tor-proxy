@@ -253,8 +253,12 @@ class HostPolicyTunnelApplier:
                 f"System Tunnel could not apply the updated host rules: {detail}",
                 level="error",
             )
-        QMessageBox.warning(
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
             self._page,
-            "System Tunnel restart failed",
-            str(detail),
+            application_window,
+            "System Tunnel host rules were not applied",
+            "The tunnel could not be restarted with the saved host rules. Reopen Settings or the Event Log to review the details.",
+            "warning",
         )
