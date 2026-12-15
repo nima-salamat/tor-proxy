@@ -2,8 +2,6 @@
 
 from types import SimpleNamespace
 
-import pytest
-
 
 class _Control:
     def __init__(self, text=""):
@@ -139,8 +137,6 @@ def _host(**overrides):
         lbl_install_state=_Control(),
         lbl_default=_Control(),
         updates_list=_ReleaseList(),
-        search_versions=_Control(),
-        chk_prereleases=_Control(),
         _filter_versions=lambda *_args: None,
         _parse_result=lambda data, _expected: data,
         _notify_if_page_inactive=lambda *_args: False,
@@ -227,7 +223,6 @@ def test_local_rescan_can_run_while_release_refresh_is_in_flight(monkeypatch):
 
 def test_release_refresh_completion_does_not_unlock_an_active_local_scan(monkeypatch):
     import ui_.window.updater_window as updater_module
-    from PySide6.QtCore import Qt
     from ui_.window.updater_window import UpdaterWindow
 
     host = _host(
