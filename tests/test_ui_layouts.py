@@ -2640,7 +2640,7 @@ def test_home_places_system_proxy_and_tunnel_controls_in_one_row():
     assert "self.home_layout.addLayout(proxy_row)" not in source
 
 
-def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces():
+def test_home_proxy_controls_hide_explanatory_copy_and_use_responsive_surfaces():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
@@ -2649,27 +2649,43 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_consistent_surfaces()
     assert "QComboBox#systemProxyMode" in source
     assert 'proxy_controls = QWidget(self.home_content)' in source
     assert 'QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding' in source
-    assert 'self.system_proxy_mode.setSizePolicy(' in source
-    assert 'self.system_tunnel_hint.setSizePolicy(' in source
-    assert 'shared_service_control_height = max(' in source
-    assert 'self._home_proxy_controls.setFixedHeight(shared_service_control_height)' in source
-    assert 'self.system_tunnel_hint.setFixedHeight(shared_service_control_height)' in source
-    assert 'self.system_proxy_mode.setFixedHeight(proxy_combo_height)' in source
-    assert 'proxy_combo_height = shared_service_control_height' in source
-    assert 'self.system_proxy_mode.setMaximumHeight(16777215)' in source
-    assert 'self._home_proxy_title.sizeHint().height()' in source
     assert 'proxy_controls.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)' in source
     assert 'proxy_controls.setAutoFillBackground(False)' in source
-    assert "QWidget#systemProxyControls {{\n                background: transparent; border: none;" in source
+    assert "QWidget#systemProxyControls {{\\n                background: transparent; border: none;" in source
     assert "QFrame#systemProxyControls" not in source
     assert "QFrame#systemTunnelHint" in source
-    assert 'QComboBox#systemProxyMode {{\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\n                border-radius: 9px;' in source
-    assert 'QComboBox#systemProxyMode[compact="true"] {{\n                min-height: 28px; padding: 0 24px 0 6px;' in source
+    assert 'QComboBox#systemProxyMode {{\\n                min-height: 32px; padding: 0 26px 0 8px; border: 1px solid {border};\\n                border-radius: 9px;' in source
+    assert 'QComboBox#systemProxyMode[compact="true"] {{\\n                min-height: 28px; padding: 0 24px 0 6px;' in source
     assert 'QComboBox#systemProxyMode::down-arrow {{ image: none; width: 0; height: 0; }}' in source
-    assert 'QFrame#systemTunnelHint {{\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
-    assert 'self.system_proxy_mode.setFixedHeight(proxy_combo_height)' in source
-    assert 'self.system_tunnel_hint.setFixedHeight(shared_service_control_height)' in source
+    assert 'QFrame#systemTunnelHint {{\\n                background: {surface}; border: 1px solid {border}; border-radius: 9px;' in source
 
+    responsive_start = source.index("    def _update_home_responsive_layout(")
+    responsive_end = source.index("    def _apply_home_live_resize_update", responsive_start)
+    responsive = source[responsive_start:responsive_end]
+
+    # Wrapped copy must participate in Qt's height-for-width negotiation.
+    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in responsive
+    assert "self.system_tunnel_hint_label.updateGeometry()" in responsive
+    assert "self.system_tunnel_hint.updateGeometry()" in responsive
+    assert "self._home_service_controls_layout.invalidate()" in responsive
+    assert "self.home_layout.invalidate()" in responsive
+
+    # Service controls remain content-driven instead of being clipped to a
+    # height measured before the responsive layout and wrapping have settled.
+    assert "self._home_proxy_controls.setMinimumHeight(0)" in responsive
+    assert "self._home_proxy_controls.setMaximumHeight(16777215)" in responsive
+    assert "self._home_proxy_controls.setSizePolicy(" in responsive
+    assert "self.system_tunnel_hint.setMinimumHeight(0)" in responsive
+    assert "self.system_tunnel_hint.setMaximumHeight(16777215)" in responsive
+    assert "self.system_tunnel_hint.setSizePolicy(" in responsive
+    assert "QSizePolicy.Policy.Preferred" in responsive
+    assert "self.system_proxy_mode.setMinimumHeight(32)" in responsive
+    assert "self.system_proxy_mode.setMaximumHeight(16777215)" in responsive
+    assert "self.system_proxy_mode.setSizePolicy(" in responsive
+    assert "shared_service_control_height" not in responsive
+    assert "self._home_proxy_controls.setFixedHeight(" not in responsive
+    assert "self.system_tunnel_hint.setFixedHeight(" not in responsive
+    assert "self.system_proxy_mode.setFixedHeight(" not in responsive
 
 def test_home_tunnel_controls_start_and_stop_installed_engine_without_showing_manage():
     repository = Path(__file__).resolve().parents[1]
