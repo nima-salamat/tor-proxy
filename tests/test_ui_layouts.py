@@ -3338,9 +3338,13 @@ def test_disabled_home_action_text_uses_the_theme_muted_foreground():
     assert "p.muted" in source
     assert 'muted = "#aab4c1" if dark else "#667386"' not in source
 
-def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app):
+def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app, monkeypatch):
     from PySide6.QtCore import Qt
-    from ui_.window.theme import resolve_system_theme
+    import ui_.window.theme as theme_module
+
+    # Exercise Qt's platform scheme path on every CI OS. Windows has a separate,
+    # higher-priority AppsUseLightTheme registry source, tested independently.
+    monkeypatch.setattr(theme_module, "_windows_application_theme", lambda: "")
 
     class _StyleHints:
         def __init__(self, scheme):
@@ -3356,14 +3360,35 @@ def test_system_theme_detection_prefers_qt_platform_color_scheme(qt_app):
         def styleHints(self):
             return self._hints
 
-    assert resolve_system_theme(_FakeApplication(Qt.ColorScheme.Dark)) == "dark"
-    assert resolve_system_theme(_FakeApplication(Qt.ColorScheme.Light)) == "light"
+    assert theme_module.resolve_system_theme(_FakeApplication(Qt.ColorScheme.Dark)) == "dark"
+    assert theme_module.resolve_system_theme(_FakeApplication(Qt.ColorScheme.Light)) == "light"
 
 
-def test_system_theme_detection_falls_back_to_platform_window_palette(qt_app):
+def test_windows_native_application_theme_overrides_qt_scheme(monkeypatch):
+    from PySide6.QtCore import Qt
+    import ui_.window.theme as theme_module
+
+    class _StyleHints:
+        def colorScheme(self):
+            return Qt.ColorScheme.Light
+
+    class _FakeApplication:
+        def styleHints(self):
+            return _StyleHints()
+
+    monkeypatch.setattr(theme_module.sys, "platform", "win32")
+    monkeypatch.setattr(theme_module, "_windows_application_theme", lambda: "dark")
+
+    assert theme_module.resolve_system_theme(_FakeApplication()) == "dark"
+
+
+def test_system_theme_detection_falls_back_to_platform_window_palette(qt_app, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QPalette
-    from ui_.window.theme import resolve_system_theme
+    import ui_.window.theme as theme_module
+
+    monkeypatch.setattr(theme_module, "_windows_application_theme", lambda: "")
+    resolve_system_theme = theme_module.resolve_system_theme
 
     class _StyleHints:
         def colorScheme(self):
@@ -3387,6 +3412,7 @@ def test_system_theme_detection_falls_back_to_platform_window_palette(qt_app):
 def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
     repository = Path(__file__).resolve().parents[1]
     settings_source = (repository / "src/ui_/window/setting_window.py").read_text(encoding="utf-8")
+    startup_source = (repository / "src/ui_/window/startup.py").read_text(encoding="utf-8")
     ui_source = (repository / "src" / "ui.py").read_text(encoding="utf-8")
     main_source = (repository / "src" / "torproxy" / "application.py").read_text(encoding="utf-8")
 
@@ -3397,9 +3423,10 @@ def test_system_theme_selector_and_live_os_updates_are_wired_into_the_app():
     assert 'CONFIG.get("theme_preference", "system") != "system"' in ui_source
     assert "resolve_system_theme(QApplication.instance())" in ui_source
     assert "self._system_theme_hints.colorSchemeChanged.connect(" in ui_source
-    assert 'theme_preference = CONFIG.get("theme_preference", "system")' in main_source
-    assert "resolve_system_theme(app)" in main_source
-    assert main_source.index("resolve_system_theme(app)") < main_source.index("app.setStyleSheet")
+    assert 'configuration.get("theme_preference", "system")' in startup_source
+    assert "resolve_system_theme(application)" in startup_source
+    assert "startup_context = resolve_startup_context(CONFIG, app)" in main_source
+    assert main_source.index("resolve_startup_context(CONFIG, app)") < main_source.index("app.setStyleSheet")
 
 def test_tunnel_download_icon_uses_the_same_foreground_as_its_button():
     repository = Path(__file__).resolve().parents[1]
