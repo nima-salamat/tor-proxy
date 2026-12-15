@@ -61,7 +61,12 @@ class UpdaterWindow(QWidget):
         self.thread_pool = QThreadPool(self)
         self.worker = None
         self.cancel_event: Event | None = None
+        # Online release discovery and local bundle inventory are independent
+        # operations. A slow official index must never lock the installed pane.
         self._busy = False
+        self._local_mutation_busy = False
+        self._discovery_busy = False
+        self._discovery_worker = None
         self._available_versions: list[str] = []
         self._verified_bundles_cache: list[str] = []
         self._bundle_scan_in_progress = False
@@ -360,25 +365,60 @@ class UpdaterWindow(QWidget):
             return expected_type()
         return value if isinstance(value, expected_type) else expected_type()
 
-    def _set_busy(self, busy: bool, cancellable: bool = False) -> None:
-        self._busy = busy
-        self.btn_get_versions.setEnabled(not busy)
-        self.btn_import_bundle.setEnabled(not busy and not self._bundle_scan_in_progress)
-        self.btn_refresh_version.setEnabled(not busy and not self._bundle_scan_in_progress)
-        self.updates_list.setEnabled(not busy and not self._bundle_scan_in_progress)
-        self.list_tor_versions.setEnabled(not busy and not self._bundle_scan_in_progress)
-        self.search_versions.setEnabled(not busy)
-        self.chk_prereleases.setEnabled(not busy)
-        self.btn_cancel.setVisible(busy and cancellable)
-        self.btn_cancel.setEnabled(busy and cancellable)
-        self.btn_retry.setEnabled(not busy)
-        self.btn_gpg_help.setEnabled(not busy)
-        if busy:
+    def _sync_control_states(self, cancellable: bool = False) -> None:
+        """Apply independent availability, local-scan and filesystem-mutation locks."""
+        local_locked = self._local_mutation_busy or self._bundle_scan_in_progress
+
+        # The online release index has its own worker and busy state. It never
+        # disables controls in the Installed bundles card.
+        self.btn_get_versions.setEnabled(not self._discovery_busy)
+
+        # A bundle import/download changes files on disk; a local rescan reads
+        # those files. Only those operations lock the installed inventory.
+        self.btn_import_bundle.setEnabled(not local_locked and not self._busy)
+        self.btn_refresh_version.setEnabled(not local_locked)
+        self.list_tor_versions.setEnabled(not local_locked)
+        self.btn_set_default_version.setEnabled(not local_locked)
+        self.btn_delete_version.setEnabled(not local_locked)
+
+        # Artifact lookup/download controls remain scoped to Available releases.
+        self.updates_list.setEnabled(not self._busy)
+        self.search_versions.setEnabled(not self._busy)
+        self.chk_prereleases.setEnabled(not self._busy)
+
+        self.btn_cancel.setVisible(self._busy and cancellable)
+        self.btn_cancel.setEnabled(self._busy and cancellable)
+        self.btn_retry.setEnabled(not self._busy)
+        self.btn_gpg_help.setEnabled(not self._busy)
+        if self._busy:
             self.btn_retry.hide()
             self.btn_gpg_help.hide()
+
+    def _set_busy(
+        self,
+        busy: bool,
+        cancellable: bool = False,
+        *,
+        local_mutation: bool = False,
+    ) -> None:
+        """Lock the active transfer/check, without coupling it to release refresh."""
+        self._busy = bool(busy)
+        self._local_mutation_busy = bool(busy and local_mutation)
+        self._sync_control_states(cancellable=cancellable)
         if not busy and not self.progress_bar.isHidden():
             self.progress_bar.setRange(0, 100)
         self._update_install_state()
+
+    def _set_discovery_busy(self, busy: bool) -> None:
+        """Toggle only the online Available releases refresh action."""
+        self._discovery_busy = bool(busy)
+        self.btn_get_versions.setText("Refreshing…" if busy else "Refresh")
+        self.btn_get_versions.setToolTip(
+            "Retrieving official Tor release directories…"
+            if busy else
+            "Refresh the official Tor release directory list."
+        )
+        self._sync_control_states()
 
     def _filter_versions(self, *_args) -> None:
         query = self.search_versions.text().strip().lower()
@@ -419,7 +459,9 @@ class UpdaterWindow(QWidget):
             return "LOCAL · UNSIGNED"
         return "HTTPS ONLY · UNSIGNED"
 
-    def _resolve_network_route(self, purpose: str) -> tuple[str | None, bool] | None:
+    def _resolve_network_route(
+        self, purpose: str, *, remember: bool = True
+    ) -> tuple[str | None, bool] | None:
         """Use live Tor SOCKS when ready; direct bootstrap requires a separate opt-in."""
         proxy_widget = getattr(self.parent_, "proxyWidget", None)
         tor_runner = getattr(proxy_widget, "tor", None)
@@ -429,7 +471,8 @@ class UpdaterWindow(QWidget):
             try:
                 port = int(getattr(tor_runner, "socks_port"))
                 route = (tor_socks_proxy_url("127.0.0.1", port), False)
-                self._operation_route = route
+                if remember:
+                    self._operation_route = route
                 return route
             except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
                 QMessageBox.warning(
@@ -456,6 +499,8 @@ class UpdaterWindow(QWidget):
             QMessageBox.StandardButton.No,
         )
         route = (None, True) if reply == QMessageBox.StandardButton.Yes else None
+        if remember and route is not None:
+            self._operation_route = route
         return route
 
     def _notify_if_page_inactive(
@@ -507,13 +552,11 @@ class UpdaterWindow(QWidget):
             set_localized_text(self.lbl_default, "Default: not configured")
 
     def refresh_version(self) -> None:
-        if self._bundle_scan_in_progress:
+        if self._bundle_scan_in_progress or self._local_mutation_busy:
             return
         self._bundle_scan_in_progress = True
         self._bundle_scan_completed = False
-        self.btn_refresh_version.setEnabled(False)
-        self.list_tor_versions.setEnabled(False)
-        self.updates_list.setEnabled(False)
+        self._sync_control_states()
         set_localized_text(self.lbl_install_state, "CHECKING LOCAL BUNDLES")
         set_localized_text(self.lbl_default, "Checking installed bundle metadata and archive digests…")
         self._bundle_scan_worker = Worker(get_own_bundles)
@@ -526,9 +569,7 @@ class UpdaterWindow(QWidget):
         self._verified_bundles_cache = [item for item in bundles if isinstance(item, str)]
         self._bundle_scan_in_progress = False
         self._bundle_scan_completed = True
-        self.btn_refresh_version.setEnabled(not self._busy)
-        self.list_tor_versions.setEnabled(not self._busy)
-        self.updates_list.setEnabled(not self._busy)
+        self._sync_control_states()
         self.list_tor_versions.clear()
         configured = str(CONFIG["tor_path"] or "")
         for path in self._verified_bundles_cache:
@@ -581,9 +622,7 @@ class UpdaterWindow(QWidget):
         logger.error("Could not inspect installed Tor bundles: %s", error)
         self._bundle_scan_in_progress = False
         self._bundle_scan_completed = True
-        self.btn_refresh_version.setEnabled(not self._busy)
-        self.list_tor_versions.setEnabled(not self._busy)
-        self.updates_list.setEnabled(not self._busy)
+        self._sync_control_states()
         if not self._verified_bundles_cache:
             set_localized_text(self.lbl_install_state, "Bundle inspection failed")
             set_localized_text(self.lbl_default, "Could not verify local bundle metadata. Rescan or inspect the application log.")
@@ -594,6 +633,8 @@ class UpdaterWindow(QWidget):
             )
 
     def set_default_version(self) -> None:
+        if self._local_mutation_busy or self._bundle_scan_in_progress:
+            return
         item = self.list_tor_versions.currentItem()
         if item is None:
             QMessageBox.information(self, "Select a bundle", "Select an installed bundle first.")
@@ -650,6 +691,8 @@ class UpdaterWindow(QWidget):
             QMessageBox.warning(self, "Could not select bundle", str(exc))
 
     def delete_version(self) -> None:
+        if self._local_mutation_busy or self._bundle_scan_in_progress:
+            return
         item = self.list_tor_versions.currentItem()
         if item is None:
             QMessageBox.information(self, "Select a bundle", "Select a local verified bundle to delete.")
@@ -679,7 +722,7 @@ class UpdaterWindow(QWidget):
 
     def choose_local_bundle(self) -> None:
         """Select and safely import a local Tor Expert Bundle archive."""
-        if self._busy:
+        if self._busy or self._local_mutation_busy or self._bundle_scan_in_progress:
             return
         filename, _filter = QFileDialog.getOpenFileName(
             self, "Import Tor Expert Bundle", "",
@@ -723,7 +766,7 @@ class UpdaterWindow(QWidget):
             route = selected_route
         proxy_url, allow_direct = route
         self.cancel_event = Event()
-        self._set_busy(True, cancellable=True)
+        self._set_busy(True, cancellable=True, local_mutation=True)
         set_localized_text(self.lbl_status, "Importing local Tor bundle…")
         set_localized_text(self.lbl_progress_details, trust_text)
         self.progress_bar.setRange(0, 0)
@@ -791,22 +834,24 @@ class UpdaterWindow(QWidget):
         )
 
     def get_available_versions(self) -> None:
-        if self._busy:
+        """Refresh only the remote release index; leave local bundle controls usable."""
+        if self._discovery_busy:
             return
-        route = self._resolve_network_route("Tor release discovery")
+        route = self._resolve_network_route("Tor release discovery", remember=False)
         if route is None:
             return
         proxy_url, allow_direct = route
-        self._set_busy(True)
-        set_localized_text(self.lbl_discovery, "Contacting the official Tor distribution index…")
-        set_localized_text(self.lbl_status, "Discovering release directories. Artifact checks happen only when a release is selected.")
-        self.progress_bar.setRange(0, 0)
-        self.progress_bar.setFormat("Discovering releases…")
-        set_localized_text(self.lbl_progress_details, "")
-        self.worker = Worker(get_tor_versions, proxy_url=proxy_url, allow_direct=allow_direct)
-        self.worker.signals.finished.connect(self.set_tor_versions)
-        self.worker.signals.error.connect(self._on_discovery_error)
-        self.thread_pool.start(self.worker)
+        self._set_discovery_busy(True)
+        set_localized_text(
+            self.lbl_discovery,
+            "Contacting the official Tor distribution index… The installed bundle list remains available.",
+        )
+        self._discovery_worker = Worker(
+            get_tor_versions, proxy_url=proxy_url, allow_direct=allow_direct
+        )
+        self._discovery_worker.signals.finished.connect(self.set_tor_versions)
+        self._discovery_worker.signals.error.connect(self._on_release_discovery_error)
+        self.thread_pool.start(self._discovery_worker)
 
     def set_tor_versions(self, data) -> None:
         versions = self._parse_result(data, list)
@@ -833,11 +878,23 @@ class UpdaterWindow(QWidget):
             )
         )
         self._filter_versions()
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setFormat("Idle")
-        self._set_busy(False)
-        set_localized_text(self.lbl_status, "Choose a release to check compatible artifact availability and the selected trust method.")
+        self._discovery_worker = None
+        self._set_discovery_busy(False)
+
+    def _on_release_discovery_error(self, error: str) -> None:
+        """Report a remote index failure without touching local or transfer state."""
+        self._discovery_worker = None
+        self._set_discovery_busy(False)
+        set_localized_text(
+            self.lbl_discovery,
+            "The official release list could not be retrieved. The last available list and installed bundles are unchanged.",
+        )
+        logger.error("Tor release discovery failed: %s", error)
+        self._notify_if_page_inactive(
+            "Tor release discovery failed",
+            "The online release list could not be refreshed. Installed bundles were not changed.",
+            "warning",
+        )
 
     def _on_discovery_error(self, error: str) -> None:
         # Keep installed bundles intact: discovery needs the network, local bundles do not.
@@ -1004,7 +1061,7 @@ class UpdaterWindow(QWidget):
         verify_signature = bool(CONFIG["verify_tor_signatures"]) if verify_signature is None else bool(verify_signature)
         self.cancel_event = Event()
         self._last_download = (bundle, version, verify_signature)
-        self._set_busy(True, cancellable=True)
+        self._set_busy(True, cancellable=True, local_mutation=True)
         set_localized_text(self.lbl_status, "Preparing Tor bundle download…")
         set_localized_text(self.lbl_progress_details, 
             "Publisher signature will be checked before extraction."
