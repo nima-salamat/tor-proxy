@@ -593,7 +593,15 @@ class ExcludeAppsWindow(QWidget):
         logs = getattr(home, "logs_widget", None)
         if logs is not None:
             logs.update_log(message, level="error")
-        QMessageBox.warning(self, "System Tunnel restart failed", message)
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            application_window,
+            "System Tunnel could not apply application rules",
+            "Application exclusions were saved, but the tunnel could not be restarted. Reopen Exclude Apps or the Event Log to review the details.",
+            "warning",
+        )
 
     def remove_selected(self):
         row = self.table.currentRow()
