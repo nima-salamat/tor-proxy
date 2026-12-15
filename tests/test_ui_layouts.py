@@ -3262,14 +3262,22 @@ def test_tray_menu_uses_a_modern_theme_aware_floating_surface():
     assert '"clear": "fa6s.link-slash"' in theme_sync
     assert 'qta.icon("fa6s.right-from-bracket", color=danger)' in theme_sync
 
-    local_theme_start = source.index("def _apply_local_theme_styles_async(")
-    local_theme_end = source.index("def _sync_tray_menu_theme", local_theme_start)
+    local_theme_start = source.index(
+        "def _apply_local_theme_styles(self, mode, *, force: bool = False):"
+    )
+    local_theme_end = source.index("def _apply_visible_dialog_themes", local_theme_start)
     local_theme = source[local_theme_start:local_theme_end]
-    assert "visible_only and not page.isVisible()" not in local_theme
-    assert "if page is not None and page.isVisible():" in local_theme
-    assert "self._ensure_page_theme(page, mode)" in local_theme
-    assert "QTimer.singleShot(0," in local_theme
+    assert "self._apply_shell_styles(mode)" in local_theme
+    assert "self._ensure_visible_theme_pages(mode, force=force)" in local_theme
+    assert "self._apply_visible_dialog_themes(mode)" in local_theme
+    assert "self._sync_window_system_menu_theme(mode)" in local_theme
     assert "self._sync_tray_menu_theme(mode)" in local_theme
+
+    visible_theme_start = source.index("def _ensure_visible_theme_pages(")
+    visible_theme_end = source.index("def _apply_local_theme_styles(", visible_theme_start)
+    visible_theme = source[visible_theme_start:visible_theme_end]
+    assert "if page is None or not page.isVisible():" in visible_theme
+    assert "self._ensure_page_theme(page, mode, force=force)" in visible_theme
 
 def test_shortcut_row_icons_remain_transparent_over_the_hover_surface():
     repository = Path(__file__).resolve().parents[1]
