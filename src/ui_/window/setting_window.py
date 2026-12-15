@@ -3639,7 +3639,15 @@ class SettingWindow(QWidget):
         logs_widget = getattr(proxy_widget, "logs_widget", None)
         if logs_widget is not None:
             logs_widget.update_log("Emergency sing-box cleanup failed: " + detail, level="error")
-        QMessageBox.warning(self, "System tunnel recovery", detail)
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            self._parent,
+            "System tunnel recovery failed",
+            "Emergency cleanup could not be verified. Reopen Settings or the Event Log to review the details.",
+            "warning",
+        )
         self._refresh_tunnel_views_after_recovery()
 
     def signature_verification_changed(self, state):
