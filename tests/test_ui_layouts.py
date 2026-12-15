@@ -2781,10 +2781,13 @@ def test_failed_release_discovery_keeps_installed_bundles_available():
     start = updater_source.index("def _on_release_discovery_error")
     end = updater_source.index("def _on_artifact_check_error", start)
     error_handler = updater_source[start:end]
-    assert "Installed bundles remain available" in error_handler
+    assert "installed bundles are unchanged" in error_handler.lower()
     assert "self.list_tor_versions.clear()" not in error_handler
     assert 'logger.error("Tor release discovery failed: %s", error)' in error_handler
     assert "self._notify_if_page_inactive(" in error_handler
+    assert "self._set_discovery_busy(False)" in error_handler
+    assert "self._set_busy(False)" not in error_handler
+    assert "self.progress_bar" not in error_handler
 
 
 

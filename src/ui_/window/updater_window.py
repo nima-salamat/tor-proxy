@@ -412,7 +412,10 @@ class UpdaterWindow(QWidget):
     def _set_discovery_busy(self, busy: bool) -> None:
         """Toggle only the online Available releases refresh action."""
         self._discovery_busy = bool(busy)
-        self.btn_get_versions.setText("Refreshing…" if busy else "Refresh")
+        set_localized_text(
+            self.btn_get_versions,
+            "Refreshing…" if busy else "Refresh",
+        )
         self.btn_get_versions.setToolTip(
             "Retrieving official Tor release directories…"
             if busy else

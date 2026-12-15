@@ -285,5 +285,6 @@ def test_release_refresh_failure_preserves_installed_controls_and_other_operatio
     assert host.btn_set_default_version.enabled is False
     assert host.btn_delete_version.enabled is False
     assert host.progress_bar.format == "Idle"
+    assert host.lbl_status.text() == "Unrelated installation status"
     assert "last available list" in host.lbl_discovery.text().lower()
     assert notifications and notifications[0][0] == "Tor release discovery failed"
