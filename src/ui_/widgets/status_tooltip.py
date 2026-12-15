@@ -38,7 +38,13 @@ class StatusTooltipController(QObject):
         if isinstance(watched, QMenu):
             action = watched.actionAt(event.pos())
             if action is not None:
-                text = str(action.toolTip() or action.statusTip() or text).strip()
+                action_tooltip = str(action.toolTip() or "").strip()
+                action_status_tip = str(action.statusTip() or "").strip()
+                action_label = str(action.text() or "").strip()
+                if action_tooltip and action_tooltip != action_label:
+                    text = action_tooltip
+                else:
+                    text = action_status_tip or action_tooltip or text
         return text
 
     def eventFilter(self, watched, event) -> bool:

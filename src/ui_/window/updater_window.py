@@ -559,7 +559,11 @@ class UpdaterWindow(QWidget):
         self._update_install_state()
         if self._verified_bundles_cache:
             self._missing_bundle_notified = False
-        elif not self._missing_bundle_notified and not self.isVisible():
+        else:
+            from ui_.window.feedback import is_page_active
+
+            page_active = is_page_active(self, self.parent_)
+        if not self._verified_bundles_cache and not self._missing_bundle_notified and not page_active:
             # When the user is still on Bundles, the empty inventory and the
             # Home recovery status are already visible; do not add a duplicate
             # bell notification. Keep one only if the background scan finishes
@@ -935,7 +939,9 @@ class UpdaterWindow(QWidget):
                 "No compatible bundle", message, "warning"
             )
             return
-        if not self.isVisible():
+        from ui_.window.feedback import is_page_active
+
+        if not is_page_active(self, self.parent_):
             # Artifact discovery is asynchronous. Do not open a download/trust
             # confirmation over another page after the user has navigated away.
             self._set_busy(False)

@@ -3253,6 +3253,13 @@ class SettingWindow(QWidget):
         detail = str(error or "Unknown HTTP proxy listener error.")
         set_localized_text(self.lbl_http_proxy_status, "HTTP listener change failed · " + detail)
         logger.warning("Could not apply HTTP proxy preference: %s", detail)
+        proxy_widget = getattr(self._parent, "proxyWidget", None)
+        logs_widget = getattr(proxy_widget, "logs_widget", None)
+        if logs_widget is not None:
+            logs_widget.update_log(
+                "HTTP proxy listener change failed: " + detail,
+                level="error",
+            )
         from ui_.window.feedback import notify_if_page_inactive
 
         notify_if_page_inactive(

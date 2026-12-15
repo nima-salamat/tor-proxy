@@ -208,6 +208,49 @@ def test_menu_tooltip_falls_back_to_action_status_tip(qt_app, monkeypatch):
         qt_app.processEvents()
 
 
+def test_menu_prefers_explicit_tooltip_over_status_tip(qt_app, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QMenu
+    import ui_.widgets.status_tooltip as tooltip_module
+
+    shown = []
+
+    class NativeTooltipStub:
+        @staticmethod
+        def showText(position, text, widget=None):
+            shown.append((position, text, widget))
+
+        @staticmethod
+        def hideText():
+            return None
+
+    monkeypatch.setattr(tooltip_module, "QToolTip", NativeTooltipStub)
+    controller = tooltip_module.StatusTooltipController(qt_app)
+    menu = QMenu()
+    action = menu.addAction("Open")
+    action.setToolTip("Detailed action help.")
+    action.setStatusTip("Short status hint.")
+    menu.resize(180, 90)
+    menu.show()
+    qt_app.processEvents()
+
+    try:
+        position = menu.actionGeometry(action).center()
+        event = QHelpEvent(
+            QEvent.Type.ToolTip,
+            position,
+            menu.mapToGlobal(position),
+        )
+        assert controller.eventFilter(menu, event) is True
+        assert shown[-1][1] == "Detailed action help."
+    finally:
+        qt_app.removeEventFilter(controller)
+        controller.deleteLater()
+        menu.close()
+        qt_app.processEvents()
+
+
 def test_status_tooltip_controller_is_installed_only_once(qt_app):
     from ui_.widgets.status_tooltip import install_status_tooltip_controller
 

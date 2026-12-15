@@ -43,6 +43,20 @@ def _bundle_scan_host(visible: bool, notifications: list):
     return host, UpdaterWindow
 
 
+def test_page_active_predicate_accounts_for_hidden_and_minimized_windows():
+    from ui_.window.feedback import is_page_active
+
+    page = SimpleNamespace(isVisible=lambda: True)
+    visible = SimpleNamespace(isHidden=lambda: False, isMinimized=lambda: False)
+    minimized = SimpleNamespace(isHidden=lambda: False, isMinimized=lambda: True)
+    hidden = SimpleNamespace(isHidden=lambda: True, isMinimized=lambda: False)
+
+    assert is_page_active(page, visible)
+    assert not is_page_active(page, minimized)
+    assert not is_page_active(page, hidden)
+    assert not is_page_active(SimpleNamespace(isVisible=lambda: False), visible)
+
+
 def test_async_updater_result_does_not_notify_while_page_is_visible():
     from ui_.window.updater_window import UpdaterWindow
 
@@ -159,6 +173,59 @@ def test_available_bundle_does_not_open_confirmation_after_user_leaves_page(monk
         @staticmethod
         def question(*_args, **_kwargs):
             raise AssertionError("A hidden page must not open a confirmation dialog.")
+
+    monkeypatch.setattr(updater_module, "QMessageBox", MessageBoxStub)
+
+    UpdaterWindow._on_links_checked(host, "unused")
+
+    assert busy_states == [False]
+    assert host._operation_route is None
+    assert "available" in host.lbl_status.text().lower()
+    assert len(notifications) == 1
+    app.processEvents()
+
+
+def test_available_bundle_confirmation_is_deferred_when_window_is_minimized(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QLabel, QProgressBar
+    from ui_.window.updater_window import UpdaterWindow
+    import ui_.window.updater_window as updater_module
+
+    app = QApplication.instance() or QApplication([])
+    notifications = []
+    busy_states = []
+    host = SimpleNamespace(
+        _verified_bundles_cache=[],
+        _operation_route=None,
+        _parse_result=lambda _data, _expected: (
+            "16.0",
+            ["https://dist.torproject.org/tor-expert-bundle-linux-x86_64-16.0.tar.gz"],
+            True,
+            "socks5h://127.0.0.1:9050",
+            False,
+        ),
+        _set_busy=lambda busy: busy_states.append(busy),
+        progress_bar=QProgressBar(),
+        lbl_status=QLabel(),
+        lbl_progress_details=QLabel(),
+        isVisible=lambda: True,
+        parent_=SimpleNamespace(
+            notify_user=lambda *args, **kwargs: notifications.append((args, kwargs)),
+            isHidden=lambda: False,
+            isMinimized=lambda: True,
+            _notify=lambda *args: None,
+        ),
+        _start_download=lambda *_args: (_ for _ in ()).throw(
+            AssertionError("A minimized window must not start a download.")
+        ),
+    )
+    host._notify_if_page_inactive = lambda *args: UpdaterWindow._notify_if_page_inactive(
+        host, *args
+    )
+
+    class MessageBoxStub:
+        @staticmethod
+        def question(*_args, **_kwargs):
+            raise AssertionError("A minimized window must not show a trust confirmation.")
 
     monkeypatch.setattr(updater_module, "QMessageBox", MessageBoxStub)
 

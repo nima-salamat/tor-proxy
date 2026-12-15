@@ -4497,7 +4497,9 @@ class ProxyWindow(QWidget):
             self._system_proxy_action_busy = False
             self._system_proxy_set_automatic = False
             self._sync_system_proxy_control_state()
-            if not self.isVisible():
+            from ui_.window.feedback import is_page_active
+
+            if not is_page_active(self, self._parent):
                 from ui_.window.feedback import notify_if_page_inactive
 
                 set_localized_text(
