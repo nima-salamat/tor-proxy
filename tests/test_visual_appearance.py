@@ -189,7 +189,6 @@ def test_keyboard_focus_ring_uses_the_active_visual_theme(qt_app, monkeypatch, m
 
 def test_reenabled_action_does_not_steal_focus_from_the_users_current_editor(qt_app):
     from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
     from ui_.window.button_focus import has_keyboard_focus, install_button_focus_policy
 

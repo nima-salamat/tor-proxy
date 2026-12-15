@@ -3694,7 +3694,14 @@ class ProxyWindow(QWidget):
         if self._parent is not None and getattr(self._parent, "_shutdown_in_progress", False):
             self._parent._on_proxy_shutdown_complete(False, detail)
             return
-        QMessageBox.warning(self, "Disconnect", detail)
+        self._present_connection_failure(
+            "Disconnect did not complete",
+            detail,
+            notification_message=(
+                "TorProxy could not fully disconnect. Some Tor or proxy services may still be running. "
+                "Open Home and the Event Log to inspect the remaining state."
+            ),
+        )
 
     def _refresh_home_status_geometry(self) -> None:
         """Reflow the status pill only when text/font changes or it no longer fits."""
@@ -3912,9 +3919,14 @@ class ProxyWindow(QWidget):
                 logger.debug("Could not append a connection failure to Event Log.", exc_info=True)
 
     def _present_connection_failure(
-        self, title: str, detail, *, critical: bool = False
+        self,
+        title: str,
+        detail,
+        *,
+        critical: bool = False,
+        notification_message: str | None = None,
     ) -> None:
-        """Keep modal connection errors on Home; notify instead after navigation."""
+        """Keep modal Home errors on Home; notify instead after navigation."""
         from ui_.window.feedback import notify_if_page_inactive
 
         message = str(detail or "Unknown connection error.")
@@ -3922,7 +3934,9 @@ class ProxyWindow(QWidget):
             self,
             self._parent,
             title,
-            "The connection attempt failed. Open Home and the Event Log to review the details.",
+            notification_message or (
+                "The connection attempt failed. Open Home and the Event Log to review the details."
+            ),
             "warning",
         ):
             return
@@ -4483,6 +4497,21 @@ class ProxyWindow(QWidget):
             self._system_proxy_action_busy = False
             self._system_proxy_set_automatic = False
             self._sync_system_proxy_control_state()
+            if not self.isVisible():
+                from ui_.window.feedback import notify_if_page_inactive
+
+                set_localized_text(
+                    self.proxy_status_label,
+                    "An existing system proxy was detected. Return to Home to review replacement.",
+                )
+                notify_if_page_inactive(
+                    self,
+                    self._parent,
+                    "Existing system proxy detected",
+                    "TorProxy left the current system proxy untouched. Return to Home and choose Set system proxy again to review replacement.",
+                    "warning",
+                )
+                return
             language = str(CONFIG.get("language", "en"))
             title = translate_text("Replace existing system proxy?", language)
             template = translate_text(
@@ -4645,9 +4674,16 @@ class ProxyWindow(QWidget):
             self.proxy_status_label,
             "System proxy could not be applied: {}".format(err),
         )
-        QMessageBox.warning(self, "Proxy Error", "Failed to set proxy: {}".format(err))
         if self._proxy_clear_waiting_for_shutdown:
             self._complete_proxy_shutdown_after_clear(False, str(err))
+            return
+        self._present_connection_failure(
+            "System proxy setting failed",
+            "Failed to set proxy: {}".format(err),
+            notification_message=(
+                "TorProxy could not apply the system proxy setting. Open Home and the Event Log to review the error."
+            ),
+        )
 
     def clear_proxy_clicked(self, *, automatic: bool = False):
         """Restore the pre-Tor operating-system proxy snapshot if TorProxy owns one."""
@@ -4749,7 +4785,13 @@ class ProxyWindow(QWidget):
         self.logs_widget.update_log("Error clearing proxy: {}".format(err))
         shutdown_waiting = bool(self._proxy_clear_waiting_for_shutdown)
         if not shutdown_waiting:
-            QMessageBox.warning(self, "Proxy Error", "Failed to clear proxy: {}".format(err))
+            self._present_connection_failure(
+                "System proxy restoration failed",
+                "Failed to clear proxy: {}".format(err),
+                notification_message=(
+                    "TorProxy could not restore the previous system proxy. Open Home and the Event Log to review the error."
+                ),
+            )
         self._update_proxy_buttons()
         # During Exit, the main window presents one consolidated shutdown error.
         self._complete_proxy_shutdown_after_clear(False, str(err))

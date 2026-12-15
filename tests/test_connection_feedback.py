@@ -55,14 +55,17 @@ def test_connection_failure_notifies_instead_of_showing_modal_after_navigation(m
     monkeypatch.setattr(proxy_module, "QMessageBox", MessageBoxStub)
 
     ProxyWindow._present_connection_failure(
-        host, "Connection preflight", "listener port is occupied"
+        host,
+        "System proxy setting failed",
+        "listener port is occupied",
+        notification_message="Open Home to review the system proxy error.",
     )
 
     assert notifications == [
         (
             (
-                "Connection preflight",
-                "The connection attempt failed. Open Home and the Event Log to review the details.",
+                "System proxy setting failed",
+                "Open Home to review the system proxy error.",
             ),
             {"level": "warning"},
         )

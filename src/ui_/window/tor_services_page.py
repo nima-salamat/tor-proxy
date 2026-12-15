@@ -1714,8 +1714,25 @@ class TorServicesPage(QWidget):
         workers.pop(service_id, None)
         (self._pending_force_stops if force else self._pending_stops).discard(service_id)
         set_localized_text(self.lbl_runtime_status, error)
+        message = (
+            f"Custom Tor {'force-stop' if force else 'stop'} failed for "
+            f"'{service_id}': {error}"
+        )
+        logger.error("%s", message)
+        if self._proxy is not None:
+            logs = getattr(self._proxy, "logs_widget", None)
+            if logs is not None:
+                logs.update_log(message, level="error")
         self.refresh_services()
-        QMessageBox.warning(self, "Tor service force-stop failed" if force else "Tor service stop failed", error)
+        from ui_.window.feedback import notify_if_page_inactive
+
+        notify_if_page_inactive(
+            self,
+            self._app_window,
+            "Custom Tor stop failed",
+            "The Custom Tor service could not be stopped. Reopen Custom Tor or the Event Log to review the details.",
+            "warning",
+        )
 
     def open_service_logs(self, service_id: str) -> None:
         """Open the real per-profile Tor log, including while startup is in progress."""
