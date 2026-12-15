@@ -153,6 +153,39 @@ def test_keyboard_focus_and_page_selection_are_independent_of_mouse_actions(qt_a
         panel.deleteLater()
 
 
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("visual_theme", ["violet", "lagoon", "ember", "glacier"])
+def test_keyboard_focus_ring_uses_the_active_visual_theme(qt_app, monkeypatch, mode, visual_theme):
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QPushButton
+    import ui_.window.button_focus as focus_module
+    from ui_.window.design import desktop_palette
+
+    monkeypatch.setattr(focus_module, "CONFIG", {"mode": mode})
+    monkeypatch.setattr(focus_module, "visual_theme_key", lambda: visual_theme)
+    button = QPushButton("Keyboard action")
+    button.resize(180, 42)
+    button.show()
+    ring = focus_module._ButtonFocusRing(button)
+    ring.setGeometry(button.rect())
+    ring.show()
+    qt_app.processEvents()
+
+    try:
+        image = ring.grab().toImage()
+        expected = QColor(desktop_palette(mode, visual_theme).accent)
+        pixels = [
+            image.pixelColor(x, y)
+            for y in range(image.height())
+            for x in range(image.width())
+        ]
+        assert expected in pixels
+    finally:
+        button.close()
+        button.deleteLater()
+        qt_app.processEvents()
+
+
 def test_reenabled_action_does_not_steal_focus_from_the_users_current_editor(qt_app):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
