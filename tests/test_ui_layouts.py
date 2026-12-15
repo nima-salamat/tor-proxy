@@ -2796,7 +2796,7 @@ def test_failed_release_discovery_keeps_installed_bundles_available():
     repository = Path(__file__).resolve().parents[1]
     updater_source = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
     start = updater_source.index("def _on_release_discovery_error")
-    end = updater_source.index("def _on_release_discovery_cancelled", start)
+    end = updater_source.index("\n    def ", start + len("def _on_release_discovery_error"))
     error_handler = updater_source[start:end]
     assert "installed bundles are unchanged" in error_handler.lower()
     assert "self.list_tor_versions.clear()" not in error_handler
