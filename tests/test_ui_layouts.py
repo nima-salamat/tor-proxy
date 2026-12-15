@@ -5370,16 +5370,13 @@ def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/proxy_window.py").read_text(encoding="utf-8")
 
-    status_index = source.index(
-        'self.home_layout.addWidget('
-        + '\n            self.connection_status_frame, 0, Qt.AlignmentFlag.AlignHCenter'
-    )
+    status_index = source.index("self.home_layout.addWidget(self._home_status_row, 0)")
     connect_host_index = source.index("self.home_layout.addWidget(self._home_connect_host, 1)", status_index)
     metrics_index = source.index("self.home_layout.addWidget(metrics_panel)", connect_host_index)
     assert status_index < connect_host_index < metrics_index
     status_setup = source[source.index('self.btn_status = QLabel'):status_index]
     assert "self.home_layout.addStretch(1)" not in status_setup
-    assert "Keep the connection status anchored at the top of Home." in status_setup
+    assert "The capsule and its independent round recovery action stay above Connect." in status_setup
 
     assert "utility_row.setSpacing(10)" in source
     assert "button.setMinimumHeight(42)" in source
