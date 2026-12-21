@@ -15,6 +15,7 @@ class FakeController:
         self.listener = None
         self.closed = False
         self.event_types = ()
+        self.enabled_features = []
 
     def authenticate(self):
         return None
@@ -22,6 +23,9 @@ class FakeController:
     def get_info(self, key, default=None):
         assert key == "process/pid"
         return self.pid
+
+    def enable_feature(self, feature):
+        self.enabled_features.append(feature)
 
     def add_event_listener(self, listener, *event_types):
         self.listener = listener
@@ -214,15 +218,16 @@ def test_stream_reason_metrics_distinguish_worker_path_faults_from_destination_f
     )
     monitor.start()
     try:
-        for reason in ("TIMEOUT", "NOROUTE", "CONNRESET"):
+        for reason in ("DESTROY", "INTERNAL", "RESOURCELIMIT", "TORPROTOCOL", "HIBERNATING"):
             controller.emit(StreamEvent("FAILED", reason))
-        for reason in ("EXITPOLICY", "CONNECTREFUSED", "RESOLVEFAILED"):
+        for reason in ("EXITPOLICY", "CONNECTREFUSED", "RESOLVEFAILED", "PRIVATE_ADDR", "CONNECTREFUSED"):
             controller.emit(StreamEvent("FAILED", reason))
-        assert _wait_for(lambda: monitor.snapshot().recent_stream_sample_count == 6)
+        assert _wait_for(lambda: monitor.snapshot().recent_stream_sample_count == 10)
         snapshot = monitor.snapshot()
-        assert snapshot.streams_failed == 6
-        assert snapshot.recent_stream_sample_count == 6
+        assert snapshot.streams_failed == 10
+        assert snapshot.recent_stream_sample_count == 10
         assert snapshot.recent_stream_transport_failure_ratio == pytest.approx(0.5)
+        assert "EXTENDED_EVENTS" in controller.enabled_features
         assert not hasattr(snapshot, "destination")
     finally:
         monitor.stop()
