@@ -1034,16 +1034,30 @@ class TorRunner(QObject):
                     event_snapshot.recent_or_connection_failure_ratio
                     if event_snapshot is not None else None
                 )
+                stream_sample_count = int(
+                    getattr(event_snapshot, "recent_stream_sample_count", 0) or 0
+                ) if event_snapshot is not None else 0
+                stream_failure_ratio = (
+                    getattr(event_snapshot, "recent_stream_transport_failure_ratio", None)
+                    if event_snapshot is not None else None
+                )
                 circuit_penalty_ms = 0.0
+                stream_failure_penalty_ms = 0.0
                 if circuit_failure_ratio is not None:
                     circuit_penalty_ms += 250.0 * max(0.0, min(1.0, circuit_failure_ratio))
                 if or_connection_failure_ratio is not None:
                     circuit_penalty_ms += 150.0 * max(
                         0.0, min(1.0, or_connection_failure_ratio)
                     )
+                if stream_failure_ratio is not None and stream_sample_count >= 5:
+                    # Only Tor-reported transport/path reasons contribute here;
+                    # destination refusals and DNS failures are explicitly excluded.
+                    stream_failure_penalty_ms = 180.0 * max(
+                        0.0, min(1.0, float(stream_failure_ratio))
+                    )
                 quality_cost_ms = quality["quality_cost_ms"]
                 if quality_cost_ms is not None:
-                    quality_cost_ms += circuit_penalty_ms
+                    quality_cost_ms += circuit_penalty_ms + stream_failure_penalty_ms
                 # The restart threshold is checked for both healthy and failed
                 # probes. A successful sample resets this cycle's failure count.
                 failures = 0
@@ -1073,6 +1087,9 @@ class TorRunner(QObject):
                         "circuit_failure_ratio": circuit_failure_ratio,
                         "or_connection_failure_ratio": or_connection_failure_ratio,
                         "circuit_penalty_ms": circuit_penalty_ms,
+                        "stream_transport_failure_ratio": stream_failure_ratio,
+                        "stream_failure_sample_count": stream_sample_count,
+                        "stream_failure_penalty_ms": stream_failure_penalty_ms,
                         "latency_p50_ms": quality["latency_p50_ms"],
                         "latency_p95_ms": quality["latency_p95_ms"],
                         "jitter_ms": quality["jitter_ms"],
@@ -1108,6 +1125,9 @@ class TorRunner(QObject):
                         "circuit_failure_ratio": circuit_failure_ratio,
                         "or_connection_failure_ratio": or_connection_failure_ratio,
                         "circuit_penalty_ms": circuit_penalty_ms,
+                        "stream_transport_failure_ratio": stream_failure_ratio,
+                        "stream_failure_sample_count": stream_sample_count,
+                        "stream_failure_penalty_ms": stream_failure_penalty_ms,
                         "latency_p50_ms": quality["latency_p50_ms"],
                         "latency_p95_ms": quality["latency_p95_ms"],
                         "jitter_ms": quality["jitter_ms"],
@@ -1442,10 +1462,19 @@ class TorRunner(QObject):
                     "circuit_failure_ratio": state.get("circuit_failure_ratio"),
                     "or_connection_failure_ratio": state.get("or_connection_failure_ratio"),
                     "circuit_penalty_ms": state.get("circuit_penalty_ms"),
+                    "stream_transport_failure_ratio": state.get("stream_transport_failure_ratio"),
+                    "stream_failure_sample_count": state.get("stream_failure_sample_count", 0),
+                    "stream_failure_penalty_ms": state.get("stream_failure_penalty_ms", 0.0),
                     "consecutive_failures": failures,
                     "bridge_count": bridge_count,
                     "active_connections": int(backend.get("active", 0) or 0),
                     "gateway_failures": int(backend.get("failures", 0) or 0),
+                    "gateway_attempts": int(backend.get("connection_attempts", 0) or 0),
+                    "gateway_connect_timeouts": int(backend.get("connect_timeouts", 0) or 0),
+                    "gateway_handshake_failures": int(backend.get("socks_handshake_failures", 0) or 0),
+                    "gateway_destination_rejections": int(backend.get("destination_rejections", 0) or 0),
+                    "gateway_relay_upstream_errors": int(backend.get("relay_upstream_errors", 0) or 0),
+                    "gateway_last_failure_kind": str(backend.get("last_failure_kind", "") or ""),
                     "cooldown_remaining_seconds": cooldown_remaining,
                     "circuit_metrics": circuit_metrics,
                 })
