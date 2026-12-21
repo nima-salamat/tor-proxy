@@ -74,7 +74,7 @@ class AdaptiveRetryPolicy:
         )
         target = max(self.min_attempt_timeout, min(self.max_attempt_timeout, target))
         fair_share = remaining / remaining_attempts
-        return max(0.05, min(remaining, fair_share, target))
+        return min(remaining, max(0.05, min(fair_share, target)))
 
 
 def classify_backend_failure(stage: str, error: BaseException) -> str:
