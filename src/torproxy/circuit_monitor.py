@@ -15,12 +15,12 @@ _EVENT_QUEUE_SIZE = 1024
 _MAX_TRACKED_CIRCUITS = 512
 _BUILD_SAMPLE_LIMIT = 64
 _STREAM_TRANSPORT_FAILURE_REASONS = {
-    "TIMEOUT", "NOROUTE", "DESTROY", "INTERNAL",
-    "RESOURCELIMIT", "CONNRESET", "TORPROTOCOL",
+    # These reasons identify an internal Tor/circuit/relay failure rather than
+    # simply reporting that an exit could not reach the requested destination.
+    "DESTROY", "INTERNAL", "RESOURCELIMIT", "TORPROTOCOL", "HIBERNATING",
 }
 _STREAM_DESTINATION_FAILURE_REASONS = {
-    "CONNECTREFUSED", "EXITPOLICY", "RESOLVEFAILED",
-    "PRIVATE_ADDR", "END", "DONE",
+    "CONNECTREFUSED", "EXITPOLICY", "RESOLVEFAILED", "PRIVATE_ADDR",
 }
 
 
@@ -162,6 +162,19 @@ class TorEventMonitor:
                         raise RuntimeError("Tor ControlPort did not report its process ID.")
                     if int(reported_pid) != self.expected_pid:
                         raise RuntimeError("Tor ControlPort belongs to a different process.")
+                enable_feature = getattr(controller, "enable_feature", None)
+                if callable(enable_feature):
+                    try:
+                        # Tor 0.2.2.1+ always supports this feature; older or
+                        # restricted controllers may reject it. In that case
+                        # stream reasons remain unavailable and are not scored.
+                        enable_feature("EXTENDED_EVENTS")
+                    except Exception:
+                        LOGGER.debug(
+                            "Tor ControlPort does not expose extended event reasons; "
+                            "stream-reason scoring remains disabled for this worker.",
+                            exc_info=True,
+                        )
                 controller.add_event_listener(self._on_event, *self._resolve_event_types())
             except Exception:
                 try:
