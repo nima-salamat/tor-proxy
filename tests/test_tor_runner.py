@@ -574,6 +574,8 @@ def test_primary_worker_quality_score_uses_classified_stream_transport_failures(
     assert state["quality_cost_ms"] == 190.0
     instance = runner.pool_health_snapshot["instances"][0]
     assert instance["stream_failure_penalty_ms"] == 90.0
+
+
 def test_primary_pool_withdraws_a_previously_healthy_worker_after_two_failed_probes(
     monkeypatch, tmp_path
 ):
