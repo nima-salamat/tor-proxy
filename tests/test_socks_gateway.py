@@ -392,6 +392,48 @@ def test_gateway_fails_over_to_next_ready_backend_before_connect_reply():
     assert not backend_thread.is_alive()
 
 
+
+
+def test_gateway_uses_adaptive_per_backend_deadlines_to_reach_a_fast_fallback():
+    from torproxy.transport_recovery import AdaptiveRetryPolicy
+
+    slow_port, slow_thread = _start_echo_socks_backend(connect_delay=0.5)
+    fast_port, fast_thread = _start_echo_socks_backend()
+    gateway_port = _free_port()
+    gateway = SocksFailoverGateway(
+        gateway_port,
+        lambda: [("127.0.0.1", slow_port), ("127.0.0.1", fast_port)],
+        connect_timeout=1,
+        handshake_timeout=1,
+        backend_connect_timeout=1.5,
+        idle_timeout=5,
+        retry_policy=AdaptiveRetryPolicy(
+            cold_start_timeout=0.2,
+            min_attempt_timeout=0.1,
+            max_attempt_timeout=0.2,
+        ),
+    )
+    gateway.start()
+    try:
+        with socket.create_connection(("127.0.0.1", gateway_port), timeout=2) as client:
+            client.settimeout(2)
+            client.sendall(b"\x05\x01\x00")
+            assert _recv_exact(client, 2) == b"\x05\x00"
+            client.sendall(b"\x05\x01\x00\x03\x0bexample.com\x00\x50")
+            assert _recv_exact(client, 10) == b"\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x01"
+            client.sendall(b"ping")
+            assert _recv_exact(client, 4) == b"ping"
+    finally:
+        gateway.stop()
+        slow_thread.join(timeout=2)
+        fast_thread.join(timeout=2)
+
+    metrics = gateway.backend_metrics
+    assert metrics[("127.0.0.1", slow_port)]["connect_timeouts"] == 1
+    assert metrics[("127.0.0.1", slow_port)]["last_failure_kind"] == "backend_connect_timeout"
+    assert metrics[("127.0.0.1", fast_port)]["successful_connects"] == 1
+    assert not slow_thread.is_alive()
+    assert not fast_thread.is_alive()
 def test_gateway_waits_for_tor_connect_reply_after_frontend_handshake_timeout():
     backend_port, backend_thread = _start_echo_socks_backend(connect_delay=0.3)
     gateway_port = _free_port()
@@ -497,6 +539,11 @@ def test_gateway_logs_each_tor_destination_failure_and_preserves_socks_reply(cap
     assert "reply=0x01 (general SOCKS server failure)" in caplog.text
     assert "reply=0x04 (host unreachable)" in caplog.text
     assert "After trying 2 available Tor SOCKS backend(s), no connection was established" in caplog.text
+    metrics = gateway.backend_metrics
+    assert metrics[("127.0.0.1", first_port)]["destination_rejections"] == 1
+    assert metrics[("127.0.0.1", second_port)]["destination_rejections"] == 1
+    assert metrics[("127.0.0.1", first_port)]["failures"] == 0
+    assert metrics[("127.0.0.1", second_port)]["failures"] == 0
 
 
 def test_gateway_rejects_clients_that_do_not_offer_no_auth():
