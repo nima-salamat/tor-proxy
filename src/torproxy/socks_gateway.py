@@ -500,6 +500,7 @@ class SocksFailoverGateway:
             "relay_client_errors": 0,
             "last_failure_kind": "",
             "last_failure_at": 0.0,
+            "last_failure_latency_ms": None,
             "last_outcome": "",
             "connect_latency_samples_ms": [],
             "relay_error_times": [],
@@ -661,6 +662,11 @@ class SocksFailoverGateway:
             stats["failures"] = streak
             stats["last_failure_kind"] = str(failure_kind)
             stats["last_failure_at"] = time.monotonic()
+            stats["last_failure_latency_ms"] = (
+                max(0.0, float(latency_ms))
+                if latency_ms is not None and math.isfinite(float(latency_ms))
+                else None
+            )
             stats["last_outcome"] = str(failure_kind)
             if failure_kind.startswith("backend_tcp_connect"):
                 stats["tcp_connect_failures"] = int(stats["tcp_connect_failures"]) + 1
@@ -681,6 +687,12 @@ class SocksFailoverGateway:
         with self._lock:
             stats = self._stats_for_endpoint(endpoint)
             stats["destination_rejections"] = int(stats["destination_rejections"]) + 1
+            # Tor answered the SOCKS request, so the backend is reachable even
+            # though this exit/destination combination refused the connection.
+            stats["failure_streak"] = 0
+            stats["failures"] = 0
+            stats["cooldown_until"] = 0.0
+            stats["last_success"] = time.monotonic()
             stats["last_outcome"] = f"destination_reply_0x{int(reply_code):02x}"
 
     def _record_backend_relay_outcome(
