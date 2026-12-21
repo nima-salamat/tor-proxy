@@ -434,6 +434,8 @@ def test_gateway_uses_adaptive_per_backend_deadlines_to_reach_a_fast_fallback():
     assert metrics[("127.0.0.1", fast_port)]["successful_connects"] == 1
     assert not slow_thread.is_alive()
     assert not fast_thread.is_alive()
+
+
 def test_gateway_waits_for_tor_connect_reply_after_frontend_handshake_timeout():
     backend_port, backend_thread = _start_echo_socks_backend(connect_delay=0.3)
     gateway_port = _free_port()
