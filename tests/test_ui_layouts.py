@@ -5815,7 +5815,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     assert "_apply_local_theme_styles_async(" not in source
 
     visible_start = source.index("def _ensure_visible_theme_pages(")
-    visible_end = source.index("\\n    def ", visible_start + 10)
+    visible_end = source.index("\n    def ", visible_start + 10)
     visible_pages = source[visible_start:visible_end]
     assert "for page in self._theme_pages()" in visible_pages
     assert "if page is None or not page.isVisible():" in visible_pages
@@ -5830,7 +5830,7 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     local_styles_start = source.index(
         "def _apply_local_theme_styles(self, mode, *, force: bool = False):"
     )
-    local_styles_end = source.index("\\n    def ", local_styles_start + 10)
+    local_styles_end = source.index("\n    def ", local_styles_start + 10)
     local_styles = source[local_styles_start:local_styles_end]
     assert "self._apply_shell_styles(mode)" in local_styles
     assert "self._ensure_visible_theme_pages(mode, force=force)" in local_styles
