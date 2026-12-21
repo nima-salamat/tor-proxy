@@ -5825,7 +5825,9 @@ def test_theme_switch_profiles_sync_stages_and_updates_only_visible_local_pages(
     shell_end = source.index("def _sync_tray_menu_theme", shell_start)
     shell = source[shell_start:shell_end]
     assert "desktop_theme_overrides(mode)" in shell
-    assert "self.setStyleSheet(desktop_theme_overrides(mode) + f\"\"\"" in shell
+    assert "scoped_shell_stylesheet = desktop_theme_overrides(mode) + shell_stylesheet" in shell
+    assert "shell_widget.setStyleSheet(scoped_shell_stylesheet)" in shell
+    assert "self.setStyleSheet(" not in shell
 
     local_styles_start = source.index(
         "def _apply_local_theme_styles(self, mode, *, force: bool = False):"
