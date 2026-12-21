@@ -13,12 +13,12 @@ def test_single_backend_gets_the_full_remaining_connect_budget():
 def test_cold_start_attempt_is_bounded_by_fair_share_and_default_cap():
     policy = AdaptiveRetryPolicy()
     assert policy.attempt_timeout(120.0, 4) == 30.0
-    assert policy.attempt_timeout(40.0, 2) == 30.0
+    assert policy.attempt_timeout(40.0, 2) == 20.0
 
 
 def test_successful_connect_p95_expands_or_reduces_attempt_window():
     policy = AdaptiveRetryPolicy()
-    assert policy.attempt_timeout(120.0, 2, (10_000, 20_000, 30_000, 40_000)) == 60.0
+    assert policy.attempt_timeout(120.0, 2, (10_000, 20_000, 30_000, 40_000)) == 45.0
     assert policy.attempt_timeout(120.0, 2, (500, 600, 700, 800)) == 8.0
 
 
@@ -26,6 +26,7 @@ def test_attempt_budget_never_exceeds_remaining_global_deadline():
     policy = AdaptiveRetryPolicy()
     assert policy.attempt_timeout(3.0, 4) == 0.75
     assert policy.attempt_timeout(0.0, 2) == 0.0
+    assert policy.attempt_timeout(0.01, 2) == 0.01
 
 
 @pytest.mark.parametrize(
