@@ -538,6 +538,42 @@ def test_primary_pool_routes_only_to_network_verified_tor_instances(monkeypatch,
     assert runner._ready_backend_endpoints() == [("127.0.0.1", 19460, 125.0)]
 
 
+
+
+def test_primary_worker_quality_score_uses_classified_stream_transport_failures(monkeypatch, tmp_path):
+    from torproxy.health import TorProbeResult
+
+    runner, _config = _runner(monkeypatch, tmp_path, "")
+    backend = _ready_fake_backend(19471)
+    runner._backend_managers = [backend]
+    runner._backend_statuses = {0: "READY"}
+    runner._backend_health = {0: {"healthy": False, "latency_ms": None, "consecutive_failures": 0}}
+    runner._backend_event_monitors = {
+        0: SimpleNamespace(
+            snapshot=lambda: SimpleNamespace(
+                recent_circuit_failure_ratio=None,
+                recent_or_connection_failure_ratio=None,
+                recent_stream_sample_count=10,
+                recent_stream_transport_failure_ratio=0.5,
+            )
+        )
+    }
+    monkeypatch.setattr(
+        tor,
+        "probe_tor_socks",
+        lambda *_args, **_kwargs: TorProbeResult(
+            True, latency_ms=100.0, verified_tor=True, detail="verified"
+        ),
+    )
+
+    assert runner._probe_ready_backends() is True
+    state = runner._backend_health[0]
+    assert state["stream_transport_failure_ratio"] == 0.5
+    assert state["stream_failure_sample_count"] == 10
+    assert state["stream_failure_penalty_ms"] == 90.0
+    assert state["quality_cost_ms"] == 190.0
+    instance = runner.pool_health_snapshot["instances"][0]
+    assert instance["stream_failure_penalty_ms"] == 90.0
 def test_primary_pool_withdraws_a_previously_healthy_worker_after_two_failed_probes(
     monkeypatch, tmp_path
 ):
