@@ -559,6 +559,22 @@ def test_gateway_rejects_clients_that_do_not_offer_no_auth():
         gateway.stop()
 
 
+
+
+def test_destination_reply_clears_worker_cooldown_without_becoming_a_successful_stream():
+    endpoint = ("127.0.0.1", 25401)
+    gateway = SocksFailoverGateway(25402, lambda: [endpoint])
+    gateway._record_backend_failure(endpoint, "backend_connect_timeout", latency_ms=1200.0)
+    assert gateway.backend_metrics[endpoint]["failure_streak"] == 1
+    assert gateway.backend_metrics[endpoint]["cooldown_until"] > 0
+
+    gateway._record_backend_destination_failure(endpoint, 0x05)
+    stats = gateway.backend_metrics[endpoint]
+    assert stats["destination_rejections"] == 1
+    assert stats["failure_streak"] == 0
+    assert stats["cooldown_until"] == 0.0
+    assert stats["successful_connects"] == 0
+    assert stats["last_outcome"] == "destination_reply_0x05"
 def test_gateway_prefers_the_least_loaded_and_lowest_latency_backend():
     first = ("127.0.0.1", 25001)
     second = ("127.0.0.1", 25002)
