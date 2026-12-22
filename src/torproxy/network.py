@@ -61,12 +61,14 @@ def network_error_message(
     purpose: str,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ) -> str:
     """Produce actionable network diagnostics without exposing a traceback in the UI."""
-    route = network_route_label(proxy_url, allow_direct=allow_direct)
+    route = "SYSTEM_PROXY" if use_system_proxy else network_route_label(proxy_url, allow_direct=allow_direct)
     route_context = {
         "TOR_SOCKS": "through the local Tor SOCKS listener",
         "LOCAL_HTTP_PROXY": "through the configured local HTTP proxy",
+        "SYSTEM_PROXY": "through the operating-system configured system proxy",
         "DIRECT_BOOTSTRAP": "during the explicitly approved direct bootstrap",
     }.get(route, "using the selected network route")
     detail = str(exc).strip()
@@ -148,33 +150,55 @@ def create_session(
     proxy_url: str | None = None,
     *,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
+    request_url: str | None = None,
     use_retries: bool = True,
     session_factory=requests.Session,
 ) -> requests.Session:
-    """Create a session with a bounded retry policy and one explicit route."""
-    if proxy_url is None:
-        if allow_direct is not True:
+    """Create a session with one explicit route and a bounded retry policy.
+
+    The OS proxy is resolved for request_url, snapshotted into the session and
+    then requests' implicit environment handling is disabled. Missing or
+    bypassed system proxy settings fail closed rather than going direct.
+    """
+    if sum((proxy_url is not None, allow_direct is True, use_system_proxy is True)) > 1:
+        raise NetworkRouteError("Choose exactly one network route.")
+
+    system_proxies = {}
+    if use_system_proxy:
+        if not request_url:
+            raise NetworkRouteError("A request URL is required to resolve the system proxy.")
+        try:
+            system_proxies = requests.utils.get_environ_proxies(request_url)
+            selected_proxy = requests.utils.select_proxy(request_url, system_proxies)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise NetworkRouteError("The operating-system proxy settings could not be read.") from exc
+        if not selected_proxy:
             raise NetworkRouteError(
-                "No Tor route is available. Connect Tor or explicitly authorize direct bootstrap access."
+                "Use system proxy is enabled, but no system proxy applies to the Tor distribution host. "
+                "Check the OS proxy settings and bypass list; TorProxy will not connect directly."
             )
-    else:
-        if allow_direct:
-            raise NetworkRouteError("Choose either the Tor proxy route or explicit direct bootstrap, not both.")
+    elif proxy_url is None and allow_direct is not True:
+        raise NetworkRouteError(
+            "No Tor route is available. Connect Tor, enable the system-proxy fallback, "
+            "or explicitly authorize direct bootstrap access."
+        )
+    elif proxy_url is not None:
         proxy_url = _validate_proxy_url(proxy_url)
 
     session = session_factory()
     session.trust_env = False
-    if proxy_url is not None:
-        session.proxies.clear()
+    session.proxies.clear()
+    if use_system_proxy:
+        session.proxies.update(system_proxies)
+    elif proxy_url is not None:
         session.proxies.update({"http": proxy_url, "https": proxy_url})
-    else:
-        session.proxies.clear()
 
     if hasattr(session, "mount"):
         adapter = _retry_adapter() if use_retries else HTTPAdapter(max_retries=0)
         session.mount("http://", adapter)
         session.mount("https://", adapter)
 
-    route = network_route_label(proxy_url, allow_direct=allow_direct)
+    route = "SYSTEM_PROXY" if use_system_proxy else network_route_label(proxy_url, allow_direct=allow_direct)
     logger.info("HTTP network route selected: %s", route)
     return session
