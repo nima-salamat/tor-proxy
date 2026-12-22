@@ -498,10 +498,17 @@ class SystemTunnelManager:
         proxy_url: str | None = None,
         *,
         allow_direct: bool = False,
+        use_system_proxy: bool = False,
     ) -> dict[str, Any]:
         session = None
         try:
-            session = create_session(proxy_url, allow_direct=allow_direct)
+            session_options = {"allow_direct": allow_direct}
+            if use_system_proxy:
+                session_options.update(
+                    use_system_proxy=True,
+                    request_url=SING_BOX_RELEASES_API,
+                )
+            session = create_session(proxy_url, **session_options)
             response = session.get(
                 SING_BOX_RELEASES_API, timeout=(8, 12),
                 headers={"Accept": "application/vnd.github+json", "User-Agent": "TorProxy-System-Tunnel"},
@@ -749,6 +756,7 @@ class SystemTunnelManager:
         *,
         proxy_url: str | None = None,
         allow_direct: bool = False,
+        use_system_proxy: bool = False,
         release_asset: dict[str, Any] | None = None,
         allow_unpinned: bool = False,
     ) -> str:
@@ -764,7 +772,13 @@ class SystemTunnelManager:
         backup_dir = self.runtime_dir / f".engine-backup-{uuid.uuid4().hex}"
         session = None
         try:
-            session = create_session(proxy_url, allow_direct=allow_direct)
+            session_options = {"allow_direct": allow_direct}
+            if use_system_proxy:
+                session_options.update(
+                    use_system_proxy=True,
+                    request_url=asset["url"],
+                )
+            session = create_session(proxy_url, **session_options)
             total = 0
             digest = hashlib.sha256()
             if progress_callback:
