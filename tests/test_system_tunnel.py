@@ -1931,3 +1931,82 @@ def test_sing_box_route_keeps_main_tor_ahead_of_system_proxy_fallback():
     assert TunnelManagerWindow._resolve_network_route(
         host, "sing-box latest-release check"
     ) == ("socks5h://127.0.0.1:19050", False)
+
+
+
+def test_latest_sing_box_release_check_passes_system_proxy_route(monkeypatch):
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "tag_name": "1.14.5",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-11-01T00:00:00Z",
+                "html_url": "https://github.com/SagerNet/sing-box/releases/tag/v1.14.5",
+                "assets": [],
+            }
+
+    class Session:
+        def get(self, url, **kwargs):
+            calls.append(("get", url, kwargs))
+            return Response()
+
+        def close(self):
+            calls.append(("close",))
+
+    def create_session(proxy_url=None, **kwargs):
+        calls.append(("session", proxy_url, kwargs))
+        return Session()
+
+    monkeypatch.setattr(system_tunnel, "create_session", create_session)
+    result = SystemTunnelManager.check_latest_release(use_system_proxy=True)
+
+    assert result["version"] == "1.14.5"
+    assert calls[0] == (
+        "session",
+        None,
+        {
+            "allow_direct": False,
+            "use_system_proxy": True,
+            "request_url": system_tunnel.SING_BOX_RELEASES_API,
+        },
+    )
+    assert calls[-1] == ("close",)
+
+
+def test_sing_box_install_passes_system_proxy_to_asset_download(tmp_path, monkeypatch):
+    manager = _manager(tmp_path)
+    monkeypatch.setattr(manager, "is_running", lambda: False)
+    asset_url = "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/test.zip"
+    monkeypatch.setattr(
+        SystemTunnelManager,
+        "platform_asset",
+        property(lambda _self: {
+            "url": asset_url,
+            "sha256": "0" * 64,
+            "archive": "zip",
+            "executable": "sing-box.exe",
+        }),
+    )
+    captured = {}
+
+    def reject_route(proxy_url=None, **kwargs):
+        captured["proxy_url"] = proxy_url
+        captured.update(kwargs)
+        raise system_tunnel.NetworkRouteError("system proxy unavailable")
+
+    monkeypatch.setattr(system_tunnel, "create_session", reject_route)
+    with pytest.raises(SystemTunnelError, match="safe sing-box download route"):
+        manager.install_engine("1.14.4", use_system_proxy=True)
+
+    assert captured == {
+        "proxy_url": None,
+        "allow_direct": False,
+        "use_system_proxy": True,
+        "request_url": asset_url,
+    }
