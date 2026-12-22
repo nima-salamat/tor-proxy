@@ -162,7 +162,9 @@ def create_session(
     bypassed system proxy settings fail closed rather than going direct.
     """
     if sum((proxy_url is not None, allow_direct is True, use_system_proxy is True)) > 1:
-        raise NetworkRouteError("Choose exactly one network route.")
+        raise NetworkRouteError(
+            "Choose exactly one network route (either Tor/local proxy, system proxy, or direct bootstrap)."
+        )
 
     system_proxies = {}
     if use_system_proxy:
