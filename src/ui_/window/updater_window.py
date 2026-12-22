@@ -154,6 +154,14 @@ class UpdaterWindow(QWidget):
         self.btn_get_versions.setObjectName("primaryButton")
         self.btn_get_versions.setIcon(qta.icon("fa6s.arrows-rotate", color="#ffffff"))
         self.btn_get_versions.clicked.connect(self.get_available_versions)
+        self.chk_use_system_proxy = QCheckBox("Use system proxy")
+        self.chk_use_system_proxy.setChecked(bool(CONFIG.get("updater_use_system_proxy", False)))
+        self.chk_use_system_proxy.setToolTip(
+            "Use the operating-system proxy only when Main Tor is disconnected. "
+            "A READY Tor connection always remains the preferred route."
+        )
+        self.chk_use_system_proxy.toggled.connect(self._save_system_proxy_fallback)
+        heading_row.addWidget(self.chk_use_system_proxy)
         heading_row.addWidget(self.btn_get_versions)
         available_layout.addLayout(heading_row)
         self.search_versions = QLineEdit()
@@ -357,6 +365,20 @@ class UpdaterWindow(QWidget):
         self.btn_retry.setIcon(qta.icon("fa6s.rotate-right", color=text))
         self.btn_gpg_help.setIcon(qta.icon("fa6s.download", color=icon_color))
 
+    def _save_system_proxy_fallback(self, enabled: bool) -> None:
+        """Persist whether the updater may use the OS proxy while Main Tor is offline."""
+        try:
+            CONFIG["updater_use_system_proxy"] = bool(enabled)
+        except Exception as exc:
+            logger.exception("Could not persist the updater system-proxy fallback preference.")
+            self.chk_use_system_proxy.blockSignals(True)
+            self.chk_use_system_proxy.setChecked(bool(CONFIG.get("updater_use_system_proxy", False)))
+            self.chk_use_system_proxy.blockSignals(False)
+            QMessageBox.warning(
+                self, "Could not save preference",
+                "The system-proxy fallback setting could not be saved: {}".format(exc),
+            )
+
     def _copy_bundle_source_url(self) -> None:
         """Copy the official Tor release index without adding another page row."""
         QApplication.clipboard().setText(TOR_BUNDLE_BASE_URL)
@@ -376,6 +398,7 @@ class UpdaterWindow(QWidget):
         # The online release index has its own worker and busy state. It never
         # disables controls in the Installed bundles card.
         self.btn_get_versions.setEnabled(not self._discovery_busy)
+        self.chk_use_system_proxy.setEnabled(not self._discovery_busy and not self._busy)
 
         # A bundle import/download changes files on disk; a local rescan reads
         # those files. Only those operations lock the installed inventory.
@@ -493,6 +516,11 @@ class UpdaterWindow(QWidget):
                 "{} was not started. Wait until Tor reaches READY; TorProxy will not bypass a connecting Tor instance.".format(purpose),
             )
             return None
+        if self.chk_use_system_proxy.isChecked():
+            route = (None, False)
+            if remember:
+                self._operation_route = route
+            return route
         reply = QMessageBox.question(
             self,
             "Allow direct bootstrap connection?",
@@ -848,6 +876,7 @@ class UpdaterWindow(QWidget):
         if route is None:
             return
         proxy_url, allow_direct = route
+        use_system_proxy = proxy_url is None and not allow_direct
         self._set_discovery_busy(True)
         set_localized_text(
             self.lbl_discovery,
@@ -858,6 +887,7 @@ class UpdaterWindow(QWidget):
             get_tor_versions,
             proxy_url=proxy_url,
             allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
             cancel_event=self._discovery_cancel_event,
         )
         self._discovery_worker.set_cancel_event(self._discovery_cancel_event)
@@ -985,6 +1015,7 @@ class UpdaterWindow(QWidget):
         if route is None:
             return
         proxy_url, allow_direct = route
+        use_system_proxy = proxy_url is None and not allow_direct
         verify_signature = bool(CONFIG["verify_tor_signatures"])
         self._set_busy(True)
         self._artifact_check_cancel_event = Event()
@@ -1001,6 +1032,7 @@ class UpdaterWindow(QWidget):
             verify_signature,
             proxy_url,
             allow_direct,
+            use_system_proxy,
             self._artifact_check_cancel_event,
         )
         self._artifact_check_worker.set_cancel_event(self._artifact_check_cancel_event)
@@ -1016,6 +1048,7 @@ class UpdaterWindow(QWidget):
         verify_signature: bool = True,
         proxy_url: str | None = None,
         allow_direct: bool = False,
+        use_system_proxy: bool = False,
         cancel_event: Event | None = None,
     ):
         links = get_bundle_links(
@@ -1023,6 +1056,7 @@ class UpdaterWindow(QWidget):
             require_signature=verify_signature,
             proxy_url=proxy_url,
             allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
             cancel_event=cancel_event,
         )
         return version, links, bool(verify_signature), proxy_url, bool(allow_direct)
@@ -1140,6 +1174,7 @@ class UpdaterWindow(QWidget):
         if route is None:
             return
         proxy_url, allow_direct = route
+        use_system_proxy = proxy_url is None and not allow_direct
         verify_signature = bool(CONFIG["verify_tor_signatures"]) if verify_signature is None else bool(verify_signature)
         self.cancel_event = Event()
         self._last_download = (bundle, version, verify_signature)
@@ -1154,7 +1189,7 @@ class UpdaterWindow(QWidget):
         self.progress_bar.setFormat("Preparing…")
         self.worker = Worker(
             self.download_bundle, bundle, version, self.cancel_event,
-            self.progress_event.emit, verify_signature, proxy_url, allow_direct
+            self.progress_event.emit, verify_signature, proxy_url, allow_direct, use_system_proxy
         )
         self.worker.signals.finished.connect(self._on_download_finished)
         self.worker.signals.error.connect(self._on_download_error)
@@ -1169,11 +1204,13 @@ class UpdaterWindow(QWidget):
         verify_signature: bool = True,
         proxy_url: str | None = None,
         allow_direct: bool = False,
+        use_system_proxy: bool = False,
     ):
         logger.info("Downloading Tor Expert Bundle %s (OpenPGP verification=%s)", bundle, verify_signature)
         archive = download_file(
             bundle, version, progress_callback=progress_callback, cancel_event=cancel_event,
             verify_signature=verify_signature, proxy_url=proxy_url, allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
         )
         if cancel_event.is_set():
             raise RuntimeError("Tor bundle installation was cancelled.")
@@ -1182,6 +1219,7 @@ class UpdaterWindow(QWidget):
             archive, base_path, progress_callback=progress_callback,
             cancel_event=cancel_event, version=version, verify_signature=verify_signature,
             proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
         )
         message = (
             "OpenPGP signature verified and bundle installed."
