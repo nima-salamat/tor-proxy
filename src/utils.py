@@ -40,6 +40,7 @@ def extract_tar_gz_file(
     verification_method: str | None = None,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ):
     """Safely extract and atomically publish a bundle with an explicit trust method."""
     archive = Path(filename).expanduser().resolve()
@@ -73,6 +74,7 @@ def extract_tar_gz_file(
                 archive, signature, progress_callback=progress_callback,
                 cancel_event=cancel_event, version=version,
                 proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
             if progress_callback:
                 progress_callback(BundleProgress(
