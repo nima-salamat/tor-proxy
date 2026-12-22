@@ -222,6 +222,58 @@ def test_status_page_renders_live_workers_and_partial_readiness(qt_app, monkeypa
     assert page._instance_cards[2].progress.value() == 45
     assert page._metric_values["active_bridges"].text() == "1 / 2"
 
+    snapshot["ready_instances"] = 0
+    snapshot["total_instances"] = 0
+    snapshot["instances"] = []
+    page.refresh_status()
+    qt_app.processEvents()
+    assert not page._instance_cards
+    assert page.instances_grid.indexOf(page.instances_empty) >= 0
+
+    snapshot["ready_instances"] = 1
+    snapshot["total_instances"] = 2
+    snapshot["instances"] = [
+        {
+            "index": 1,
+            "state": "healthy",
+            "healthy": True,
+            "latency_ms": 42.0,
+            "bridge_count": 1,
+            "bridges": [
+                {
+                    "transport": "obfs4",
+                    "endpoint": "192.0.2.10:443",
+                    "fingerprint_hint": "A1B2C3D4",
+                    "active": True,
+                }
+            ],
+            "bootstrap_progress": 100,
+            "active_connections": 2,
+            "consecutive_failures": 0,
+        },
+        {
+            "index": 2,
+            "state": "bootstrapping",
+            "healthy": False,
+            "latency_ms": None,
+            "bridge_count": 1,
+            "bridges": [
+                {
+                    "transport": "webtunnel",
+                    "endpoint": "192.0.2.11:443",
+                    "fingerprint_hint": "E5F6A7B8",
+                    "active": False,
+                }
+            ],
+            "bootstrap_progress": 45,
+            "active_connections": 0,
+            "consecutive_failures": 0,
+        },
+    ]
+    page.refresh_status()
+    qt_app.processEvents()
+    assert len(page._instance_cards) == 2
+
     page.hide()
     page.close()
     qt_app.processEvents()

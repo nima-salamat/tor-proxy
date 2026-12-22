@@ -903,12 +903,12 @@ class StatusWindow(QWidget):
         connect_busy = bool(getattr(self.proxy_widget, "_connect_operation_busy", False))
         proxy_mode_auto = bool(CONFIG.get("system_proxy_auto", True))
         proxy_mode = str(CONFIG.get("system_proxy_mode", "unchanged") or "unchanged")
-        proxy_stage_enabled = proxy_mode_auto or proxy_mode == "set"
         proxy_busy = bool(getattr(self.proxy_widget, "_system_proxy_action_busy", False))
         proxy_applied = bool(
             getattr(self.proxy_widget, "proxy_set", False)
             or getattr(self.proxy_widget, "_system_proxy_route_may_use_local_listener", False)
         )
+        proxy_stage_enabled = proxy_mode_auto or proxy_mode == "set" or proxy_applied
         proxy_error = str(getattr(self.proxy_widget, "_system_proxy_last_error", "") or "")
         self.pipeline.set_proxy_enabled(proxy_stage_enabled)
         phase = derive_connection_phase(
@@ -1074,7 +1074,13 @@ class StatusWindow(QWidget):
         if not live_indices:
             for card in self._instance_cards.values():
                 self.instances_grid.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+            self._instance_cards.clear()
+            self._instance_grid_mode = None
             self.instances_empty.show()
+            if self.instances_grid.indexOf(self.instances_empty) < 0:
+                self.instances_grid.addWidget(self.instances_empty, 0, 0)
             return
 
         self.instances_empty.hide()
