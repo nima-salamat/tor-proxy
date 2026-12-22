@@ -386,7 +386,7 @@ def test_fetch_listing_uses_explicit_tor_session(monkeypatch):
             calls.append((url, kwargs))
             return Response()
 
-    def session_factory(proxy_url, *, allow_direct):
+    def session_factory(proxy_url, *, allow_direct, use_retries=True):
         calls.append((proxy_url, allow_direct))
         return Session()
 
@@ -408,15 +408,15 @@ def test_get_bundle_links_passes_tor_route_to_listing(monkeypatch):
     monkeypatch.setattr(updater, "_platform_name", lambda: "linux")
     monkeypatch.setattr(updater, "_architecture_name", lambda: "x86_64")
 
-    def listing(url, proxy_url=None, *, allow_direct=False):
-        calls.append((url, proxy_url, allow_direct))
+    def listing(url, proxy_url=None, *, allow_direct=False, use_system_proxy=False):
+        calls.append((url, proxy_url, allow_direct, use_system_proxy))
         return _listing(expected, expected + ".asc")
 
     monkeypatch.setattr(updater, "_fetch_listing", listing)
     assert updater.get_bundle_links(
         "15.0.26", proxy_url="socks5h://127.0.0.1:19050"
     ) == [expected]
-    assert calls[0][1:] == ("socks5h://127.0.0.1:19050", False)
+    assert calls[0][1:] == ("socks5h://127.0.0.1:19050", False, False)
 
 
 def _make_local_expert_bundle(path):
@@ -645,3 +645,24 @@ def test_download_file_never_falls_back_after_signature_failure(monkeypatch, tmp
     with pytest.raises(BundleVerificationError, match="signature is missing or invalid"):
         updater.download_file(archive_name, "16.0.0", allow_direct=True)
     assert calls == [True]
+
+
+
+def test_release_and_artifact_discovery_propagate_system_proxy_route(monkeypatch):
+    calls = []
+    expected = "tor-expert-bundle-linux-x86_64-16.0.tar.gz"
+
+    def listing(url, proxy_url=None, *, allow_direct=False, use_system_proxy=False):
+        calls.append((url, proxy_url, allow_direct, use_system_proxy))
+        if url.endswith("/torbrowser/"):
+            return _listing("16.0/")
+        return _listing(expected, expected + ".asc")
+
+    monkeypatch.setattr(updater, "_fetch_listing", listing)
+    assert updater.get_tor_versions(use_system_proxy=True) == ["16.0/"]
+    assert calls[0][1:] == (None, False, True)
+
+    monkeypatch.setattr(updater, "_platform_name", lambda: "linux")
+    monkeypatch.setattr(updater, "_architecture_name", lambda: "x86_64")
+    assert updater.get_bundle_links("16.0", require_signature=True, use_system_proxy=True) == [expected]
+    assert calls[-1][1:] == (None, False, True)
