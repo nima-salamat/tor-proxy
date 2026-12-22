@@ -6,6 +6,7 @@ import os
 import re
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1901,3 +1902,32 @@ def test_sing_box_identity_record_is_removed_only_after_process_and_adapter_stop
 
     assert removed is True
     assert not state_path.exists()
+
+
+
+def test_sing_box_system_proxy_fallback_is_used_when_main_tor_is_disconnected():
+    from ui_.window.tunnel_window import TunnelManagerWindow
+
+    host = SimpleNamespace(
+        proxy=SimpleNamespace(tor=SimpleNamespace(state="STOPPED")),
+        chk_use_system_proxy=SimpleNamespace(isChecked=lambda: True),
+    )
+
+    assert TunnelManagerWindow._resolve_network_route(
+        host, "sing-box latest-release check"
+    ) == (None, False)
+
+
+def test_sing_box_route_keeps_main_tor_ahead_of_system_proxy_fallback():
+    from ui_.window.tunnel_window import TunnelManagerWindow
+
+    host = SimpleNamespace(
+        proxy=SimpleNamespace(
+            tor=SimpleNamespace(state="READY", socks_port=19050)
+        ),
+        chk_use_system_proxy=SimpleNamespace(isChecked=lambda: True),
+    )
+
+    assert TunnelManagerWindow._resolve_network_route(
+        host, "sing-box latest-release check"
+    ) == ("socks5h://127.0.0.1:19050", False)
