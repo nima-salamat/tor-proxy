@@ -920,6 +920,22 @@ class ProxyWindow(QWidget):
         self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)
         self.home_layout.addWidget(self._home_connect_host, 1)
 
+        self.home_status_button = QToolButton(self._home_connect_host)
+        self.home_status_button.setObjectName("homeStatusFloatingButton")
+        self.home_status_button.setText("STATUS")
+        self.home_status_button.setIcon(qta.icon("fa6s.diagram-project", color="#ffffff"))
+        self.home_status_button.setIconSize(QSize(15, 15))
+        self.home_status_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.home_status_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.home_status_button.setAutoRaise(False)
+        self.home_status_button.setFixedSize(QSize(112, 38))
+        set_localized_tooltip(self.home_status_button, "Open live Tor status")
+        self._home_connect_host.set_floating_button(self.home_status_button)
+        show_status = getattr(self._parent, "_show_status_page", None)
+        if callable(show_status):
+            self.home_status_button.clicked.connect(show_status)
+
         # Split the metric strip into equal-width halves so the divider stays
         # on the exact center line regardless of changing percentage/traffic text.
         metrics_panel = QFrame(self.home_content)
@@ -2587,6 +2603,9 @@ class ProxyWindow(QWidget):
         dark = mode == "dark"
         self.connect_btn.set_appearance(mode)
         border, muted, accent, connected, surface = p.border, p.muted, p.accent, p.success, p.surface
+        status_button = getattr(self, "home_status_button", None)
+        if status_button is not None:
+            status_button.setIcon(qta.icon("fa6s.diagram-project", color=accent))
         self.connection_status_frame.set_theme_mode(mode)
         self._refresh_startup_action_icon()
         self._update_home_connection_status_icon()
@@ -2607,6 +2626,14 @@ class ProxyWindow(QWidget):
                 background: transparent;
                 border: none;
                 outline: none;
+            }}
+            QToolButton#homeStatusFloatingButton {{
+                color: {text}; background: {surface};
+                border: 1px solid {border}; border-radius: 19px;
+                padding: 0 12px; font-size: 9px; font-weight: 850;
+            }}
+            QToolButton#homeStatusFloatingButton:hover {{
+                color: {accent}; background: {hover}; border-color: {accent};
             }}
             /* This custom-painted capsule must stay transparent to QSS. Its
                rounded surface is drawn in paintEvent and needs clean corners. */

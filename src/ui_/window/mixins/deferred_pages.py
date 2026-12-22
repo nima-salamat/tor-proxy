@@ -184,6 +184,10 @@ class DeferredPagesMixin:
             from ui_.window.onion_hosting_page import OnionHostingPage
             page = OnionHostingPage(self.proxyWidget, self)
             self.developerTorWidget = page
+        elif index == self.PAGE_STATUS:
+            from ui_.window.status_window import StatusWindow
+            page = StatusWindow(self.proxyWidget, self)
+            self.statusWidget = page
         else:
             raise ValueError(f"Unsupported deferred page index: {index}")
         return page
@@ -317,7 +321,7 @@ class DeferredPagesMixin:
         self._deferred_page_preloading_started = True
         queued = set(self._page_preload_queue)
         demanded = set(self._page_load_queue)
-        for index in range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1):
+        for index in range(self.PAGE_SETTINGS, self.PAGE_STATUS + 1):
             if (
                 index in self._page_placeholders
                 and self._page_states.get(index) == "unloaded"
@@ -484,6 +488,7 @@ class DeferredPagesMixin:
             self.PAGE_STATISTICS: ("ui_.window.statistics_window", "StatisticsWindow"),
             self.PAGE_CUSTOM_TOR: ("ui_.window.tor_services_page", "TorServicesPage"),
             self.PAGE_DEVELOPER_TOR: ("ui_.window.onion_hosting_page", "OnionHostingPage"),
+            self.PAGE_STATUS: ("ui_.window.status_window", "StatusWindow"),
         }
         try:
             return specs[index]
@@ -770,6 +775,8 @@ class DeferredPagesMixin:
                     self.customTorWidget = None
                 elif index == self.PAGE_DEVELOPER_TOR:
                     self.developerTorWidget = None
+                elif index == self.PAGE_STATUS:
+                    self.statusWidget = None
                 self._page_states[index] = "failed"
                 placeholder.set_error(f"{type(exc).__name__}: {exc}")
                 if is_preload:

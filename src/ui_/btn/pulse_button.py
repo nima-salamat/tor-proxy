@@ -32,6 +32,16 @@ class PulseButtonHost(QWidget):
         self.button = button
         self.button.setParent(self)
         self.button.show()
+        self._floating_button = None
+        self._floating_button_margin = 16
+
+    def set_floating_button(self, button, *, margin: int = 16) -> None:
+        """Attach a small overlay action to the lower-left corner of the Connect viewport."""
+        self._floating_button = button
+        self._floating_button_margin = max(0, int(margin))
+        button.setParent(self)
+        button.show()
+        self._sync_floating_button_geometry()
 
     @staticmethod
     def diameter_for_size(width: int, height: int) -> int:
@@ -64,6 +74,18 @@ class PulseButtonHost(QWidget):
         target_position = QPoint(x, y)
         if self.button.pos() != target_position:
             self.button.move(target_position)
+        self._sync_floating_button_geometry()
+
+    def _sync_floating_button_geometry(self) -> None:
+        button = getattr(self, "_floating_button", None)
+        if button is None or not button.isVisible():
+            return
+        available = self.contentsRect()
+        margin = self._floating_button_margin
+        x = available.left() + margin
+        y = available.bottom() - button.height() + 1 - margin
+        button.move(max(available.left(), x), max(available.top(), y))
+        button.raise_()
 
 
 class PulseButton(QPushButton):

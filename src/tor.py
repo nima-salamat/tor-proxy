@@ -16,6 +16,7 @@ from config import BUNDLE_DIR, CONFIG, IS_WINDOWS
 from proxy import ProxyHandler, ThreadedHTTPServer, route_host, worker_data_usage_tracker, _record_bytes as record_proxy_traffic
 from torproxy.paths import user_directories
 from torproxy.tor_manager import TorManager, TorManagerError, TorSettings, TorState
+from torproxy.bridges import SUPPORTED_BRIDGE_TRANSPORTS, bridge_identity_fingerprint
 from utils import resource_path
 from torproxy.http_proxy_runner import Runner as _HttpProxyRunner
 
@@ -252,12 +253,15 @@ class TorRunner(QObject):
         self._last_bridge_usage_report: tuple[object, ...] | None = None
         self._last_bridge_fingerprint_refresh = 0.0
         self._cached_active_bridge_fingerprints: set[str] = set()
+        self._cached_active_bridge_fingerprints_by_instance: dict[int, set[str]] = {}
         self._bridge_fingerprints_initialized = False
         self._backend_managers: list[TorManager] = []
         self._backend_threads: list[threading.Thread] = []
         self._backend_start_locks: list[threading.Lock] = []
         self._backend_statuses: dict[int, str] = {}
         self._backend_errors: dict[int, str] = {}
+        self._backend_progress: dict[int, int] = {}
+        self._backend_messages: dict[int, str] = {}
         self._backend_health: dict[int, dict[str, object]] = {}
         self._backend_quality_windows: dict[int, NetworkQualityWindow] = {}
         self._backend_event_monitors: dict[int, TorEventMonitor] = {}
@@ -920,6 +924,13 @@ class TorRunner(QObject):
         detail = " ".join(str(message or "").split())
         with self._backend_lock:
             self._backend_statuses[index] = normalized
+            if progress is not None:
+                try:
+                    self._backend_progress[index] = max(0, min(100, int(progress)))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            if detail:
+                self._backend_messages[index] = detail
             if normalized == "FAILED":
                 self._backend_errors[index] = detail or "Tor worker failed during startup."
                 self._backend_health[index] = {
@@ -1275,6 +1286,7 @@ class TorRunner(QObject):
         self._last_bridge_usage_report = None
         self._last_bridge_fingerprint_refresh = 0.0
         self._cached_active_bridge_fingerprints = set()
+        self._cached_active_bridge_fingerprints_by_instance = {}
         self._bridge_fingerprints_initialized = False
         self._last_pool_ready_count = -1
         self._bridge_distribution = None
@@ -1292,6 +1304,8 @@ class TorRunner(QObject):
         self._backend_start_locks = []
         self._backend_statuses = {}
         self._backend_errors = {}
+        self._backend_progress = {}
+        self._backend_messages = {}
         self._backend_health = {}
         self._routing_fallback_active = False
         self._pool_ever_healthy = False
@@ -1378,6 +1392,16 @@ class TorRunner(QObject):
                 for index, value in self._backend_health.items()
             }
             event_monitors = dict(self._backend_event_monitors)
+            backend_progress = getattr(self, "_backend_progress", {})
+            backend_messages = getattr(self, "_backend_messages", {})
+            backend_errors = getattr(self, "_backend_errors", {})
+            distribution = self._bridge_distribution
+            active_by_instance = {
+                int(index): set(fingerprints)
+                for index, fingerprints in getattr(
+                    self, "_cached_active_bridge_fingerprints_by_instance", {}
+                ).items()
+            }
             if not managers and self.manager is not None:
                 managers = [self.manager]
             instances = []
@@ -1467,6 +1491,19 @@ class TorRunner(QObject):
                     "stream_failure_penalty_ms": state.get("stream_failure_penalty_ms", 0.0),
                     "consecutive_failures": failures,
                     "bridge_count": bridge_count,
+                    "bridges": self._bridge_status_cards(
+                        distribution,
+                        index,
+                        active_by_instance.get(index, set()),
+                    ),
+                    "bootstrap_progress": max(
+                        0, min(100, int(backend_progress.get(index, 0) or 0))
+                    ),
+                    "detail": str(
+                        backend_errors.get(index)
+                        or backend_messages.get(index, "")
+                        or state.get("last_error", "")
+                    ),
                     "active_connections": int(backend.get("active", 0) or 0),
                     "gateway_failures": int(backend.get("failures", 0) or 0),
                     "gateway_attempts": int(backend.get("connection_attempts", 0) or 0),
@@ -1478,7 +1515,6 @@ class TorRunner(QObject):
                     "cooldown_remaining_seconds": cooldown_remaining,
                     "circuit_metrics": circuit_metrics,
                 })
-            distribution = self._bridge_distribution
             bridge_summary = (
                 {
                     "unique_records": distribution.unique_records,
@@ -1495,7 +1531,40 @@ class TorRunner(QObject):
             "bridge_distribution": bridge_summary,
             "gateway": gateway_sessions,
             "selection_mode": self._backend_selection_mode,
+            "bridge_mode": self._current_bridge_mode(),
         }
+
+    @staticmethod
+    def _bridge_status_cards(
+        distribution: BridgeDistribution | None,
+        worker_index: int,
+        active_fingerprints: set[str],
+    ) -> list[dict[str, object]]:
+        """Expose only safe bridge labels and endpoint hints for one worker."""
+        if distribution is None or not 0 <= worker_index < len(distribution.assignments):
+            return []
+        cards = []
+        for record in distribution.assignments[worker_index]:
+            fields = str(record).split()
+            if not fields:
+                continue
+            transport = (
+                fields[0].casefold()
+                if fields[0].casefold() in SUPPORTED_BRIDGE_TRANSPORTS
+                else "bridge"
+            )
+            endpoint = fields[1] if transport != "bridge" and len(fields) > 1 else fields[0]
+            try:
+                fingerprint = bridge_identity_fingerprint(str(record))
+            except (TypeError, ValueError):
+                fingerprint = None
+            cards.append({
+                "transport": transport,
+                "endpoint": endpoint,
+                "fingerprint_hint": fingerprint[:8] if fingerprint else "",
+                "active": bool(fingerprint and fingerprint in active_fingerprints),
+            })
+        return cards
 
     def _publish_bridge_usage(self, manager: TorManager | None = None):
         """Publish bridge identities from every healthy worker without exposing bridge records."""
@@ -1514,20 +1583,43 @@ class TorRunner(QObject):
                 )
             )
             active = set(self._cached_active_bridge_fingerprints)
+            active_by_instance = {
+                int(index): set(fingerprints)
+                for index, fingerprints in self._cached_active_bridge_fingerprints_by_instance.items()
+            }
         if refresh_fingerprints:
             refreshed: set[str] = set()
+            refreshed_by_instance: dict[int, set[str]] = {}
             for current in managers:
                 try:
-                    refreshed.update(current.get_active_bridge_fingerprints())
+                    fingerprints = set(current.get_active_bridge_fingerprints())
+                    refreshed.update(fingerprints)
+                    with self._backend_lock:
+                        worker_index = next(
+                            (
+                                index for index, candidate in enumerate(self._backend_managers)
+                                if candidate is current
+                            ),
+                            0,
+                        )
+                    refreshed_by_instance[worker_index] = fingerprints
                 except Exception:
                     logger.debug("Could not resolve active bridge fingerprints for a Tor worker.", exc_info=True)
             with self._backend_lock:
                 self._cached_active_bridge_fingerprints = refreshed
+                self._cached_active_bridge_fingerprints_by_instance = refreshed_by_instance
                 self._last_bridge_fingerprint_refresh = now
                 self._bridge_fingerprints_initialized = True
                 active = set(refreshed)
+                active_by_instance = {
+                    int(index): set(fingerprints)
+                    for index, fingerprints in refreshed_by_instance.items()
+                }
         elif not enabled:
             active.clear()
+            active_by_instance.clear()
+            with self._backend_lock:
+                self._cached_active_bridge_fingerprints_by_instance = {}
         ready_count = len(managers)
         total_count = len(self._backend_managers) or (1 if self.manager is not None else 0)
         with self._backend_lock:
@@ -2655,8 +2747,11 @@ class TorRunner(QObject):
         self._backend_managers = []
         self._backend_statuses = {}
         self._backend_errors = {}
+        self._backend_progress = {}
+        self._backend_messages = {}
         self._backend_health = {}
         self._backend_quality_windows = {}
+        self._cached_active_bridge_fingerprints_by_instance = {}
         self._backend_event_monitors = {}
         self._backend_ever_ready = set()
         self._backend_ever_healthy = set()

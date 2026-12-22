@@ -262,6 +262,7 @@ class Window(DeferredPagesMixin, QMainWindow):
     PAGE_STATISTICS = 5
     PAGE_CUSTOM_TOR = 6
     PAGE_DEVELOPER_TOR = 7
+    PAGE_STATUS = 8
 
     _PAGE_PRELOAD_START_DELAY_MS = 450
     _PAGE_PRELOAD_IDLE_GRACE_SECONDS = 0.9
@@ -370,6 +371,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             self.PAGE_STATISTICS: "Statistics",
             self.PAGE_CUSTOM_TOR: "Custom Tor",
             self.PAGE_DEVELOPER_TOR: "Developer Tor",
+            self.PAGE_STATUS: "Network status",
         }
         self._page_placeholders = {}
         self._page_states = {}
@@ -419,7 +421,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._page_importing_index = None
         self._page_imported_indices = set()
         self._page_import_errors = {}
-        for page_index in range(self.PAGE_SETTINGS, self.PAGE_DEVELOPER_TOR + 1):
+        for page_index in range(self.PAGE_SETTINGS, self.PAGE_STATUS + 1):
             placeholder = DeferredPagePlaceholder(
                 self._page_titles[page_index], self.stack
             )
@@ -439,6 +441,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.statisticsWidget = None
         self.customTorWidget = None
         self.developerTorWidget = None
+        self.statusWidget = None
         self._traffic_session_state = self._create_traffic_session_state()
 
         if startup_context.is_windows:
@@ -3231,6 +3234,7 @@ class Window(DeferredPagesMixin, QMainWindow):
             getattr(self, "statisticsWidget", None),
             getattr(self, "customTorWidget", None),
             getattr(self, "developerTorWidget", None),
+            getattr(self, "statusWidget", None),
         )
 
     def _ensure_visible_theme_pages(self, mode=None, *, force: bool = False):
@@ -3772,6 +3776,9 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def _show_developer_tor(self):
         self._show_page(self.PAGE_DEVELOPER_TOR)
+
+    def _show_status_page(self):
+        self._show_page(self.PAGE_STATUS)
 
     def _show_home(self):
         self._show_page(self.PAGE_HOME)
