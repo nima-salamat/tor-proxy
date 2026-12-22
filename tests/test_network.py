@@ -170,3 +170,23 @@ def test_system_proxy_route_cannot_be_combined_with_direct_or_tor():
             use_system_proxy=True,
             request_url="https://dist.torproject.org/torbrowser/",
         )
+
+
+
+def test_system_proxy_uses_unqualified_http_proxy_for_https_targets(monkeypatch):
+    from torproxy import network
+
+    monkeypatch.setattr(
+        network.requests.utils,
+        "get_environ_proxies",
+        lambda _url: {"http": "http://127.0.0.1:8888"},
+    )
+    session = create_session(
+        use_system_proxy=True,
+        request_url="https://dist.torproject.org/torbrowser/",
+        session_factory=FakeSession,
+    )
+    assert session.proxies == {
+        "http": "http://127.0.0.1:8888",
+        "https": "http://127.0.0.1:8888",
+    }
