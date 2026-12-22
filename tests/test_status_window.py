@@ -48,6 +48,48 @@ def test_connection_pipeline_uses_each_real_tor_lifecycle_phase():
     assert phase(failed=True)["key"] == "failed"
 
 
+def test_set_proxy_is_the_final_optional_connection_stage():
+    pytest.importorskip("PySide6")
+    from ui_.window.status_window import StatusPipeline, derive_connection_phase
+
+    common = {
+        "running": True,
+        "connected": True,
+        "stopping": False,
+        "failed": False,
+        "connect_busy": False,
+        "tor_state": "READY",
+        "instances": [{"state": "healthy", "healthy": True}],
+        "ready_instances": 1,
+        "proxy_enabled": True,
+    }
+    applying = derive_connection_phase(**common, proxy_busy=True)
+    assert applying["key"] == "applying_proxy"
+    assert applying["index"] == 5
+
+    failed = derive_connection_phase(
+        **common, proxy_busy=False, proxy_applied=False,
+        proxy_error="The local HTTP listener is unavailable.",
+    )
+    assert failed["key"] == "proxy_failed"
+    assert failed["index"] == 5
+
+    applied = derive_connection_phase(
+        **common, proxy_busy=False, proxy_applied=True,
+    )
+    assert applied["key"] == "connected_proxy"
+    assert applied["index"] == 5
+
+    pipeline = StatusPipeline()
+    assert pipeline._step_frames[5].isHidden()
+    pipeline.set_proxy_enabled(True)
+    assert not pipeline._step_frames[5].isHidden()
+    pipeline.set_step(5, "applying_proxy")
+    assert pipeline._step_frames[5].property("stepState") == "active"
+    pipeline.set_step(5, "proxy_failed")
+    assert pipeline._step_frames[5].property("stepState") == "failed"
+
+
 def test_status_page_is_lazy_and_reuses_the_home_connect_action():
     repository = Path(__file__).resolve().parents[1]
     app = (repository / "src/ui.py").read_text(encoding="utf-8")
@@ -87,7 +129,6 @@ def test_active_bridge_badges_require_a_built_circuit_identity():
     assert 'if status != "BUILT":' in manager
 
 
-
 @pytest.fixture
 def qt_app():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -97,9 +138,13 @@ def qt_app():
     return QApplication.instance() or QApplication([])
 
 
-def test_status_page_renders_live_workers_and_partial_readiness(qt_app):
+def test_status_page_renders_live_workers_and_partial_readiness(qt_app, monkeypatch):
+    import ui_.window.status_window as status_module
     from ui_.window.status_window import StatusWindow
 
+    monkeypatch.setattr(
+        status_module, "CONFIG", {"mode": "dark", "system_proxy_auto": False}
+    )
     snapshot = {
         "ready_instances": 1,
         "total_instances": 2,
@@ -152,6 +197,10 @@ def test_status_page_renders_live_workers_and_partial_readiness(qt_app):
         _connect_operation_busy=False,
         _connect_prerequisites_ready=True,
         _system_tunnel_busy=False,
+        _system_proxy_action_busy=False,
+        _system_proxy_last_error="",
+        proxy_set=False,
+        _system_proxy_route_may_use_local_listener=False,
         _toggle=lambda: None,
         tor=SimpleNamespace(
             pool_health_snapshot=snapshot,
@@ -172,6 +221,112 @@ def test_status_page_renders_live_workers_and_partial_readiness(qt_app):
     assert page._instance_cards[1].state.text() == "LIVE"
     assert page._instance_cards[2].progress.value() == 45
     assert page._metric_values["active_bridges"].text() == "1 / 2"
+
+    page.hide()
+    page.close()
+    qt_app.processEvents()
+
+
+def test_instance_bridge_more_button_expands_all_bridge_cards(qt_app):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from ui_.window.status_window import StatusInstanceCard
+
+    card = StatusInstanceCard()
+    bridges = [
+        {
+            "transport": "obfs4",
+            "endpoint": f"192.0.2.{index}:443",
+            "fingerprint_hint": f"FINGER{index:02d}",
+            "active": index == 4,
+        }
+        for index in range(1, 5)
+    ]
+    card.set_snapshot(
+        {
+            "index": 1,
+            "state": "healthy",
+            "healthy": True,
+            "latency_ms": 33.0,
+            "active_connections": 1,
+            "consecutive_failures": 0,
+            "bridge_count": 4,
+            "bridges": bridges,
+            "bootstrap_progress": 100,
+        },
+        bridge_mode="custom",
+    )
+    button = card.findChild(QPushButton, "statusBridgeMore")
+    assert button is not None
+    assert button.text() == "+1 more"
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 3
+
+    button.click()
+    qt_app.processEvents()
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 4
+    button = card.findChild(QPushButton, "statusBridgeMore")
+    assert button is not None and button.text() == "Show less"
+
+    button.click()
+    qt_app.processEvents()
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 3
+
+
+def test_status_page_shows_set_proxy_stage_until_os_confirms_it(qt_app, monkeypatch):
+    import ui_.window.status_window as status_module
+    from ui_.window.status_window import StatusWindow
+
+    monkeypatch.setattr(
+        status_module, "CONFIG",
+        {"mode": "dark", "system_proxy_auto": True, "system_proxy_mode": "unchanged"},
+    )
+    snapshot = {
+        "ready_instances": 1,
+        "total_instances": 1,
+        "instances": [
+            {
+                "index": 1,
+                "state": "healthy",
+                "healthy": True,
+                "latency_ms": 40.0,
+                "bridge_count": 0,
+                "bridges": [],
+                "bootstrap_progress": 100,
+                "active_connections": 0,
+                "consecutive_failures": 0,
+            }
+        ],
+    }
+    proxy = SimpleNamespace(
+        running=True,
+        connected=True,
+        _stopping=False,
+        failed=False,
+        _connect_operation_busy=False,
+        _connect_prerequisites_ready=True,
+        _system_tunnel_busy=False,
+        _system_proxy_action_busy=True,
+        _system_proxy_last_error="",
+        _system_proxy_route_may_use_local_listener=False,
+        proxy_set=False,
+        _toggle=lambda: None,
+        tor=SimpleNamespace(pool_health_snapshot=snapshot, state="READY"),
+    )
+    page = StatusWindow(proxy)
+    page.resize(900, 700)
+    page.show()
+    qt_app.processEvents()
+
+    assert page.state_pill.property("connectionState") == "applying_proxy"
+    assert not page.pipeline._step_frames[5].isHidden()
+    assert page.pipeline._step_frames[5].property("stepState") == "active"
+    assert page.overall_progress.minimum() == 0
+    assert page.overall_progress.maximum() == 0
+
+    proxy._system_proxy_action_busy = False
+    proxy.proxy_set = True
+    page.refresh_status()
+    assert page.state_pill.property("connectionState") == "connected_proxy"
+    assert page.pipeline._step_frames[5].property("stepState") == "complete"
 
     page.hide()
     page.close()

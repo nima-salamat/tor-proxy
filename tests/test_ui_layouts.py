@@ -2755,7 +2755,10 @@ def test_tunnel_manager_is_a_versioned_updates_page_with_explicit_network_routes
     assert "Install selected version" in tunnel_source
     assert "_resolve_network_route" in tunnel_source
     assert "allow_direct=allow_direct" in tunnel_source
-    assert "create_session(proxy_url, allow_direct=allow_direct)" in engine_source
+    assert 'session_options = {"allow_direct": allow_direct}' in engine_source
+    assert "request_url=SING_BOX_RELEASES_API" in engine_source
+    assert 'request_url=asset["url"]' in engine_source
+    assert "create_session(proxy_url, **session_options)" in engine_source
     assert 'self.btn_test_connection = QPushButton("Test traffic")' in tunnel_source
     assert 'self.btn_test_connection.clicked.connect(self.test_tunnel_traffic)' in tunnel_source
     assert "def test_tunnel_traffic(self)" in tunnel_source

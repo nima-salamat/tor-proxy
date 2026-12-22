@@ -776,6 +776,7 @@ class ProxyWindow(QWidget):
         self._logs_animation_property = None
         self._system_proxy_action_busy = False
         self._system_proxy_set_automatic = False
+        self._system_proxy_last_error = ""
         self._system_proxy_route_may_use_local_listener = False
         self._proxy_clear_waiting_for_shutdown = False
         self._system_proxy_is_cleared = False
@@ -4449,6 +4450,7 @@ class ProxyWindow(QWidget):
         """Start the OS proxy worker; force is used only for automatic mode or explicit approval."""
         self._system_proxy_set_automatic = bool(automatic)
         self._system_proxy_action_busy = True
+        self._system_proxy_last_error = ""
         self._sync_system_proxy_control_state()
         worker = Worker(
             lambda: json.dumps(
@@ -4482,6 +4484,9 @@ class ProxyWindow(QWidget):
         # uses our endpoint. The worker verifies live settings; automatic mode
         # can then silently re-apply if another application changed them.
         if not bool(CONFIG["http_proxy_enabled"]) or not bool(getattr(self.proxy, "is_running", False)):
+            self._system_proxy_last_error = (
+                "The local HTTP proxy listener is disabled or unavailable."
+            )
             set_localized_text(
                 self.proxy_status_label,
                 "System proxy was not applied because the local HTTP proxy listener is disabled or unavailable."
@@ -4644,6 +4649,7 @@ class ProxyWindow(QWidget):
 
         managed = bool(payload.get("managed", True)) if isinstance(payload, dict) else True
         self.proxy_set = managed
+        self._system_proxy_last_error = ""
         self._system_proxy_route_may_use_local_listener = True
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
@@ -4692,6 +4698,7 @@ class ProxyWindow(QWidget):
     def _on_set_proxy_error(self, err):
         self._system_proxy_action_busy = False
         self._system_proxy_set_automatic = False
+        self._system_proxy_last_error = str(err or "System proxy operation failed.")
         self._sync_system_proxy_control_state()
         logger.error("Error setting proxy: %s", err)
         self.logs_widget.update_log(

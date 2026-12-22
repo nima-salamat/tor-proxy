@@ -36,6 +36,10 @@ def derive_connection_phase(
     tor_state: str,
     instances: list[dict],
     ready_instances: int,
+    proxy_enabled: bool = False,
+    proxy_busy: bool = False,
+    proxy_applied: bool = False,
+    proxy_error: str = "",
 ) -> dict[str, object]:
     """Convert actual runtime lifecycle data into the current and next pipeline step."""
     states = {
@@ -53,6 +57,46 @@ def derive_connection_phase(
     if connected or ready_instances > 0:
         total = len(instances)
         partial = total > 0 and ready_instances < total
+        if proxy_enabled:
+            if proxy_busy:
+                return {
+                    "index": 5,
+                    "key": "applying_proxy",
+                    "label": "APPLYING SYSTEM PROXY",
+                    "detail": "Tor is ready. TorProxy is applying the operating-system proxy to its local HTTP listener.",
+                    "next": "Wait for the operating system to confirm the TorProxy system-proxy settings.",
+                }
+            if proxy_error and not proxy_applied:
+                return {
+                    "index": 5,
+                    "key": "proxy_failed",
+                    "label": "TOR READY · PROXY FAILED",
+                    "detail": f"Tor is connected, but the system proxy was not applied: {proxy_error}",
+                    "next": "Review the system proxy error and local HTTP proxy settings, then retry the connection.",
+                }
+            if not proxy_applied:
+                return {
+                    "index": 5,
+                    "key": "proxy_pending",
+                    "label": "TOR READY · SET PROXY",
+                    "detail": "The Tor route is ready. The final operating-system proxy step has not yet been confirmed.",
+                    "next": "Apply the system proxy to route applications through TorProxy.",
+                }
+            if partial:
+                return {
+                    "index": 5,
+                    "key": "partial_proxy",
+                    "label": "PARTIALLY CONNECTED · PROXY ACTIVE",
+                    "detail": f"The system proxy is active. {ready_instances} of {total} Tor instances have verified network access.",
+                    "next": "The supervisor is recovering remaining Tor instances while the active proxy uses healthy workers.",
+                }
+            return {
+                "index": 5,
+                "key": "connected_proxy",
+                "label": "CONNECTED · SYSTEM PROXY ACTIVE",
+                "detail": "Tor egress is verified, the local gateway is ready, and the operating-system proxy points to TorProxy.",
+                "next": "Continue monitoring bridge usage, instance health and live network latency.",
+            }
         return {
             "index": 3 if partial else 4,
             "key": "partial" if partial else "connected",
@@ -213,7 +257,7 @@ class StatusLatencyChart(QWidget):
 
 
 class StatusPipeline(QWidget):
-    """Compact five-stage lifecycle diagram with explicit current/next emphasis."""
+    """Lifecycle pipeline with an optional final operating-system proxy stage."""
 
     _STEPS = (
         ("01", "Preflight", "Ports & prerequisites"),
@@ -221,6 +265,7 @@ class StatusPipeline(QWidget):
         ("03", "Bootstrap", "Build Tor circuits"),
         ("04", "Verify", "Real SOCKS egress"),
         ("05", "Route", "Gateway ready"),
+        ("06", "Set Proxy", "Apply OS proxy"),
     )
 
     def __init__(self, parent=None):
@@ -229,6 +274,8 @@ class StatusPipeline(QWidget):
         self._step_frames: list[QFrame] = []
         self._step_numbers: list[QLabel] = []
         self._step_titles: list[QLabel] = []
+        self._step_arrows: list[QLabel] = []
+        self._proxy_stage_enabled = False
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(7)
@@ -258,14 +305,26 @@ class StatusPipeline(QWidget):
                 arrow.setObjectName("statusPipelineArrow")
                 arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 layout.addWidget(arrow, 0)
+                self._step_arrows.append(arrow)
+        self.set_proxy_enabled(False)
         self.set_step(-1, "disconnected")
 
+    def set_proxy_enabled(self, enabled: bool) -> None:
+        self._proxy_stage_enabled = bool(enabled)
+        self._step_frames[5].setVisible(self._proxy_stage_enabled)
+        if len(self._step_arrows) >= 5:
+            self._step_arrows[4].setVisible(self._proxy_stage_enabled)
+        self.updateGeometry()
+
     def set_step(self, active_index: int, state_key: str) -> None:
+        completed_states = {"connected", "connected_proxy", "partial_proxy"}
         for index, frame in enumerate(self._step_frames):
             if state_key == "stopping":
-                state = "complete" if index < 4 else "active"
-            elif state_key == "connected":
+                state = "complete" if index < 4 else "active" if index == 4 else "upcoming"
+            elif state_key in completed_states:
                 state = "complete"
+            elif state_key == "proxy_failed":
+                state = "complete" if index < 5 else "failed"
             elif active_index < 0:
                 state = "upcoming"
             elif index < active_index:
@@ -416,13 +475,22 @@ class StatusInstanceCard(QFrame):
         bridge_header.addWidget(self.bridge_count)
         root.addLayout(bridge_header)
 
-        self.bridge_layout = QHBoxLayout()
+        self._bridge_items: list[dict] = []
+        self._bridge_count = 0
+        self._bridge_state = "stopped"
+        self._bridge_expanded = False
+        self.bridge_layout = QGridLayout()
         self.bridge_layout.setContentsMargins(0, 0, 0, 0)
-        self.bridge_layout.setSpacing(6)
-        self.bridge_layout.addStretch(1)
+        self.bridge_layout.setHorizontalSpacing(7)
+        self.bridge_layout.setVerticalSpacing(7)
+        self.bridge_layout.setColumnStretch(0, 1)
+        self.bridge_layout.setColumnStretch(1, 1)
         root.addLayout(self.bridge_layout)
 
     def _set_bridge_chips(self, bridges: list[dict], bridge_count: int, state: str) -> None:
+        self._bridge_items = list(bridges)
+        self._bridge_count = max(int(bridge_count), len(self._bridge_items))
+        self._bridge_state = str(state)
         signature = tuple(
             (
                 str(item.get("transport", "")),
@@ -430,25 +498,37 @@ class StatusInstanceCard(QFrame):
                 str(item.get("fingerprint_hint", "")),
                 bool(item.get("active", False)),
             )
-            for item in bridges[:3]
-        ) + (("count", bridge_count, state),)
+            for item in self._bridge_items
+        ) + (("count", self._bridge_count, self._bridge_state, self._bridge_expanded),)
         if signature == self._bridge_signature:
             return
         self._bridge_signature = signature
+        self._render_bridge_chips()
+
+    def _toggle_bridge_expansion(self) -> None:
+        self._bridge_expanded = not self._bridge_expanded
+        self._bridge_signature = None
+        self._set_bridge_chips(
+            self._bridge_items, self._bridge_count, self._bridge_state
+        )
+
+    def _render_bridge_chips(self) -> None:
         while self.bridge_layout.count():
             item = self.bridge_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.deleteLater()
 
-        if not bridges:
+        if not self._bridge_items:
             label = QLabel("No manual bridge assignment", self)
             label.setObjectName("statusBridgeEmpty")
-            self.bridge_layout.addWidget(label)
-            self.bridge_layout.addStretch(1)
+            self.bridge_layout.addWidget(label, 0, 0, 1, 2)
             return
 
-        for bridge in bridges[:3]:
+        visible_bridges = (
+            self._bridge_items if self._bridge_expanded else self._bridge_items[:3]
+        )
+        for index, bridge in enumerate(visible_bridges):
             chip = QFrame(self)
             chip.setObjectName("statusBridgeChip")
             chip.setProperty("bridgeActive", bool(bridge.get("active", False)))
@@ -473,14 +553,20 @@ class StatusInstanceCard(QFrame):
                 chip.setToolTip(f"Bridge identity hint: {tooltip}")
             chip_layout.addLayout(top)
             chip_layout.addWidget(endpoint)
-            self.bridge_layout.addWidget(chip)
+            self.bridge_layout.addWidget(chip, index // 2, index % 2)
 
-        remaining = max(0, bridge_count - min(3, len(bridges)))
-        if remaining:
-            more = QLabel(f"+{remaining} more")
-            more.setObjectName("statusBridgeMore")
-            self.bridge_layout.addWidget(more)
-        self.bridge_layout.addStretch(1)
+        remaining = max(0, len(self._bridge_items) - 3)
+        if remaining or self._bridge_expanded:
+            button = QPushButton(
+                "Show less" if self._bridge_expanded else f"+{remaining} more",
+                self,
+            )
+            button.setObjectName("statusBridgeMore")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(self._toggle_bridge_expansion)
+            button_row = (len(visible_bridges) + 1) // 2
+            self.bridge_layout.addWidget(button, button_row, 0, 1, 2)
 
     def set_snapshot(self, item: dict, *, bridge_mode: str = "direct", builtin_bridge: str = "") -> None:
         index = int(item.get("index", 0) or 0)
@@ -810,6 +896,16 @@ class StatusWindow(QWidget):
         stopping = bool(getattr(self.proxy_widget, "_stopping", False))
         failed = bool(getattr(self.proxy_widget, "failed", False))
         connect_busy = bool(getattr(self.proxy_widget, "_connect_operation_busy", False))
+        proxy_mode_auto = bool(CONFIG.get("system_proxy_auto", True))
+        proxy_mode = str(CONFIG.get("system_proxy_mode", "unchanged") or "unchanged")
+        proxy_stage_enabled = proxy_mode_auto or proxy_mode == "set"
+        proxy_busy = bool(getattr(self.proxy_widget, "_system_proxy_action_busy", False))
+        proxy_applied = bool(
+            getattr(self.proxy_widget, "proxy_set", False)
+            or getattr(self.proxy_widget, "_system_proxy_route_may_use_local_listener", False)
+        )
+        proxy_error = str(getattr(self.proxy_widget, "_system_proxy_last_error", "") or "")
+        self.pipeline.set_proxy_enabled(proxy_stage_enabled)
         phase = derive_connection_phase(
             running=running,
             connected=connected,
@@ -819,9 +915,13 @@ class StatusWindow(QWidget):
             tor_state=str(getattr(tor_state, "value", tor_state)),
             instances=instances,
             ready_instances=ready,
+            proxy_enabled=proxy_stage_enabled,
+            proxy_busy=proxy_busy,
+            proxy_applied=proxy_applied,
+            proxy_error=proxy_error,
         )
 
-        self.state_pill.setText(str(phase["label"]))
+        set_localized_text(self.state_pill, str(phase["label"]))
         state_key = str(phase["key"])
         self.state_pill.setProperty("connectionState", state_key)
         self.state_pill.style().unpolish(self.state_pill)
@@ -857,13 +957,26 @@ class StatusWindow(QWidget):
             for item in instances
         ]
         bootstrap = max(bootstrap_values, default=0)
-        if state_key == "connected":
+        self.overall_progress.setRange(0, 100)
+        if state_key in {"applying_proxy", "proxy_pending"}:
+            self.overall_progress.setRange(0, 0)
+            self.progress_caption.setText("SET PROXY")
+            self.progress_value.setText("…")
+        elif state_key == "proxy_failed":
             bootstrap = 100
-            self.progress_caption.setText("VERIFIED TOR ROUTE")
+            self.progress_caption.setText("SYSTEM PROXY")
+            self.progress_value.setText("FAILED")
+        elif state_key in {"connected", "connected_proxy"}:
+            bootstrap = 100
+            self.progress_caption.setText(
+                "SYSTEM PROXY ACTIVE" if state_key == "connected_proxy" else "VERIFIED TOR ROUTE"
+            )
             self.progress_value.setText("100%")
-        elif state_key == "partial":
+        elif state_key in {"partial", "partial_proxy"}:
             bootstrap = round(100 * ready / max(1, total_live))
-            self.progress_caption.setText("HEALTHY INSTANCES")
+            self.progress_caption.setText(
+                "HEALTHY INSTANCES" if state_key == "partial" else "HEALTHY INSTANCES · PROXY ACTIVE"
+            )
             self.progress_value.setText(f"{bootstrap}%")
         elif state_key == "verifying":
             bootstrap = 100
@@ -879,7 +992,8 @@ class StatusWindow(QWidget):
             bootstrap = 0
             self.progress_caption.setText("TOR BOOTSTRAP")
             self.progress_value.setText("—")
-        self.overall_progress.setValue(bootstrap)
+        if state_key not in {"applying_proxy", "proxy_pending"}:
+            self.overall_progress.setValue(bootstrap)
 
         bridge_count = sum(max(0, int(item.get("bridge_count", 0) or 0)) for item in instances)
         bridges = [
@@ -1051,8 +1165,13 @@ class StatusWindow(QWidget):
                 color: {p.muted}; font-size: 10px; font-weight: 850; letter-spacing: 0.8px;
                 padding: 2px 0;
             }}
-            QLabel#statusStatePill[connectionState="connected"] {{ color: {p.success}; }}
-            QLabel#statusStatePill[connectionState="partial"] {{ color: {p.warning}; }}
+            QLabel#statusStatePill[connectionState="connected"],
+            QLabel#statusStatePill[connectionState="connected_proxy"] {{ color: {p.success}; }}
+            QLabel#statusStatePill[connectionState="partial"],
+            QLabel#statusStatePill[connectionState="partial_proxy"] {{ color: {p.warning}; }}
+            QLabel#statusStatePill[connectionState="proxy_failed"] {{ color: {p.danger}; }}
+            QLabel#statusStatePill[connectionState="applying_proxy"],
+            QLabel#statusStatePill[connectionState="proxy_pending"] {{ color: {p.accent}; }}
             QLabel#statusStatePill[connectionState="starting"],
             QLabel#statusStatePill[connectionState="bootstrapping"],
             QLabel#statusStatePill[connectionState="verifying"],
@@ -1082,6 +1201,7 @@ class StatusWindow(QWidget):
             }}
             QFrame#statusPipelineStep[stepState="complete"] {{ border-color: {p.success}; }}
             QFrame#statusPipelineStep[stepState="active"] {{ border-color: {p.accent}; background: {p.selected}; }}
+            QFrame#statusPipelineStep[stepState="failed"] {{ border-color: {p.danger}; background: {p.field}; }}
             QLabel#statusStepNumber {{ color: {p.muted}; font-size: 8px; font-weight: 850; }}
             QFrame#statusPipelineStep[stepState="active"] QLabel#statusStepNumber,
             QFrame#statusPipelineStep[stepState="complete"] QLabel#statusStepNumber {{ color: {p.accent}; }}
@@ -1115,7 +1235,12 @@ class StatusWindow(QWidget):
             QLabel#statusBridgeEndpoint {{ color: {p.muted}; font-size: 8px; }}
             QLabel#statusBridgeActivity {{ color: {p.muted}; font-size: 7px; font-weight: 850; }}
             QLabel#statusBridgeActivity[bridgeActive="true"] {{ color: {p.success}; }}
-            QLabel#statusBridgeMore {{ color: {p.accent}; font-size: 8px; font-weight: 750; }}
+            QPushButton#statusBridgeMore {{
+                color: {p.accent}; background: transparent; border: 1px solid {p.border};
+                border-radius: 7px; padding: 5px 9px; font-size: 8px; font-weight: 750;
+                text-align: left;
+            }}
+            QPushButton#statusBridgeMore:hover {{ background: {p.hover}; border-color: {p.accent}; }}
             QLabel#statusEmpty {{ color: {p.muted}; padding: 12px; font-size: 9px; }}
             QToolTip {{ color: {p.text}; background: {p.surface}; border: 1px solid {p.border}; border-radius: 7px; padding: 7px 9px; }}
         """)
