@@ -171,6 +171,13 @@ def create_session(
         try:
             system_proxies = requests.utils.get_environ_proxies(request_url)
             selected_proxy = requests.utils.select_proxy(request_url, system_proxies)
+            # Windows may expose an unqualified system proxy only as "http".
+            # For HTTPS destinations it is still a valid CONNECT proxy.
+            if not selected_proxy and urlsplit(request_url).scheme.lower() == "https":
+                selected_proxy = system_proxies.get("http") or system_proxies.get("all")
+                if selected_proxy:
+                    system_proxies = dict(system_proxies)
+                    system_proxies["https"] = selected_proxy
         except (AttributeError, TypeError, ValueError) as exc:
             raise NetworkRouteError("The operating-system proxy settings could not be read.") from exc
         if not selected_proxy:
