@@ -279,7 +279,7 @@ def test_status_page_renders_live_workers_and_partial_readiness(qt_app, monkeypa
     qt_app.processEvents()
 
 
-def test_instance_bridge_more_button_expands_all_bridge_cards(qt_app):
+def test_instance_bridge_preview_fills_two_by_two_grid(qt_app):
     from PySide6.QtWidgets import QLabel, QPushButton
     from ui_.window.status_window import StatusInstanceCard
 
@@ -307,25 +307,69 @@ def test_instance_bridge_more_button_expands_all_bridge_cards(qt_app):
         },
         bridge_mode="custom",
     )
+
+    assert card.findChild(QPushButton, "statusBridgeMore") is None
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 4
+    occupied = set()
+    for position in range(card.bridge_layout.count()):
+        row, column, row_span, column_span = card.bridge_layout.getItemPosition(position)
+        if card.bridge_layout.itemAt(position).widget() is not None:
+            occupied.add((row, column))
+    assert occupied == {(0, 0), (0, 1), (1, 0), (1, 1)}
+
+
+def test_instance_bridge_more_button_expands_after_four_visible_cards(qt_app):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from ui_.window.status_window import StatusInstanceCard
+
+    card = StatusInstanceCard()
+    bridges = [
+        {
+            "transport": "obfs4",
+            "endpoint": f"192.0.2.{index}:443",
+            "fingerprint_hint": f"FINGER{index:02d}",
+            "active": index == 5,
+        }
+        for index in range(1, 6)
+    ]
+    card.set_snapshot(
+        {
+            "index": 1,
+            "state": "healthy",
+            "healthy": True,
+            "latency_ms": 33.0,
+            "active_connections": 1,
+            "consecutive_failures": 0,
+            "bridge_count": 5,
+            "bridges": bridges,
+            "bootstrap_progress": 100,
+        },
+        bridge_mode="custom",
+    )
     button = card.findChild(QPushButton, "statusBridgeMore")
     assert button is not None
     assert button.text() == "+1 more"
-    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 3
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 4
 
     button.click()
     qt_app.processEvents()
-    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qt_app.processEvents()
+    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 5
+    button = card.findChild(QPushButton, "statusBridgeMore")
+    assert button is not None and button.text() == "Show less"
+    row, column, row_span, column_span = card.bridge_layout.getItemPosition(
+        card.bridge_layout.indexOf(button)
+    )
+    assert (row, column, row_span, column_span) == (2, 1, 1, 1)
+
+    button.click()
+    qt_app.processEvents()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     qt_app.processEvents()
     assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 4
-    button = card.findChild(QPushButton, "statusBridgeMore")
-    assert button is not None and button.text() == "Show less"
-
-    button.click()
-    qt_app.processEvents()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    qt_app.processEvents()
-    assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 3
+    card.close()
 
 
 def test_status_page_shows_set_proxy_stage_until_os_confirms_it(qt_app, monkeypatch):

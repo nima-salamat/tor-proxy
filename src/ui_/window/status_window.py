@@ -406,6 +406,7 @@ class StatusPathDiagram(QWidget):
 class StatusInstanceCard(QFrame):
     """One live primary Tor worker with bootstrap, health and bridge summaries."""
 
+    _BRIDGE_PREVIEW_LIMIT = 4
     _STATE_LABELS = {
         "healthy": "LIVE",
         "ready-checking": "VERIFYING",
@@ -529,12 +530,18 @@ class StatusInstanceCard(QFrame):
             return
 
         visible_bridges = (
-            self._bridge_items if self._bridge_expanded else self._bridge_items[:3]
+            self._bridge_items
+            if self._bridge_expanded
+            else self._bridge_items[: self._BRIDGE_PREVIEW_LIMIT]
         )
         for index, bridge in enumerate(visible_bridges):
             chip = QFrame(self)
             chip.setObjectName("statusBridgeChip")
             chip.setProperty("bridgeActive", bool(bridge.get("active", False)))
+            chip.setMinimumWidth(0)
+            chip.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+            )
             chip_layout = QVBoxLayout(chip)
             chip_layout.setContentsMargins(8, 6, 8, 6)
             chip_layout.setSpacing(2)
@@ -550,6 +557,8 @@ class StatusInstanceCard(QFrame):
             top.addWidget(indicator)
             endpoint = QLabel(str(bridge.get("endpoint", "Bridge endpoint unavailable")))
             endpoint.setObjectName("statusBridgeEndpoint")
+            endpoint.setMinimumWidth(0)
+            endpoint.setWordWrap(True)
             endpoint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             tooltip = str(bridge.get("fingerprint_hint", "") or "")
             if tooltip:
@@ -558,7 +567,7 @@ class StatusInstanceCard(QFrame):
             chip_layout.addWidget(endpoint)
             self.bridge_layout.addWidget(chip, index // 2, index % 2)
 
-        remaining = max(0, len(self._bridge_items) - 3)
+        remaining = max(0, len(self._bridge_items) - self._BRIDGE_PREVIEW_LIMIT)
         if remaining or self._bridge_expanded:
             button = QPushButton(
                 "Show less" if self._bridge_expanded else f"+{remaining} more",
@@ -570,8 +579,11 @@ class StatusInstanceCard(QFrame):
             if self._bridge_expanded:
                 set_localized_text(button, "Show less")
             button.clicked.connect(self._toggle_bridge_expansion)
-            button_row = (len(visible_bridges) + 1) // 2
-            self.bridge_layout.addWidget(button, button_row, 0, 1, 2)
+            button_row, button_column = divmod(len(visible_bridges), 2)
+            button_span = 2 if button_column == 0 else 1
+            self.bridge_layout.addWidget(
+                button, button_row, button_column, 1, button_span
+            )
 
     def set_snapshot(self, item: dict, *, bridge_mode: str = "direct", builtin_bridge: str = "") -> None:
         index = int(item.get("index", 0) or 0)
