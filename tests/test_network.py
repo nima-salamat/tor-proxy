@@ -127,3 +127,46 @@ def test_connection_refusal_message_identifies_route_and_next_action():
     assert "TOR_SOCKS" in message
     assert "refused the connection" in message
     assert "retry" in message.lower()
+
+
+
+def test_system_proxy_session_uses_os_proxy_snapshot(monkeypatch):
+    from torproxy import network
+
+    observed = []
+    monkeypatch.setattr(
+        network.requests.utils,
+        "get_environ_proxies",
+        lambda url: observed.append(url) or {"https": "http://127.0.0.1:8888"},
+    )
+    session = create_session(
+        use_system_proxy=True,
+        request_url="https://dist.torproject.org/torbrowser/",
+        session_factory=FakeSession,
+    )
+    assert observed == ["https://dist.torproject.org/torbrowser/"]
+    assert session.trust_env is False
+    assert session.proxies == {"https": "http://127.0.0.1:8888"}
+
+
+def test_system_proxy_route_fails_closed_when_no_proxy_applies(monkeypatch):
+    from torproxy import network
+
+    created = []
+    monkeypatch.setattr(network.requests.utils, "get_environ_proxies", lambda _url: {})
+    with pytest.raises(NetworkRouteError, match="no system proxy applies"):
+        create_session(
+            use_system_proxy=True,
+            request_url="https://dist.torproject.org/torbrowser/",
+            session_factory=lambda: created.append(True),
+        )
+    assert created == []
+
+
+def test_system_proxy_route_cannot_be_combined_with_direct_or_tor():
+    with pytest.raises(NetworkRouteError, match="exactly one"):
+        create_session(
+            "socks5h://127.0.0.1:9050",
+            use_system_proxy=True,
+            request_url="https://dist.torproject.org/torbrowser/",
+        )
