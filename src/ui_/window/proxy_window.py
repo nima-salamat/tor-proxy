@@ -921,13 +921,12 @@ class ProxyWindow(QWidget):
         self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)
         self.home_layout.addWidget(self._home_connect_host, 1)
 
-        self.home_status_button = QToolButton(self._home_connect_host)
+        self.home_status_button = QPushButton(self._home_connect_host)
         self.home_status_button.setObjectName("homeStatusFloatingButton")
         self.home_status_button.setText("STATUS")
         self.home_status_button.setIcon(qta.icon("fa6s.diagram-project", color="#ffffff"))
         self.home_status_button.setIconSize(QSize(15, 15))
-        self.home_status_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
+         self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.home_status_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.home_status_button.setAutoRaise(False)
         self.home_status_button.setFixedSize(QSize(112, 38))
@@ -2628,12 +2627,12 @@ class ProxyWindow(QWidget):
                 border: none;
                 outline: none;
             }}
-            QToolButton#homeStatusFloatingButton {{
+            QPushButton#homeStatusFloatingButton {{
                 color: {text}; background: {surface};
                 border: 1px solid {border}; border-radius: 19px;
                 padding: 0 12px; font-size: 9px; font-weight: 850;
             }}
-            QToolButton#homeStatusFloatingButton:hover {{
+            QPushButton#homeStatusFloatingButton:hover {{
                 color: {accent}; background: {hover}; border-color: {accent};
             }}
             /* This custom-painted capsule must stay transparent to QSS. Its
