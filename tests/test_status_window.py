@@ -108,7 +108,7 @@ def test_status_page_is_lazy_and_reuses_the_home_connect_action():
     assert "def _show_status_page(self):" in app
     assert "StatusWindow(self.proxyWidget, self)" in deferred
     assert "self.home_status_button" in proxy
-    assert "set_floating_button(self.home_status_button)" in proxy
+    assert "set_floating_button( self.home_status_button )" in " ".join(proxy.split())
     assert "def set_floating_button(" in pulse
     assert 'getattr(self.proxy_widget, "_toggle", None)' in status
     assert "pool_health_snapshot" in status
