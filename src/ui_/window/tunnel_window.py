@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QProgressBar,
+    QCheckBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -124,6 +125,17 @@ class TunnelManagerWindow(QWidget):
         self.btn_check_latest.setToolTip("Check GitHub for the latest stable sing-box release.")
         self.btn_check_latest.setIcon(qta.icon("fa6s.rotate"))
         self.btn_check_latest.clicked.connect(self.check_latest_release)
+        self.chk_use_system_proxy = QCheckBox("Use system proxy", self.release_panel)
+        self.chk_use_system_proxy.setChecked(
+            bool(CONFIG.get("tunnel_use_system_proxy", False))
+        )
+        self.chk_use_system_proxy.setToolTip(
+            "Use the operating-system proxy only when Main Tor is disconnected. "
+            "A READY Tor connection always remains the preferred route."
+        )
+        set_localized_text(self.chk_use_system_proxy, "Use system proxy")
+        self.chk_use_system_proxy.toggled.connect(self._save_system_proxy_fallback)
+        release_heading_row.addWidget(self.chk_use_system_proxy)
         release_heading_row.addWidget(self.btn_check_latest)
         release_layout.addLayout(release_heading_row)
         self.versions_list = QListWidget(self.release_panel)
@@ -650,6 +662,22 @@ class TunnelManagerWindow(QWidget):
                 ),
         )
 
+    def _save_system_proxy_fallback(self, enabled: bool) -> None:
+        """Persist the sing-box updater fallback without changing Tor's own preference."""
+        try:
+            CONFIG["tunnel_use_system_proxy"] = bool(enabled)
+        except Exception as exc:
+            logger.exception("Could not persist the sing-box system-proxy fallback preference.")
+            self.chk_use_system_proxy.blockSignals(True)
+            self.chk_use_system_proxy.setChecked(
+                bool(CONFIG.get("tunnel_use_system_proxy", False))
+            )
+            self.chk_use_system_proxy.blockSignals(False)
+            QMessageBox.warning(
+                self, "Could not save preference",
+                "The system-proxy fallback setting could not be saved: {}".format(exc),
+            )
+
     def _resolve_network_route(self, purpose: str) -> tuple[str | None, bool] | None:
         """Prefer the ready Tor SOCKS listener; direct bootstrap always needs consent."""
         tor = getattr(self.proxy, "tor", None)
@@ -671,6 +699,8 @@ class TunnelManagerWindow(QWidget):
                 f"{purpose} was not started. Wait until Tor reaches READY.",
             )
             return None
+        if self.chk_use_system_proxy.isChecked():
+            return None, False
         reply = QMessageBox.question(
             self,
             "Allow direct bootstrap connection?",
@@ -738,6 +768,7 @@ class TunnelManagerWindow(QWidget):
         if route is None:
             return
         proxy_url, allow_direct = route
+        use_system_proxy = proxy_url is None and not allow_direct
         progress_callback = lambda stage, current, total, message: self.progress_changed.emit(
             stage, current, total, message
         )
@@ -748,6 +779,7 @@ class TunnelManagerWindow(QWidget):
             progress_callback,
             proxy_url=proxy_url,
             allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
             release_asset=release_asset if upstream_unpinned else None,
             allow_unpinned=upstream_unpinned,
         )
@@ -940,6 +972,7 @@ class TunnelManagerWindow(QWidget):
         if self._busy or self._worker is not None:
             return
         self._busy = True
+        self.chk_use_system_proxy.setEnabled(False)
         self._operation = operation
         is_tunnel_transition = operation in {"start", "stop"}
         if self.proxy is not None and is_tunnel_transition:
@@ -1072,6 +1105,7 @@ class TunnelManagerWindow(QWidget):
 
     def _finish_operation(self, status_override: dict | None = None) -> None:
         self._busy = False
+        self.chk_use_system_proxy.setEnabled(self._latest_worker is None)
         self._operation = ""
         self._worker = None
         self._start_stop_spinner.stop()
@@ -1094,12 +1128,15 @@ class TunnelManagerWindow(QWidget):
         if route is None:
             return
         proxy_url, allow_direct = route
+        use_system_proxy = proxy_url is None and not allow_direct
         self.btn_check_latest.setEnabled(False)
+        self.chk_use_system_proxy.setEnabled(False)
         set_localized_text(self.latest_label, "Checking the official sing-box stable release…")
         worker = Worker(
             self.manager.check_latest_release,
             proxy_url,
             allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
         )
         worker.signals.finished.connect(self._on_latest_check_finished)
         worker.signals.error.connect(self._on_latest_check_failed)
@@ -1109,11 +1146,13 @@ class TunnelManagerWindow(QWidget):
     def _on_latest_check_finished(self, result) -> None:
         self._latest_worker = None
         self.btn_check_latest.setEnabled(True)
+        self.chk_use_system_proxy.setEnabled(not self._busy)
         self._apply_latest_result(result)
 
     def _on_latest_check_failed(self, error: str) -> None:
         self._latest_worker = None
         self.btn_check_latest.setEnabled(True)
+        self.chk_use_system_proxy.setEnabled(not self._busy)
         set_localized_text(self.latest_label, 
             "Could not refresh the upstream release information. Installed and pinned versions remain available."
         )
