@@ -335,6 +335,32 @@ class TorServicesSettingsPage(QWidget):
                     state += f" · recent OR connection failures {float(or_failure) * 100:.0f}%"
                 except (TypeError, ValueError):
                     pass
+            stream_failure = item.get("stream_transport_failure_ratio")
+            stream_samples = int(item.get("stream_failure_sample_count", 0) or 0)
+            if stream_failure is not None and stream_samples >= 5:
+                try:
+                    state += (
+                        f" · stream path failures {float(stream_failure) * 100:.0f}%"
+                        f" ({stream_samples} samples)"
+                    )
+                except (TypeError, ValueError):
+                    pass
+            gateway_attempts = int(item.get("gateway_attempts", 0) or 0)
+            if gateway_attempts:
+                gateway_timeouts = int(item.get("gateway_connect_timeouts", 0) or 0)
+                gateway_handshakes = int(item.get("gateway_handshake_failures", 0) or 0)
+                destination_refusals = int(item.get("gateway_destination_rejections", 0) or 0)
+                relay_errors = int(item.get("gateway_relay_upstream_errors", 0) or 0)
+                state += (
+                    f" · SOCKS attempts {gateway_attempts}"
+                    f" / timeouts {gateway_timeouts}"
+                    f" / handshake errors {gateway_handshakes}"
+                    f" / destination refusals {destination_refusals}"
+                    f" / relay errors {relay_errors}"
+                )
+            last_gateway_failure = str(item.get("gateway_last_failure_kind", "") or "")
+            if last_gateway_failure:
+                state += f" · last setup failure {last_gateway_failure}"
             details.append(f"Instance {index}: {state}")
         set_localized_text(self.primary_health, 
             f"{ready}/{total} usable primary Tor instance(s)\n" + "  |  ".join(details)

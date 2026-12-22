@@ -14,6 +14,14 @@ LOGGER = logging.getLogger(__name__)
 _EVENT_QUEUE_SIZE = 1024
 _MAX_TRACKED_CIRCUITS = 512
 _BUILD_SAMPLE_LIMIT = 64
+_STREAM_TRANSPORT_FAILURE_REASONS = {
+    # These reasons identify an internal Tor/circuit/relay failure rather than
+    # simply reporting that an exit could not reach the requested destination.
+    "DESTROY", "INTERNAL", "RESOURCELIMIT", "TORPROTOCOL", "HIBERNATING",
+}
+_STREAM_DESTINATION_FAILURE_REASONS = {
+    "CONNECTREFUSED", "EXITPOLICY", "RESOLVEFAILED", "PRIVATE_ADDR",
+}
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,8 @@ class TorEventSnapshot:
     dropped_events: int = 0
     queue_depth: int = 0
     last_event_at: float | None = None
+    recent_stream_sample_count: int = 0
+    recent_stream_transport_failure_ratio: float | None = None
 
 
 def _event_kind(event: object) -> str | None:
@@ -98,6 +108,8 @@ class TorEventMonitor:
         self._build_durations_ms: deque[float] = deque(maxlen=_BUILD_SAMPLE_LIMIT)
         self._recent_circuit_outcomes: deque[bool] = deque(maxlen=64)
         self._recent_or_connection_outcomes: deque[bool] = deque(maxlen=32)
+        # True is a Tor path/transport fault; False is a destination-level failure.
+        self._recent_stream_failure_classes: deque[bool] = deque(maxlen=64)
         self._counts = {
             "circuits_launched": 0,
             "circuits_built": 0,
@@ -150,6 +162,19 @@ class TorEventMonitor:
                         raise RuntimeError("Tor ControlPort did not report its process ID.")
                     if int(reported_pid) != self.expected_pid:
                         raise RuntimeError("Tor ControlPort belongs to a different process.")
+                enable_feature = getattr(controller, "enable_feature", None)
+                if callable(enable_feature):
+                    try:
+                        # Tor 0.2.2.1+ always supports this feature; older or
+                        # restricted controllers may reject it. In that case
+                        # stream reasons remain unavailable and are not scored.
+                        enable_feature("EXTENDED_EVENTS")
+                    except Exception:
+                        LOGGER.debug(
+                            "Tor ControlPort does not expose extended event reasons; "
+                            "stream-reason scoring remains disabled for this worker.",
+                            exc_info=True,
+                        )
                 controller.add_event_listener(self._on_event, *self._resolve_event_types())
             except Exception:
                 try:
@@ -194,6 +219,7 @@ class TorEventMonitor:
         record = {
             "kind": kind,
             "status": str(getattr(event, "status", "") or "").upper(),
+            "reason": str(getattr(event, "reason", "") or "").upper() if kind == "stream" else "",
             "event_id": str(getattr(event, "id", "") or "") if kind == "circuit" else "",
             "read": int(getattr(event, "read", 0) or 0) if kind == "bandwidth" else 0,
             "written": int(getattr(event, "written", 0) or 0) if kind == "bandwidth" else 0,
@@ -221,6 +247,7 @@ class TorEventMonitor:
     def _consume(self, record: dict) -> None:
         kind = record["kind"]
         status = record["status"]
+        reason = record.get("reason", "")
         event_id = record["event_id"]
         now = float(record["at"])
         with self._lock:
@@ -250,6 +277,10 @@ class TorEventMonitor:
             elif kind == "stream":
                 if status == "FAILED":
                     self._counts["streams_failed"] += 1
+                    if reason in _STREAM_TRANSPORT_FAILURE_REASONS:
+                        self._recent_stream_failure_classes.append(True)
+                    elif reason in _STREAM_DESTINATION_FAILURE_REASONS:
+                        self._recent_stream_failure_classes.append(False)
                 elif status == "DETACHED":
                     self._counts["streams_detached"] += 1
             elif kind == "orconn":
@@ -271,6 +302,7 @@ class TorEventMonitor:
             durations = list(self._build_durations_ms)
             recent_circuits = tuple(self._recent_circuit_outcomes)
             recent_or_connections = tuple(self._recent_or_connection_outcomes)
+            recent_stream_failures = tuple(self._recent_stream_failure_classes)
             return TorEventSnapshot(
                 **self._counts,
                 circuit_failure_ratio=(
@@ -291,6 +323,11 @@ class TorEventMonitor:
                 dropped_events=self._dropped_events,
                 queue_depth=self._queue.qsize(),
                 last_event_at=self._last_event_at,
+                recent_stream_sample_count=len(recent_stream_failures),
+                recent_stream_transport_failure_ratio=(
+                    recent_stream_failures.count(True) / len(recent_stream_failures)
+                    if len(recent_stream_failures) >= 5 else None
+                ),
             )
 
     def stop(self, *, timeout: float = 2.0) -> None:

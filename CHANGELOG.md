@@ -4,6 +4,13 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+### Main Tor transport recovery
+- Allocate a bounded adaptive timeout to each Main SOCKS backend attempt using successful CONNECT latency history and the remaining request deadline, so a slow worker cannot consume the entire failover window.
+- Record TCP-connect, SOCKS-handshake, Tor CONNECT timeout, destination refusal, and established-stream relay outcomes separately; destination-level failures no longer increase the backend failure streak or cooldown.
+- Enable Tor ControlPort extended stream reasons when available, aggregate only recognized reason classes, and apply a bounded worker-quality penalty only to explicit internal circuit/relay failures.
+- Surface retry and stream-path diagnostics in Settings → Tor Services; do not store stream destinations or attempt to migrate/replay an established TCP stream.
+- Add unit and regression tests for adaptive deadlines, failure classification, destination refusals, stream-reason scoring, and fallback to a faster backend.
+
 ### Desktop experience
 - Preserve the active Settings destination when replacing lazy-loading placeholders, so Privacy and other deferred pages become visible immediately after initialization.
 - Build Privacy's blocked-host, excluded-host, and excluded-app views independently on first tab selection; import each page module on a low-priority worker while keeping QWidget construction on the GUI thread.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import logging
+import math
 import os
 import select
 import socket
@@ -17,6 +18,7 @@ from torproxy.app_exclusions import (
     register_exclusion_change_listener,
     resolve_proxy_client_executable,
 )
+from torproxy.transport_recovery import AdaptiveRetryPolicy, classify_backend_failure
 
 LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +69,7 @@ class SocksFailoverGateway:
         username: str = "",
         password: str = "",
         traffic_recorder: Callable[[int, str], None] | None = None,
+        retry_policy: AdaptiveRetryPolicy | None = None,
     ) -> None:
         if host not in {"127.0.0.1", "::1", "localhost", "0.0.0.0"}:
             raise ValueError("The Tor SOCKS gateway may bind only to loopback or 0.0.0.0.")
@@ -85,6 +88,7 @@ class SocksFailoverGateway:
         self._username = username.encode("utf-8") if username else b""
         self._password = password.encode("utf-8") if password else b""
         self._traffic_recorder = traffic_recorder
+        self._retry_policy = retry_policy or AdaptiveRetryPolicy()
         self._selection_mode = self._validate_selection_mode(selection_mode)
         self._connect_timeout = max(0.5, float(connect_timeout))
         self._handshake_timeout = max(1.0, float(handshake_timeout))
@@ -108,7 +112,7 @@ class SocksFailoverGateway:
         self._clients: set[socket.socket] = set()
         self._session_clients: set[socket.socket] = set()
         self._cursor = 0
-        self._backend_stats: dict[tuple[str, int], dict[str, float | int]] = {}
+        self._backend_stats: dict[tuple[str, int], dict[str, object]] = {}
         register_exclusion_change_listener(self)
 
     def app_exclusions_changed(self, changed_paths) -> None:
@@ -476,6 +480,56 @@ class SocksFailoverGateway:
     def _failure_reply(code: int = 1) -> bytes:
         return b"\x05" + bytes((code,)) + b"\x00\x01\x00\x00\x00\x00\x00\x00"
 
+    @staticmethod
+    def _new_backend_stats() -> dict[str, object]:
+        return {
+            "active": 0,
+            "latency_ms": 750.0,
+            "health_latency_ms": 750.0,
+            "failures": 0,
+            "failure_streak": 0,
+            "cooldown_until": 0.0,
+            "last_success": 0.0,
+            "connection_attempts": 0,
+            "successful_connects": 0,
+            "tcp_connect_failures": 0,
+            "socks_handshake_failures": 0,
+            "connect_timeouts": 0,
+            "connect_io_failures": 0,
+            "destination_rejections": 0,
+            "relay_upstream_errors": 0,
+            "relay_client_errors": 0,
+            "last_failure_kind": "",
+            "last_failure_at": 0.0,
+            "last_failure_latency_ms": None,
+            "last_outcome": "",
+            "connect_latency_samples_ms": [],
+            "relay_error_times": [],
+        }
+
+    def _stats_for_endpoint(self, endpoint: tuple[str, int]) -> dict[str, object]:
+        stats = self._backend_stats.get(endpoint)
+        if stats is None:
+            stats = self._new_backend_stats()
+            self._backend_stats[endpoint] = stats
+            return stats
+        for key, value in self._new_backend_stats().items():
+            if key not in stats:
+                stats[key] = list(value) if isinstance(value, list) else value
+        return stats
+
+    def _backend_latency_samples(self, endpoint: tuple[str, int]) -> tuple[float, ...]:
+        with self._lock:
+            stats = self._stats_for_endpoint(endpoint)
+            values = stats.get("connect_latency_samples_ms", ())
+            return tuple(float(value) for value in values if isinstance(value, (int, float)))
+
+    def _record_backend_attempt(self, endpoint: tuple[str, int]) -> None:
+        with self._lock:
+            stats = self._stats_for_endpoint(endpoint)
+            stats["connection_attempts"] = int(stats["connection_attempts"]) + 1
+            stats["last_outcome"] = "connecting"
+
     def _ordered_backends(self) -> list[tuple[str, int]]:
         candidates: list[tuple[str, int]] = []
         health_latencies: dict[tuple[str, int], float] = {}
@@ -508,16 +562,15 @@ class SocksFailoverGateway:
                 if endpoint not in candidates and int(self._backend_stats[endpoint]["active"]) == 0:
                     del self._backend_stats[endpoint]
             for endpoint in candidates:
-                self._backend_stats.setdefault(endpoint, {
-                    "active": 0,
-                    "latency_ms": 750.0,
-                    "health_latency_ms": 750.0,
-                    "failures": 0,
-                    "cooldown_until": 0.0,
-                    "last_success": 0.0,
-                })
+                stats = self._stats_for_endpoint(endpoint)
                 if endpoint in health_latencies:
-                    self._backend_stats[endpoint]["health_latency_ms"] = health_latencies[endpoint]
+                    stats["health_latency_ms"] = health_latencies[endpoint]
+                relay_times = [
+                    float(value)
+                    for value in stats.get("relay_error_times", ())
+                    if now - float(value) <= 60.0
+                ]
+                stats["relay_error_times"] = relay_times
             # Healthy backends are always preferred, but cooled-down peers
             # remain as fallbacks in case every preferred endpoint fails.
             available = list(candidates)
@@ -531,9 +584,15 @@ class SocksFailoverGateway:
                 stats = self._backend_stats[endpoint]
                 cooldown_until = float(stats["cooldown_until"])
                 active = int(stats["active"])
+                relay_error_count = len(stats.get("relay_error_times", ()))
+                # Established-stream socket errors are ambiguous (the exit or
+                # destination may have closed). Bias future selection mildly,
+                # but never quarantine a worker from this signal alone.
+                relay_penalty = min(250.0, relay_error_count * 50.0)
                 latency = (
                     float(stats["health_latency_ms"]) * 0.65
                     + float(stats["latency_ms"]) * 0.35
+                    + relay_penalty
                 )
                 cooldown_score = (
                     1 if cooldown_until > now else 0,
@@ -570,48 +629,90 @@ class SocksFailoverGateway:
         with self._lock:
             if self._stop.is_set():
                 return False
-            stats = self._backend_stats.setdefault(endpoint, {
-                "active": 0,
-                "latency_ms": 750.0,
-                "health_latency_ms": 750.0,
-                "failures": 0,
-                "cooldown_until": 0.0,
-                "last_success": 0.0,
-            })
+            stats = self._stats_for_endpoint(endpoint)
             stats["active"] = int(stats["active"]) + 1
             return True
 
     def _record_backend_success(self, endpoint: tuple[str, int], latency_ms: float) -> None:
         with self._lock:
-            stats = self._backend_stats.setdefault(endpoint, {
-                "active": 0,
-                "latency_ms": float(latency_ms),
-                "health_latency_ms": float(latency_ms),
-                "failures": 0,
-                "cooldown_until": 0.0,
-                "last_success": 0.0,
-            })
+            stats = self._stats_for_endpoint(endpoint)
             previous = float(stats["latency_ms"])
-            stats["latency_ms"] = max(0.0, latency_ms) if previous <= 0 else (
-                previous * 0.7 + max(0.0, latency_ms) * 0.3
+            sample = max(0.0, float(latency_ms))
+            stats["latency_ms"] = sample if previous <= 0 else previous * 0.7 + sample * 0.3
+            samples = list(stats.get("connect_latency_samples_ms", ()))
+            samples.append(sample)
+            stats["connect_latency_samples_ms"] = samples[-30:]
+            stats["successful_connects"] = int(stats["successful_connects"]) + 1
+            stats["failures"] = 0
+            stats["failure_streak"] = 0
+            stats["cooldown_until"] = 0.0
+            stats["last_success"] = time.monotonic()
+            stats["last_outcome"] = "connected"
+
+    def _record_backend_failure(
+        self,
+        endpoint: tuple[str, int],
+        failure_kind: str,
+        *,
+        latency_ms: float | None = None,
+    ) -> None:
+        with self._lock:
+            stats = self._stats_for_endpoint(endpoint)
+            streak = int(stats["failure_streak"]) + 1
+            stats["failure_streak"] = streak
+            stats["failures"] = streak
+            stats["last_failure_kind"] = str(failure_kind)
+            stats["last_failure_at"] = time.monotonic()
+            stats["last_failure_latency_ms"] = (
+                max(0.0, float(latency_ms))
+                if latency_ms is not None and math.isfinite(float(latency_ms))
+                else None
             )
+            stats["last_outcome"] = str(failure_kind)
+            if failure_kind.startswith("backend_tcp_connect"):
+                stats["tcp_connect_failures"] = int(stats["tcp_connect_failures"]) + 1
+            elif failure_kind.startswith("backend_socks_handshake"):
+                stats["socks_handshake_failures"] = int(stats["socks_handshake_failures"]) + 1
+            elif failure_kind == "backend_connect_timeout":
+                stats["connect_timeouts"] = int(stats["connect_timeouts"]) + 1
+            else:
+                stats["connect_io_failures"] = int(stats["connect_io_failures"]) + 1
+            # Censored attempts are excluded from successful-connect latency samples.
+            stats["cooldown_until"] = time.monotonic() + min(
+                30.0, float(2 ** min(streak, 5))
+            )
+
+    def _record_backend_destination_failure(
+        self, endpoint: tuple[str, int], reply_code: int
+    ) -> None:
+        with self._lock:
+            stats = self._stats_for_endpoint(endpoint)
+            stats["destination_rejections"] = int(stats["destination_rejections"]) + 1
+            # Tor answered the SOCKS request, so the backend is reachable even
+            # though this exit/destination combination refused the connection.
+            stats["failure_streak"] = 0
             stats["failures"] = 0
             stats["cooldown_until"] = 0.0
             stats["last_success"] = time.monotonic()
+            stats["last_outcome"] = f"destination_reply_0x{int(reply_code):02x}"
 
-    def _record_backend_failure(self, endpoint: tuple[str, int]) -> None:
+    def _record_backend_relay_outcome(
+        self, endpoint: tuple[str, int], outcome: str
+    ) -> None:
         with self._lock:
-            stats = self._backend_stats.setdefault(endpoint, {
-                "active": 0,
-                "latency_ms": 750.0,
-                "health_latency_ms": 750.0,
-                "failures": 0,
-                "cooldown_until": 0.0,
-                "last_success": 0.0,
-            })
-            failures = int(stats["failures"]) + 1
-            stats["failures"] = failures
-            stats["cooldown_until"] = time.monotonic() + min(30.0, float(2 ** min(failures, 5)))
+            stats = self._stats_for_endpoint(endpoint)
+            if outcome in {"upstream_read_error", "upstream_write_error"}:
+                stats["relay_upstream_errors"] = int(stats["relay_upstream_errors"]) + 1
+                recent = [
+                    float(value)
+                    for value in stats.get("relay_error_times", ())
+                    if time.monotonic() - float(value) <= 60.0
+                ]
+                recent.append(time.monotonic())
+                stats["relay_error_times"] = recent[-32:]
+            elif outcome in {"client_read_error", "client_write_error"}:
+                stats["relay_client_errors"] = int(stats["relay_client_errors"]) + 1
+            stats["last_outcome"] = str(outcome)
 
     def _release_backend(self, endpoint: tuple[str, int]) -> None:
         with self._lock:
@@ -620,11 +721,14 @@ class SocksFailoverGateway:
                 stats["active"] = max(0, int(stats["active"]) - 1)
 
     @property
-    def backend_metrics(self) -> dict[tuple[str, int], dict[str, float | int]]:
-        """Return a snapshot of per-backend active load and recent dial quality."""
+    def backend_metrics(self) -> dict[tuple[str, int], dict[str, object]]:
+        """Return a snapshot of per-backend load, retry outcomes and dial quality."""
         with self._lock:
             return {
-                endpoint: dict(stats)
+                endpoint: {
+                    key: list(value) if isinstance(value, list) else value
+                    for key, value in stats.items()
+                }
                 for endpoint, stats in self._backend_stats.items()
             }
 
@@ -666,21 +770,29 @@ class SocksFailoverGateway:
         client.sendall(b"\x01\x00" if valid else b"\x01\x01")
         return valid
 
-    def _relay(self, left: socket.socket, right: socket.socket, idle_timeout: float) -> None:
+    def _relay(self, left: socket.socket, right: socket.socket, idle_timeout: float) -> str:
+        """Relay an established stream and identify which side raised an I/O error."""
         active = {left, right}
         peers = {left: right, right: left}
         while active:
             try:
                 readable, _, _ = select.select(list(active), [], [], idle_timeout)
             except (OSError, ValueError):
-                return
+                return "relay_select_error"
             if not readable:
-                return
+                return "idle_timeout"
             for source in readable:
                 try:
                     payload = source.recv(65536)
                 except (OSError, TimeoutError):
-                    payload = b""
+                    if source is right:
+                        return "upstream_read_error"
+                    active.discard(source)
+                    try:
+                        right.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                    continue
                 destination = peers[source]
                 if not payload:
                     active.discard(source)
@@ -692,13 +804,14 @@ class SocksFailoverGateway:
                 try:
                     destination.sendall(payload)
                 except (OSError, TimeoutError):
-                    return
+                    return "upstream_write_error" if destination is right else "client_write_error"
                 if self._traffic_recorder is not None:
                     direction = "upload" if source is left else "download"
                     try:
                         self._traffic_recorder(len(payload), direction)
                     except Exception:
                         LOGGER.debug("Could not enqueue SOCKS gateway traffic accounting event.", exc_info=True)
+        return "clean_close"
 
     def _handle_client(self, client: socket.socket) -> None:
         upstream: socket.socket | None = None
@@ -769,39 +882,53 @@ class SocksFailoverGateway:
             connect_budget = self._onion_connect_timeout if onion_destination else self._backend_connect_timeout
             connect_deadline = time.monotonic() + connect_budget
 
-            for endpoint in self._ordered_backends():
+            backends = self._ordered_backends()
+            for attempt_index, endpoint in enumerate(backends):
                 if self._stop.is_set():
                     return
                 remaining_budget = connect_deadline - time.monotonic()
                 if remaining_budget <= 0:
                     break
+                remaining_attempts = len(backends) - attempt_index
+                attempt_timeout = self._retry_policy.attempt_timeout(
+                    remaining_budget,
+                    remaining_attempts,
+                    self._backend_latency_samples(endpoint),
+                )
+                attempt_deadline = min(connect_deadline, time.monotonic() + attempt_timeout)
                 if not self._reserve_backend(endpoint):
                     continue
+                self._record_backend_attempt(endpoint)
                 attempted_backends += 1
                 candidate: socket.socket | None = None
                 keep_reservation = False
                 attempt_started = time.monotonic()
+                attempt_stage = "tcp_connect"
                 try:
                     candidate = socket.create_connection(
                         endpoint,
-                        timeout=min(self._connect_timeout, remaining_budget),
+                        timeout=min(
+                            self._connect_timeout,
+                            max(0.05, attempt_deadline - time.monotonic()),
+                        ),
                     )
                     if not self._track(candidate, True):
                         raise OSError("SOCKS gateway is stopping.")
-                    # The local SOCKS greeting is quick; the following Tor
-                    # CONNECT reply may need time for circuit/stream attachment.
+                    # The local SOCKS greeting must fit inside this worker slice.
+                    attempt_stage = "socks_greeting"
                     candidate.settimeout(min(
                         self._handshake_timeout,
-                        max(0.05, connect_deadline - time.monotonic()),
+                        max(0.05, attempt_deadline - time.monotonic()),
                     ))
                     candidate.sendall(b"\x05\x01\x00")
                     if self._recv_exact(candidate, 2) != b"\x05\x00":
                         raise OSError("Tor SOCKS backend rejected no-auth negotiation.")
                     candidate.sendall(request)
-                    remaining_budget = connect_deadline - time.monotonic()
-                    if remaining_budget <= 0:
-                        raise TimeoutError("Shared Tor SOCKS CONNECT wait budget expired.")
-                    candidate.settimeout(remaining_budget)
+                    remaining_attempt_budget = attempt_deadline - time.monotonic()
+                    if remaining_attempt_budget <= 0:
+                        raise TimeoutError("Adaptive Tor backend attempt budget expired.")
+                    attempt_stage = "destination_connect"
+                    candidate.settimeout(remaining_attempt_budget)
                     reply = self._read_reply(candidate)
                     elapsed_ms = (time.monotonic() - attempt_started) * 1000.0
                     if reply[1] == 0:
@@ -809,8 +936,7 @@ class SocksFailoverGateway:
                         try:
                             client.sendall(reply)
                         except OSError:
-                            # The local application may close while the SOCKS
-                            # reply is being written; that is not a Tor failure.
+                            # A local client disconnect is not a Tor worker fault.
                             return
                         client.settimeout(None)
                         candidate.settimeout(None)
@@ -818,12 +944,12 @@ class SocksFailoverGateway:
                         candidate = None
                         leased_backend = endpoint
                         keep_reservation = True
-                        self._relay(client, upstream, self._idle_timeout)
+                        relay_outcome = self._relay(client, upstream, self._idle_timeout)
+                        self._record_backend_relay_outcome(endpoint, relay_outcome)
                         return
-                    # A destination refusal is not evidence that the Tor worker
-                    # is unhealthy. Record a successful backend handshake and
-                    # let another healthy instance try the same destination.
-                    self._record_backend_success(endpoint, elapsed_ms)
+                    # A nonzero SOCKS reply describes this destination/exit attempt,
+                    # not a failure of the local Tor SOCKS listener.
+                    self._record_backend_destination_failure(endpoint, reply[1])
                     last_reply = reply
                     LOGGER.warning(
                         "Tor SOCKS backend could not connect to destination: destination=%s:%s "
@@ -836,8 +962,13 @@ class SocksFailoverGateway:
                         reply[1],
                         _socks_reply_reason(reply[1]),
                     )
-                except (OSError, TimeoutError, ValueError):
-                    self._record_backend_failure(endpoint)
+                except (OSError, TimeoutError, ValueError) as exc:
+                    if not self._stop.is_set():
+                        failure_kind = classify_backend_failure(attempt_stage, exc)
+                        elapsed_ms = (time.monotonic() - attempt_started) * 1000.0
+                        self._record_backend_failure(
+                            endpoint, failure_kind, latency_ms=elapsed_ms
+                        )
                     if time.monotonic() >= connect_deadline:
                         LOGGER.warning(
                             "The shared Tor SOCKS CONNECT wait budget expired after %.1f seconds "
@@ -847,7 +978,14 @@ class SocksFailoverGateway:
                             destination_port,
                         )
                         break
-                    LOGGER.debug("A Tor SOCKS backend failed before CONNECT was established.", exc_info=True)
+                    LOGGER.debug(
+                        "A Tor SOCKS backend attempt failed before CONNECT was established "
+                        "(backend=%s:%s, stage=%s, kind=%s).",
+                        endpoint[0],
+                        endpoint[1],
+                        attempt_stage,
+                        classify_backend_failure(attempt_stage, exc),
+                    )
                 finally:
                     if candidate is not None:
                         self._track(candidate, False)

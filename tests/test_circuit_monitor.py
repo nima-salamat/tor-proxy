@@ -15,6 +15,7 @@ class FakeController:
         self.listener = None
         self.closed = False
         self.event_types = ()
+        self.enabled_features = []
 
     def authenticate(self):
         return None
@@ -22,6 +23,9 @@ class FakeController:
     def get_info(self, key, default=None):
         assert key == "process/pid"
         return self.pid
+
+    def enable_feature(self, feature):
+        self.enabled_features.append(feature)
 
     def add_event_listener(self, listener, *event_types):
         self.listener = listener
@@ -46,8 +50,9 @@ class CircuitEvent:
 
 
 class StreamEvent:
-    def __init__(self, status):
+    def __init__(self, status, reason=None):
         self.status = status
+        self.reason = reason
 
 
 class ORConnEvent:
@@ -201,3 +206,28 @@ def test_monitor_closes_controller_when_consumer_thread_cannot_start(monkeypatch
     assert monitor._controller is None
     assert monitor._thread is None
     assert monitor._stop.is_set()
+
+
+def test_stream_reason_metrics_distinguish_worker_path_faults_from_destination_failures():
+    controller = FakeController(19355)
+    monitor = TorEventMonitor(
+        19355,
+        expected_pid=1234,
+        controller_factory=lambda _port: controller,
+        event_types=("STREAM",),
+    )
+    monitor.start()
+    try:
+        for reason in ("DESTROY", "INTERNAL", "RESOURCELIMIT", "TORPROTOCOL", "HIBERNATING"):
+            controller.emit(StreamEvent("FAILED", reason))
+        for reason in ("EXITPOLICY", "CONNECTREFUSED", "RESOLVEFAILED", "PRIVATE_ADDR", "CONNECTREFUSED"):
+            controller.emit(StreamEvent("FAILED", reason))
+        assert _wait_for(lambda: monitor.snapshot().recent_stream_sample_count == 10)
+        snapshot = monitor.snapshot()
+        assert snapshot.streams_failed == 10
+        assert snapshot.recent_stream_sample_count == 10
+        assert snapshot.recent_stream_transport_failure_ratio == pytest.approx(0.5)
+        assert "EXTENDED_EVENTS" in controller.enabled_features
+        assert not hasattr(snapshot, "destination")
+    finally:
+        monitor.stop()
