@@ -31,6 +31,15 @@ class _Control:
     def setToolTip(self, value):
         self.tooltip = str(value)
 
+    def isChecked(self):
+        return bool(getattr(self, "checked", False))
+
+    def setChecked(self, value):
+        self.checked = bool(value)
+
+    def blockSignals(self, _blocked):
+        return None
+
 
 class _Signal:
     def __init__(self):
@@ -115,6 +124,7 @@ class _ReleaseList:
 def _controls():
     return {
         "btn_get_versions": _Control("Refresh"),
+        "chk_use_system_proxy": _Control("Use system proxy"),
         "btn_import_bundle": _Control("Import .tar.gz"),
         "btn_refresh_version": _Control("Rescan"),
         "list_tor_versions": _Control(),
@@ -350,3 +360,58 @@ def test_release_refresh_failure_preserves_installed_controls_and_other_operatio
     assert host.lbl_status.text() == "Unrelated installation status"
     assert "last available list" in host.lbl_discovery.text().lower()
     assert notifications and notifications[0][0] == "Tor release discovery failed"
+
+
+
+def test_release_refresh_passes_system_proxy_fallback(monkeypatch):
+    import ui_.window.updater_window as updater_module
+    from ui_.window.updater_window import UpdaterWindow
+
+    host = _host()
+    _wire_helpers(host, UpdaterWindow)
+    host.chk_use_system_proxy.setChecked(True)
+    host._resolve_network_route = lambda purpose, *, remember=True: (
+        (None, False) if purpose == "Tor release discovery" and remember is False else None
+    )
+    monkeypatch.setattr(updater_module, "Worker", _Worker)
+    monkeypatch.setattr(
+        updater_module,
+        "set_localized_text",
+        lambda label, value: label.setText(value),
+    )
+
+    UpdaterWindow.get_available_versions(host)
+
+    worker = host.thread_pool.started[0]
+    assert worker.kwargs["proxy_url"] is None
+    assert worker.kwargs["allow_direct"] is False
+    assert worker.kwargs["use_system_proxy"] is True
+
+
+def test_disconnected_main_tor_uses_system_proxy_fallback_when_enabled():
+    from ui_.window.updater_window import UpdaterWindow
+
+    host = _host()
+    host.parent_ = SimpleNamespace(
+        proxyWidget=SimpleNamespace(tor=SimpleNamespace(state="STOPPED"))
+    )
+    host.chk_use_system_proxy.setChecked(True)
+
+    route = UpdaterWindow._resolve_network_route(host, "Tor release discovery", remember=False)
+
+    assert route == (None, False)
+    assert host._operation_route == ("keep-this-route", False)
+
+
+def test_ready_main_tor_always_takes_priority_over_system_proxy_fallback():
+    from ui_.window.updater_window import UpdaterWindow
+
+    host = _host()
+    host.parent_ = SimpleNamespace(
+        proxyWidget=SimpleNamespace(tor=SimpleNamespace(state="READY", socks_port=9050))
+    )
+    host.chk_use_system_proxy.setChecked(True)
+
+    route = UpdaterWindow._resolve_network_route(host, "Tor release discovery", remember=False)
+
+    assert route == ("socks5h://127.0.0.1:9050", False)
