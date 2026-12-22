@@ -111,9 +111,16 @@ def _distribution_base_urls(base_url: str = TOR_BUNDLE_BASE_URL) -> tuple[str, .
 
 
 def _raise_distribution_failure(
-    purpose: str, failures: list[str], *, proxy_url: str | None, allow_direct: bool
+    purpose: str,
+    failures: list[str],
+    *,
+    proxy_url: str | None,
+    allow_direct: bool,
+    use_system_proxy: bool = False,
 ) -> BundleVerificationError:
-    route = "TOR_SOCKS" if proxy_url else "DIRECT_BOOTSTRAP" if allow_direct else "NO_ROUTE"
+    route = "SYSTEM_PROXY" if use_system_proxy else (
+        "TOR_SOCKS" if proxy_url else "DIRECT_BOOTSTRAP" if allow_direct else "NO_ROUTE"
+    )
     return BundleVerificationError(
         f"{purpose} could not be completed using {route}. "
         + " | ".join(failures)
@@ -127,6 +134,7 @@ def _fetch_listing(
     proxy_url: str | None = None,
     *,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
     cancel_event=None,
 ) -> BeautifulSoup:
     parsed = urlsplit(url)
@@ -134,11 +142,10 @@ def _fetch_listing(
         raise BundleVerificationError("Refusing to query an untrusted Tor distribution host.")
     _check_cancelled(cancel_event, "Tor distribution lookup")
     try:
-        with create_session(
-            proxy_url,
-            allow_direct=allow_direct,
-            use_retries=cancel_event is None,
-        ) as session:
+        session_options = {"allow_direct": allow_direct, "use_retries": cancel_event is None}
+        if use_system_proxy:
+            session_options.update(use_system_proxy=True, request_url=url)
+        with create_session(proxy_url, **session_options) as session:
             timeout = DISCOVERY_REQUEST_TIMEOUT if cancel_event is not None else REQUEST_TIMEOUT
             with session.get(url, timeout=timeout, allow_redirects=False) as response:
                 if 300 <= response.status_code < 400:
@@ -163,6 +170,7 @@ def get_tor_versions(
     *,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
     cancel_event=None,
 ) -> list[str]:
     """Return every recognized release directory, sorted stables first then alphas.
@@ -176,11 +184,12 @@ def get_tor_versions(
         _check_cancelled(cancel_event, "Tor release discovery")
         try:
             if cancel_event is None:
-                soup = _fetch_listing(source_base, proxy_url, allow_direct=allow_direct)
+                soup = _fetch_listing(source_base, proxy_url, allow_direct=allow_direct, use_system_proxy=use_system_proxy)
             else:
                 soup = _fetch_listing(
                     source_base, proxy_url,
                     allow_direct=allow_direct,
+                    use_system_proxy=use_system_proxy,
                     cancel_event=cancel_event,
                 )
         except requests.RequestException as exc:
@@ -189,6 +198,7 @@ def get_tor_versions(
             message = network_error_message(
                 exc, purpose="Tor release discovery",
                 proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
             failures.append(f"{urlsplit(source_base).hostname}: {message}")
             logger.warning(
@@ -228,6 +238,7 @@ def get_tor_versions(
         raise _raise_distribution_failure(
             "Tor release discovery", failures,
             proxy_url=proxy_url, allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
         ) from last_error
     raise BundleVerificationError(
         "The official Tor release listings returned no recognizable stable or supported alpha release directories."
@@ -261,6 +272,7 @@ def get_bundle_links(
     require_signature: bool = False,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
     cancel_event=None,
 ) -> list[str]:
     """Return the exact platform artifact, requiring .asc only when signature checks are enabled."""
@@ -277,11 +289,12 @@ def get_bundle_links(
         listing_url = urljoin(source_base, release + "/")
         try:
             if cancel_event is None:
-                soup = _fetch_listing(listing_url, proxy_url, allow_direct=allow_direct)
+                soup = _fetch_listing(listing_url, proxy_url, allow_direct=allow_direct, use_system_proxy=use_system_proxy)
             else:
                 soup = _fetch_listing(
                     listing_url, proxy_url,
                     allow_direct=allow_direct,
+                    use_system_proxy=use_system_proxy,
                     cancel_event=cancel_event,
                 )
         except requests.RequestException as exc:
@@ -292,6 +305,7 @@ def get_bundle_links(
                 purpose=f"Artifact availability check for Tor release {release}",
                 proxy_url=proxy_url,
                 allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
             failures.append(f"{urlsplit(source_base).hostname}: {message}")
             logger.warning(
@@ -319,6 +333,7 @@ def get_bundle_links(
         raise _raise_distribution_failure(
             f"Artifact availability check for Tor release {release}", failures,
             proxy_url=proxy_url, allow_direct=allow_direct,
+            use_system_proxy=use_system_proxy,
         ) from last_error
     return []
 
@@ -341,6 +356,7 @@ def download_file(
     verify_signature: bool = False,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ) -> Path:
     """Download the exact current-platform Expert Bundle using an explicit network route."""
     release = str(version).strip().strip("/")
@@ -367,6 +383,7 @@ def download_file(
                 archive, signature, progress_callback=progress_callback,
                 cancel_event=cancel_event, version=release,
                 proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
         except BundleVerificationError as exc:
             message = str(exc).lower()
@@ -394,6 +411,7 @@ def download_file(
                 release, _platform_name(), _architecture_name(), archive, source_base,
                 progress_callback=progress_callback, cancel_event=cancel_event,
                 verify_signature=verify_signature, proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
             break
         except BundleVerificationError as exc:
@@ -419,6 +437,7 @@ def download_file(
                         source_failures,
                         proxy_url=proxy_url,
                         allow_direct=allow_direct,
+                        use_system_proxy=use_system_proxy,
                     ) from exc
                 raise
             logger.warning(
