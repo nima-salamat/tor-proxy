@@ -96,6 +96,7 @@ DEFAULT_DATA: dict[str, Any] = {
     "tor_log_max_mb": 50,
     "verify_tor_signatures": False,
     "updater_use_system_proxy": False,
+    "tunnel_use_system_proxy": False,
     "kill_switch_enabled": False,
     "confirm_exit": True,
     "global_shortcut": "Ctrl+Alt+P",
@@ -202,7 +203,7 @@ class Config:
             raise ConfigError(f"global_shortcut is invalid: {exc}") from exc
         data["global_shortcut"] = parsed_shortcut.text
         for name in ("bridge", "proxy_port_checked", "tor_port_checked", "control_port_checked",
-                     "dns_port_checked", "system_proxy_auto", "verify_tor_signatures", "updater_use_system_proxy", "confirm_exit",
+                     "dns_port_checked", "system_proxy_auto", "verify_tor_signatures", "updater_use_system_proxy", "tunnel_use_system_proxy", "confirm_exit",
                      "auto_prune_bridges", "kill_switch_enabled", "connect_button_show_image",
                      "http_proxy_enabled", "http_proxy_bind_all_interfaces",
                      "tor_socks_bind_all_interfaces",
