@@ -926,7 +926,7 @@ class ProxyWindow(QWidget):
         self.home_status_button.setText("STATUS")
         self.home_status_button.setIcon(qta.icon("fa6s.diagram-project", color="#ffffff"))
         self.home_status_button.setIconSize(QSize(15, 15))
-         self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.home_status_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.home_status_button.setFixedSize(QSize(112, 38))
         set_localized_tooltip(self.home_status_button, "Open live Tor status")
