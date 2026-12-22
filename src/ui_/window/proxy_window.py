@@ -921,17 +921,30 @@ class ProxyWindow(QWidget):
         self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)
         self.home_layout.addWidget(self._home_connect_host, 1)
 
+        # This compact shortcut sits over the lower-left corner of the Connect host.
         self.home_status_button = QPushButton(self._home_connect_host)
         self.home_status_button.setObjectName("homeStatusFloatingButton")
         self.home_status_button.setText("STATUS")
-        self.home_status_button.setIcon(qta.icon("fa6s.diagram-project", color="#ffffff"))
+        self.home_status_button.setIcon(
+            qta.icon("fa6s.diagram-project", color="#ffffff")
+        )
         self.home_status_button.setIconSize(QSize(15, 15))
-        self.home_status_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.home_status_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.home_status_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.home_status_button.setFocusPolicy(
+            Qt.FocusPolicy.NoFocus
+        )
         self.home_status_button.setFixedSize(QSize(112, 38))
-        set_localized_tooltip(self.home_status_button, "Open live Tor status")
-        self._home_connect_host.set_floating_button(self.home_status_button)
-        show_status = getattr(self._parent, "_show_status_page", None)
+        set_localized_tooltip(
+            self.home_status_button, "Open live Tor status"
+        )
+        self._home_connect_host.set_floating_button(
+            self.home_status_button
+        )
+        show_status = getattr(
+            self._parent, "_show_status_page", None
+        )
         if callable(show_status):
             self.home_status_button.clicked.connect(show_status)
 
