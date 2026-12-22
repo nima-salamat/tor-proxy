@@ -1219,7 +1219,7 @@ class UpdaterWindow(QWidget):
             archive, base_path, progress_callback=progress_callback,
             cancel_event=cancel_event, version=version, verify_signature=verify_signature,
             proxy_url=proxy_url, allow_direct=allow_direct,
-                use_system_proxy=use_system_proxy,
+            use_system_proxy=use_system_proxy,
         )
         message = (
             "OpenPGP signature verified and bundle installed."
