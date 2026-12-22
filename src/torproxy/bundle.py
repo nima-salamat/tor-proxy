@@ -80,6 +80,7 @@ def _download(
     cancel_event: Event | None = None,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ) -> None:
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts
@@ -91,7 +92,10 @@ def _download(
     total_bytes = None
     try:
         _check_cancelled(cancel_event)
-        with create_session(proxy_url, allow_direct=allow_direct) as session:
+        session_options = {"allow_direct": allow_direct}
+        if use_system_proxy:
+            session_options.update(use_system_proxy=True, request_url=url)
+        with create_session(proxy_url, **session_options) as session:
             with session.get(url, stream=True, timeout=timeout, allow_redirects=False) as response:
                 if 300 <= response.status_code < 400:
                     raise BundleVerificationError(
@@ -151,6 +155,7 @@ def _download(
                 purpose=operation.capitalize(),
                 proxy_url=proxy_url,
                 allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
         ) from exc
     except OSError:
@@ -269,6 +274,7 @@ def verify_tor_signature(
     version: str = "",
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ) -> None:
     """Verify a detached OpenPGP signature against the independently pinned Tor key."""
     artifact = Path(artifact)
@@ -291,6 +297,7 @@ def verify_tor_signature(
                 max_bytes=2 * 1024 * 1024, version=version, operation="verify",
                 stage="downloading_signing_key", progress_callback=progress_callback,
                 cancel_event=cancel_event, proxy_url=proxy_url, allow_direct=allow_direct,
+                use_system_proxy=use_system_proxy,
             )
             env = os.environ.copy()
             env["GNUPGHOME"] = _gpg_compatible_path(home_path, gpg)
@@ -420,6 +427,7 @@ def download_verified_bundle(
     verify_signature: bool = False,
     proxy_url: str | None = None,
     allow_direct: bool = False,
+    use_system_proxy: bool = False,
 ) -> Path:
     """Download an exact Tor Expert Bundle over HTTPS using an explicit network route."""
     if not SUPPORTED_VERSION.fullmatch(version):
@@ -457,7 +465,7 @@ def download_verified_bundle(
             base + filename, archive_tmp, ALLOWED_DISTRIBUTION_HOSTS,
             version=version, operation="download", stage="downloading_archive",
             progress_callback=progress_callback, cancel_event=cancel_event,
-            proxy_url=proxy_url, allow_direct=allow_direct,
+            proxy_url=proxy_url, allow_direct=allow_direct, use_system_proxy=use_system_proxy,
         )
         _check_cancelled(cancel_event)
         if verify_signature:
@@ -465,7 +473,7 @@ def download_verified_bundle(
                 base + filename + ".asc", signature_tmp, ALLOWED_DISTRIBUTION_HOSTS,
                 max_bytes=1024 * 1024, version=version, operation="download",
                 stage="downloading_signature", progress_callback=progress_callback,
-                cancel_event=cancel_event, proxy_url=proxy_url, allow_direct=allow_direct,
+                cancel_event=cancel_event, proxy_url=proxy_url, allow_direct=allow_direct, use_system_proxy=use_system_proxy,
             )
             _check_cancelled(cancel_event)
             _progress(progress_callback, BundleProgress(
@@ -475,7 +483,7 @@ def download_verified_bundle(
             verify_tor_signature(
                 archive_tmp, signature_tmp, progress_callback=progress_callback,
                 cancel_event=cancel_event, version=version,
-                proxy_url=proxy_url, allow_direct=allow_direct,
+                proxy_url=proxy_url, allow_direct=allow_direct, use_system_proxy=use_system_proxy,
             )
             _check_cancelled(cancel_event)
             _progress(progress_callback, BundleProgress(
