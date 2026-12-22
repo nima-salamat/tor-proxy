@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,3 +85,94 @@ def test_active_bridge_badges_require_a_built_circuit_identity():
     assert '"active": bool(fingerprint and fingerprint in active_fingerprints)' in runner
     assert "get_active_bridge_fingerprints" in manager
     assert 'if status != "BUILT":' in manager
+
+
+
+@pytest.fixture
+def qt_app():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def test_status_page_renders_live_workers_and_partial_readiness(qt_app):
+    from ui_.window.status_window import StatusWindow
+
+    snapshot = {
+        "ready_instances": 1,
+        "total_instances": 2,
+        "bridge_mode": "custom",
+        "instances": [
+            {
+                "index": 1,
+                "state": "healthy",
+                "healthy": True,
+                "latency_ms": 42.0,
+                "bridge_count": 1,
+                "bridges": [
+                    {
+                        "transport": "obfs4",
+                        "endpoint": "192.0.2.10:443",
+                        "fingerprint_hint": "A1B2C3D4",
+                        "active": True,
+                    }
+                ],
+                "bootstrap_progress": 100,
+                "active_connections": 2,
+                "consecutive_failures": 0,
+            },
+            {
+                "index": 2,
+                "state": "bootstrapping",
+                "healthy": False,
+                "latency_ms": None,
+                "bridge_count": 1,
+                "bridges": [
+                    {
+                        "transport": "webtunnel",
+                        "endpoint": "192.0.2.11:443",
+                        "fingerprint_hint": "E5F6A7B8",
+                        "active": False,
+                    }
+                ],
+                "bootstrap_progress": 45,
+                "active_connections": 0,
+                "consecutive_failures": 0,
+                "detail": "Waiting for Tor bootstrap.",
+            },
+        ],
+    }
+    proxy = SimpleNamespace(
+        running=True,
+        connected=True,
+        _stopping=False,
+        failed=False,
+        _connect_operation_busy=False,
+        _connect_prerequisites_ready=True,
+        _system_tunnel_busy=False,
+        _toggle=lambda: None,
+        tor=SimpleNamespace(
+            pool_health_snapshot=snapshot,
+            state="READY",
+            bridge_mode="custom",
+            builtin_bridge="",
+        ),
+    )
+    page = StatusWindow(proxy)
+    page.resize(900, 700)
+    page.show()
+    qt_app.processEvents()
+
+    assert page.state_pill.text() == "PARTIALLY CONNECTED"
+    assert page.state_pill.property("connectionState") == "partial"
+    assert page.overall_progress.value() == 50
+    assert len(page._instance_cards) == 2
+    assert page._instance_cards[1].state.text() == "LIVE"
+    assert page._instance_cards[2].progress.value() == 45
+    assert page._metric_values["active_bridges"].text() == "1 / 2"
+
+    page.hide()
+    page.close()
+    qt_app.processEvents()

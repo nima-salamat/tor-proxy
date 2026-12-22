@@ -54,8 +54,8 @@ def derive_connection_phase(
         total = len(instances)
         partial = total > 0 and ready_instances < total
         return {
-            "index": 4,
-            "key": "connected",
+            "index": 3 if partial else 4,
+            "key": "partial" if partial else "connected",
             "label": "PARTIALLY CONNECTED" if partial else "CONNECTED TO TOR",
             "detail": (
                 f"{ready_instances} of {total} Tor instances have verified network access."
@@ -861,6 +861,10 @@ class StatusWindow(QWidget):
             bootstrap = 100
             self.progress_caption.setText("VERIFIED TOR ROUTE")
             self.progress_value.setText("100%")
+        elif state_key == "partial":
+            bootstrap = round(100 * ready / max(1, total_live))
+            self.progress_caption.setText("HEALTHY INSTANCES")
+            self.progress_value.setText(f"{bootstrap}%")
         elif state_key == "verifying":
             bootstrap = 100
             self.progress_caption.setText("BOOTSTRAP COMPLETE")
@@ -1048,6 +1052,7 @@ class StatusWindow(QWidget):
                 padding: 2px 0;
             }}
             QLabel#statusStatePill[connectionState="connected"] {{ color: {p.success}; }}
+            QLabel#statusStatePill[connectionState="partial"] {{ color: {p.warning}; }}
             QLabel#statusStatePill[connectionState="starting"],
             QLabel#statusStatePill[connectionState="bootstrapping"],
             QLabel#statusStatePill[connectionState="verifying"],

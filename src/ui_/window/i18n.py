@@ -610,6 +610,7 @@ _FA = {
     "MEDIAN LATENCY": "میانهٔ تأخیر",
     "UNHEALTHY WORKERS": "اینستنس‌های ناسالم",
     "BRIDGES IN CIRCUIT": "بریج‌های حاضر در مدار",
+    "HEALTHY INSTANCES": "اینستنس‌های سالم",
     "Disconnect": "قطع اتصال",
     "Disconnecting…": "در حال قطع اتصال…",
     "Preparing…": "در حال آماده‌سازی…",
