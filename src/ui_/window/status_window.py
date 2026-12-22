@@ -891,7 +891,11 @@ class StatusWindow(QWidget):
         ]
         median_latency = statistics.median(latencies) if latencies else None
         active_streams = sum(max(0, int(item.get("active_connections", 0) or 0)) for item in instances)
-        unhealthy = sum(1 for item in instances if not item.get("healthy"))
+        unhealthy = sum(
+            1 for item in instances
+            if str(item.get("state", "")).lower()
+            in {"failed", "unhealthy", "process-identity-unverified"}
+        )
         configured = max(1, min(4, int(CONFIG.get("primary_tor_instances", 1) or 1)))
         self._metric_values["instances"].setText(
             f"{ready} / {total_live}" if total_live else f"0 / {configured}"
@@ -984,8 +988,11 @@ class StatusWindow(QWidget):
                 widget = item.widget()
                 if widget is not None and widget is not self.instances_empty:
                     widget.hide()
-            if self.instances_empty.isVisible():
+            if not self._instance_cards:
+                self.instances_empty.show()
                 self.instances_grid.addWidget(self.instances_empty, 0, 0)
+            else:
+                self.instances_empty.hide()
             for index, card in enumerate(self._instance_cards.values()):
                 self.instances_grid.addWidget(card, index // instance_columns, index % instance_columns)
                 card.show()

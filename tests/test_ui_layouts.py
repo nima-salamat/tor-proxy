@@ -307,7 +307,7 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
         assert window._page_states[ui.Window.PAGE_SETTINGS] == "ready"
         assert ui.Window.PAGE_SETTINGS not in window._page_placeholders
         assert window.stack.currentIndex() == ui.Window.PAGE_SETTINGS
-        assert window.stack.count() == ui.Window.PAGE_DEVELOPER_TOR + 1
+        assert window.stack.count() == ui.Window.PAGE_STATUS + 1
         assert window.settingWidget._settings_initialized == {0}
         assert window.settingWidget.block_hosts_page is None
         assert window.settingWidget.exclude_hosts_page is None

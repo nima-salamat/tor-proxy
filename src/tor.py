@@ -1494,7 +1494,7 @@ class TorRunner(QObject):
                     "bridges": self._bridge_status_cards(
                         distribution,
                         index,
-                        active_by_instance.get(index, set()),
+                        active_by_instance.get(index, set()) if healthy else set(),
                     ),
                     "bootstrap_progress": max(
                         0, min(100, int(backend_progress.get(index, 0) or 0))
