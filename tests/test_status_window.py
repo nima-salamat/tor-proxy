@@ -48,7 +48,7 @@ def test_connection_pipeline_uses_each_real_tor_lifecycle_phase():
     assert phase(failed=True)["key"] == "failed"
 
 
-def test_set_proxy_is_the_final_optional_connection_stage():
+def test_set_proxy_is_the_final_optional_connection_stage(qt_app):
     pytest.importorskip("PySide6")
     from ui_.window.status_window import StatusPipeline, derive_connection_phase
 
