@@ -262,11 +262,16 @@ def test_instance_bridge_more_button_expands_all_bridge_cards(qt_app):
 
     button.click()
     qt_app.processEvents()
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qt_app.processEvents()
     assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 4
     button = card.findChild(QPushButton, "statusBridgeMore")
     assert button is not None and button.text() == "Show less"
 
     button.click()
+    qt_app.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     qt_app.processEvents()
     assert len(card.findChildren(QLabel, "statusBridgeEndpoint")) == 3
 

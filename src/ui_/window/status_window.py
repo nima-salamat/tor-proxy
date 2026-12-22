@@ -290,8 +290,10 @@ class StatusPipeline(QWidget):
             number_label.setObjectName("statusStepNumber")
             title_label = QLabel(title, frame)
             title_label.setObjectName("statusStepTitle")
+            set_localized_text(title_label, title)
             detail_label = QLabel(detail, frame)
             detail_label.setObjectName("statusStepDetail")
+            set_localized_text(detail_label, detail)
             detail_label.setWordWrap(True)
             frame_layout.addWidget(number_label)
             frame_layout.addWidget(title_label)
@@ -517,6 +519,7 @@ class StatusInstanceCard(QFrame):
             item = self.bridge_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
 
         if not self._bridge_items:
@@ -564,6 +567,8 @@ class StatusInstanceCard(QFrame):
             button.setObjectName("statusBridgeMore")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            if self._bridge_expanded:
+                set_localized_text(button, "Show less")
             button.clicked.connect(self._toggle_bridge_expansion)
             button_row = (len(visible_bridges) + 1) // 2
             self.bridge_layout.addWidget(button, button_row, 0, 1, 2)
