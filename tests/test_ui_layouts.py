@@ -6844,7 +6844,8 @@ def test_global_tor_log_limit_is_configurable_and_covers_every_runtime():
     dialog = (repository / "src/ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
 
     assert '"tor_log_max_mb": 50' in config
-    assert "CURRENT_CONFIG_SCHEMA = 7" in config
+    assert "CURRENT_CONFIG_SCHEMA" in config
+    assert '"schema_version": CURRENT_CONFIG_SCHEMA' in config
     assert "not 1 <= tor_log_max_mb <= 1024" in config
     tor_page = settings[
         settings.index("    def initialize_tor_page(self):"):
