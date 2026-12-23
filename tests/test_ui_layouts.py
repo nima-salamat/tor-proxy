@@ -5814,7 +5814,12 @@ def test_home_keeps_status_at_top_with_a_minimum_gap_and_polishes_bottom_actions
     assert 'self._home_utility_buttons = (\n            self.btn_log,\n            self.btn_open_browser,' in source
     assert 'self.btn_log.setIcon(qta.icon("fa6s.list-ul", color=icon_color))' in source
     assert 'qta.icon("fa6s.arrow-up-right-from-square", color=icon_color)' in source
-    assert "button.setIconSize(QSize(14, 14) if compact else QSize(16, 16))" in source
+    utility_icon_sizing = source[
+        source.index("for index, button in enumerate(self._home_utility_buttons):"):
+        source.index("self._home_metrics_layout.setDirection")
+    ]
+    assert "QSize(12, 12) if dense_height else" in utility_icon_sizing
+    assert "QSize(14, 14) if compact else QSize(16, 16)" in utility_icon_sizing
     assert "QPushButton#secondaryAction:hover" in source
     assert "QPushButton#secondaryAction:pressed" in source
     assert "QPushButton#secondaryAction:checked" in source
