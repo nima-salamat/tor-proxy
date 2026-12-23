@@ -903,13 +903,46 @@ class OnionHostingPage(QWidget):
         hero_copy.addWidget(self.description)
         hero_layout.addLayout(hero_copy, 1)
 
-        self.settings_button = QPushButton("Settings", hero)
+        hero_actions_host = QWidget(hero)
+        hero_actions_host.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+        hero_actions_layout = QHBoxLayout(hero_actions_host)
+        self.hero_actions_layout = hero_actions_layout
+        hero_actions_layout.setContentsMargins(0, 0, 0, 0)
+        hero_actions_layout.setSpacing(7)
+        hero_actions_layout.addStretch(1)
+
+        self.add_service_button = QPushButton("Create Onion Service", hero_actions_host)
+        self.add_service_button.setObjectName("onionActionPrimary")
+        self.add_service_button.setToolTip("Create a new v3 Onion Service")
+        self.add_service_button.setAccessibleName("Create Onion Service")
+        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
+        self.add_service_button.setMinimumHeight(32)
+        self.add_service_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.add_service_button.clicked.connect(self.create_service)
+        hero_actions_layout.addWidget(self.add_service_button)
+
+        self.settings_button = QPushButton("Settings", hero_actions_host)
         self.settings_button.setObjectName("onionActionButton")
         self._set_theme_icon(self.settings_button, "fa6s.sliders")
         self.settings_button.setMinimumHeight(32)
-        self.settings_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.settings_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Fixed,
+        )
         self.settings_button.clicked.connect(self.open_settings)
-        hero_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        hero_actions_layout.addWidget(self.settings_button)
+
+        hero_layout.addWidget(
+            hero_actions_host,
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
         root.addWidget(hero)
 
         # Keep the page hero fixed while the complete dashboard body scrolls.
@@ -1197,14 +1230,6 @@ class OnionHostingPage(QWidget):
         self.service_filter.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         service_tools.addWidget(self.service_filter)
 
-        self.add_service_button = QPushButton("Create Onion Service", service_tools_host)
-        self.add_service_button.setObjectName("onionActionPrimary")
-        self.add_service_button.setToolTip("Create Onion Service")
-        self.add_service_button.setAccessibleName("Create Onion Service")
-        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
-        self.add_service_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.add_service_button.clicked.connect(self.create_service)
-        service_tools.addWidget(self.add_service_button)
         self.refresh_button = QPushButton("Refresh", service_tools_host)
         self.refresh_button.setObjectName("onionActionButton")
         self.refresh_button.setToolTip("Refresh services")
@@ -1356,8 +1381,9 @@ class OnionHostingPage(QWidget):
         self.service_title.setText("Services" if width < 600 else "Onion Services")
         self.services_count_label.setVisible(width >= 440)
         if width < 440:
-            self.add_service_button.setText("")
-            self.add_service_button.setFixedSize(34, 32)
+            self.add_service_button.setText("Create")
+            self.add_service_button.setMinimumSize(0, 32)
+            self.add_service_button.setMaximumSize(16777215, 32)
             self.refresh_button.setText("")
             self.refresh_button.setFixedSize(34, 32)
         elif compact_toolbar:
@@ -1370,7 +1396,6 @@ class OnionHostingPage(QWidget):
             else:
                 self.refresh_button.setMinimumSize(0, 32)
                 self.refresh_button.setMaximumSize(16777215, 32)
-            self.add_service_button.setToolTip("Create Onion Service")
             self.refresh_button.setToolTip("Refresh services")
         else:
             self.add_service_button.setText("Create Onion Service")
