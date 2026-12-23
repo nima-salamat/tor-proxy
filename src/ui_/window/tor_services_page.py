@@ -1853,8 +1853,12 @@ class TorServicesPage(QWidget):
         service_ids = set(self._stop_all_service_ids)
         self._stop_all_service_ids.clear()
         self._pending_stops.difference_update(service_ids)
-        set_localized_text(self.lbl_runtime_status, str(result or "Custom Tor services stopped."))
         self.refresh_services()
+        set_localized_text(self.lbl_runtime_status, str(result or "Custom Tor services stopped."))
+        if "failures:" in str(result or "") and self._proxy is not None:
+            logs = getattr(self._proxy, "logs_widget", None)
+            if logs is not None:
+                logs.update_log(str(result), level="error")
 
     def _on_stop_all_failed(self, error: str) -> None:
         self._stop_all_worker = None
@@ -1862,13 +1866,13 @@ class TorServicesPage(QWidget):
         self._stop_all_service_ids.clear()
         self._pending_stops.difference_update(service_ids)
         detail = str(error or "Custom Tor Stop all failed.")
-        set_localized_text(self.lbl_runtime_status, detail)
         logger.error("Custom Tor Stop all failed: %s", detail)
         if self._proxy is not None:
             logs = getattr(self._proxy, "logs_widget", None)
             if logs is not None:
                 logs.update_log(detail, level="error")
         self.refresh_services()
+        set_localized_text(self.lbl_runtime_status, detail)
 
     def stop_all(self) -> None:
         pool = self._pool(create=False)
@@ -1892,12 +1896,12 @@ class TorServicesPage(QWidget):
         worker.signals.finished.connect(self._on_stop_all_finished)
         worker.signals.error.connect(self._on_stop_all_failed)
         self._stop_all_worker = worker
+        self._update_global_actions()
+        self.refresh_services()
         set_localized_text(
             self.lbl_runtime_status,
             f"Stopping {len(service_ids)} isolated Tor service(s)…",
         )
-        self._update_global_actions()
-        self.refresh_services()
         self._stop_thread_pool.start(worker)
 
     def _request_pool_restore(self) -> None:
