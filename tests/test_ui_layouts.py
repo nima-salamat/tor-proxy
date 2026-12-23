@@ -2877,7 +2877,6 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             page.stop_runtime_button,
             page.restart_runtime_button,
             page.runtime_logs_button,
-            page.runtime_help_button,
             page.add_service_button,
             page.refresh_button,
             *[
