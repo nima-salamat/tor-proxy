@@ -2876,6 +2876,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.services_count_label.sizeHint().width() < 200
         assert page.start_runtime_button.text() == "Start"
         assert page.add_service_button.text() == "Create Onion Service"
+        assert page.header_create_service_button.text() == "Create Onion Service"
+        assert page.header_create_service_button is not page.add_service_button
         assert page.stop_runtime_button.text() == "Stop"
         assert page.runtime_logs_button.text() == "Logs"
         assert "actions.addStretch(1)" not in (
@@ -2892,6 +2894,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             page.stop_runtime_button,
             page.restart_runtime_button,
             page.runtime_logs_button,
+            page.header_create_service_button,
             page.add_service_button,
             page.refresh_button,
             *[
@@ -2916,10 +2919,11 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             for metric in page._global_traffic_metric_widgets
         )
         assert service_actions._alignment == "left"
-        assert page.service_tools_layout.count() == 4
+        assert page.service_tools_layout.count() == 5
         assert page.service_tools_layout.stretch(0) == 1
+        assert page.service_tools_layout.itemAt(3).widget() is page.add_service_button
         assert page.hero_actions_layout.count() == 3
-        assert page.hero_actions_layout.itemAt(1).widget() is page.add_service_button
+        assert page.hero_actions_layout.itemAt(1).widget() is page.header_create_service_button
         assert page.hero_actions_layout.itemAt(2).widget() is page.settings_button
         assert page.runtime_actions_layout.count() == 6
         assert page.runtime_actions_layout.stretch(0) == 1
@@ -2962,7 +2966,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.start_runtime_button.text() == "Start"
         assert page.service_search.width() == 132
         assert page.add_service_button.text() == "Create"
-        assert page.hero_actions_layout.itemAt(1).widget() is page.add_service_button
+        assert page.header_create_service_button.text() == "Create Onion Service"
+        assert page.hero_actions_layout.itemAt(1).widget() is page.header_create_service_button
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
@@ -2987,6 +2992,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.runtime_header_layout.stretch(1) == 1
         assert page.start_runtime_button.text() == ""
         assert page.start_runtime_button.width() == 34
+        assert page.header_create_service_button.text() == "Create Onion Service"
+        assert page.add_service_button.text() == "Create"
         assert page.runtime_actions_layout.stretch(0) == 1
         page.runtime_actions_layout.setGeometry(QRect(0, 0, 620, 40))
         runtime_buttons = [
@@ -3011,6 +3018,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.start_runtime_button.text() == ""
         assert page.runtime_state.isHidden()
         assert page.runtime_title.text() == "TOR"
+        assert page.header_create_service_button.text() == ""
+        assert page.add_service_button.text() == ""
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
             page.traffic_summary_layout.getItemPosition(index)
