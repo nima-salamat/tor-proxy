@@ -99,6 +99,8 @@ def test_core_startup_has_a_dedicated_worker_and_phase_watchdog():
     assert "self._core_startup_pool = QThreadPool(self)" in proxy
     assert "self._core_startup_pool.setMaxThreadCount(1)" in proxy
     assert "self._core_startup_pool.start(worker)" in proxy
+    assert "self._core_startup_progress = CoreStartupProgress()" in proxy
+    assert "self._core_startup_progress = CoreStartupProgress(self)" not in proxy
     assert "self._core_preparation_watchdog.setInterval(1000)" in proxy
     assert "idle_seconds >= 20.0" in proxy
     for stage in (
