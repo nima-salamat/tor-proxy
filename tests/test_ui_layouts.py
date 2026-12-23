@@ -7001,7 +7001,11 @@ def test_application_log_level_is_exposed_and_applied_without_restart():
     assert '"log_level": "INFO"' in config
     assert 'self.log_level_selector = QComboBox(logging_row)' in settings
     assert 'self._set_log_level_preference(' in settings
-    assert 'logging.getLogger().setLevel(getattr(logging, level))' in settings
+    assert "from torproxy.application import apply_logging_level" in settings
+    assert "apply_logging_level(level)" in settings
+    assert "def apply_logging_level(level_name: str) -> int:" in main
+    assert "root.setLevel(level)" in main
+    assert "handler.setLevel(level)" in main
     assert 'CONFIG["log_level"]' in main
 
 def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
