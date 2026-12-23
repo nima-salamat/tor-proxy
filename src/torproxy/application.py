@@ -181,7 +181,6 @@ def main() -> int:
     notify_launcher("starting", "Loading Python and desktop components…")
     startup_import_timings: list[tuple[str, float]] = []
     import_phase_started = time.perf_counter()
-    import_phase_started = time.perf_counter()
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
