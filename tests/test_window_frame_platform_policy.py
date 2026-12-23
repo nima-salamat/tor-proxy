@@ -201,3 +201,42 @@ def test_linux_client_surface_corner_policy_tracks_maximized_and_fullscreen(qt_a
     finally:
         surface.deleteLater()
         qt_app.processEvents()
+
+
+@pytest.mark.parametrize(
+    ("point", "expected_hit"),
+    [
+        ((100, 100), 13),   # HTTOPLEFT
+        ((499, 100), 14),   # HTTOPRIGHT
+        ((100, 399), 16),   # HTBOTTOMLEFT
+        ((499, 399), 17),   # HTBOTTOMRIGHT
+        ((300, 100), 12),   # HTTOP
+        ((300, 399), 15),   # HTBOTTOM
+        ((100, 250), 10),   # HTLEFT
+        ((499, 250), 11),   # HTRIGHT
+    ],
+)
+def test_native_resize_hit_test_recognizes_all_edges_and_corners(point, expected_hit):
+    """Every native resize handle must map to its matching Win32 hit-test code."""
+    from PySide6.QtCore import QPoint, QRect
+
+    from ui_.window.native_geometry import _native_resize_hit_test
+
+    window_rect = QRect(100, 100, 400, 300)
+    assert _native_resize_hit_test(QPoint(*point), window_rect, border=8) == expected_hit
+
+
+def test_native_move_message_is_not_claimed_during_native_resize():
+    """WM_MOVING must fall through while WM_SIZING owns edge/corner geometry."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1].joinpath("src", "ui.py").read_text(
+        encoding="utf-8"
+    )
+    start = source.index("native_message.message == _WM_MOVING")
+    end = source.index("if native_message.message == _WM_NCCALCSIZE", start)
+    moving_handler = source[start:end]
+
+    assert "and not self._native_size_loop_active" in moving_handler
+    assert "return True, 0" not in moving_handler
+    assert "WM_SIZING owns all edge/corner resize geometry" in moving_handler
