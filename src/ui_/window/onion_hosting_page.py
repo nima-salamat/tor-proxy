@@ -1337,7 +1337,7 @@ class OnionHostingPage(QWidget):
             self.runtime_metrics.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-        service_header_stacked = width < 440
+        service_header_stacked = width < 520
         self.service_header_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if service_header_stacked
             else QBoxLayout.Direction.LeftToRight
