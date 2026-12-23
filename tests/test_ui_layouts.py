@@ -4912,6 +4912,53 @@ def test_pulse_button_host_updates_connect_synchronously_on_resize(qt_app):
         qt_app.processEvents()
 
 
+def test_pulse_button_defers_artwork_resampling_until_live_resize_ends(qt_app, monkeypatch):
+    from ui_.btn.pulse_button import PulseButton, PulseButtonHost
+
+    button = PulseButton()
+    host = PulseButtonHost(button)
+    host.resize(400, 300)
+    host.show()
+    qt_app.processEvents()
+
+    original_refresh = button._refresh_circle_backgrounds
+    refreshes = []
+
+    def tracked_refresh():
+        refreshes.append(button.diameter)
+        original_refresh()
+
+    monkeypatch.setattr(button, "_refresh_circle_backgrounds", tracked_refresh)
+    original_pixmap_size = button._idle_circle_pixmap.size()
+    try:
+        button.set_live_resize_active(True)
+
+        # A sequence of native resize frames updates the actual control geometry
+        # synchronously but must not repeatedly scale the source PNG artwork.
+        host.resize(620, 360)
+        assert button.diameter == 340
+        host.resize(800, 400)
+        assert button.diameter == 380
+        assert button._idle_circle_pixmap.size() == original_pixmap_size
+        assert refreshes == []
+        assert button._circle_background_refresh_pending
+
+        # The cached image is drawn into the current widget rect during the drag.
+        rendered = button.grab().toImage()
+        assert rendered.size() == button.size()
+
+        # Release performs exactly one high-quality rebuild for the final size.
+        button.set_live_resize_active(False)
+        assert refreshes == [380]
+        assert not button._circle_background_refresh_pending
+        dpr = max(1.0, float(button.devicePixelRatioF()))
+        logical_size = max(1, int(round(192.0 * (380 / 264.0) * 0.94)))
+        assert button._idle_circle_pixmap.width() == int(round(logical_size * dpr))
+    finally:
+        host.deleteLater()
+        qt_app.processEvents()
+
+
 def test_settings_navigation_breakpoints_have_hysteresis_dead_bands():
     from ui_.window.setting_window import _settings_navigation_mode
 
@@ -8239,12 +8286,11 @@ def test_connect_button_pauses_animation_drivers_during_live_resize(qt_app):
         button.set_live_resize_active(True)
         assert button.outer_anim.state() == QAbstractAnimation.State.Paused
         assert button.halo_anim.state() == QAbstractAnimation.State.Paused
-        assert button._live_resize_refresh_timer.isActive()
+        assert not hasattr(button, "_live_resize_refresh_timer")
 
         button.set_live_resize_active(False)
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
-        assert not button._live_resize_refresh_timer.isActive()
     finally:
         button.close()
         button.deleteLater()
