@@ -181,11 +181,6 @@ def main() -> int:
     notify_launcher("starting", "Loading Python and desktop components…")
     startup_import_timings: list[tuple[str, float]] = []
     import_phase_started = time.perf_counter()
-    import portalocker
-    startup_import_timings.append(
-        ("portalocker", (time.perf_counter() - import_phase_started) * 1000.0)
-    )
-
     import_phase_started = time.perf_counter()
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QIcon
@@ -317,8 +312,12 @@ def main() -> int:
 
     directories = user_directories().ensure()
     lock_path = directories.state / "application.lock"
+    from torproxy.instance_lock import (
+        ApplicationInstanceLock,
+        InstanceAlreadyRunningError,
+    )
     try:
-        with portalocker.Lock(str(lock_path), mode="a", timeout=0):
+        with ApplicationInstanceLock(lock_path):
             stylesheet_started = time.perf_counter()
             app.setStyleSheet(_theme_stylesheet(startup_context.theme_mode, startup_context.visual_theme))
             LOGGER.info(
@@ -381,7 +380,7 @@ def main() -> int:
                     win.proxyWidget._stop_services_worker()
                 except Exception:
                     LOGGER.exception("Error during final application shutdown cleanup.")
-    except portalocker.exceptions.LockException:
+    except InstanceAlreadyRunningError:
         message = "TorProxy is already running. Close the existing instance first."
         if not notify_launcher("failed", message):
             QMessageBox.information(None, "TorProxy is already running", message)
