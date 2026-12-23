@@ -689,7 +689,11 @@ class ProxyWindow(QWidget):
         self._core_preparation_busy = False
         self._connect_prerequisites_ready = False
         self._core_preparation_worker = None
-        self._core_startup_progress = CoreStartupProgress(self)
+        # The startup QRunnable can outlive QWidget teardown. Keep its
+        # progress sender outside the widget QObject tree; Qt disconnects
+        # the Home receiver automatically when that widget is destroyed.
+        # The worker's bound method retains this relay until it finishes.
+        self._core_startup_progress = CoreStartupProgress()
         self._core_startup_progress.changed.connect(
             self._on_core_preparation_progress
         )
