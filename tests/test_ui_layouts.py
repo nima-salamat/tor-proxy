@@ -2827,7 +2827,7 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
 
 def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
     from PySide6.QtCore import QRect, Qt
-    from PySide6.QtWidgets import QBoxLayout, QFrame, QGridLayout, QPushButton, QSizePolicy
+    from PySide6.QtWidgets import QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy
     from ui_.window.onion_hosting_page import OnionHostingPage, _FlowLayout
 
     page = OnionHostingPage(SimpleNamespace())
@@ -2851,8 +2851,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         assert isinstance(page.runtime_header_layout, QBoxLayout)
-        assert isinstance(page.runtime_actions_layout, _FlowLayout)
-        assert isinstance(page.service_tools_layout, _FlowLayout)
+        assert isinstance(page.runtime_actions_layout, QHBoxLayout)
+        assert isinstance(page.service_tools_layout, QHBoxLayout)
         assert isinstance(page.traffic_summary_layout, QGridLayout)
         assert isinstance(service_actions, _FlowLayout)
         assert isinstance(page.traffic_summary_card, QFrame)
@@ -2906,7 +2906,10 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             for metric in page._global_traffic_metric_widgets
         )
         assert service_actions._alignment == "left"
-        assert page.service_tools_layout._alignment == "right"
+        assert page.service_tools_layout.count() == 5
+        assert page.service_tools_layout.stretch(0) == 1
+        assert page.runtime_actions_layout.count() == 6
+        assert page.runtime_actions_layout.stretch(0) == 1
 
         service_actions.setGeometry(QRect(0, 0, 260, 220))
         narrow_rows = {
@@ -2922,19 +2925,6 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             ]
             assert min(item.left() for item in row_items) == 0
 
-        page.service_tools_layout.setGeometry(QRect(0, 0, 620, 100))
-        toolbar_rows = {
-            page.service_tools_layout.itemAt(index).geometry().top()
-            for index in range(page.service_tools_layout.count())
-        }
-        for row_y in toolbar_rows:
-            row_items = [
-                page.service_tools_layout.itemAt(index).geometry()
-                for index in range(page.service_tools_layout.count())
-                if page.service_tools_layout.itemAt(index).geometry().top() == row_y
-            ]
-            assert max(item.right() for item in row_items) == 619
-
         service_actions.setGeometry(QRect(0, 0, 1000, 220))
         wide_rows = {
             service_actions.itemAt(index).geometry().top()
@@ -2945,16 +2935,21 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         page._apply_responsive_layout(width=1200)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.service_header_layout.stretch(1) == 1
-        assert page.service_tools_layout._alignment == "right"
+        assert page.service_header_layout.stretch(1) == 1
+        assert page.service_tools_layout.stretch(0) == 1
         assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_header_layout.stretch(1) == 1
-        assert page.runtime_actions_layout._alignment == "right"
+        assert page.runtime_actions_layout.stretch(0) == 1
+        assert page.start_runtime_button.text() == "Start"
 
         # At a typical scaled desktop viewport, the service toolbar still
         # fits alongside its heading instead of dropping to a spaced row.
         page._apply_responsive_layout(width=900)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.service_header_layout.stretch(1) == 1
+        assert page.start_runtime_button.text() == "Start"
+        assert page.service_search.width() == 132
+        assert page.add_service_button.text() == "Create"
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
@@ -2973,20 +2968,22 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
 
         page._apply_responsive_layout(width=760)
-        assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
-        assert page.service_header_layout.stretch(1) == 0
-        assert page.service_tools_layout._alignment == "left"
-        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
-        assert page.runtime_header_layout.stretch(1) == 0
-        assert page.runtime_actions_layout._alignment == "left"
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.service_header_layout.stretch(1) == 1
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_header_layout.stretch(1) == 1
+        assert page.start_runtime_button.text() == ""
+        assert page.start_runtime_button.width() == 34
+        assert page.runtime_actions_layout.stretch(0) == 1
 
         page._apply_responsive_layout(width=320)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
         assert page.service_header_layout.stretch(1) == 0
-        assert page.service_tools_layout._alignment == "left"
-        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
-        assert page.runtime_header_layout.stretch(1) == 0
-        assert page.runtime_actions_layout._alignment == "left"
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_header_layout.stretch(1) == 1
+        assert page.start_runtime_button.text() == ""
+        assert not page.runtime_state.isVisible()
+        assert page.runtime_title.text() == "TOR"
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
             page.traffic_summary_layout.getItemPosition(index)
