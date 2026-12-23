@@ -851,7 +851,8 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert "drawEllipse(center" in pulse_source
     assert "toggle_state" not in pulse_source
     assert "QWidget#logsDrawer" in log_source
-    assert 'QPropertyAnimation(self.logs_widget, property_name, self)' in home_source
+    assert 'widget = self.logs_widget.ensure_widget()' in home_source
+    assert 'QPropertyAnimation(widget, property_name, self)' in home_source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in home_source
     assert 'self._start_logs_animation(\n                b"geometry",' in home_source
     assert '"system_proxy_mode": "unchanged"' in config_source
@@ -5271,13 +5272,13 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "available_home_width < (820 + int(drawer_width))" in source
     assert "target_overlay_mode = available_home_width < 820" in source
     assert "return max(0, int(home.width()))" in source
-    assert "self.main_layout.removeWidget(self.logs_widget)" in source
-    assert "self.main_layout.insertWidget(0, self.logs_widget, 0)" in source
-    assert "QPropertyAnimation(self.logs_widget, property_name, self)" in source
+    assert "self.main_layout.removeWidget(widget)" in source
+    assert "self.main_layout.insertWidget(0, widget, 0)" in source
+    assert "QPropertyAnimation(widget, property_name, self)" in source
     assert 'self._start_logs_animation(\n                b"geometry",' in source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in source
     assert "animation.setEndValue(target_width)" in source
-    assert "self.logs_widget.setGeometry(target_geometry)" in source
+    assert "widget.setGeometry(target_geometry)" in source
     assert "self._logs_overlay_width: int | None = None" in source
     assert "self._logs_last_docked_width: int | None = None" in source
     assert "preserved_width = self._logs_last_docked_width or max(current_width, target_width)" in source
@@ -5286,8 +5287,8 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._sync_logs_overlay_mode()" in source
     assert "def show_logs(self):" in source
 
-    assert "self.logs_widget.set_overlay_mode(True)" in source
-    assert "self.logs_widget.set_overlay_mode(False)" in source
+    assert "widget.set_overlay_mode(True)" in source
+    assert "widget.set_overlay_mode(False)" in source
     assert 'self.setProperty("overlay", "false")' in log_source
     assert 'QWidget#logsDrawer[overlay="true"]' in log_source
     assert 'overlay_surface, overlay_border, accent = p.surface, p.border, p.accent' in log_source
@@ -5298,8 +5299,8 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._overlay_accent_color = accent" in log_source
     assert 'QPushButton(qta.icon("fa6s.file-lines"), "Tor log")' in log_source
 
-    overlay_switch = source.index("self.main_layout.removeWidget(self.logs_widget)")
-    dock_switch = source.index("self.main_layout.insertWidget(0, self.logs_widget, 0)")
+    overlay_switch = source.index("self.main_layout.removeWidget(widget)")
+    dock_switch = source.index("self.main_layout.insertWidget(0, widget, 0)")
     assert overlay_switch < dock_switch
 
 def test_event_log_mode_threshold_uses_actual_home_width_in_each_mode(qt_app):
@@ -6354,8 +6355,11 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
     assert "self._cancel_theme_reveal()" in method
     assert "overlay.start()" in method
     assert "QTimer.singleShot(" in method
-    assert 'if getattr(self, "_theme_reveal", None) is None:' in method
-    assert "_apply_local_theme_styles(mode, visible_only=True)" in method
+    assert "should_animate = (" in method
+    assert "and motion_allowed" in method
+    apply_theme = source[source.index("def _apply_theme_change(") : source.index("def _set_language(self, language):")]
+    assert "_apply_local_theme_styles(mode, force=True)" in apply_theme
+    assert "overlay.start()" in apply_theme
     assert "def _apply_theme_change(" in source
 
 
@@ -6411,7 +6415,7 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     assert "self.apply_input_theme()" in custom_source
     assert "background: palette(base)" not in developer_source
     # Custom Tor Settings are built lazily; reapply the page theme after construction.
-    assert "if index != 0:" in settings_source
+    assert "initializer is not None and index != 0:" in settings_source
     assert "self.apply_theme(CONFIG[\"mode\"])" in settings_source
 
 
@@ -6840,7 +6844,8 @@ def test_global_tor_log_limit_is_configurable_and_covers_every_runtime():
     dialog = (repository / "src/ui_/window/tor_log_dialog.py").read_text(encoding="utf-8")
 
     assert '"tor_log_max_mb": 50' in config
-    assert "CURRENT_CONFIG_SCHEMA = 7" in config
+    assert "CURRENT_CONFIG_SCHEMA" in config
+    assert '"schema_version": CURRENT_CONFIG_SCHEMA' in config
     assert "not 1 <= tor_log_max_mb <= 1024" in config
     tor_page = settings[
         settings.index("    def initialize_tor_page(self):"):
@@ -6996,7 +7001,11 @@ def test_application_log_level_is_exposed_and_applied_without_restart():
     assert '"log_level": "INFO"' in config
     assert 'self.log_level_selector = QComboBox(logging_row)' in settings
     assert 'self._set_log_level_preference(' in settings
-    assert 'logging.getLogger().setLevel(getattr(logging, level))' in settings
+    assert "from torproxy.application import apply_logging_level" in settings
+    assert "apply_logging_level(level)" in settings
+    assert "def apply_logging_level(level_name: str) -> int:" in main
+    assert "root.setLevel(level)" in main
+    assert "handler.setLevel(level)" in main
     assert 'CONFIG["log_level"]' in main
 
 def test_legacy_newnym_interval_is_not_exposed_as_an_unwired_setting():
