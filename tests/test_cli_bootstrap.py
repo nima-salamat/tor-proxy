@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import atexit
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,8 +27,8 @@ def test_no_cache_uses_and_cleans_a_unique_temporary_bytecode_prefix(
     def register_cleanup(function, *args, **kwargs):
         registered_cleanup.append((function, args, kwargs))
 
-    monkeypatch.setattr(cli_bootstrap.tempfile, "mkdtemp", create_cache_directory)
-    monkeypatch.setattr(cli_bootstrap.atexit, "register", register_cleanup)
+    monkeypatch.setattr(tempfile, "mkdtemp", create_cache_directory)
+    monkeypatch.setattr(atexit, "register", register_cleanup)
     monkeypatch.setattr(
         sys, "argv", ["main.py", "--no-cache", "--keep-this"], raising=False
     )
@@ -49,14 +52,12 @@ def test_profile_imports_reexecutes_with_cpython_importtime(
 ):
     captured = {}
 
-    def fake_run(command, *, env, check):
+    def fake_run(command, *, check):
         captured["command"] = command
-        captured["env"] = env
         captured["check"] = check
         return SimpleNamespace(returncode=7)
 
-    monkeypatch.delenv("TORPROXY_PROFILE_IMPORTS_ACTIVE", raising=False)
-    monkeypatch.setattr(cli_bootstrap.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -65,13 +66,12 @@ def test_profile_imports_reexecutes_with_cpython_importtime(
     )
     monkeypatch.setattr(sys, "frozen", False, raising=False)
 
-    result = cli_bootstrap.configure_cli_options(tmp_path / "main.py")
+    result = cli_bootstrap.configure_cli_options(str(tmp_path / "main.py"))
 
     assert result == 7
     assert captured["command"][:3] == [sys.executable, "-X", "importtime"]
     assert captured["command"][3] == str((tmp_path / "main.py").resolve())
     assert captured["command"][4:] == ["--no-cache", "--keep-this"]
-    assert captured["env"]["TORPROXY_PROFILE_IMPORTS_ACTIVE"] == "1"
     assert captured["check"] is False
     assert sys.argv == ["main.py", "--no-cache", "--keep-this"]
 
@@ -82,7 +82,6 @@ def test_frozen_launch_ignores_source_only_diagnostic_flags(monkeypatch, capsys)
     )
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "pycache_prefix", None, raising=False)
-    monkeypatch.delenv("TORPROXY_PROFILE_IMPORTS_ACTIVE", raising=False)
 
     assert cli_bootstrap.configure_cli_options("main.py") is None
 

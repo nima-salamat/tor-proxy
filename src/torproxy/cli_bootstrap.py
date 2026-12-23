@@ -15,16 +15,7 @@ reported to stderr. The two options can be combined.
 """
 from __future__ import annotations
 
-import atexit
-import os
-from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
-
-
-_PROFILE_IMPORTS_ENV = "TORPROXY_PROFILE_IMPORTS_ACTIVE"
 
 
 def _diagnostic_message(message: str) -> None:
@@ -46,6 +37,11 @@ def _enable_temporary_bytecode_cache() -> None:
             "source checkout; PyInstaller's bundled Python modules are unchanged."
         )
         return
+
+    import atexit
+    from pathlib import Path
+    import shutil
+    import tempfile
 
     try:
         cache_directory = Path(tempfile.mkdtemp(prefix="torproxy-pycache-"))
@@ -69,8 +65,9 @@ def _enable_temporary_bytecode_cache() -> None:
 
 def _run_with_import_profiler(script_path: str, arguments: list[str]) -> int:
     """Re-execute the source launcher with CPython's import-time profiler."""
-    environment = os.environ.copy()
-    environment[_PROFILE_IMPORTS_ENV] = "1"
+    from pathlib import Path
+    import subprocess
+
     command = [
         sys.executable,
         "-X",
@@ -83,23 +80,28 @@ def _run_with_import_profiler(script_path: str, arguments: list[str]) -> int:
         "per-module timings will be written to stderr."
     )
     try:
-        completed = subprocess.run(command, env=environment, check=False)
+        completed = subprocess.run(command, check=False)
     except OSError as exc:
         _diagnostic_message(f"TorProxy: could not start import profiling: {exc}")
         return 1
     return int(completed.returncode)
 
 
-def configure_cli_options(script_path: str | os.PathLike[str]) -> int | None:
+def configure_cli_options(script_path: str) -> int | None:
     """Consume supported diagnostic flags before importing application code.
 
     Returns a child-process exit code when import profiling re-executes the
     launcher. Otherwise returns None and allows normal startup to continue.
     Unrecognized arguments are preserved unchanged.
     """
-    arguments = list(sys.argv[1:])
+    arguments = sys.argv[1:]
     profile_requested = "--profile-imports" in arguments
     no_cache_requested = "--no-cache" in arguments
+    if not profile_requested and not no_cache_requested:
+        # Keep the ordinary startup path free of optional diagnostic imports
+        # and avoid mutating argv when no diagnostic mode was requested.
+        return None
+
     remaining_arguments = [
         argument
         for argument in arguments
@@ -107,10 +109,8 @@ def configure_cli_options(script_path: str | os.PathLike[str]) -> int | None:
     ]
     sys.argv[:] = [sys.argv[0], *remaining_arguments]
 
-    frozen = bool(getattr(sys, "frozen", False))
-    profile_already_active = os.environ.get(_PROFILE_IMPORTS_ENV) == "1"
-    if profile_requested and not profile_already_active:
-        if frozen:
+    if profile_requested:
+        if getattr(sys, "frozen", False):
             _diagnostic_message(
                 "TorProxy: --profile-imports requires a source launch "
                 "(python main.py); continuing without the import profiler."
