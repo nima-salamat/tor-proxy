@@ -1528,7 +1528,7 @@ class OnionHostingPage(QWidget):
             (self.restart_runtime_button, "Restart", "Restart runtime"),
             (self.runtime_logs_button, "Logs", "Tor runtime logs"),
         )
-        icon_only = int(width) < 760
+        icon_only = int(width) <= 760
         for button, short_text, full_text in labels:
             button.setToolTip(full_text)
             button.setAccessibleName(full_text)
