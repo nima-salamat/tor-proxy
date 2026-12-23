@@ -2990,6 +2990,13 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert len({button.geometry().top() for button in runtime_buttons}) == 1
         assert runtime_buttons[-1].geometry().right() == 619
 
+        page._apply_responsive_layout(width=520)
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_title.text() == "TOR"
+        assert not page.runtime_state.isHidden()
+        assert page.start_runtime_button.text() == ""
+
         page._apply_responsive_layout(width=320)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
         assert page.service_header_layout.stretch(1) == 0
