@@ -175,12 +175,6 @@ class PulseButton(QPushButton):
         self._pulse_phase_started_at = self._phase_started_at
         self._halo_phase_started_at = self._phase_started_at
         self._live_resize_active = False
-        # QPropertyAnimation drivers are paused during native sizing, so use a
-        # lightweight repaint timer to keep the monotonic pulse phase visible.
-        self._live_resize_refresh_timer = QTimer(self)
-        self._live_resize_refresh_timer.setInterval(33)
-        self._live_resize_refresh_timer.timeout.connect(self.update)
-
         self.outer_anim = QPropertyAnimation(self, b"pulseRadius", self)
         self.outer_anim.setStartValue(101)
         self.outer_anim.setEndValue(124)
