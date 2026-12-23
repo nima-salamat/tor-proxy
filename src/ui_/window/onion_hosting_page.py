@@ -1337,7 +1337,7 @@ class OnionHostingPage(QWidget):
             self.runtime_metrics.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-        service_header_stacked = width < 520
+        service_header_stacked = width < 560
         self.service_header_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if service_header_stacked
             else QBoxLayout.Direction.LeftToRight
@@ -1353,7 +1353,7 @@ class OnionHostingPage(QWidget):
         self.service_filter.setFixedWidth(
             76 if width < 440 else 88 if width < 620 else 100 if compact_toolbar else 116
         )
-        self.service_title.setText("Services" if width < 520 else "Onion Services")
+        self.service_title.setText("Services" if width < 600 else "Onion Services")
         self.services_count_label.setVisible(width >= 440)
         if width < 440:
             self.add_service_button.setText("")
@@ -1485,9 +1485,9 @@ class OnionHostingPage(QWidget):
                 button.setMaximumSize(16777215, 32)
 
         self.runtime_title.setText(
-            "TOR" if int(width) < 440 else "DEVELOPER TOR RUNTIME"
+            "TOR" if int(width) < 560 else "DEVELOPER TOR RUNTIME"
         )
-        self.runtime_state.setVisible(int(width) >= 400)
+        self.runtime_state.setVisible(int(width) >= 500)
         self.runtime_card.updateGeometry()
 
     def apply_theme(self, mode):
