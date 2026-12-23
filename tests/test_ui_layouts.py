@@ -2935,7 +2935,6 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         page._apply_responsive_layout(width=1200)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.service_header_layout.stretch(1) == 1
-        assert page.service_header_layout.stretch(1) == 1
         assert page.service_tools_layout.stretch(0) == 1
         assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_header_layout.stretch(1) == 1
@@ -2982,7 +2981,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_header_layout.stretch(1) == 1
         assert page.start_runtime_button.text() == ""
-        assert not page.runtime_state.isVisible()
+        assert page.runtime_state.isHidden()
         assert page.runtime_title.text() == "TOR"
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
