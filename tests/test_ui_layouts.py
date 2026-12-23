@@ -2944,9 +2944,17 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
 
         page._apply_responsive_layout(width=1200)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.service_header_layout.stretch(1) == 1
         assert page.service_tools_layout._alignment == "right"
         assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_header_layout.stretch(1) == 1
         assert page.runtime_actions_layout._alignment == "right"
+
+        # At a typical scaled desktop viewport, the service toolbar still
+        # fits alongside its heading instead of dropping to a spaced row.
+        page._apply_responsive_layout(width=900)
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.service_header_layout.stretch(1) == 1
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
@@ -2964,10 +2972,20 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             QBoxLayout.Direction.LeftToRight
         )
 
-        page._apply_responsive_layout(width=320)
+        page._apply_responsive_layout(width=760)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.service_header_layout.stretch(1) == 0
         assert page.service_tools_layout._alignment == "left"
         assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_header_layout.stretch(1) == 0
+        assert page.runtime_actions_layout._alignment == "left"
+
+        page._apply_responsive_layout(width=320)
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.service_header_layout.stretch(1) == 0
+        assert page.service_tools_layout._alignment == "left"
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_header_layout.stretch(1) == 0
         assert page.runtime_actions_layout._alignment == "left"
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
