@@ -1249,16 +1249,17 @@ class ProxyWindow(QWidget):
         self.timer_data_usage.setInterval(5000)
         self.timer_data_usage.timeout.connect(self.change_data_usage)
         set_localized_text(self.lbl_data_usage, "Loading monthly traffic…")
-        # Keep resize work bounded: a light timer updates responsive breakpoints
-        # during the native sizing loop; the trailing timer handles the final
-        # log-drawer retarget once the user releases the resize edge.
+        # Coalesce responsive work to the next Qt event-loop turn during
+        # interactive resizing. A repeating 40 ms timer made breakpoint changes
+        # visibly trail fast native WM_SIZE sequences and could miss the final size.
         self._live_resize_active = False
         self._home_resize_timer = QTimer(self)
         self._home_resize_timer.setSingleShot(True)
         self._home_resize_timer.setInterval(240)
         self._home_resize_timer.timeout.connect(self._apply_home_resize_update)
         self._home_live_resize_timer = QTimer(self)
-        self._home_live_resize_timer.setInterval(40)
+        self._home_live_resize_timer.setSingleShot(True)
+        self._home_live_resize_timer.setInterval(0)
         self._home_live_resize_timer.timeout.connect(
             self._apply_home_live_resize_update
         )
@@ -1840,37 +1841,48 @@ class ProxyWindow(QWidget):
         if active == self._live_resize_active:
             return
 
+        resize_timer = getattr(self, "_home_resize_timer", None)
+        live_timer = getattr(self, "_home_live_resize_timer", None)
         self._live_resize_active = active
+
         button = getattr(self, "connect_btn", None)
         if button is not None:
             button.set_live_resize_active(active)
 
-        resize_timer = getattr(self, "_home_resize_timer", None)
-        live_timer = getattr(self, "_home_live_resize_timer", None)
         if active:
             if resize_timer is not None:
                 resize_timer.stop()
-            # Apply the current geometry immediately, then keep checking at a
-            # bounded 25 Hz so Home rearranges before the mouse is released.
+            # Apply the geometry at the start of the native loop. Subsequent
+            # QResizeEvents schedule one coalesced update for the next Qt turn.
             self._apply_home_live_resize_update()
-            if live_timer is not None and not live_timer.isActive():
-                live_timer.start()
+            return
+
+        # A quick drag can finish before the queued zero-delay update runs.
+        # Cancel that stale callback and apply the final native geometry through
+        # the normal single-shot path immediately, rather than waiting 240 ms.
+        if live_timer is not None:
+            live_timer.stop()
+        if resize_timer is not None:
+            resize_timer.start(0)
         else:
-            if live_timer is not None:
-                live_timer.stop()
-            # Preserve the final settled pass and drawer retarget after release.
-            if resize_timer is not None:
-                resize_timer.start()
-            else:
-                self._apply_home_resize_update()
+            self._apply_home_resize_update()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Child layouts and PulseButtonHost receive every geometry change. Home's
-        # breakpoint timer independently coalesces responsive changes while the
-        # native sizing loop is active; drawer retargeting remains deferred.
+        # Child layouts and PulseButtonHost receive every geometry change. While
+        # native sizing is active, schedule a single coalesced responsive pass
+        # for the next Qt event-loop turn instead of polling at a fixed rate.
+        if self._live_resize_active:
+            live_timer = getattr(self, "_home_live_resize_timer", None)
+            if live_timer is not None:
+                if not live_timer.isActive():
+                    live_timer.start()
+            else:
+                self._apply_home_live_resize_update()
+            return
+
         resize_timer = getattr(self, "_home_resize_timer", None)
-        if resize_timer is not None and not self._live_resize_active:
+        if resize_timer is not None:
             resize_timer.start()
 
     def _build_home_endpoint_card(self, title: str, key: str) -> QFrame:
