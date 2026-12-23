@@ -3019,7 +3019,13 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             page.runtime_actions_layout.itemAt(index).widget()
             for index in range(1, page.runtime_actions_layout.count())
         ]
-        assert len({button.geometry().top() for button in runtime_buttons}) == 1
+        runtime_button_centers = {
+            2 * button.geometry().top() + button.geometry().height()
+            for button in runtime_buttons
+        }
+        # Help is intentionally smaller (28px) than the 32px action buttons;
+        # native Qt styles can round its centered position by one pixel.
+        assert max(runtime_button_centers) - min(runtime_button_centers) <= 2
         assert runtime_buttons[-1].geometry().right() == 619
 
         page._apply_responsive_layout(width=520)
