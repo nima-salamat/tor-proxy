@@ -497,7 +497,7 @@ def test_windows_launcher_uses_a_temporary_startup_qos_hint_and_restores_default
 
 
 
-def test_home_module_does_not_eagerly_import_tor_or_process_backend():
+def test_home_module_does_not_eagerly_import_tor_process_backend_or_event_log():
     source = (ROOT / "src" / "ui_" / "window" / "proxy_window.py").read_text(encoding="utf-8")
     module_header = source[:source.index("logger = logging.getLogger(__name__)")]
 
@@ -507,9 +507,15 @@ def test_home_module_does_not_eagerly_import_tor_or_process_backend():
         "from set_proxy import has_proxy_snapshot",
         "from torproxy.traffic_history import TrafficHistoryStore",
         "from torproxy.ports import PortAllocationError",
+        "from ui_.window.log_window import LogWindow",
     ):
         assert eager_import not in module_header
 
+    assert "from ui_.window.lazy_log_window import LazyLogWindow" in module_header
+    assert "self.logs_widget = LazyLogWindow(" in source
+    assert "def _create_log_widget(self)" in source
+    log_factory = source[source.index("def _create_log_widget(self)") : source.index("def _logs_drawer_width(self)")]
+    assert "from ui_.window.log_window import LogWindow" in log_factory
     assert "def _load_runtime_controller_modules()" in source
     assert "worker = Worker(self._load_runtime_controller_modules)" in source
     assert "from tor import Runner, TorRunner" in source
@@ -517,6 +523,9 @@ def test_home_module_does_not_eagerly_import_tor_or_process_backend():
     assert "self.tor = TorRunner(" in runtime_ready
     assert "self.proxy = Runner(" in runtime_ready
     assert runtime_ready.index("self.tor = TorRunner(") < runtime_ready.index("self.tor.log_message.connect")
+    assert "self.tor.log_message.connect(self._append_tor_log_message)" in runtime_ready
+    assert "@Slot(str)" in source
+    assert "def _append_tor_log_message(self, message: str)" in source
     assert runtime_ready.index("self._runtime_controllers_ready = True") < runtime_ready.index("self._start_core_preparation_async()")
 
 
