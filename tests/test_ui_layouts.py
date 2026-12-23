@@ -2681,8 +2681,9 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_responsive_surfaces()
     responsive_end = source.index("    def _apply_home_live_resize_update", responsive_start)
     responsive = source[responsive_start:responsive_end]
 
-    # Wrapped copy must participate in Qt's height-for-width negotiation.
-    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in responsive
+    # Wrapping is driven by width, not height-only compaction. This prevents
+    # the hint from gaining a second line and stealing Connect's vertical space.
+    assert "self.system_tunnel_hint_label.setWordWrap(compact_width)" in responsive
     assert "self.system_tunnel_hint_label.updateGeometry()" in responsive
     assert "self.system_tunnel_hint.updateGeometry()" in responsive
     assert "self._home_service_controls_layout.invalidate()" in responsive
@@ -2697,7 +2698,7 @@ def test_home_proxy_controls_hide_explanatory_copy_and_use_responsive_surfaces()
     assert "self.system_tunnel_hint.setMaximumHeight(16777215)" in responsive
     assert "self.system_tunnel_hint.setSizePolicy(" in responsive
     assert "QSizePolicy.Policy.Preferred" in responsive
-    assert "self.system_proxy_mode.setMinimumHeight(32)" in responsive
+    assert "self.system_proxy_mode.setMinimumHeight(26 if dense_height else 32)" in responsive
     assert "self.system_proxy_mode.setMaximumHeight(16777215)" in responsive
     assert "self.system_proxy_mode.setSizePolicy(" in responsive
     assert "shared_service_control_height" not in responsive
@@ -5097,7 +5098,8 @@ def test_home_page_uses_adaptive_compact_layout_without_scrollbars():
     assert "def _update_home_responsive_layout(self, *, refresh_status: bool = True)" in source
     assert "def resizeEvent(self, event) -> None:" in source
     assert 'below("very_compact_height", height, 490)' in source
-    assert 'below("compact_height", height, 570)' in source
+    assert 'below("compact_height", height, 640)' in source
+    assert 'below("dense_height", height, 560)' in source
     assert "height_thresholds = (490, 530, 570, 630, 700)" in source
     assert "self._home_metrics_panel.setFixedHeight(" in source
     assert 'QFrame#homeMetricsPanel' in source
