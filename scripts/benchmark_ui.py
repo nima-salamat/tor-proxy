@@ -138,6 +138,18 @@ def run(motion):
               'startup_ms': {'imports': ms(imported-start), 'config_and_style': ms(ready-imported),
                              'window': ms(constructed-ready), 'show_and_pump': ms(shown-constructed),
                              'total': ms(shown-start)}, 'home_rss_mib': round(rss(), 1)}
+    result['event_log_materialized_at_home_frame'] = (
+        window.proxyWidget.logs_widget.is_materialized
+    )
+    event_log_started = clock()
+    window.proxyWidget.show_logs()
+    app.processEvents()
+    result['event_log_first_open_ms'] = ms(clock() - event_log_started)
+    result['event_log_materialized_after_open'] = (
+        window.proxyWidget.logs_widget.is_materialized
+    )
+    window.proxyWidget.show_logs()
+    pump(250)
     result['home_theme'] = report_switches()
     # Isolate page construction from the omitted deferred Home service startup.
     window.proxyWidget._core_preparation_complete = True
