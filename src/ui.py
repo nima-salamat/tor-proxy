@@ -1233,18 +1233,19 @@ class Window(DeferredPagesMixin, QMainWindow):
                     0, lambda: self._apply_window_frame_border(force_native=True)
                 )
                 return super().nativeEvent(event_type, message)
-            if native_message.message == _WM_MOVING:
-                # WM_MOVING owns normal window dragging only. If Windows also
-                # emits it during an edge resize, leave the drag rectangle to
-                # the active WM_SIZING path instead of applying a second clamp.
-                if self._native_size_loop_active:
-                    # WM_MOVING is a move notification, not a resize update.
-                    # Consume it unchanged; WM_SIZING alone owns the resize RECT.
-                    return True, 0
-
-                # Keep the off-screen guard for window dragging only. Windows
-                # owns WM_SIZING and its live size loop; querying monitor/DPI
-                # information on every sizing tick was adding avoidable latency.
+            if (
+                native_message.message == _WM_MOVING
+                and not self._native_size_loop_active
+            ):
+                # WM_MOVING belongs to an actual window-drag operation. During
+                # edge/corner resizing, never claim this message: Windows and
+                # Qt must retain ownership of the moving RECT while WM_SIZING
+                # supplies the active edge and resize geometry. Returning TRUE
+                # without changing that RECT can make top/left anchored resizes
+                # fight the native sizing loop and visibly shake child widgets.
+                #
+                # Keep the off-screen guard for ordinary window dragging only.
+                # WM_SIZING owns all edge/corner resize geometry.
                 user32 = self._native_user32
                 if user32 is None:
                     return super().nativeEvent(event_type, message)
