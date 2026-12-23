@@ -2827,7 +2827,7 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
 
 def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
     from PySide6.QtCore import QRect, Qt
-    from PySide6.QtWidgets import QBoxLayout, QFrame, QPushButton, QSizePolicy
+    from PySide6.QtWidgets import QBoxLayout, QFrame, QGridLayout, QPushButton, QSizePolicy
     from ui_.window.onion_hosting_page import OnionHostingPage, _FlowLayout
 
     page = OnionHostingPage(SimpleNamespace())
@@ -2852,12 +2852,15 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
         assert isinstance(page.runtime_actions_layout, _FlowLayout)
         assert isinstance(page.service_tools_layout, _FlowLayout)
-        assert isinstance(page.traffic_summary_layout, _FlowLayout)
+        assert isinstance(page.traffic_summary_layout, QGridLayout)
         assert isinstance(service_actions, _FlowLayout)
         assert isinstance(page.traffic_summary_card, QFrame)
-        assert page.traffic_summary_card.sizePolicy().hasHeightForWidth()
+        assert page.traffic_summary_card.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
         assert page.runtime_card.layout().contentsMargins().top() == 7
         assert page.runtime_network.isHidden()
+        assert page.start_runtime_button.text() == "Start"
+        assert page.stop_runtime_button.text() == "Stop"
+        assert page.runtime_logs_button.text() == "Logs"
         assert "actions.addStretch(1)" not in (
             Path(__file__).resolve().parents[1] / "src/ui_/window/onion_hosting_page.py"
         ).read_text(encoding="utf-8")
@@ -2890,7 +2893,9 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             for button in buttons
         )
         assert all(
-            metric.minimumWidth() == metric.maximumWidth() == 124
+            metric.size() == metric.minimumSize() == metric.maximumSize()
+            and metric.width() == 124
+            and metric.height() == 62
             for metric in page._global_traffic_metric_widgets
         )
 
@@ -2910,6 +2915,12 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
 
         page._apply_responsive_layout(width=1200)
         wide_summary_height = page.traffic_summary_card.minimumHeight()
+        wide_positions = [
+            page.traffic_summary_layout.getItemPosition(index)
+            for index in range(page.traffic_summary_layout.count())
+        ]
+        assert len({row for row, _column, _row_span, _column_span in wide_positions}) == 1
+        assert max(column for _row, column, _row_span, _column_span in wide_positions) == 5
         assert wide_summary_height >= 62
         assert page.hero_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_details_layout.direction() == QBoxLayout.Direction.LeftToRight
@@ -2919,6 +2930,12 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
 
         page._apply_responsive_layout(width=320)
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
+        narrow_positions = [
+            page.traffic_summary_layout.getItemPosition(index)
+            for index in range(page.traffic_summary_layout.count())
+        ]
+        assert len({row for row, _column, _row_span, _column_span in narrow_positions}) == 3
+        assert max(column for _row, column, _row_span, _column_span in narrow_positions) == 1
         assert narrow_summary_height > wide_summary_height
         assert page.runtime_metrics.maximumWidth() <= 276
         assert page.hero_layout.direction() == QBoxLayout.Direction.TopToBottom

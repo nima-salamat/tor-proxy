@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHeaderView,
     QHBoxLayout,
     QLabel,
@@ -933,7 +934,9 @@ class OnionHostingPage(QWidget):
         )
         self.runtime_network.setObjectName("onionMuted")
         self.runtime_network.setWordWrap(True)
+        self.runtime_network.setToolTip(_DEFAULT_RUNTIME_NETWORK_MESSAGE)
         self.runtime_network.hide()
+        self._runtime_network_summary = _DEFAULT_RUNTIME_NETWORK_MESSAGE
         runtime_layout.addWidget(self.runtime_network)
 
         actions = _FlowLayout(spacing=6)
@@ -971,15 +974,18 @@ class OnionHostingPage(QWidget):
         self.traffic_summary_card = traffic_summary
         traffic_summary.setObjectName("onionTrafficSummary")
         traffic_summary.setMinimumWidth(0)
-        traffic_policy = QSizePolicy(
+        traffic_summary.setSizePolicy(
             QSizePolicy.Policy.Ignored,
-            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Fixed,
         )
-        traffic_policy.setHeightForWidth(True)
-        traffic_summary.setSizePolicy(traffic_policy)
-        traffic_summary_layout = _FlowLayout(traffic_summary, spacing=8)
+        traffic_summary_layout = QGridLayout(traffic_summary)
         self.traffic_summary_layout = traffic_summary_layout
         traffic_summary_layout.setContentsMargins(10, 7, 10, 7)
+        traffic_summary_layout.setHorizontalSpacing(8)
+        traffic_summary_layout.setVerticalSpacing(8)
+        traffic_summary_layout.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
         self._global_traffic_metric_widgets: list[QWidget] = []
         self._global_traffic_labels: dict[str, QLabel] = {}
         for key, title in (
@@ -992,9 +998,8 @@ class OnionHostingPage(QWidget):
         ):
             metric = QFrame(traffic_summary)
             metric.setObjectName("onionTrafficMetric")
-            metric.setFixedWidth(124)
-            metric.setMinimumHeight(62)
-            metric.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            metric.setFixedSize(124, 62)
+            metric.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             if key == "incoming_bytes":
                 metric.setToolTip("Bytes received from Onion visitors by the hosted applications.")
             elif key == "outgoing_bytes":
@@ -1188,31 +1193,96 @@ class OnionHostingPage(QWidget):
         for flow_layout in (
             self.runtime_header_layout,
             self.runtime_actions_layout,
-            self.traffic_summary_layout,
             self.service_tools_layout,
         ):
             flow_layout.invalidate()
 
-        # A custom wrapping layout must report its height-for-width to the
-        # containing QFrame. Keep an explicit matching minimum as a fallback
-        # for Qt styles that do not propagate that hint through QScrollArea.
-        summary_content_width = max(
-            0,
-            width - self.body_layout.contentsMargins().left()
-            - self.body_layout.contentsMargins().right()
-            - 2 * self.traffic_summary_card.frameWidth(),
-        )
-        summary_height = self.traffic_summary_layout.heightForWidth(
-            summary_content_width
-        )
-        self.traffic_summary_card.setMinimumHeight(
-            summary_height + 2 * self.traffic_summary_card.frameWidth()
-        )
-        self.traffic_summary_card.updateGeometry()
-
+        self._layout_global_traffic_metrics(width)
+        self._apply_runtime_compact_labels(width)
         self.runtime_card.updateGeometry()
         self.body_host.updateGeometry()
         self.updateGeometry()
+
+    def _layout_global_traffic_metrics(self, viewport_width: int) -> None:
+        """Place fixed-size statistics tiles in a left-aligned grid.
+
+        The row count is computed from the page width and applied as an
+        explicit fixed card height. This does not depend on height-for-width
+        propagation through QScrollArea/QFrame.
+        """
+        margins = self.body_layout.contentsMargins()
+        grid_margins = self.traffic_summary_layout.contentsMargins()
+        card_width = max(
+            0,
+            int(viewport_width)
+            - margins.left()
+            - margins.right()
+            - 2,
+        )
+        available_width = max(
+            0,
+            card_width
+            - grid_margins.left()
+            - grid_margins.right(),
+        )
+        tile_width = 124
+        spacing = max(0, self.traffic_summary_layout.horizontalSpacing())
+        columns = max(
+            1,
+            min(
+                len(self._global_traffic_metric_widgets),
+                (available_width + spacing) // (tile_width + spacing),
+            ),
+        )
+        layout = self.traffic_summary_layout
+        for metric in self._global_traffic_metric_widgets:
+            layout.removeWidget(metric)
+            metric.setFixedSize(tile_width, 62)
+
+        for index, metric in enumerate(self._global_traffic_metric_widgets):
+            row, column = divmod(index, columns)
+            layout.addWidget(
+                metric,
+                row,
+                column,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+            )
+
+        rows = (
+            len(self._global_traffic_metric_widgets) + columns - 1
+        ) // columns
+        vertical_spacing = max(0, layout.verticalSpacing())
+        card_height = (
+            grid_margins.top()
+            + grid_margins.bottom()
+            + rows * 62
+            + max(0, rows - 1) * vertical_spacing
+            + 2
+        )
+        self.traffic_summary_card.setMinimumHeight(card_height)
+        self.traffic_summary_card.setMaximumHeight(card_height)
+        self.traffic_summary_card.updateGeometry()
+        layout.invalidate()
+        layout.activate()
+
+    def _apply_runtime_compact_labels(self, width: int) -> None:
+        compact = width < 720
+        labels = (
+            (self.start_runtime_button, "Start", "Start runtime"),
+            (self.stop_runtime_button, "Stop", "Stop runtime"),
+            (self.restart_runtime_button, "Restart", "Restart runtime"),
+            (self.runtime_logs_button, "Logs", "Tor runtime logs"),
+        )
+        for button, short_text, full_text in labels:
+            button.setText(short_text if compact else full_text)
+            button.setToolTip(full_text)
+
+        show_network_summary = (
+            width >= 720
+            and self._runtime_network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
+        )
+        self.runtime_network.setVisible(show_network_summary)
+        self.runtime_card.updateGeometry()
 
     def apply_theme(self, mode):
         self._apply_theme(mode)
@@ -1877,9 +1947,12 @@ class OnionHostingPage(QWidget):
             network_summary = str(
                 runtime.get("network_summary") or _DEFAULT_RUNTIME_NETWORK_MESSAGE
             )
+            self._runtime_network_summary = network_summary
             set_localized_text(self.runtime_network, network_summary)
+            self.runtime_network.setToolTip(network_summary)
             self.runtime_network.setVisible(
-                network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
+                self.body_scroll.viewport().width() >= 720
+                and network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
             )
             if state == "ready" and runtime.get("progress") is not None:
                 set_localized_text(self.runtime_message, f"{runtime['progress']}% · {runtime['message']}")
