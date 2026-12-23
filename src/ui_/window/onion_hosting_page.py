@@ -959,7 +959,8 @@ class OnionHostingPage(QWidget):
         runtime_heading.setContentsMargins(0, 0, 0, 0)
         runtime_heading.setSpacing(10)
 
-        runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime_heading_host)
+        self.runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime_heading_host)
+        runtime_title = self.runtime_title
         runtime_title.setObjectName("onionSectionTitle")
         runtime_title.setMinimumWidth(0)
         runtime_title.setSizePolicy(
@@ -984,18 +985,15 @@ class OnionHostingPage(QWidget):
 
         runtime_actions_host = QWidget(runtime_header_host)
         runtime_actions_host.setMinimumWidth(0)
-        runtime_actions_policy = QSizePolicy(
+        runtime_actions_host.setSizePolicy(
             QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Fixed,
         )
-        runtime_actions_policy.setHeightForWidth(True)
-        runtime_actions_host.setSizePolicy(runtime_actions_policy)
-        runtime_actions = _FlowLayout(
-            runtime_actions_host,
-            spacing=8,
-            alignment="right",
-        )
+        runtime_actions = QHBoxLayout(runtime_actions_host)
         self.runtime_actions_layout = runtime_actions
+        runtime_actions.setContentsMargins(0, 0, 0, 0)
+        runtime_actions.setSpacing(5)
+        runtime_actions.addStretch(1)
 
         self.start_runtime_button = QPushButton("Start", runtime_actions_host)
         self.start_runtime_button.setObjectName("onionActionPrimary")
@@ -1169,19 +1167,15 @@ class OnionHostingPage(QWidget):
 
         service_tools_host = QWidget(service_header_host)
         service_tools_host.setMinimumWidth(0)
-        tools_policy = QSizePolicy(
+        service_tools_host.setSizePolicy(
             QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Fixed,
         )
-        tools_policy.setHeightForWidth(True)
-        service_tools_host.setSizePolicy(tools_policy)
-        service_tools = _FlowLayout(
-            service_tools_host,
-            spacing=6,
-            alignment="right",
-        )
+        service_tools = QHBoxLayout(service_tools_host)
         self.service_tools_layout = service_tools
+        service_tools.setContentsMargins(0, 0, 0, 0)
         service_tools.setSpacing(6)
+        service_tools.addStretch(1)
         self.service_search = QLineEdit(service_tools_host)
         self.service_search.setObjectName("onionServiceSearch")
         self.service_search.setPlaceholderText("Filter services…")
@@ -1309,17 +1303,13 @@ class OnionHostingPage(QWidget):
             QSizePolicy.Policy.Expanding if narrow else QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.Fixed,
         )
-        runtime_stacked = width < 900
+        # Keep the action toolbar on the same row and anchored to the right.
+        # At narrow widths _apply_runtime_compact_labels switches to icon-only
+        # controls instead of moving the actions to another line.
         self.runtime_header_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if runtime_stacked
-            else QBoxLayout.Direction.LeftToRight
+            QBoxLayout.Direction.LeftToRight
         )
-        # The action host receives the remaining width only while it shares
-        # a horizontal row. In stacked mode it must keep its natural height.
-        self.runtime_header_layout.setStretch(1, 0 if runtime_stacked else 1)
-        self.runtime_actions_layout.set_item_alignment(
-            "left" if runtime_stacked else "right"
-        )
+        self.runtime_header_layout.setStretch(1, 1)
         self.runtime_details_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if width < 700
             else QBoxLayout.Direction.LeftToRight
@@ -1342,30 +1332,54 @@ class OnionHostingPage(QWidget):
             self.runtime_metrics.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-        service_header_stacked = width < 840
+        service_header_stacked = width < 440
         self.service_header_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if service_header_stacked
             else QBoxLayout.Direction.LeftToRight
         )
-        # Avoid vertical stretch when the toolbar moves beneath the heading;
-        # otherwise the toolbar host absorbs the scroll area's spare height.
         self.service_header_layout.setStretch(
             1,
             0 if service_header_stacked else 1,
         )
-        self.service_tools_layout.set_item_alignment(
-            "left" if service_header_stacked else "right"
+        compact_toolbar = width < 1040
+        self.service_search.setFixedWidth(
+            72 if width < 440 else 96 if width < 620 else 132 if compact_toolbar else 190
         )
+        self.service_filter.setFixedWidth(
+            76 if width < 440 else 88 if width < 620 else 100 if compact_toolbar else 116
+        )
+        self.service_title.setText("Services" if width < 520 else "Onion Services")
+        self.services_count_label.setVisible(width >= 440)
+        if width < 440:
+            self.add_service_button.setText("")
+            self.add_service_button.setFixedSize(34, 32)
+            self.refresh_button.setText("")
+            self.refresh_button.setFixedSize(34, 32)
+        elif compact_toolbar:
+            self.add_service_button.setText("Create")
+            self.add_service_button.setMinimumSize(0, 32)
+            self.add_service_button.setMaximumSize(16777215, 32)
+            self.refresh_button.setText("Refresh" if width >= 620 else "")
+            if width < 620:
+                self.refresh_button.setFixedSize(34, 32)
+            else:
+                self.refresh_button.setMinimumSize(0, 32)
+                self.refresh_button.setMaximumSize(16777215, 32)
+            self.add_service_button.setToolTip("Create Onion Service")
+            self.refresh_button.setToolTip("Refresh services")
+        else:
+            self.add_service_button.setText("Create Onion Service")
+            self.add_service_button.setMinimumSize(0, 32)
+            self.add_service_button.setMaximumSize(16777215, 32)
+            self.refresh_button.setText("Refresh")
+            self.refresh_button.setMinimumSize(0, 32)
+            self.refresh_button.setMaximumSize(16777215, 32)
+
         for header_layout in self._responsive_card_layouts:
             header_layout.setDirection(
                 QBoxLayout.Direction.TopToBottom if width < 520
                 else QBoxLayout.Direction.LeftToRight
             )
-        for flow_layout in (
-            self.runtime_actions_layout,
-            self.service_tools_layout,
-        ):
-            flow_layout.invalidate()
 
         self._layout_global_traffic_metrics(width)
         self._apply_runtime_compact_labels(width)
@@ -1446,18 +1460,29 @@ class OnionHostingPage(QWidget):
         layout.activate()
 
     def _apply_runtime_compact_labels(self, width: int) -> None:
-        """Keep the runtime action bar compact at every window width."""
+        """Keep runtime controls right-aligned; use icons instead of wrapping."""
         labels = (
             (self.start_runtime_button, "Start", "Start runtime"),
             (self.stop_runtime_button, "Stop", "Stop runtime"),
             (self.restart_runtime_button, "Restart", "Restart runtime"),
             (self.runtime_logs_button, "Logs", "Tor runtime logs"),
         )
+        icon_only = int(width) < 760
         for button, short_text, full_text in labels:
-            button.setText(short_text)
             button.setToolTip(full_text)
             button.setAccessibleName(full_text)
+            if icon_only:
+                button.setText("")
+                button.setFixedSize(34, 32)
+            else:
+                button.setText(short_text)
+                button.setMinimumSize(0, 32)
+                button.setMaximumSize(16777215, 32)
 
+        self.runtime_title.setText(
+            "TOR" if int(width) < 440 else "DEVELOPER TOR RUNTIME"
+        )
+        self.runtime_state.setVisible(int(width) >= 400)
         self.runtime_card.updateGeometry()
 
     def apply_theme(self, mode):
