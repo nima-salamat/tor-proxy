@@ -4,6 +4,19 @@ All notable changes are recorded here. Dates and release numbers are added only 
 
 ## Unreleased
 
+## v1.9.0 — 2026-12-23
+
+### Desktop navigation and page layouts
+- Reorder the top navigation to Home, Custom Tor, Developer Tor, Updates, Settings, and Help, with regression coverage for the actual visible widget order.
+- Refine the Developer Tor dashboard: balance the six statistics across two rows, keep Runtime controls in one compact right-aligned row, remove unwanted vertical expansion, and retain independent Create Onion Service actions in both the header and service toolbar.
+- Match the Custom Tor outer scroll surface and empty-state corner radii, borders, and theme-aware surfaces.
+
+### Main Tor reliability
+- Run Main Tor gateway and manager cleanup synchronously when supervisor-thread creation fails, so a process that cannot create another thread can still release its owned listeners and Tor resources.
+
+### Packaging
+- Synchronize the Python package, native launcher, splash screen, and both Windows installer version metadata to 1.9.0.
+
 ### Main Tor transport recovery
 - Allocate a bounded adaptive timeout to each Main SOCKS backend attempt using successful CONNECT latency history and the remaining request deadline, so a slow worker cannot consume the entire failover window.
 - Record TCP-connect, SOCKS-handshake, Tor CONNECT timeout, destination refusal, and established-stream relay outcomes separately; destination-level failures no longer increase the backend failure streak or cooldown.
