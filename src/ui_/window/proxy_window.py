@@ -1863,7 +1863,10 @@ class ProxyWindow(QWidget):
         if live_timer is not None:
             live_timer.stop()
         if resize_timer is not None:
-            resize_timer.start(0)
+            # Keep the normal 240 ms debounce interval unchanged for later
+            # non-native/programmatic resizes.
+            resize_timer.stop()
+            QTimer.singleShot(0, self._apply_home_resize_update)
         else:
             self._apply_home_resize_update()
 
