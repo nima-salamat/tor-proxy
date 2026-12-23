@@ -1353,8 +1353,10 @@ def test_primary_tor_supervisor_thread_start_failure_stops_started_gateway(monke
             self.process = None
             self._data_directory_lock_handle = None
             self.stopped = False
+            self.stop_calls = 0
 
         def stop(self):
+            self.stop_calls += 1
             self.stopped = True
             self.state = TorState.STOPPED
 
@@ -1393,6 +1395,7 @@ def test_primary_tor_supervisor_thread_start_failure_stops_started_gateway(monke
         runner.start()
 
     assert manager.stopped is True
+    assert manager.stop_calls >= 1
     assert gateway.stopped is True
     assert runner._gateway is None
     assert runner.manager is None
