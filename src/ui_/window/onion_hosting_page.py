@@ -53,9 +53,10 @@ _DEFAULT_RUNTIME_NETWORK_MESSAGE = (
 class _FlowLayout(QLayout):
     """Compact flow layout that wraps preferred-size controls into new rows."""
 
-    def __init__(self, parent=None, *, spacing: int = 6):
+    def __init__(self, parent=None, *, spacing: int = 6, centered: bool = False):
         super().__init__(parent)
         self._items = []
+        self._centered = bool(centered)
         self.setContentsMargins(0, 0, 0, 0)
         self.setSpacing(spacing)
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -107,35 +108,49 @@ class _FlowLayout(QLayout):
             -margins.right(),
             -margins.bottom(),
         )
-        left = effective.x()
-        right = effective.x() + effective.width()
-        x = left
-        y = effective.y()
-        line_height = 0
+        available_width = max(0, effective.width())
         horizontal_spacing = max(0, self.spacing())
+        rows = []
+        current_row = []
+        row_width = 0
+        row_height = 0
 
         for item in self._items:
             hint = item.sizeHint()
             item_width = max(hint.width(), item.minimumSize().width())
             item_height = max(hint.height(), item.minimumSize().height())
-            next_x = x + item_width + horizontal_spacing
+            required_width = item_width + (horizontal_spacing if current_row else 0)
 
-            if line_height and next_x - horizontal_spacing > right:
-                x = left
-                y += line_height + self.spacing()
-                next_x = x + item_width + horizontal_spacing
-                line_height = 0
+            if current_row and row_width + required_width > available_width:
+                rows.append((current_row, row_width, row_height))
+                current_row = []
+                row_width = 0
+                row_height = 0
+                required_width = item_width
 
-            if not test_only:
-                item.setGeometry(QRect(x, y, item_width, item_height))
+            current_row.append((item, item_width, item_height))
+            row_width += required_width
+            row_height = max(row_height, item_height)
 
-            x = next_x
-            line_height = max(line_height, item_height)
+        if current_row:
+            rows.append((current_row, row_width, row_height))
 
-        return (
-            y + line_height - rect.y()
-            + margins.bottom()
-        )
+        y = effective.y()
+        for row_items, row_width, row_height in rows:
+            x = effective.x()
+            if self._centered:
+                x += max(0, (available_width - row_width) // 2)
+
+            for item, item_width, item_height in row_items:
+                if not test_only:
+                    item.setGeometry(QRect(x, y, item_width, item_height))
+                x += item_width + horizontal_spacing
+
+            y += row_height + self.spacing()
+
+        if rows:
+            y -= self.spacing()
+        return y - rect.y() + margins.bottom()
 
 
 _COPY_FEEDBACK_DURATION_MS = 1500
@@ -897,20 +912,66 @@ class OnionHostingPage(QWidget):
         runtime.setMinimumWidth(0)
         runtime.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         runtime_layout = QVBoxLayout(runtime)
-        runtime_layout.setContentsMargins(12, 7, 12, 7)
+        runtime_layout.setContentsMargins(12, 6, 12, 6)
         runtime_layout.setSpacing(4)
-        runtime_header = _FlowLayout(spacing=8)
+
+        runtime_header = _FlowLayout(spacing=6)
         self.runtime_header_layout = runtime_header
+        self.runtime_actions_layout = runtime_header
+
         runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime)
         runtime_title.setObjectName("onionSectionTitle")
         runtime_title.setMinimumWidth(0)
-        runtime_title.setWordWrap(True)
-        runtime_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        runtime_title.setMaximumWidth(218)
+        runtime_title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         runtime_header.addWidget(runtime_title)
+
         self.runtime_state = QLabel("STOPPED", runtime)
         self.runtime_state.setObjectName("onionRuntimeState")
         self.runtime_state.setMinimumWidth(0)
         runtime_header.addWidget(self.runtime_state)
+
+        self.start_runtime_button = QPushButton("Start", runtime)
+        self.start_runtime_button.setObjectName("onionActionPrimary")
+        self._set_theme_icon(self.start_runtime_button, "fa6s.play", "primary")
+        self.start_runtime_button.setToolTip("Start runtime")
+        self.start_runtime_button.clicked.connect(self.start_runtime)
+        runtime_header.addWidget(self.start_runtime_button)
+
+        self.stop_runtime_button = QPushButton("Stop", runtime)
+        self.stop_runtime_button.setObjectName("onionActionButton")
+        self._set_theme_icon(self.stop_runtime_button, "fa6s.stop")
+        self.stop_runtime_button.setToolTip("Stop runtime")
+        self.stop_runtime_button.clicked.connect(self.stop_runtime)
+        runtime_header.addWidget(self.stop_runtime_button)
+
+        self.restart_runtime_button = QPushButton("Restart", runtime)
+        self.restart_runtime_button.setObjectName("onionActionButton")
+        self._set_theme_icon(self.restart_runtime_button, "fa6s.rotate")
+        self.restart_runtime_button.setToolTip("Restart runtime")
+        self.restart_runtime_button.clicked.connect(self.restart_runtime)
+        runtime_header.addWidget(self.restart_runtime_button)
+
+        self.runtime_logs_button = QPushButton("Logs", runtime)
+        self.runtime_logs_button.setObjectName("onionActionButton")
+        self._set_theme_icon(self.runtime_logs_button, "fa6s.file-lines", "accent")
+        self.runtime_logs_button.setToolTip("Tor runtime logs")
+        self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
+        runtime_header.addWidget(self.runtime_logs_button)
+
+        self.runtime_help_button = QPushButton("?", runtime)
+        self.runtime_help_button.setObjectName("onionHelpButton")
+        self.runtime_help_button.setFixedSize(28, 28)
+        self.runtime_help_button.setToolTip("Developer Tor help")
+        self.runtime_help_button.setAccessibleName("Developer Tor help")
+        self.runtime_help_button.clicked.connect(self.open_runtime_help)
+        runtime_header.addWidget(self.runtime_help_button)
+
+        for runtime_button in (
+            self.start_runtime_button, self.stop_runtime_button,
+            self.restart_runtime_button, self.runtime_logs_button,
+        ):
+            runtime_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         runtime_layout.addLayout(runtime_header)
 
         details = QBoxLayout(QBoxLayout.Direction.LeftToRight)
@@ -919,6 +980,7 @@ class OnionHostingPage(QWidget):
         self.runtime_message.setObjectName("onionRuntimeMessage")
         self.runtime_message.setWordWrap(True)
         details.addWidget(self.runtime_message, 1)
+
         self.runtime_metrics = QLabel("", runtime)
         self.runtime_metrics.setObjectName("onionRuntimeMetrics")
         self.runtime_metrics.setMinimumWidth(0)
@@ -928,46 +990,8 @@ class OnionHostingPage(QWidget):
         self.runtime_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         details.addWidget(self.runtime_metrics)
         runtime_layout.addLayout(details)
-        self.runtime_network = QLabel(
-            _DEFAULT_RUNTIME_NETWORK_MESSAGE,
-            runtime,
-        )
-        self.runtime_network.setObjectName("onionMuted")
-        self.runtime_network.setWordWrap(True)
-        self.runtime_network.setToolTip(_DEFAULT_RUNTIME_NETWORK_MESSAGE)
-        self.runtime_network.hide()
-        self._runtime_network_summary = _DEFAULT_RUNTIME_NETWORK_MESSAGE
-        runtime_layout.addWidget(self.runtime_network)
 
-        actions = _FlowLayout(spacing=6)
-        self.runtime_actions_layout = actions
-        actions.setSpacing(6)
-        self.start_runtime_button = QPushButton("Start runtime", runtime)
-        self.start_runtime_button.setObjectName("onionActionPrimary")
-        self._set_theme_icon(self.start_runtime_button, "fa6s.play", "primary")
-        self.start_runtime_button.clicked.connect(self.start_runtime)
-        actions.addWidget(self.start_runtime_button)
-        self.stop_runtime_button = QPushButton("Stop runtime", runtime)
-        self.stop_runtime_button.setObjectName("onionActionButton")
-        self._set_theme_icon(self.stop_runtime_button, "fa6s.stop")
-        self.stop_runtime_button.clicked.connect(self.stop_runtime)
-        actions.addWidget(self.stop_runtime_button)
-        self.restart_runtime_button = QPushButton("Restart", runtime)
-        self.restart_runtime_button.setObjectName("onionActionButton")
-        self._set_theme_icon(self.restart_runtime_button, "fa6s.rotate")
-        self.restart_runtime_button.clicked.connect(self.restart_runtime)
-        actions.addWidget(self.restart_runtime_button)
-        self.runtime_logs_button = QPushButton("Tor runtime logs", runtime)
-        self.runtime_logs_button.setObjectName("onionActionButton")
-        self._set_theme_icon(self.runtime_logs_button, "fa6s.file-lines", "accent")
-        self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
-        actions.addWidget(self.runtime_logs_button)
-        for runtime_button in (
-            self.start_runtime_button, self.stop_runtime_button,
-            self.restart_runtime_button, self.runtime_logs_button,
-        ):
-            runtime_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        runtime_layout.addLayout(actions)
+        self._runtime_network_summary = _DEFAULT_RUNTIME_NETWORK_MESSAGE
         self.body_layout.addWidget(runtime)
 
         traffic_summary = QFrame(self.body_host)
@@ -1037,7 +1061,7 @@ class OnionHostingPage(QWidget):
         service_heading.addStretch(1)
         service_header_layout.addLayout(service_heading)
 
-        service_tools = _FlowLayout(spacing=6)
+        service_tools = _FlowLayout(spacing=6, centered=True)
         self.service_tools_layout = service_tools
         service_tools.setSpacing(6)
         self.service_search = QLineEdit(service_header_host)
@@ -1192,7 +1216,6 @@ class OnionHostingPage(QWidget):
             )
         for flow_layout in (
             self.runtime_header_layout,
-            self.runtime_actions_layout,
             self.service_tools_layout,
         ):
             flow_layout.invalidate()
@@ -1204,12 +1227,7 @@ class OnionHostingPage(QWidget):
         self.updateGeometry()
 
     def _layout_global_traffic_metrics(self, viewport_width: int) -> None:
-        """Place fixed-size statistics tiles in a left-aligned grid.
-
-        The row count is computed from the page width and applied as an
-        explicit fixed card height. This does not depend on height-for-width
-        propagation through QScrollArea/QFrame.
-        """
+        """Fill each available statistics row with equally sized metric tiles."""
         margins = self.body_layout.contentsMargins()
         grid_margins = self.traffic_summary_layout.contentsMargins()
         card_width = max(
@@ -1225,15 +1243,20 @@ class OnionHostingPage(QWidget):
             - grid_margins.left()
             - grid_margins.right(),
         )
-        tile_width = 124
+        minimum_tile_width = 124
         spacing = max(0, self.traffic_summary_layout.horizontalSpacing())
         columns = max(
             1,
             min(
                 len(self._global_traffic_metric_widgets),
-                (available_width + spacing) // (tile_width + spacing),
+                (available_width + spacing) // (minimum_tile_width + spacing),
             ),
         )
+        tile_width = max(
+            1,
+            (available_width - max(0, columns - 1) * spacing) // columns,
+        )
+
         layout = self.traffic_summary_layout
         for metric in self._global_traffic_metric_widgets:
             layout.removeWidget(metric)
@@ -1277,11 +1300,6 @@ class OnionHostingPage(QWidget):
             button.setText(short_text if compact else full_text)
             button.setToolTip(full_text)
 
-        show_network_summary = (
-            width >= 720
-            and self._runtime_network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
-        )
-        self.runtime_network.setVisible(show_network_summary)
         self.runtime_card.updateGeometry()
 
     def apply_theme(self, mode):
@@ -1390,6 +1408,14 @@ class OnionHostingPage(QWidget):
                 border-radius: 7px; background: {p.primary}; color: #ffffff; font-weight: 700;
             }}
             QPushButton#onionActionPrimary:hover {{ background: {p.primary_hover}; }}
+            QPushButton#onionHelpButton {{
+                min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px;
+                padding: 0; border: 1px solid {border}; border-radius: 14px;
+                background: {field}; color: {accent}; font-weight: 800;
+            }}
+            QPushButton#onionHelpButton:hover {{
+                border-color: {accent}; background: {hover};
+            }}
             QPushButton#onionActionButton:disabled, QPushButton#onionActionPrimary:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}
@@ -1840,6 +1866,19 @@ class OnionHostingPage(QWidget):
         if address:
             QDesktopServices.openUrl(QUrl("http://" + address))
 
+    def open_runtime_help(self):
+        """Show secondary runtime and network details without increasing card height."""
+        message = (
+            "Developer Tor runs its own Tor process for hosted Onion Services. "
+            "It is independent from Main Tor and Custom Tor.\n\n"
+            f"Status: {self.runtime_state.text()}\n"
+            f"Current state: {self.runtime_message.text()}\n"
+            f"Runtime details: {self.runtime_metrics.text() or 'Not available yet'}\n\n"
+            "Network configuration:\n"
+            f"{self._runtime_network_summary}"
+        )
+        QMessageBox.information(self, "Developer Tor help", message)
+
     def open_runtime_logs(self):
         manager = self._manager()
         TorLogDialog(self, manager.log_path, manager=manager.manager).exec()
@@ -1948,12 +1987,6 @@ class OnionHostingPage(QWidget):
                 runtime.get("network_summary") or _DEFAULT_RUNTIME_NETWORK_MESSAGE
             )
             self._runtime_network_summary = network_summary
-            set_localized_text(self.runtime_network, network_summary)
-            self.runtime_network.setToolTip(network_summary)
-            self.runtime_network.setVisible(
-                self.body_scroll.viewport().width() >= 720
-                and network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
-            )
             if state == "ready" and runtime.get("progress") is not None:
                 set_localized_text(self.runtime_message, f"{runtime['progress']}% · {runtime['message']}")
             version = runtime.get("version") or "version unavailable"
@@ -2168,7 +2201,7 @@ class OnionHostingPage(QWidget):
             error.setWordWrap(True)
             layout.addWidget(error)
 
-        actions = _FlowLayout(spacing=6)
+        actions = _FlowLayout(spacing=6, centered=True)
         actions.setContentsMargins(0, 0, 0, 0)
         action_buttons = []
         if service.get("running"):
