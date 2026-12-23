@@ -2850,16 +2850,21 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.body_scroll.horizontalScrollBarPolicy() == (
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
+        assert isinstance(page.runtime_header_layout, QBoxLayout)
         assert isinstance(page.runtime_actions_layout, _FlowLayout)
         assert isinstance(page.service_tools_layout, _FlowLayout)
         assert isinstance(page.traffic_summary_layout, QGridLayout)
         assert isinstance(service_actions, _FlowLayout)
         assert isinstance(page.traffic_summary_card, QFrame)
         assert page.traffic_summary_card.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
-        assert page.runtime_card.layout().contentsMargins().top() == 6
+        assert page.runtime_card.layout().contentsMargins().top() == 10
         assert not hasattr(page, "runtime_network")
         assert page.runtime_help_button.text() == "?"
-        assert page.runtime_actions_layout is page.runtime_header_layout
+        assert page.runtime_actions_layout is not page.runtime_header_layout
+        assert page.services_count_label.sizePolicy().horizontalPolicy() == (
+            QSizePolicy.Policy.Fixed
+        )
+        assert page.services_count_label.sizeHint().width() < 200
         assert page.start_runtime_button.text() == "Start"
         assert page.stop_runtime_button.text() == "Stop"
         assert page.runtime_logs_button.text() == "Logs"
@@ -2940,16 +2945,18 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         page._apply_responsive_layout(width=1200)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.service_tools_layout._alignment == "right"
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_actions_layout._alignment == "right"
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
             for index in range(page.traffic_summary_layout.count())
         ]
-        assert len({row for row, _column, _row_span, _column_span in wide_positions}) == 1
-        assert max(column for _row, column, _row_span, _column_span in wide_positions) == 5
+        assert len({row for row, _column, _row_span, _column_span in wide_positions}) == 2
+        assert max(column for _row, column, _row_span, _column_span in wide_positions) == 2
         wide_tile_widths = {metric.width() for metric in page._global_traffic_metric_widgets}
         assert len(wide_tile_widths) == 1
-        assert next(iter(wide_tile_widths)) > 124
+        assert 124 < next(iter(wide_tile_widths)) <= 300
         assert wide_summary_height >= 62
         assert page.hero_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_details_layout.direction() == QBoxLayout.Direction.LeftToRight
@@ -2960,6 +2967,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         page._apply_responsive_layout(width=320)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
         assert page.service_tools_layout._alignment == "left"
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_actions_layout._alignment == "left"
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
             page.traffic_summary_layout.getItemPosition(index)
