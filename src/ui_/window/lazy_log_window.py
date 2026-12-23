@@ -8,7 +8,7 @@ This module deliberately has no Qt imports so importing it is inexpensive.
 from __future__ import annotations
 
 from collections import deque
-from typing import Callable, Any
+from typing import Any, Callable
 
 
 class LazyLogWindow:
