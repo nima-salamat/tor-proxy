@@ -757,8 +757,13 @@ def test_settings_and_bundle_pages_use_available_height_without_duplicate_subtit
     assert "QScrollArea" in settings_source and "setWidgetResizable(True)" in settings_source
     assert "lbl_page_number" not in settings_source
     assert "Browse official release channels" not in updater_source
-    assert "self.updates_list.setMinimumHeight(250)" in updater_source
-    assert "self.list_tor_versions.setMinimumHeight(250)" in updater_source
+    # Both lists retain a compact baseline and expand into the available card height.
+    assert "self.updates_list.setMinimumHeight(145)" in updater_source
+    assert "self.list_tor_versions.setMinimumHeight(145)" in updater_source
+    assert "self.updates_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)" in updater_source
+    assert "self.list_tor_versions.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)" in updater_source
+    assert "available_layout.addWidget(self.updates_list, 1)" in updater_source
+    assert "installed_layout.addWidget(self.list_tor_versions, 1)" in updater_source
     pulse_source = (repository / "src/ui_/btn/pulse_button.py").read_text(encoding="utf-8")
     assert "connectPulseButton" in proxy_source
     assert "class PulseButtonHost(QWidget):" in pulse_source
