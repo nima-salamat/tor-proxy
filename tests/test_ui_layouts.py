@@ -4972,9 +4972,8 @@ def test_home_resize_breakpoints_use_hysteresis_dead_bands():
     assert not _hysteretic_below(699, 680, True, margin=18)
 
 
-def test_pulse_button_keeps_visual_phase_running_during_live_resize(qt_app, monkeypatch):
+def test_pulse_button_pauses_animation_drivers_without_extra_resize_timer(qt_app, monkeypatch):
     from PySide6.QtCore import QAbstractAnimation
-    from PySide6.QtTest import QTest
     from ui_.btn import pulse_button
 
     monkeypatch.setattr(pulse_button, "visual_theme_key", lambda: "violet")
@@ -4986,21 +4985,14 @@ def test_pulse_button_keeps_visual_phase_running_during_live_resize(qt_app, monk
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
 
-        # Native sizing pauses the Qt animation drivers to avoid competing with
-        # WM_SIZING, but the 33 ms refresh timer must keep the monotonic visual
-        # phase moving so the Connect pulse never appears frozen.
+        # Geometry-driven paints are enough during native sizing. A second
+        # periodic repaint source only competes with the window's resize loop.
         button.set_live_resize_active(True)
         assert button.outer_anim.state() == QAbstractAnimation.State.Paused
         assert button.halo_anim.state() == QAbstractAnimation.State.Paused
-        assert button._live_resize_refresh_timer.isActive()
-        pulse_before = button._pulse_radius
-        halo_before = button._halo_radius
-        QTest.qWait(100)
-        assert button._pulse_radius != pytest.approx(pulse_before)
-        assert button._halo_radius != pytest.approx(halo_before)
+        assert not hasattr(button, "_live_resize_refresh_timer")
 
         button.set_live_resize_active(False)
-        assert not button._live_resize_refresh_timer.isActive()
         assert button.outer_anim.state() == QAbstractAnimation.State.Running
         assert button.halo_anim.state() == QAbstractAnimation.State.Running
     finally:
@@ -5081,9 +5073,9 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "class PulseButtonHost(QWidget):" in button_source
     assert "self._sync_button_geometry()" in button_source
     assert "def set_live_resize_active(self, active: bool) -> None:" in button_source
-    assert "self._live_resize_refresh_timer = QTimer(self)" in button_source
-    assert "self._live_resize_refresh_timer.setInterval(33)" in button_source
-    assert "self._sync_live_resize_refresh()" in button_source
+    assert "_live_resize_refresh_timer" not in button_source
+    assert "self._circle_background_refresh_pending = True" in button_source
+    assert "if not active and self._circle_background_refresh_pending:" in button_source
     assert "self.button.set_diameter(diameter)" in button_source
     assert "self.button.move(target_position)" in button_source
     set_diameter = button_source[
