@@ -4501,6 +4501,34 @@ def test_developer_and_custom_tor_pages_use_compact_consistent_surfaces():
     assert "QPushButton#settingsActionButton, QPushButton#customTorPrimaryButton" in custom
 
 
+def test_custom_tor_outer_surface_matches_empty_state_corner_radius(qt_app, monkeypatch):
+    from PySide6.QtWidgets import QFrame, QScrollArea
+    from ui_.window.tor_services_page import TorServicesPage
+
+    page = TorServicesPage(management_only=True)
+    try:
+        monkeypatch.setattr(page, "_profiles", lambda: [])
+        page.refresh_services()
+        empty_state = page._service_cards_layout.itemAt(0).widget()
+
+        assert isinstance(page.scroll_area, QScrollArea)
+        assert page.scroll_area.objectName() == "customTorScrollArea"
+        assert page.scroll_area.frameShape() == QFrame.Shape.NoFrame
+        assert empty_state.objectName() == "customTorEmptyState"
+        assert page.content_layout.contentsMargins().left() == 12
+        assert page.content_layout.contentsMargins().top() == 10
+
+        stylesheet = page.styleSheet()
+        assert "QScrollArea#customTorScrollArea" in stylesheet
+        assert "border-radius: 12px" in stylesheet
+        assert "QFrame#customTorEmptyState" in stylesheet
+        assert "border-radius: 12px" in stylesheet
+        assert "background: transparent;" in stylesheet
+    finally:
+        page.deleteLater()
+        qt_app.processEvents()
+
+
 def test_custom_tor_stop_is_available_before_queued_start_reaches_bootstrap(qt_app, monkeypatch):
     from PySide6.QtWidgets import QPushButton
     from ui_.window.tor_services_page import TorServicesPage
