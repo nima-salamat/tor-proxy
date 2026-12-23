@@ -1309,12 +1309,16 @@ class OnionHostingPage(QWidget):
             QSizePolicy.Policy.Expanding if narrow else QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.Fixed,
         )
+        runtime_stacked = width < 900
         self.runtime_header_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if width < 900
+            QBoxLayout.Direction.TopToBottom if runtime_stacked
             else QBoxLayout.Direction.LeftToRight
         )
+        # The action host receives the remaining width only while it shares
+        # a horizontal row. In stacked mode it must keep its natural height.
+        self.runtime_header_layout.setStretch(1, 0 if runtime_stacked else 1)
         self.runtime_actions_layout.set_item_alignment(
-            "left" if width < 900 else "right"
+            "left" if runtime_stacked else "right"
         )
         self.runtime_details_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if width < 700
@@ -1338,12 +1342,19 @@ class OnionHostingPage(QWidget):
             self.runtime_metrics.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
+        service_header_stacked = width < 840
         self.service_header_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if width < 1040
+            QBoxLayout.Direction.TopToBottom if service_header_stacked
             else QBoxLayout.Direction.LeftToRight
         )
+        # Avoid vertical stretch when the toolbar moves beneath the heading;
+        # otherwise the toolbar host absorbs the scroll area's spare height.
+        self.service_header_layout.setStretch(
+            1,
+            0 if service_header_stacked else 1,
+        )
         self.service_tools_layout.set_item_alignment(
-            "left" if width < 1040 else "right"
+            "left" if service_header_stacked else "right"
         )
         for header_layout in self._responsive_card_layouts:
             header_layout.setDirection(
