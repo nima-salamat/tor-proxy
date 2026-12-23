@@ -292,6 +292,7 @@ class Window(DeferredPagesMixin, QMainWindow):
         window.setAutoFillBackground(False)
 
     def __init__(self, startup_context: StartupContext | None = None):
+        window_init_started = time.perf_counter()
         super().__init__()
         if startup_context is None:
             startup_context = resolve_startup_context(
@@ -361,7 +362,10 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._native_max_button_hovered = False
         self._native_window_corner_mode = None
         self._native_window_corners_applied = False
+        home_controller_started = time.perf_counter()
         self.proxyWidget = ProxyWindow(self)
+        home_controller_ms = (time.perf_counter() - home_controller_started) * 1000.0
+        deferred_shell_started = time.perf_counter()
         self.stack.addWidget(self.proxyWidget)
         self._page_titles = {
             self.PAGE_SETTINGS: "Settings",
@@ -444,6 +448,8 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.statusWidget = None
         self._traffic_session_state = self._create_traffic_session_state()
 
+        deferred_shell_ms = (time.perf_counter() - deferred_shell_started) * 1000.0
+        window_chrome_started = time.perf_counter()
         if startup_context.is_windows:
             self.title_bar = CustomTitleBar(self)
             self.main_layout.addWidget(self.title_bar)
@@ -462,14 +468,20 @@ class Window(DeferredPagesMixin, QMainWindow):
         )
         if self.window_frame_overlay is not None:
             self._apply_window_frame_border()
+        window_chrome_ms = (time.perf_counter() - window_chrome_started) * 1000.0
         # Select the first page after the stack has real geometry in the root layout.
+        home_selection_started = time.perf_counter()
         self._show_page(self.PAGE_HOME)
+        home_selection_ms = (time.perf_counter() - home_selection_started) * 1000.0
 
         self._state_timer = QTimer(self)
         self._state_timer.setInterval(1000)
         self._state_timer.timeout.connect(self._update_global_state)
         self._state_timer.start()
-        self._update_global_state()
+        # _show_page(PAGE_HOME) already refreshed the initial status once.
+        # The timer owns subsequent refreshes; do not sample traffic or update
+        # the system-tunnel hint a second time during construction.
+        theme_setup_started = time.perf_counter()
         # The effective appearance was resolved once by the application
         # bootstrap. Applying it here styles the newly-created widget tree;
         # it does not re-detect the OS theme or change the startup decision.
@@ -499,6 +511,8 @@ class Window(DeferredPagesMixin, QMainWindow):
         # Cache stylesheet strings only. Reapplying alternate QSS to the hidden
         # widget tree would repolish every descendant before the first frame.
 
+        theme_setup_ms = (time.perf_counter() - theme_setup_started) * 1000.0
+        tray_setup_started = time.perf_counter()
         self._exit_authorized = False
         self._exit_request_pending = False
         self._exit_request_in_progress = False
@@ -663,6 +677,20 @@ class Window(DeferredPagesMixin, QMainWindow):
         # Create the HWND while hidden and advertise the native sizing/maximize
         # capabilities before the first frame is shown to Windows.
         self._enable_native_snap_support()
+        tray_setup_ms = (time.perf_counter() - tray_setup_started) * 1000.0
+        window_init_ms = (time.perf_counter() - window_init_started) * 1000.0
+        logger.info(
+            "Window construction breakdown: Home controller %.1f ms; deferred page shell %.1f ms; "
+            "window chrome/navigation %.1f ms; initial Home selection %.1f ms; "
+            "theme setup %.1f ms; tray/native setup %.1f ms; total %.1f ms.",
+            home_controller_ms,
+            deferred_shell_ms,
+            window_chrome_ms,
+            home_selection_ms,
+            theme_setup_ms,
+            tray_setup_ms,
+            window_init_ms,
+        )
 
     def _refresh_activity_status(self) -> None:
         """Render the highest-priority live task in the native/custom title bar."""
