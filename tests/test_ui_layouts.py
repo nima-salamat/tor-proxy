@@ -2856,7 +2856,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert isinstance(service_actions, _FlowLayout)
         assert isinstance(page.traffic_summary_card, QFrame)
         assert page.traffic_summary_card.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
-        assert page.runtime_card.layout().contentsMargins().top() == 7
+        assert page.runtime_card.layout().contentsMargins().top() == 6
         assert not hasattr(page, "runtime_network")
         assert page.runtime_help_button.text() == "?"
         assert page.runtime_actions_layout is page.runtime_header_layout
@@ -2877,6 +2877,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             page.stop_runtime_button,
             page.restart_runtime_button,
             page.runtime_logs_button,
+            page.runtime_help_button,
             page.add_service_button,
             page.refresh_button,
             *[
