@@ -53,13 +53,36 @@ _DEFAULT_RUNTIME_NETWORK_MESSAGE = (
 class _FlowLayout(QLayout):
     """Compact flow layout that wraps preferred-size controls into new rows."""
 
-    def __init__(self, parent=None, *, spacing: int = 6, centered: bool = False):
+    def __init__(
+        self,
+        parent=None,
+        *,
+        spacing: int = 6,
+        centered: bool = False,
+        alignment: str | None = None,
+    ):
         super().__init__(parent)
         self._items = []
-        self._centered = bool(centered)
+        self._alignment = str(
+            alignment if alignment is not None else ("center" if centered else "left")
+        ).strip().lower()
+        if self._alignment not in {"left", "center", "right"}:
+            raise ValueError("Flow layout alignment must be left, center, or right.")
+        self._centered = self._alignment == "center"
         self.setContentsMargins(0, 0, 0, 0)
         self.setSpacing(spacing)
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+
+    def set_item_alignment(self, alignment: str) -> None:
+        """Set how each wrapped row is anchored inside the available width."""
+        value = str(alignment).strip().lower()
+        if value not in {"left", "center", "right"}:
+            raise ValueError("Flow layout alignment must be left, center, or right.")
+        if value == self._alignment:
+            return
+        self._alignment = value
+        self._centered = value == "center"
+        self.invalidate()
 
     def addItem(self, item):
         self._items.append(item)
@@ -138,8 +161,10 @@ class _FlowLayout(QLayout):
         y = effective.y()
         for row_items, row_width, row_height in rows:
             x = effective.x()
-            if self._centered:
+            if self._alignment == "center":
                 x += max(0, (available_width - row_width) // 2)
+            elif self._alignment == "right":
+                x += max(0, available_width - row_width)
 
             for item, item_width, item_height in row_items:
                 if not test_only:
@@ -984,7 +1009,7 @@ class OnionHostingPage(QWidget):
         self.runtime_metrics = QLabel("", runtime)
         self.runtime_metrics.setObjectName("onionRuntimeMetrics")
         self.runtime_metrics.setMinimumWidth(0)
-        self.runtime_metrics.setMaximumWidth(360)
+        self.runtime_metrics.setMaximumWidth(480)
         self.runtime_metrics.setWordWrap(True)
         self.runtime_metrics.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.runtime_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -1008,7 +1033,7 @@ class OnionHostingPage(QWidget):
         traffic_summary_layout.setHorizontalSpacing(8)
         traffic_summary_layout.setVerticalSpacing(8)
         traffic_summary_layout.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
         )
         self._global_traffic_metric_widgets: list[QWidget] = []
         self._global_traffic_labels: dict[str, QLabel] = {}
@@ -1047,24 +1072,51 @@ class OnionHostingPage(QWidget):
 
         service_header_host = QWidget(self.body_host)
         service_header_host.setMinimumWidth(0)
-        service_header_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        service_header_layout = QVBoxLayout(service_header_host)
+        service_header_host.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Preferred,
+        )
+        service_header_layout = QBoxLayout(
+            QBoxLayout.Direction.LeftToRight,
+            service_header_host,
+        )
+        self.service_header_layout = service_header_layout
         service_header_layout.setContentsMargins(0, 0, 0, 0)
-        service_header_layout.setSpacing(7)
-        service_heading = QHBoxLayout()
-        service_title = QLabel("Onion Services", service_header_host)
-        service_title.setObjectName("onionSectionTitle")
-        service_heading.addWidget(service_title)
-        self.services_count_label = QLabel("0 services", service_header_host)
-        self.services_count_label.setObjectName("onionCountPill")
-        service_heading.addWidget(self.services_count_label)
-        service_heading.addStretch(1)
-        service_header_layout.addLayout(service_heading)
+        service_header_layout.setSpacing(12)
 
-        service_tools = _FlowLayout(spacing=6, centered=True)
+        service_heading_host = QWidget(service_header_host)
+        service_heading_host.setMinimumWidth(0)
+        service_heading_layout = QHBoxLayout(service_heading_host)
+        service_heading_layout.setContentsMargins(0, 0, 0, 0)
+        service_heading_layout.setSpacing(8)
+        service_title = QLabel("Onion Services", service_heading_host)
+        service_title.setObjectName("onionSectionTitle")
+        service_heading_layout.addWidget(service_title)
+        self.services_count_label = QLabel("0 services", service_heading_host)
+        self.services_count_label.setObjectName("onionCountPill")
+        service_heading_layout.addWidget(self.services_count_label)
+        service_header_layout.addWidget(
+            service_heading_host,
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+
+        service_tools_host = QWidget(service_header_host)
+        service_tools_host.setMinimumWidth(0)
+        tools_policy = QSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
+        tools_policy.setHeightForWidth(True)
+        service_tools_host.setSizePolicy(tools_policy)
+        service_tools = _FlowLayout(
+            service_tools_host,
+            spacing=6,
+            alignment="right",
+        )
         self.service_tools_layout = service_tools
         service_tools.setSpacing(6)
-        self.service_search = QLineEdit(service_header_host)
+        self.service_search = QLineEdit(service_tools_host)
         self.service_search.setObjectName("onionServiceSearch")
         self.service_search.setPlaceholderText("Filter services…")
         self.service_search.setClearButtonEnabled(True)
@@ -1073,7 +1125,7 @@ class OnionHostingPage(QWidget):
         self.service_search.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         service_tools.addWidget(self.service_search)
 
-        self.service_filter = QComboBox(service_header_host)
+        self.service_filter = QComboBox(service_tools_host)
         self.service_filter.setObjectName("onionServiceFilter")
         self.service_filter.addItem("All states", "all")
         self.service_filter.addItem("Running", "running")
@@ -1084,19 +1136,23 @@ class OnionHostingPage(QWidget):
         self.service_filter.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         service_tools.addWidget(self.service_filter)
 
-        self.add_service_button = QPushButton("Create Onion Service", service_header_host)
+        self.add_service_button = QPushButton("Create Onion Service", service_tools_host)
         self.add_service_button.setObjectName("onionActionPrimary")
         self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
         self.add_service_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.add_service_button.clicked.connect(self.create_service)
         service_tools.addWidget(self.add_service_button)
-        self.refresh_button = QPushButton("Refresh", service_header_host)
+        self.refresh_button = QPushButton("Refresh", service_tools_host)
         self.refresh_button.setObjectName("onionActionButton")
         self._set_theme_icon(self.refresh_button, "fa6s.rotate")
         self.refresh_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.refresh_button.clicked.connect(self.refresh_dashboard)
         service_tools.addWidget(self.refresh_button)
-        service_header_layout.addLayout(service_tools)
+        service_header_layout.addWidget(
+            service_tools_host,
+            1,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
         self.body_layout.addWidget(service_header_host)
 
         self.services_host = QWidget(self.body_host)
@@ -1201,7 +1257,7 @@ class OnionHostingPage(QWidget):
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
         else:
-            self.runtime_metrics.setMaximumWidth(360)
+            self.runtime_metrics.setMaximumWidth(480)
             self.runtime_metrics.setSizePolicy(
                 QSizePolicy.Policy.Fixed,
                 QSizePolicy.Policy.Preferred,
@@ -1209,6 +1265,13 @@ class OnionHostingPage(QWidget):
             self.runtime_metrics.setAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
+        self.service_header_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if width < 1040
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.service_tools_layout.set_item_alignment(
+            "left" if width < 1040 else "right"
+        )
         for header_layout in self._responsive_card_layouts:
             header_layout.setDirection(
                 QBoxLayout.Direction.TopToBottom if width < 520
@@ -1252,9 +1315,12 @@ class OnionHostingPage(QWidget):
                 (available_width + spacing) // (minimum_tile_width + spacing),
             ),
         )
-        tile_width = max(
-            1,
-            (available_width - max(0, columns - 1) * spacing) // columns,
+        tile_width = min(
+            196,
+            max(
+                1,
+                (available_width - max(0, columns - 1) * spacing) // columns,
+            ),
         )
 
         layout = self.traffic_summary_layout
@@ -1262,12 +1328,16 @@ class OnionHostingPage(QWidget):
             layout.removeWidget(metric)
             metric.setFixedSize(tile_width, 62)
 
+        metric_count = len(self._global_traffic_metric_widgets)
         for index, metric in enumerate(self._global_traffic_metric_widgets):
             row, column = divmod(index, columns)
+            first_index = row * columns
+            items_in_row = min(columns, metric_count - first_index)
+            centered_column = (columns - items_in_row) // 2 + column
             layout.addWidget(
                 metric,
                 row,
-                column,
+                centered_column,
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
             )
 
@@ -1289,7 +1359,7 @@ class OnionHostingPage(QWidget):
         layout.activate()
 
     def _apply_runtime_compact_labels(self, width: int) -> None:
-        compact = width < 720
+        """Keep the runtime action bar compact at every window width."""
         labels = (
             (self.start_runtime_button, "Start", "Start runtime"),
             (self.stop_runtime_button, "Stop", "Stop runtime"),
@@ -1297,8 +1367,9 @@ class OnionHostingPage(QWidget):
             (self.runtime_logs_button, "Logs", "Tor runtime logs"),
         )
         for button, short_text, full_text in labels:
-            button.setText(short_text if compact else full_text)
+            button.setText(short_text)
             button.setToolTip(full_text)
+            button.setAccessibleName(full_text)
 
         self.runtime_card.updateGeometry()
 
@@ -2201,7 +2272,7 @@ class OnionHostingPage(QWidget):
             error.setWordWrap(True)
             layout.addWidget(error)
 
-        actions = _FlowLayout(spacing=6, centered=True)
+        actions = _FlowLayout(spacing=6)
         actions.setContentsMargins(0, 0, 0, 0)
         action_buttons = []
         if service.get("running"):
