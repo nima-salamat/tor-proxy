@@ -883,6 +883,7 @@ class OnionHostingPage(QWidget):
         self.body_layout.setSpacing(9)
         self.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.body_scroll.setWidget(self.body_host)
+        self.body_scroll.viewport().installEventFilter(self)
         root.addWidget(self.body_scroll, 1)
 
         runtime = QFrame(self.body_host)
@@ -916,7 +917,7 @@ class OnionHostingPage(QWidget):
         self.runtime_metrics.setObjectName("onionRuntimeMetrics")
         self.runtime_metrics.setMinimumWidth(0)
         self.runtime_metrics.setWordWrap(True)
-        self.runtime_metrics.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.runtime_metrics.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.runtime_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         details.addWidget(self.runtime_metrics)
         runtime_layout.addLayout(details)
@@ -951,7 +952,6 @@ class OnionHostingPage(QWidget):
         self._set_theme_icon(self.runtime_logs_button, "fa6s.file-lines", "accent")
         self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
         actions.addWidget(self.runtime_logs_button)
-        actions.addStretch(1)
         for runtime_button in (
             self.start_runtime_button, self.stop_runtime_button,
             self.restart_runtime_button, self.runtime_logs_button,
@@ -1027,7 +1027,8 @@ class OnionHostingPage(QWidget):
         self.service_search.setClearButtonEnabled(True)
         self.service_search.setFixedWidth(190)
         self.service_search.textChanged.connect(lambda _text: self._refresh_cached_service_cards())
-        service_tools.addWidget(self.service_search, 2)
+        self.service_search.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        service_tools.addWidget(self.service_search)
 
         self.service_filter = QComboBox(service_header_host)
         self.service_filter.setObjectName("onionServiceFilter")
@@ -1037,7 +1038,8 @@ class OnionHostingPage(QWidget):
         self.service_filter.addItem("Errors", "error")
         self.service_filter.setFixedWidth(116)
         self.service_filter.currentIndexChanged.connect(lambda _index: self._refresh_cached_service_cards())
-        service_tools.addWidget(self.service_filter, 1)
+        self.service_filter.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        service_tools.addWidget(self.service_filter)
 
         self.add_service_button = QPushButton("Create Onion Service", service_header_host)
         self.add_service_button.setObjectName("onionActionPrimary")
@@ -1358,6 +1360,12 @@ class OnionHostingPage(QWidget):
         self._update_page_title_minimum_width()
 
     def eventFilter(self, watched, event):
+        if (
+            hasattr(self, "body_scroll")
+            and watched is self.body_scroll.viewport()
+            and event.type() == QEvent.Type.Resize
+        ):
+            self._queue_responsive_layout()
         if watched is self.page_title and event.type() == QEvent.Type.FontChange:
             self._update_page_title_minimum_width()
         return super().eventFilter(watched, event)

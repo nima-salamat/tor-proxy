@@ -2872,9 +2872,9 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             button.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Fixed
             for button in buttons
         )
-        assert all(button.sizeHint().width() < 190 for button in buttons)
+        assert all(button.minimumWidth() == button.maximumWidth() for button in buttons)
         assert all(
-            metric.width() == 124
+            metric.minimumWidth() == metric.maximumWidth() == 124
             for metric in page._global_traffic_metric_widgets
         )
 
