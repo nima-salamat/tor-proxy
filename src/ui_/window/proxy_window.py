@@ -1551,7 +1551,10 @@ class ProxyWindow(QWidget):
             50 if stacked_metrics else 40 if very_compact or compact else 44
         )
         self._home_metrics_panel.setProperty("dense", dense_height)
+        self._home_metrics_panel.style().unpolish(self._home_metrics_panel)
+        self._home_metrics_panel.style().polish(self._home_metrics_panel)
         self._home_metrics_panel.setFixedHeight(metrics_height)
+        self._home_metrics_panel.updateGeometry()
 
         self._home_proxy_controls_layout.setContentsMargins(0, 0, 0, 0)
         self._home_proxy_controls_layout.setSpacing(1 if dense_height else 3)
@@ -1566,6 +1569,15 @@ class ProxyWindow(QWidget):
             tunnel_horizontal_padding, tunnel_vertical_padding,
         )
         self.system_tunnel_hint.setProperty("dense", dense_height)
+        self.system_tunnel_hint.style().unpolish(self.system_tunnel_hint)
+        self.system_tunnel_hint.style().polish(self.system_tunnel_hint)
+        self.system_tunnel_hint_label.style().unpolish(self.system_tunnel_hint_label)
+        self.system_tunnel_hint_label.style().polish(self.system_tunnel_hint_label)
+        for tunnel_button in (
+            self.btn_system_tunnel_action, self.btn_system_tunnel_manage
+        ):
+            tunnel_button.style().unpolish(tunnel_button)
+            tunnel_button.style().polish(tunnel_button)
         self.system_proxy_mode.setProperty("dense", dense_height)
         self.system_proxy_mode.setMinimumHeight(26 if dense_height else 32)
 
@@ -1674,6 +1686,8 @@ class ProxyWindow(QWidget):
             card = card_layout.parentWidget()
             if card is not None:
                 card.setProperty("dense", dense_height)
+                card.style().unpolish(card)
+                card.style().polish(card)
             if dense_height:
                 card_layout.setContentsMargins(6, 3, 6, 3)
                 card_layout.setSpacing(2)
@@ -1686,6 +1700,8 @@ class ProxyWindow(QWidget):
                 )
                 card_layout.setSpacing(3 if compact else 4)
         self.exit_ip_card.setProperty("dense", dense_height)
+        self.exit_ip_card.style().unpolish(self.exit_ip_card)
+        self.exit_ip_card.style().polish(self.exit_ip_card)
         exit_ip_layout = self.exit_ip_card.layout()
         if exit_ip_layout is not None:
             exit_ip_layout.setContentsMargins(
