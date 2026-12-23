@@ -2857,7 +2857,9 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert isinstance(page.traffic_summary_card, QFrame)
         assert page.traffic_summary_card.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
         assert page.runtime_card.layout().contentsMargins().top() == 7
-        assert page.runtime_network.isHidden()
+        assert not hasattr(page, "runtime_network")
+        assert page.runtime_help_button.text() == "?"
+        assert page.runtime_actions_layout is page.runtime_header_layout
         assert page.start_runtime_button.text() == "Start"
         assert page.stop_runtime_button.text() == "Stop"
         assert page.runtime_logs_button.text() == "Logs"
@@ -2898,6 +2900,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             and metric.height() == 62
             for metric in page._global_traffic_metric_widgets
         )
+        assert service_actions._centered is True
+        assert page.service_tools_layout._centered is True
 
         service_actions.setGeometry(QRect(0, 0, 260, 220))
         narrow_rows = {
@@ -2905,6 +2909,25 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             for index in range(service_actions.count())
         }
         assert len(narrow_rows) > 1
+        for row_y in narrow_rows:
+            row_items = [
+                service_actions.itemAt(index).geometry()
+                for index in range(service_actions.count())
+                if service_actions.itemAt(index).geometry().top() == row_y
+            ]
+            row_left = min(item.left() for item in row_items)
+            row_right = max(item.right() for item in row_items)
+            assert abs((row_left + row_right) // 2 - 130) <= 1
+
+        page.service_tools_layout.setGeometry(QRect(0, 0, 620, 100))
+        toolbar_items = [
+            page.service_tools_layout.itemAt(index).geometry()
+            for index in range(page.service_tools_layout.count())
+        ]
+        assert len({item.top() for item in toolbar_items}) == 1
+        toolbar_left = min(item.left() for item in toolbar_items)
+        toolbar_right = max(item.right() for item in toolbar_items)
+        assert abs((toolbar_left + toolbar_right) // 2 - 310) <= 1
 
         service_actions.setGeometry(QRect(0, 0, 1000, 220))
         wide_rows = {
@@ -2921,6 +2944,9 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         ]
         assert len({row for row, _column, _row_span, _column_span in wide_positions}) == 1
         assert max(column for _row, column, _row_span, _column_span in wide_positions) == 5
+        wide_tile_widths = {metric.width() for metric in page._global_traffic_metric_widgets}
+        assert len(wide_tile_widths) == 1
+        assert next(iter(wide_tile_widths)) > 124
         assert wide_summary_height >= 62
         assert page.hero_layout.direction() == QBoxLayout.Direction.LeftToRight
         assert page.runtime_details_layout.direction() == QBoxLayout.Direction.LeftToRight
@@ -2945,6 +2971,44 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
         assert page.body_host.minimumWidth() == 0
         assert page.services_host.minimumWidth() == 0
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
+
+
+
+
+def test_developer_tor_help_button_opens_a_popup_with_network_details(qt_app, monkeypatch):
+    import ui_.window.onion_hosting_page as onion_page
+    from ui_.window.onion_hosting_page import OnionHostingPage
+
+    class FakeProxy:
+        def _ensure_onion_hosting_manager(self):
+            return SimpleNamespace()
+
+    shown = []
+    monkeypatch.setattr(
+        onion_page.QMessageBox,
+        "information",
+        lambda parent, title, message: shown.append((parent, title, message)),
+    )
+    page = OnionHostingPage(FakeProxy())
+    page._timer.stop()
+    try:
+        page.runtime_state.setText("READY")
+        page.runtime_message.setText("Connected and accepting Onion Services")
+        page.runtime_metrics.setText("Tor 0.4.x · 48 MiB · 00:12:03 · PID 123")
+        page._runtime_network_summary = "Bridge mode · IPv4 enabled · SOCKS5 upstream"
+        page.runtime_help_button.click()
+
+        assert len(shown) == 1
+        parent, title, message = shown[0]
+        assert parent is page
+        assert title == "Developer Tor help"
+        assert "independent from Main Tor" in message
+        assert "Bridge mode · IPv4 enabled · SOCKS5 upstream" in message
+        assert "PID 123" in message
     finally:
         page.close()
         page.deleteLater()
