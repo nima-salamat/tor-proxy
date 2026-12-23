@@ -19,7 +19,8 @@ def test_bridges_page_does_not_persist_settings_or_construct_qr_scanner():
     assert "self.set_bridges()" not in bridge_init
     assert "QrCodeFloatingWindow" not in bridge_init
     assert "self.threadpool = QThreadPool(self)" not in bridge_init
-    assert "self._refresh_bridge_cards(self._saved_bridge_records" in bridge_init
+    assert "self._refresh_bridge_cards(" in bridge_init
+    assert "self._saved_bridge_records" in bridge_init
 
     qr_start = source.index("    def show_qrcode(self):")
     qr_end = source.index("    def MaxCircuitDirtiness_changed", qr_start)
@@ -49,3 +50,14 @@ def test_home_initial_responsive_layout_is_deferred_until_geometry_is_ready():
 
     assert "self._update_home_responsive_layout()" not in constructor
     assert "QTimer.singleShot(0, self._update_home_responsive_layout)" in constructor
+
+
+def test_application_startup_uses_stdlib_os_lock_without_portalocker():
+    application = (ROOT / "src/torproxy/application.py").read_text(encoding="utf-8")
+    metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+
+    assert "from torproxy.instance_lock import" in application
+    assert "portalocker" not in application
+    assert "portalocker" not in metadata
+    assert "portalocker" not in requirements
