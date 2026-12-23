@@ -2853,6 +2853,14 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert isinstance(page.runtime_header_layout, QBoxLayout)
         assert isinstance(page.runtime_actions_layout, QHBoxLayout)
         assert isinstance(page.service_tools_layout, QHBoxLayout)
+        assert not page.runtime_actions_layout.hasHeightForWidth()
+        assert not page.service_tools_layout.hasHeightForWidth()
+        assert page.runtime_actions_layout.parent().sizePolicy().verticalPolicy() == (
+            QSizePolicy.Policy.Fixed
+        )
+        assert page.service_tools_layout.parent().sizePolicy().verticalPolicy() == (
+            QSizePolicy.Policy.Fixed
+        )
         assert isinstance(page.traffic_summary_layout, QGridLayout)
         assert isinstance(service_actions, _FlowLayout)
         assert isinstance(page.traffic_summary_card, QFrame)
@@ -2974,6 +2982,13 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.start_runtime_button.text() == ""
         assert page.start_runtime_button.width() == 34
         assert page.runtime_actions_layout.stretch(0) == 1
+        page.runtime_actions_layout.setGeometry(QRect(0, 0, 620, 40))
+        runtime_buttons = [
+            page.runtime_actions_layout.itemAt(index).widget()
+            for index in range(1, page.runtime_actions_layout.count())
+        ]
+        assert len({button.geometry().top() for button in runtime_buttons}) == 1
+        assert runtime_buttons[-1].geometry().right() == 619
 
         page._apply_responsive_layout(width=320)
         assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
