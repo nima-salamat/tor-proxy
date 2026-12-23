@@ -102,6 +102,15 @@ def configure_cli_options(script_path: str) -> int | None:
         # and avoid mutating argv when no diagnostic mode was requested.
         return None
 
+    if profile_requested and not getattr(sys, "frozen", False):
+        # Keep --no-cache for the child process: the restarted interpreter must
+        # enable its temporary bytecode prefix before importing application code.
+        profiled_arguments = [
+            argument for argument in arguments if argument != "--profile-imports"
+        ]
+        sys.argv[:] = [sys.argv[0], *profiled_arguments]
+        return _run_with_import_profiler(str(script_path), profiled_arguments)
+
     remaining_arguments = [
         argument
         for argument in arguments
@@ -110,13 +119,10 @@ def configure_cli_options(script_path: str) -> int | None:
     sys.argv[:] = [sys.argv[0], *remaining_arguments]
 
     if profile_requested:
-        if getattr(sys, "frozen", False):
-            _diagnostic_message(
-                "TorProxy: --profile-imports requires a source launch "
-                "(python main.py); continuing without the import profiler."
-            )
-        else:
-            return _run_with_import_profiler(str(script_path), remaining_arguments)
+        _diagnostic_message(
+            "TorProxy: --profile-imports requires a source launch "
+            "(python main.py); continuing without the import profiler."
+        )
 
     if no_cache_requested:
         _enable_temporary_bytecode_cache()
