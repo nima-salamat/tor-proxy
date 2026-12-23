@@ -44,6 +44,10 @@ from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_RUNTIME_NETWORK_MESSAGE = (
+    "Saved connection settings will apply when Developer Tor starts."
+)
+
 
 class _FlowLayout(QLayout):
     """Compact flow layout that wraps preferred-size controls into new rows."""
@@ -887,12 +891,13 @@ class OnionHostingPage(QWidget):
         root.addWidget(self.body_scroll, 1)
 
         runtime = QFrame(self.body_host)
+        self.runtime_card = runtime
         runtime.setObjectName("onionRuntimeCard")
         runtime.setMinimumWidth(0)
         runtime.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         runtime_layout = QVBoxLayout(runtime)
-        runtime_layout.setContentsMargins(13, 10, 13, 10)
-        runtime_layout.setSpacing(6)
+        runtime_layout.setContentsMargins(12, 7, 12, 7)
+        runtime_layout.setSpacing(4)
         runtime_header = _FlowLayout(spacing=8)
         self.runtime_header_layout = runtime_header
         runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime)
@@ -916,17 +921,19 @@ class OnionHostingPage(QWidget):
         self.runtime_metrics = QLabel("", runtime)
         self.runtime_metrics.setObjectName("onionRuntimeMetrics")
         self.runtime_metrics.setMinimumWidth(0)
+        self.runtime_metrics.setMaximumWidth(360)
         self.runtime_metrics.setWordWrap(True)
         self.runtime_metrics.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.runtime_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         details.addWidget(self.runtime_metrics)
         runtime_layout.addLayout(details)
         self.runtime_network = QLabel(
-            "Saved connection settings will apply when Developer Tor starts.",
+            _DEFAULT_RUNTIME_NETWORK_MESSAGE,
             runtime,
         )
         self.runtime_network.setObjectName("onionMuted")
         self.runtime_network.setWordWrap(True)
+        self.runtime_network.hide()
         runtime_layout.addWidget(self.runtime_network)
 
         actions = _FlowLayout(spacing=6)
@@ -961,9 +968,15 @@ class OnionHostingPage(QWidget):
         self.body_layout.addWidget(runtime)
 
         traffic_summary = QFrame(self.body_host)
+        self.traffic_summary_card = traffic_summary
         traffic_summary.setObjectName("onionTrafficSummary")
         traffic_summary.setMinimumWidth(0)
-        traffic_summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        traffic_policy = QSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Preferred,
+        )
+        traffic_policy.setHeightForWidth(True)
+        traffic_summary.setSizePolicy(traffic_policy)
         traffic_summary_layout = _FlowLayout(traffic_summary, spacing=8)
         self.traffic_summary_layout = traffic_summary_layout
         traffic_summary_layout.setContentsMargins(10, 7, 10, 7)
@@ -980,6 +993,7 @@ class OnionHostingPage(QWidget):
             metric = QFrame(traffic_summary)
             metric.setObjectName("onionTrafficMetric")
             metric.setFixedWidth(124)
+            metric.setMinimumHeight(62)
             metric.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             if key == "incoming_bytes":
                 metric.setToolTip("Bytes received from Onion visitors by the hosted applications.")
@@ -1145,14 +1159,27 @@ class OnionHostingPage(QWidget):
             QSizePolicy.Policy.Fixed,
         )
         self.runtime_details_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if width < 720
+            QBoxLayout.Direction.TopToBottom if width < 560
             else QBoxLayout.Direction.LeftToRight
         )
-        self.runtime_metrics.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            if width < 720
-            else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        if width < 560:
+            self.runtime_metrics.setMaximumWidth(max(0, width - 44))
+            self.runtime_metrics.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Preferred,
+            )
+            self.runtime_metrics.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+        else:
+            self.runtime_metrics.setMaximumWidth(360)
+            self.runtime_metrics.setSizePolicy(
+                QSizePolicy.Policy.Fixed,
+                QSizePolicy.Policy.Preferred,
+            )
+            self.runtime_metrics.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
         for header_layout in self._responsive_card_layouts:
             header_layout.setDirection(
                 QBoxLayout.Direction.TopToBottom if width < 520
@@ -1165,6 +1192,25 @@ class OnionHostingPage(QWidget):
             self.service_tools_layout,
         ):
             flow_layout.invalidate()
+
+        # A custom wrapping layout must report its height-for-width to the
+        # containing QFrame. Keep an explicit matching minimum as a fallback
+        # for Qt styles that do not propagate that hint through QScrollArea.
+        summary_content_width = max(
+            0,
+            width - self.body_layout.contentsMargins().left()
+            - self.body_layout.contentsMargins().right()
+            - 2 * self.traffic_summary_card.frameWidth(),
+        )
+        summary_height = self.traffic_summary_layout.heightForWidth(
+            summary_content_width
+        )
+        self.traffic_summary_card.setMinimumHeight(
+            summary_height + 2 * self.traffic_summary_card.frameWidth()
+        )
+        self.traffic_summary_card.updateGeometry()
+
+        self.runtime_card.updateGeometry()
         self.body_host.updateGeometry()
         self.updateGeometry()
 
@@ -1828,7 +1874,13 @@ class OnionHostingPage(QWidget):
             self.runtime_state.style().unpolish(self.runtime_state)
             self.runtime_state.style().polish(self.runtime_state)
             set_localized_text(self.runtime_message, str(runtime["message"]))
-            set_localized_text(self.runtime_network, str(runtime.get("network_summary") or "Network diagnostics unavailable."))
+            network_summary = str(
+                runtime.get("network_summary") or _DEFAULT_RUNTIME_NETWORK_MESSAGE
+            )
+            set_localized_text(self.runtime_network, network_summary)
+            self.runtime_network.setVisible(
+                network_summary != _DEFAULT_RUNTIME_NETWORK_MESSAGE
+            )
             if state == "ready" and runtime.get("progress") is not None:
                 set_localized_text(self.runtime_message, f"{runtime['progress']}% · {runtime['message']}")
             version = runtime.get("version") or "version unavailable"
