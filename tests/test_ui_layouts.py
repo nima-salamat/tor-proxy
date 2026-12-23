@@ -5272,13 +5272,13 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "available_home_width < (820 + int(drawer_width))" in source
     assert "target_overlay_mode = available_home_width < 820" in source
     assert "return max(0, int(home.width()))" in source
-    assert "self.main_layout.removeWidget(self.logs_widget)" in source
-    assert "self.main_layout.insertWidget(0, self.logs_widget, 0)" in source
-    assert "QPropertyAnimation(self.logs_widget, property_name, self)" in source
+    assert "self.main_layout.removeWidget(widget)" in source
+    assert "self.main_layout.insertWidget(0, widget, 0)" in source
+    assert "QPropertyAnimation(widget, property_name, self)" in source
     assert 'self._start_logs_animation(\n                b"geometry",' in source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in source
     assert "animation.setEndValue(target_width)" in source
-    assert "self.logs_widget.setGeometry(target_geometry)" in source
+    assert "widget.setGeometry(target_geometry)" in source
     assert "self._logs_overlay_width: int | None = None" in source
     assert "self._logs_last_docked_width: int | None = None" in source
     assert "preserved_width = self._logs_last_docked_width or max(current_width, target_width)" in source
@@ -5287,8 +5287,8 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._sync_logs_overlay_mode()" in source
     assert "def show_logs(self):" in source
 
-    assert "self.logs_widget.set_overlay_mode(True)" in source
-    assert "self.logs_widget.set_overlay_mode(False)" in source
+    assert "widget.set_overlay_mode(True)" in source
+    assert "widget.set_overlay_mode(False)" in source
     assert 'self.setProperty("overlay", "false")' in log_source
     assert 'QWidget#logsDrawer[overlay="true"]' in log_source
     assert 'overlay_surface, overlay_border, accent = p.surface, p.border, p.accent' in log_source
@@ -5299,8 +5299,8 @@ def test_home_event_log_uses_an_overlay_on_narrow_windows_and_docks_on_wide_wind
     assert "self._overlay_accent_color = accent" in log_source
     assert 'QPushButton(qta.icon("fa6s.file-lines"), "Tor log")' in log_source
 
-    overlay_switch = source.index("self.main_layout.removeWidget(self.logs_widget)")
-    dock_switch = source.index("self.main_layout.insertWidget(0, self.logs_widget, 0)")
+    overlay_switch = source.index("self.main_layout.removeWidget(widget)")
+    dock_switch = source.index("self.main_layout.insertWidget(0, widget, 0)")
     assert overlay_switch < dock_switch
 
 def test_event_log_mode_threshold_uses_actual_home_width_in_each_mode(qt_app):
