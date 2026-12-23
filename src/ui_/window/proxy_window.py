@@ -1262,7 +1262,7 @@ class ProxyWindow(QWidget):
         self._home_live_resize_timer.timeout.connect(
             self._apply_home_live_resize_update
         )
-        self._update_home_responsive_layout()
+        # Let the parent window establish final geometry before the first responsive pass.
         QTimer.singleShot(0, self._update_home_responsive_layout)
 
     def _create_log_widget(self):
