@@ -5045,16 +5045,19 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self._home_resize_timer.setInterval(240)" in initialization
     assert "self._home_resize_timer.timeout.connect(self._apply_home_resize_update)" in initialization
     assert "self._home_live_resize_timer = QTimer(self)" in initialization
-    assert "self._home_live_resize_timer.setInterval(40)" in initialization
+    assert "self._home_live_resize_timer.setSingleShot(True)" in initialization
+    assert "self._home_live_resize_timer.setInterval(0)" in initialization
     assert "self._home_live_resize_timer.timeout.connect(" in initialization
 
     proxy_class = home_source.index("class ProxyWindow")
     resize_start = home_source.index("    def resizeEvent(self, event) -> None:", proxy_class)
     resize_end = home_source.index("\n    def ", resize_start + 10)
     resize_event = home_source[resize_start:resize_end]
-    assert "not self._live_resize_active" in resize_event
+    assert "if self._live_resize_active:" in resize_event
+    assert "if not live_timer.isActive():" in resize_event
+    assert "live_timer.start()" in resize_event
     assert "resize_timer.start()" in resize_event
-    assert "self._apply_home_resize_update()" not in resize_event
+    assert "self._apply_home_live_resize_update()" in resize_event
 
     live_start = home_source.index("def _apply_home_live_resize_update(self)")
     live_end = home_source.index("\n    def ", live_start + 10)
@@ -5065,10 +5068,12 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     resize_state_start = home_source.index("def set_live_resize_active(self, active: bool)")
     resize_state_end = home_source.index("\n    def ", resize_state_start + 10)
     resize_state = home_source[resize_state_start:resize_state_end]
-    assert "live_timer.start()" in resize_state
+    assert "self._apply_home_live_resize_update()" in resize_state
     assert "live_timer.stop()" in resize_state
     assert "resize_timer.stop()" in resize_state
-    assert "resize_timer.start()" in resize_state
+    # Releasing the mouse must flush the final geometry without the old 240 ms debounce.
+    assert "resize_timer.start(0)" in resize_state
+    assert "live_timer.start()" not in resize_state
 
     assert "self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)" in home_source
     assert "self.home_layout.addWidget(self._home_connect_host, 1)" in home_source
