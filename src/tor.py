@@ -23,11 +23,19 @@ from torproxy.http_proxy_runner import Runner as _HttpProxyRunner
 logger = logging.getLogger(__name__)
 
 
-def _run_bounded_shutdown_tasks(items, callback, *, thread_name_prefix: str):
-    """Run independent shutdown steps concurrently with a small fixed upper bound."""
+def _run_bounded_shutdown_tasks(
+    items,
+    callback,
+    *,
+    thread_name_prefix: str,
+    parallel: bool = True,
+):
+    """Run bounded shutdown work in parallel, or synchronously when threads are unavailable."""
     selected = tuple(items)
     if not selected:
         return []
+    if not parallel or len(selected) == 1:
+        return [callback(item) for item in selected]
     with ThreadPoolExecutor(
         max_workers=min(4, len(selected)),
         thread_name_prefix=thread_name_prefix,
@@ -1373,7 +1381,11 @@ class TorRunner(QObject):
             # No supervisor exists to own the resources if Thread.start fails.
             # Run the same bounded stop path now, and preserve any cleanup error.
             try:
-                self._stop_locked()
+                # The supervisor failed because the process could not create
+                # another thread. Do not depend on ThreadPoolExecutor to clean
+                # up the gateway and Tor manager in that same resource-starved
+                # condition; execute every bounded shutdown step on this thread.
+                self._stop_locked(parallel=False)
             except Exception as cleanup_error:
                 detail = (
                     f"Could not start the primary Tor pool supervisor: {start_error}. "
@@ -2611,7 +2623,7 @@ class TorRunner(QObject):
         with self._lifecycle_lock:
             return self._stop_locked()
 
-    def _stop_locked(self):
+    def _stop_locked(self, *, parallel: bool = True):
         self.state = "STOPPING"
         # Stop new supervisor work before publishing final state. In
         # particular, do not query ControlPort immediately before closing
@@ -2644,6 +2656,7 @@ class TorRunner(QObject):
             event_monitors,
             lambda item: self._stop_backend_event_monitor(item[0]),
             thread_name_prefix="torproxy-primary-monitor-stop",
+            parallel=parallel,
         )
 
         def request_manager_stop(item):
@@ -2664,6 +2677,7 @@ class TorRunner(QObject):
             enumerate(managers),
             request_manager_stop,
             thread_name_prefix="torproxy-primary-stop-request",
+            parallel=parallel,
         )
 
         def join_start_worker(worker):
@@ -2680,6 +2694,7 @@ class TorRunner(QObject):
             workers,
             join_start_worker,
             thread_name_prefix="torproxy-primary-start-join",
+            parallel=parallel,
         )
 
         def stop_manager_after_start(item):
@@ -2718,6 +2733,7 @@ class TorRunner(QObject):
                 enumerate(managers),
                 stop_manager_after_start,
                 thread_name_prefix="torproxy-primary-stop-final",
+                parallel=parallel,
             )
             if error
         ]
@@ -2730,6 +2746,7 @@ class TorRunner(QObject):
             remaining_monitors,
             lambda item: self._stop_backend_event_monitor(item[0]),
             thread_name_prefix="torproxy-primary-monitor-retry",
+            parallel=parallel,
         )
 
         thread = self.thread
