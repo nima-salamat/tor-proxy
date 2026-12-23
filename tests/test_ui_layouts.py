@@ -320,7 +320,16 @@ def test_settings_and_main_window_construct_without_duplicate_layout_warning(qt_
             "General", "Tor", "Bridges", "Proxy", "Privacy", "Recovery",
         ]
         top_labels = [button.text() for button in window.page_nav_buttons]
-        assert top_labels == ["Home", "Settings", "Developer Tor", "Custom Tor", "Help"]
+        assert top_labels == ["Home", "Custom Tor", "Developer Tor", "Settings", "Help"]
+
+        navigation_labels = [
+            widget.text()
+            for position in range(window.menu_bar.navigation_layout.count())
+            if (widget := window.menu_bar.navigation_layout.itemAt(position).widget()) is not None
+        ]
+        assert navigation_labels == [
+            "Home", "Custom Tor", "Developer Tor", "Updates", "Settings", "Help"
+        ]
         assert "Block Host" not in top_labels
         assert "Exclude Host" not in top_labels
 
