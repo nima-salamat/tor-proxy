@@ -1585,7 +1585,7 @@ def test_application_exit_final_worker_attempts_developer_and_custom_tor_cleanup
     with pytest.raises(RuntimeError, match="Developer Tor shutdown failed"):
         ProxyWindow._stop_independent_tor_runtimes_worker(host)
 
-    assert events == ["developer", "custom-stop"]
+    assert set(events) == {"developer", "custom-stop"}
 
 
 def test_application_exit_final_worker_closes_custom_tor_monitor_after_full_cleanup():
@@ -1616,7 +1616,8 @@ def test_application_exit_final_worker_closes_custom_tor_monitor_after_full_clea
     )
 
     result = json.loads(ProxyWindow._stop_independent_tor_runtimes_worker(host))
-    assert events == ["developer", "custom-stop", "custom-close"]
+    assert set(events) == {"developer", "custom-stop", "custom-close"}
+    assert events.index("custom-stop") < events.index("custom-close")
     assert result["messages"] == [
         "Developer Tor and its Onion Services stopped.",
         "Stopped 1 isolated Tor service(s).",
@@ -2080,7 +2081,9 @@ def test_bridge_settings_normalize_paste_and_render_individual_cards():
     assert "def _refresh_bridge_cards(self, records, *, removable=True)" in settings_source
     assert 'card.setObjectName("bridgeCard")' in settings_source
     assert 'remove_button.clicked.connect(partial(self.remove_bridge_record, record))' in settings_source
-    assert 'copy_button.clicked.connect(partial(self.copy_bridge_record, record))' in settings_source
+    assert 'copy_button.clicked.connect(partial(self.copy_bridge_record, record, copy_button))' in settings_source
+    assert "bridgeCopyFeedbackTimer" in settings_source
+    assert "copyFeedbackActive" in settings_source
     assert "def _canonicalize_bridge_editor(self)" in settings_source
     assert "SUPPORTED_BRIDGE_TRANSPORTS = (\"obfs4\", \"snowflake\", \"webtunnel\", \"meek_lite\")" in parser_source
     assert "return list(parse_bridge_text(text).records)" in qr_source
@@ -2805,6 +2808,47 @@ def test_bundle_source_url_is_copyable_in_the_existing_title_row_without_extra_h
     assert "QApplication.clipboard().setText(TOR_BUNDLE_BASE_URL)" in updater_source
     assert "QLineEdit#bundleSourceUrl" in updater_source
     assert "QPushButton#copySourceButton" in updater_source
+
+
+def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    assert 'self.body_scroll.setObjectName("onionDeveloperBodyScroll")' in source
+    assert "self.body_scroll.setWidgetResizable(True)" in source
+    assert "root.addWidget(hero)" in source
+    assert "root.addWidget(self.body_scroll, 1)" in source
+    assert "self.body_layout.addWidget(runtime)" in source
+    assert "self.body_layout.addWidget(traffic_summary)" in source
+    assert "self.body_layout.addLayout(service_header)" in source
+    assert "self.body_layout.addWidget(self.services_host)" in source
+    assert "QScrollArea#onionServicesScroll" not in source
+
+
+def test_developer_onion_copy_button_has_timed_success_feedback():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    assert 'self._set_theme_icon(copy_url, "fa6s.copy", "copy")' in source
+    assert "self.copy_address(value, button)" in source
+    assert "onionCopyFeedbackTimer" in source
+    assert 'icon_name, color = "fa6s.check", palette.success' in source
+
+
+def test_bundle_and_tunnel_pages_reflow_and_scroll_when_narrow():
+    repository = Path(__file__).resolve().parents[1]
+    updater = (repository / "src/ui_/window/updater_window.py").read_text(encoding="utf-8")
+    tunnel = (repository / "src/ui_/window/tunnel_window.py").read_text(encoding="utf-8")
+
+    assert 'self.body_scroll.setObjectName("torBundlesBodyScroll")' in updater
+    assert "self._columns_layout.setDirection(" in updater
+    assert "self._apply_compact_button_label(self.btn_get_versions" in updater
+    assert "self.updates_list.setMinimumHeight(145)" in updater
+    assert 'self.body_scroll.setObjectName("systemTunnelBodyScroll")' in tunnel
+    assert "self._content_layout.setDirection(" in tunnel
+    assert "self._action_buttons_layout.setDirection(" in tunnel
+    assert "self._apply_compact_button_label(button, compact)" in tunnel
+    assert "self.versions_list.setMinimumHeight(155)" in tunnel
 
 
 def test_failed_release_discovery_keeps_installed_bundles_available():

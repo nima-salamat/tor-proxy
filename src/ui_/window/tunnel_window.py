@@ -10,6 +10,7 @@ import qtawesome as qta
 from PySide6.QtCore import Qt, QThreadPool, QUrl, Signal, QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -18,6 +19,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QCheckBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -98,19 +101,37 @@ class TunnelManagerWindow(QWidget):
         header.addWidget(self.btn_open_release)
         root.addLayout(header)
 
+        # The page title stays fixed; all release details and tunnel controls
+        # live in a single scrollable body so short windows never clip cards.
+        self.body_scroll = QScrollArea(self)
+        self.body_scroll.setObjectName("systemTunnelBodyScroll")
+        self.body_scroll.setWidgetResizable(True)
+        self.body_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.body_host = QWidget(self.body_scroll)
+        self.body_host.setObjectName("systemTunnelBodyContent")
+        self.body_host.setMinimumWidth(0)
+        self.body_layout = QVBoxLayout(self.body_host)
+        self.body_layout.setContentsMargins(0, 0, 2, 0)
+        self.body_layout.setSpacing(7)
+        self.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.body_scroll.setWidget(self.body_host)
+        root.addWidget(self.body_scroll, 1)
+
         self.latest_label = QLabel(
             f"Latest verified stable release: v{SING_BOX_LATEST_VERSION}"
         )
         self.latest_label.setObjectName("tunnelLatestNotice")
         self.latest_label.setWordWrap(True)
-        root.addWidget(self.latest_label)
+        self.body_layout.addWidget(self.latest_label)
 
         content = QHBoxLayout()
         content.setSpacing(10)
+        self._content_layout = content
 
         self.release_panel = QFrame(self)
         self.release_panel.setObjectName("contentCard")
-        self.release_panel.setMinimumWidth(220)
+        self.release_panel.setMinimumWidth(0)
         self.release_panel.setMaximumWidth(420)
         release_layout = QVBoxLayout(self.release_panel)
         release_layout.setContentsMargins(12, 10, 12, 10)
@@ -141,6 +162,9 @@ class TunnelManagerWindow(QWidget):
         self.versions_list = QListWidget(self.release_panel)
         self.versions_list.setObjectName("releaseList")
         self.versions_list.setUniformItemSizes(True)
+        self.versions_list.setMinimumWidth(0)
+        self.versions_list.setMinimumHeight(155)
+        self.versions_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.versions_list.currentItemChanged.connect(self._on_version_changed)
         release_layout.addWidget(self.versions_list, 1)
         content.addWidget(self.release_panel, 1)
@@ -183,6 +207,7 @@ class TunnelManagerWindow(QWidget):
         readiness_layout.addWidget(readiness_title)
         readiness_rows = QHBoxLayout()
         readiness_rows.setSpacing(12)
+        self._readiness_rows = readiness_rows
         self.readiness_tor_value = QLabel("Checking…", readiness_card)
         self.readiness_engine_value = QLabel("Checking…", readiness_card)
         self.readiness_platform_value = QLabel(
@@ -224,6 +249,7 @@ class TunnelManagerWindow(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
+        self._action_buttons_layout = buttons
         self.btn_install = QPushButton("Install selected version")
         self.btn_install.setObjectName("primaryButton")
         self.btn_install.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -264,14 +290,74 @@ class TunnelManagerWindow(QWidget):
         details_layout.addWidget(self.status)
         details_layout.addStretch(1)
 
+        details_panel.setMinimumWidth(0)
+        details_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         content.addWidget(details_panel, 2)
-        root.addLayout(content, 1)
+        self.body_layout.addLayout(content, 1)
 
         self.progress_changed.connect(self._on_progress)
         self._apply_local_styles(CONFIG.get("mode", "dark"))
+        self._apply_responsive_layout()
         self._state_refresh_timer = QTimer(self)
         self._state_refresh_timer.setInterval(2500)
         self._state_refresh_timer.timeout.connect(self._refresh_state)
+
+    @staticmethod
+    def _apply_compact_button_label(button: QPushButton, compact: bool) -> None:
+        current_text = button.text()
+        if current_text:
+            button.setProperty("responsiveFullText", current_text)
+        full_text = button.property("responsiveFullText")
+        if not button.accessibleName():
+            button.setAccessibleName(str(full_text or ""))
+        if not button.toolTip() and full_text:
+            button.setToolTip(str(full_text))
+        button.setText("" if compact else str(full_text or ""))
+
+    @staticmethod
+    def _apply_compact_checkbox_label(checkbox: QCheckBox, compact: bool) -> None:
+        current_text = checkbox.text()
+        if current_text:
+            checkbox.setProperty("responsiveFullText", current_text)
+        full_text = checkbox.property("responsiveFullText")
+        if not checkbox.accessibleName():
+            checkbox.setAccessibleName(str(full_text or ""))
+        checkbox.setText("" if compact else str(full_text or ""))
+
+    def _apply_responsive_layout(self) -> None:
+        """Stack tunnel cards and compact actions before labels or icons clip."""
+        width = max(0, self.width())
+        stacked = width < 820
+        compact = width < 720
+        very_compact = width < 580
+
+        self._content_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if stacked
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.release_panel.setMaximumWidth(16777215 if stacked else 420)
+        self._readiness_rows.setDirection(
+            QBoxLayout.Direction.TopToBottom if very_compact
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._action_buttons_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if very_compact
+            else QBoxLayout.Direction.LeftToRight
+        )
+
+        for button in (
+            self.btn_open_release,
+            self.btn_check_latest,
+            self.btn_install,
+            self.btn_start_stop,
+            self.btn_test_connection,
+        ):
+            self._apply_compact_button_label(button, compact)
+        self._apply_compact_checkbox_label(self.chk_use_system_proxy, compact)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_responsive_layout()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -450,6 +536,7 @@ class TunnelManagerWindow(QWidget):
                 self.readiness_engine_value, "Tunnel manager unavailable", "failed"
             )
             self._start_stop_spinner.stop()
+            self._apply_responsive_layout()
             return
 
         if self._busy and self._operation in {"start", "stop"}:
@@ -471,6 +558,7 @@ class TunnelManagerWindow(QWidget):
             self.btn_test_connection.setEnabled(False)
             self.versions_list.setEnabled(False)
             self._start_stop_spinner.start()
+            self._apply_responsive_layout()
             return
 
         try:
@@ -502,6 +590,7 @@ class TunnelManagerWindow(QWidget):
             self.btn_start_stop.setEnabled(False)
             self.btn_test_connection.setEnabled(False)
             self.btn_start_stop.setIcon(qta.icon("fa6s.triangle-exclamation"))
+            self._apply_responsive_layout()
             return
 
         self._last_tunnel_status_snapshot = dict(status)
@@ -540,6 +629,7 @@ class TunnelManagerWindow(QWidget):
                     self._on_integrity_check_failed
                 )
                 self._pool.start(self._integrity_check_worker)
+            self._apply_responsive_layout()
             return
         selected_installed = bool(self._integrity_check_result)
 
@@ -605,6 +695,7 @@ class TunnelManagerWindow(QWidget):
         self._start_stop_spinner.stop()
         self.btn_start_stop.setIcon(qta.icon(action_icon, color=self._style_icon_color))
         self.btn_test_connection.setIcon(qta.icon("fa6s.flask", color=self._style_icon_color))
+        self._apply_responsive_layout()
 
     def _on_integrity_check_finished(self, result: str) -> None:
         self._integrity_check_in_progress = False
@@ -1001,6 +1092,7 @@ class TunnelManagerWindow(QWidget):
         if is_tunnel_transition:
             action_text = "Starting system tunnel…" if operation == "start" else "Stopping and cleaning routes…"
             set_localized_text(self.btn_start_stop, action_text)
+            self._apply_responsive_layout()
             self.btn_start_stop.setEnabled(False)
             self.btn_install.setEnabled(False)
             self.btn_test_connection.setEnabled(False)

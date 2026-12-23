@@ -14,6 +14,7 @@ from PySide6.QtGui import QPalette
 import qtawesome as qta
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QCheckBox,
     QFrame,
     QFileDialog,
@@ -24,6 +25,8 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -123,8 +126,26 @@ class UpdaterWindow(QWidget):
 
         root.addLayout(title_row)
         self._title_icon = title_icon
+        self._title_source_label = source_label
 
-        platform_card = QFrame()
+        # Keep the title strip visible; let the platform, release lists and
+        # operation details scroll together when the available height is short.
+        self.body_scroll = QScrollArea(self)
+        self.body_scroll.setObjectName("torBundlesBodyScroll")
+        self.body_scroll.setWidgetResizable(True)
+        self.body_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.body_host = QWidget(self.body_scroll)
+        self.body_host.setObjectName("torBundlesBodyContent")
+        self.body_host.setMinimumWidth(0)
+        self.body_layout = QVBoxLayout(self.body_host)
+        self.body_layout.setContentsMargins(0, 0, 2, 0)
+        self.body_layout.setSpacing(7)
+        self.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.body_scroll.setWidget(self.body_host)
+        root.addWidget(self.body_scroll, 1)
+
+        platform_card = QFrame(self.body_host)
         platform_card.setObjectName("infoCard")
         platform_row = QHBoxLayout(platform_card)
         platform_row.setContentsMargins(12, 7, 12, 7)
@@ -135,11 +156,12 @@ class UpdaterWindow(QWidget):
         self.lbl_install_state.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         platform_row.addWidget(self.lbl_platform, 1)
         platform_row.addWidget(self.lbl_install_state)
-        root.addWidget(platform_card)
+        self.body_layout.addWidget(platform_card)
 
         columns = QHBoxLayout()
         columns.setSpacing(10)
-        root.addLayout(columns, 1)
+        self._columns_layout = columns
+        self.body_layout.addLayout(columns, 1)
 
         available_card = QFrame()
         available_card.setObjectName("contentCard")
@@ -147,12 +169,14 @@ class UpdaterWindow(QWidget):
         available_layout.setContentsMargins(12, 10, 12, 10)
         available_layout.setSpacing(6)
         heading_row = QHBoxLayout()
+        self._available_heading_layout = heading_row
         section_title = QLabel("Available releases")
         section_title.setObjectName("sectionTitle")
         heading_row.addWidget(section_title, 1)
         self.btn_get_versions = QPushButton("Refresh")
         self.btn_get_versions.setObjectName("primaryButton")
         self.btn_get_versions.setIcon(qta.icon("fa6s.arrows-rotate", color="#ffffff"))
+        self.btn_get_versions.setToolTip("Refresh the official Tor release directory list.")
         self.btn_get_versions.clicked.connect(self.get_available_versions)
         self.chk_use_system_proxy = QCheckBox("Use system proxy")
         self.chk_use_system_proxy.setChecked(bool(CONFIG.get("updater_use_system_proxy", False)))
@@ -181,7 +205,9 @@ class UpdaterWindow(QWidget):
         self.updates_list.setUniformItemSizes(True)
         self.updates_list.setWordWrap(True)
         self.updates_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.updates_list.setMinimumHeight(250)
+        self.updates_list.setMinimumWidth(0)
+        self.updates_list.setMinimumHeight(145)
+        self.updates_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.updates_list.setSelectionMode(QListWidget.SingleSelection)
         self.updates_list.itemClicked.connect(self.selected_version)
         available_layout.addWidget(self.updates_list, 1)
@@ -189,7 +215,6 @@ class UpdaterWindow(QWidget):
         self.lbl_discovery.setObjectName("mutedText")
         self.lbl_discovery.setWordWrap(True)
         self.lbl_discovery.setMinimumHeight(24)
-        self.lbl_discovery.setMaximumHeight(38)
         self.lbl_discovery.setToolTip("Refresh to retrieve official Tor release directories. Stable releases are sorted before alpha prereleases.")
         available_layout.addWidget(self.lbl_discovery)
         columns.addWidget(available_card, 3)
@@ -200,6 +225,7 @@ class UpdaterWindow(QWidget):
         installed_layout.setContentsMargins(12, 10, 12, 10)
         installed_layout.setSpacing(6)
         local_heading = QHBoxLayout()
+        self._installed_heading_layout = local_heading
         local_title = QLabel("Installed bundles")
         local_title.setObjectName("sectionTitle")
         local_heading.addWidget(local_title, 1)
@@ -213,12 +239,15 @@ class UpdaterWindow(QWidget):
         local_heading.addWidget(self.btn_import_bundle)
         self.btn_refresh_version = QPushButton("Rescan")
         self.btn_refresh_version.setIcon(qta.icon("fa6s.rotate", color="#dce8f4"))
+        self.btn_refresh_version.setToolTip("Rescan installed Tor Expert Bundles.")
         self.btn_refresh_version.clicked.connect(self.refresh_version)
         local_heading.addWidget(self.btn_refresh_version)
         installed_layout.addLayout(local_heading)
         self.list_tor_versions = QListWidget()
         self.list_tor_versions.setObjectName("releaseList")
-        self.list_tor_versions.setMinimumHeight(250)
+        self.list_tor_versions.setMinimumWidth(0)
+        self.list_tor_versions.setMinimumHeight(145)
+        self.list_tor_versions.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.list_tor_versions.setWordWrap(True)
         self.list_tor_versions.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_tor_versions.setUniformItemSizes(False)
@@ -238,10 +267,12 @@ class UpdaterWindow(QWidget):
         self.btn_set_default_version.setObjectName("primaryButton")
         self.btn_set_default_version.setIcon(qta.icon("fa6s.check", color="#ffffff"))
         self.btn_set_default_version.clicked.connect(self.set_default_version)
+        self.btn_set_default_version.setToolTip("Use the selected installed Tor bundle by default.")
         self.btn_delete_version = QPushButton("Delete")
         self.btn_delete_version.setObjectName("dangerButton")
         self.btn_delete_version.setIcon(qta.icon("fa6s.trash", color="#d94c4c"))
         self.btn_delete_version.clicked.connect(self.delete_version)
+        self.btn_delete_version.setToolTip("Delete the selected installed Tor bundle.")
         action_row.addWidget(self.btn_set_default_version, 1)
         action_row.addWidget(self.btn_delete_version)
         installed_layout.addLayout(action_row)
@@ -253,11 +284,11 @@ class UpdaterWindow(QWidget):
         progress_layout.setContentsMargins(12, 5, 12, 5)
         progress_layout.setSpacing(3)
         status_row = QHBoxLayout()
+        self._status_row_layout = status_row
         self.lbl_status = QLabel("Ready. Select a release to check whether a signed bundle is available.")
         self.lbl_status.setObjectName("statusMessage")
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setMinimumHeight(24)
-        self.lbl_status.setMaximumHeight(42)
         status_row.addWidget(self.lbl_status, 1)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setObjectName("quietButton")
@@ -291,14 +322,79 @@ class UpdaterWindow(QWidget):
         self.lbl_progress_details.setObjectName("mutedText")
         self.lbl_progress_details.setWordWrap(True)
         self.lbl_progress_details.setMinimumHeight(18)
-        self.lbl_progress_details.setMaximumHeight(38)
         self.lbl_progress_details.setToolTip("Transfer details, speed and estimated time remain available here during an operation.")
         progress_layout.addWidget(self.lbl_progress_details)
-        root.addWidget(progress_card)
+        self.body_layout.addWidget(progress_card)
 
         self.progress_event.connect(self._on_progress)
         self._apply_local_styles()
+        self._apply_responsive_layout()
         self._update_install_state()
+
+    @staticmethod
+    def _apply_compact_button_label(button: QPushButton, compact: bool) -> None:
+        current_text = button.text()
+        if current_text:
+            button.setProperty("responsiveFullText", current_text)
+        full_text = button.property("responsiveFullText")
+        if not button.accessibleName():
+            button.setAccessibleName(str(full_text or ""))
+        if not button.toolTip() and full_text:
+            button.setToolTip(str(full_text))
+        button.setText("" if compact else str(full_text or ""))
+
+    @staticmethod
+    def _apply_compact_checkbox_label(checkbox: QCheckBox, compact: bool) -> None:
+        current_text = checkbox.text()
+        if current_text:
+            checkbox.setProperty("responsiveFullText", current_text)
+        full_text = checkbox.property("responsiveFullText")
+        if not checkbox.accessibleName():
+            checkbox.setAccessibleName(str(full_text or ""))
+        checkbox.setText("" if compact else str(full_text or ""))
+
+    def _apply_responsive_layout(self) -> None:
+        """Stack bundle panes and switch action buttons to icons before they clip."""
+        width = max(0, self.width())
+        stacked = width < 880
+        compact = width < 720
+        very_compact = width < 600
+
+        self._columns_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if stacked
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._available_heading_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if very_compact
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._installed_heading_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if very_compact
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._status_row_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if very_compact
+            else QBoxLayout.Direction.LeftToRight
+        )
+
+        self._title_source_label.setVisible(not compact)
+        self.bundle_source_url.setVisible(not compact)
+        self._apply_compact_checkbox_label(self.chk_use_system_proxy, compact)
+        for button in (
+            self.btn_get_versions,
+            self.btn_import_bundle,
+            self.btn_refresh_version,
+            self.btn_set_default_version,
+            self.btn_delete_version,
+            self.btn_cancel,
+            self.btn_retry,
+            self.btn_gpg_help,
+        ):
+            self._apply_compact_button_label(button, compact)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_responsive_layout()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -443,6 +539,7 @@ class UpdaterWindow(QWidget):
             self.btn_get_versions,
             "Refreshing…" if busy else "Refresh",
         )
+        self._apply_compact_button_label(self.btn_get_versions, self.width() < 720)
         self.btn_get_versions.setToolTip(
             "Retrieving official Tor release directories…"
             if busy else

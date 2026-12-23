@@ -46,6 +46,8 @@ from functools import partial
 
 logger = logging.getLogger(__name__)
 
+_BRIDGE_COPY_FEEDBACK_DURATION_MS = 1500
+
 
 def _settings_navigation_mode(width: int, current: str | None = None) -> str:
     """Choose a navigation layout with a dead band around each breakpoint."""
@@ -1561,7 +1563,7 @@ class SettingWindow(QWidget):
         if bridge_cards_host is not None:
             for button in bridge_cards_host.findChildren(QPushButton):
                 if button.objectName() == "bridgeCardAction":
-                    button.setIcon(qta.icon("fa6s.copy", color=p.text))
+                    self._refresh_bridge_copy_icon(button, p)
                 elif button.objectName() == "bridgeCardRemove":
                     button.setIcon(qta.icon("fa6s.trash-can", color=p.danger))
 
@@ -2567,7 +2569,6 @@ class SettingWindow(QWidget):
             return
 
         icon_palette = desktop_palette(CONFIG.get("mode", "dark"))
-        icon_color = icon_palette.text
         for record in records:
             fields = record.split()
             has_transport = bool(fields and fields[0].casefold() in SUPPORTED_BRIDGE_TRANSPORTS)
@@ -2612,11 +2613,13 @@ class SettingWindow(QWidget):
 
             copy_button = QPushButton(card)
             copy_button.setObjectName("bridgeCardAction")
-            copy_button.setIcon(qta.icon("fa6s.copy", color=icon_color))
+            copy_button.setProperty("copyFeedbackActive", False)
+            copy_button.setProperty("copyFeedbackDefaultToolTip", "Copy full bridge record")
+            self._refresh_bridge_copy_icon(copy_button, icon_palette)
             copy_button.setToolTip("Copy full bridge record")
             copy_button.setAccessibleName("Copy bridge record")
             copy_button.setFixedSize(34, 32)
-            copy_button.clicked.connect(partial(self.copy_bridge_record, record))
+            copy_button.clicked.connect(partial(self.copy_bridge_record, record, copy_button))
             card_layout.addWidget(copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
             remove_button = QPushButton(card)
@@ -2698,9 +2701,47 @@ class SettingWindow(QWidget):
 
         self._bridge_status_labels = live_labels
 
-    def copy_bridge_record(self, record):
-        """Copy the complete manual bridge record to the system clipboard."""
-        QApplication.clipboard().setText(str(record))
+    def _refresh_bridge_copy_icon(self, button: QPushButton, palette=None) -> None:
+        """Keep a saved bridge copy action synchronized with the current theme."""
+        palette = palette or desktop_palette(CONFIG.get("mode", "dark"))
+        if bool(button.property("copyFeedbackActive")):
+            icon_name, color = "fa6s.check", palette.success
+        else:
+            icon_name, color = "fa6s.copy", palette.accent
+        button.setIcon(qta.icon(icon_name, color=color))
+
+    def _restore_bridge_copy_feedback(self, button: QPushButton) -> None:
+        """Restore the regular copy glyph after the timed success indication."""
+        if not _is_valid_qobject(button):
+            return
+        button.setProperty("copyFeedbackActive", False)
+        button.setToolTip(
+            str(button.property("copyFeedbackDefaultToolTip") or "Copy full bridge record")
+        )
+        self._refresh_bridge_copy_icon(button)
+
+    def copy_bridge_record(self, record, button: QPushButton | None = None):
+        """Copy a complete bridge record and briefly show a success check on its card."""
+        try:
+            QApplication.clipboard().setText(str(record))
+        except Exception:
+            logger.exception("Could not copy a saved Tor bridge record to the clipboard.")
+            return
+
+        if button is not None:
+            button.setProperty("copyFeedbackActive", True)
+            button.setToolTip("Bridge record copied to clipboard.")
+            timer = button.findChild(QTimer, "bridgeCopyFeedbackTimer")
+            if timer is None:
+                timer = QTimer(button)
+                timer.setObjectName("bridgeCopyFeedbackTimer")
+                timer.setSingleShot(True)
+                timer.timeout.connect(
+                    lambda target=button: self._restore_bridge_copy_feedback(target)
+                )
+            timer.start(_BRIDGE_COPY_FEEDBACK_DURATION_MS)
+            self._refresh_bridge_copy_icon(button)
+
         if hasattr(self, "bridge_status_label"):
             set_localized_text(
                 self.bridge_status_label,

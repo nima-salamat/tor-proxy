@@ -41,6 +41,8 @@ from ui_.window.i18n import set_localized_text
 
 logger = logging.getLogger(__name__)
 
+_COPY_FEEDBACK_DURATION_MS = 1500
+
 
 def _format_bytes(value: int | float) -> str:
     amount = max(0.0, float(value or 0))
@@ -768,7 +770,24 @@ class OnionHostingPage(QWidget):
         hero_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(hero)
 
-        runtime = QFrame(self)
+        # Keep the page hero fixed while the complete dashboard body scrolls.
+        # The service list itself is no longer nested in a second scroll area.
+        self.body_scroll = QScrollArea(self)
+        self.body_scroll.setObjectName("onionDeveloperBodyScroll")
+        self.body_scroll.setWidgetResizable(True)
+        self.body_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.body_host = QWidget(self.body_scroll)
+        self.body_host.setObjectName("onionDeveloperBodyContent")
+        self.body_host.setMinimumWidth(0)
+        self.body_layout = QVBoxLayout(self.body_host)
+        self.body_layout.setContentsMargins(0, 0, 5, 0)
+        self.body_layout.setSpacing(9)
+        self.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.body_scroll.setWidget(self.body_host)
+        root.addWidget(self.body_scroll, 1)
+
+        runtime = QFrame(self.body_host)
         runtime.setObjectName("onionRuntimeCard")
         runtime_layout = QVBoxLayout(runtime)
         runtime_layout.setContentsMargins(13, 10, 13, 10)
@@ -825,7 +844,7 @@ class OnionHostingPage(QWidget):
         actions.addWidget(self.runtime_logs_button)
         actions.addStretch(1)
         runtime_layout.addLayout(actions)
-        root.addWidget(runtime)
+        self.body_layout.addWidget(runtime)
 
         traffic_summary = QFrame(self)
         traffic_summary.setObjectName("onionTrafficSummary")
@@ -860,7 +879,7 @@ class OnionHostingPage(QWidget):
             metric_layout.addWidget(value)
             traffic_summary_layout.addWidget(metric, 1)
             self._global_traffic_labels[key] = value
-        root.addWidget(traffic_summary)
+        self.body_layout.addWidget(traffic_summary)
 
         service_header = QHBoxLayout()
         service_title = QLabel("Onion Services", self)
@@ -899,18 +918,15 @@ class OnionHostingPage(QWidget):
         self._set_theme_icon(self.refresh_button, "fa6s.rotate")
         self.refresh_button.clicked.connect(self.refresh_dashboard)
         service_header.addWidget(self.refresh_button)
-        root.addLayout(service_header)
+        self.body_layout.addLayout(service_header)
 
-        self.services_scroll = QScrollArea(self)
-        self.services_scroll.setWidgetResizable(True)
-        self.services_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.services_scroll.setObjectName("onionServicesScroll")
-        self.services_host = QWidget(self.services_scroll)
+        self.services_host = QWidget(self.body_host)
+        self.services_host.setObjectName("onionServicesContent")
+        self.services_host.setMinimumWidth(0)
         self.services_layout = QVBoxLayout(self.services_host)
         self.services_layout.setContentsMargins(0, 0, 4, 0)
         self.services_layout.setSpacing(7)
-        self.services_scroll.setWidget(self.services_host)
-        root.addWidget(self.services_scroll, 1)
+        self.body_layout.addWidget(self.services_host)
 
         self.empty_label = QLabel(
             "No Onion Services yet.\nCreate an isolated v3 Onion Service to publish a local application. "
@@ -929,7 +945,7 @@ class OnionHostingPage(QWidget):
         self.status_label = QLabel("", self)
         self.status_label.setObjectName("onionMuted")
         self.status_label.setWordWrap(True)
-        root.addWidget(self.status_label)
+        self.body_layout.addWidget(self.status_label)
         self.status_label.hide()
 
         self._apply_theme(CONFIG["mode"])
@@ -983,6 +999,11 @@ class OnionHostingPage(QWidget):
             color = "#ffffff"
         elif role == "accent":
             color = palette.accent
+        elif role == "copy":
+            if bool(button.property("copyFeedbackActive")):
+                icon_name, color = "fa6s.check", palette.success
+            else:
+                icon_name, color = "fa6s.copy", palette.accent
         else:
             color = palette.text
         button.setIcon(qta.icon(str(icon_name), color=color))
@@ -1073,7 +1094,10 @@ class OnionHostingPage(QWidget):
             QPushButton#onionQrButton:disabled, QPushButton#onionCopyUrlButton:disabled {{
                 color: {muted}; background: {field}; border-color: {border};
             }}
-            QScrollArea#onionServicesScroll {{ background: transparent; border: none; }}
+            QScrollArea#onionDeveloperBodyScroll {{ background: transparent; border: none; }}
+            QWidget#onionDeveloperBodyContent, QWidget#onionServicesContent {{
+                background: transparent; border: none;
+            }}
             QLabel#onionServiceName {{ color: {text}; font-size: 12px; font-weight: 800; }}
             QLabel#onionServiceDetail {{ color: {muted}; font-size: 9px; }}
             QLabel#onionServiceAddress {{
@@ -1454,11 +1478,37 @@ class OnionHostingPage(QWidget):
             return
         self._run(f"service:{service['id']}", self._manager().delete_service, service["id"])
 
-    def copy_address(self, address: str):
+    def copy_address(self, address: str, button: QPushButton | None = None):
         if not address:
             return
-        QApplication.clipboard().setText("http://" + address)
+        try:
+            QApplication.clipboard().setText("http://" + address)
+        except Exception:
+            logger.exception("Could not copy the Developer Tor Onion address to the clipboard.")
+            return
+
+        if button is not None:
+            button.setProperty("copyFeedbackActive", True)
+            button.setToolTip("Onion address copied to clipboard.")
+            timer = button.findChild(QTimer, "onionCopyFeedbackTimer")
+            if timer is None:
+                timer = QTimer(button)
+                timer.setObjectName("onionCopyFeedbackTimer")
+                timer.setSingleShot(True)
+                timer.timeout.connect(
+                    lambda target=button: self._restore_copy_feedback(target)
+                )
+            timer.start(_COPY_FEEDBACK_DURATION_MS)
+            self._refresh_theme_icon(button)
         self._set_status_message("Onion URL copied.")
+
+    def _restore_copy_feedback(self, button: QPushButton) -> None:
+        """Restore the Onion copy icon after its short success acknowledgement."""
+        button.setProperty("copyFeedbackActive", False)
+        button.setToolTip(
+            str(button.property("copyFeedbackDefaultToolTip") or "Copy Onion address")
+        )
+        self._refresh_theme_icon(button)
 
     def copy_client_auth(self, service_id: str):
         try:
@@ -1685,13 +1735,16 @@ class OnionHostingPage(QWidget):
 
         copy_url = QPushButton(card)
         copy_url.setObjectName("onionCopyUrlButton")
-        self._set_theme_icon(copy_url, "fa6s.copy", "accent")
+        self._set_theme_icon(copy_url, "fa6s.copy", "copy")
         copy_url.setFixedSize(36, 36)
         copy_url.setToolTip("Copy Onion address")
         copy_url.setAccessibleName("Copy Onion address")
+        copy_url.setProperty("copyFeedbackDefaultToolTip", "Copy Onion address")
+        copy_url.setProperty("copyFeedbackActive", False)
         copy_url.setEnabled(bool(service.get("address")))
         copy_url.clicked.connect(
-            lambda _checked=False, value=service.get("address", ""): self.copy_address(value)
+            lambda _checked=False, value=service.get("address", ""), button=copy_url:
+                self.copy_address(value, button)
         )
         address_row.addWidget(copy_url, 0, Qt.AlignmentFlag.AlignVCenter)
 
