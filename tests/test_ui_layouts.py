@@ -2900,8 +2900,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             and metric.height() == 62
             for metric in page._global_traffic_metric_widgets
         )
-        assert service_actions._centered is True
-        assert page.service_tools_layout._centered is True
+        assert service_actions._alignment == "left"
+        assert page.service_tools_layout._alignment == "right"
 
         service_actions.setGeometry(QRect(0, 0, 260, 220))
         narrow_rows = {
@@ -2915,19 +2915,20 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
                 for index in range(service_actions.count())
                 if service_actions.itemAt(index).geometry().top() == row_y
             ]
-            row_left = min(item.left() for item in row_items)
-            row_right = max(item.right() for item in row_items)
-            assert abs((row_left + row_right) // 2 - 130) <= 1
+            assert min(item.left() for item in row_items) == 0
 
         page.service_tools_layout.setGeometry(QRect(0, 0, 620, 100))
-        toolbar_items = [
-            page.service_tools_layout.itemAt(index).geometry()
+        toolbar_rows = {
+            page.service_tools_layout.itemAt(index).geometry().top()
             for index in range(page.service_tools_layout.count())
-        ]
-        assert len({item.top() for item in toolbar_items}) == 1
-        toolbar_left = min(item.left() for item in toolbar_items)
-        toolbar_right = max(item.right() for item in toolbar_items)
-        assert abs((toolbar_left + toolbar_right) // 2 - 310) <= 1
+        }
+        for row_y in toolbar_rows:
+            row_items = [
+                page.service_tools_layout.itemAt(index).geometry()
+                for index in range(page.service_tools_layout.count())
+                if page.service_tools_layout.itemAt(index).geometry().top() == row_y
+            ]
+            assert max(item.right() for item in row_items) == 619
 
         service_actions.setGeometry(QRect(0, 0, 1000, 220))
         wide_rows = {
@@ -2937,6 +2938,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert len(wide_rows) == 1
 
         page._apply_responsive_layout(width=1200)
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.service_tools_layout._alignment == "right"
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
@@ -2955,6 +2958,8 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
 
         page._apply_responsive_layout(width=320)
+        assert page.service_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.service_tools_layout._alignment == "left"
         narrow_summary_height = page.traffic_summary_card.minimumHeight()
         narrow_positions = [
             page.traffic_summary_layout.getItemPosition(index)
