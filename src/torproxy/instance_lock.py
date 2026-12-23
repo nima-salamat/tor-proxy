@@ -24,7 +24,7 @@ class ApplicationInstanceLock:
         self.path = Path(path)
         self._handle: BinaryIO | None = None
 
-    def __enter__(self) -> "ApplicationInstanceLock":
+    def __enter__(self) -> ApplicationInstanceLock:
         if self._handle is not None:
             raise RuntimeError("This application lock is already acquired.")
 
