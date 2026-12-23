@@ -914,18 +914,25 @@ class OnionHostingPage(QWidget):
         hero_actions_layout.setSpacing(7)
         hero_actions_layout.addStretch(1)
 
-        self.add_service_button = QPushButton("Create Onion Service", hero_actions_host)
-        self.add_service_button.setObjectName("onionActionPrimary")
-        self.add_service_button.setToolTip("Create a new v3 Onion Service")
-        self.add_service_button.setAccessibleName("Create Onion Service")
-        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
-        self.add_service_button.setMinimumHeight(32)
-        self.add_service_button.setSizePolicy(
+        self.header_create_service_button = QPushButton(
+            "Create Onion Service",
+            hero_actions_host,
+        )
+        self.header_create_service_button.setObjectName("onionActionPrimary")
+        self.header_create_service_button.setToolTip("Create a new v3 Onion Service")
+        self.header_create_service_button.setAccessibleName("Create Onion Service")
+        self._set_theme_icon(
+            self.header_create_service_button,
+            "fa6s.plus",
+            "primary",
+        )
+        self.header_create_service_button.setMinimumHeight(32)
+        self.header_create_service_button.setSizePolicy(
             QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.Fixed,
         )
-        self.add_service_button.clicked.connect(self.create_service)
-        hero_actions_layout.addWidget(self.add_service_button)
+        self.header_create_service_button.clicked.connect(self.create_service)
+        hero_actions_layout.addWidget(self.header_create_service_button)
 
         self.settings_button = QPushButton("Settings", hero_actions_host)
         self.settings_button.setObjectName("onionActionButton")
@@ -1230,6 +1237,21 @@ class OnionHostingPage(QWidget):
         self.service_filter.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         service_tools.addWidget(self.service_filter)
 
+        self.add_service_button = QPushButton(
+            "Create Onion Service",
+            service_tools_host,
+        )
+        self.add_service_button.setObjectName("onionActionPrimary")
+        self.add_service_button.setToolTip("Create Onion Service")
+        self.add_service_button.setAccessibleName("Create Onion Service")
+        self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
+        self.add_service_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.add_service_button.clicked.connect(self.create_service)
+        service_tools.addWidget(self.add_service_button)
+
         self.refresh_button = QPushButton("Refresh", service_tools_host)
         self.refresh_button.setObjectName("onionActionButton")
         self.refresh_button.setToolTip("Refresh services")
@@ -1281,7 +1303,7 @@ class OnionHostingPage(QWidget):
         for button in (
             self.start_runtime_button, self.stop_runtime_button,
             self.restart_runtime_button, self.runtime_logs_button,
-            self.add_service_button,
+            self.header_create_service_button, self.add_service_button,
         ):
             button.setEnabled(False)
 
@@ -1381,12 +1403,18 @@ class OnionHostingPage(QWidget):
         self.service_title.setText("Services" if width < 600 else "Onion Services")
         self.services_count_label.setVisible(width >= 440)
         if width < 440:
-            self.add_service_button.setText("Create")
-            self.add_service_button.setMinimumSize(0, 32)
-            self.add_service_button.setMaximumSize(16777215, 32)
+            self.header_create_service_button.setText("")
+            self.header_create_service_button.setFixedSize(34, 32)
+            self.add_service_button.setText("")
+            self.add_service_button.setFixedSize(34, 32)
             self.refresh_button.setText("")
             self.refresh_button.setFixedSize(34, 32)
         elif compact_toolbar:
+            self.header_create_service_button.setText(
+                "Create" if width < 760 else "Create Onion Service"
+            )
+            self.header_create_service_button.setMinimumSize(0, 32)
+            self.header_create_service_button.setMaximumSize(16777215, 32)
             self.add_service_button.setText("Create")
             self.add_service_button.setMinimumSize(0, 32)
             self.add_service_button.setMaximumSize(16777215, 32)
@@ -1398,6 +1426,9 @@ class OnionHostingPage(QWidget):
                 self.refresh_button.setMaximumSize(16777215, 32)
             self.refresh_button.setToolTip("Refresh services")
         else:
+            self.header_create_service_button.setText("Create Onion Service")
+            self.header_create_service_button.setMinimumSize(0, 32)
+            self.header_create_service_button.setMaximumSize(16777215, 32)
             self.add_service_button.setText("Create Onion Service")
             self.add_service_button.setMinimumSize(0, 32)
             self.add_service_button.setMaximumSize(16777215, 32)
@@ -1899,6 +1930,7 @@ class OnionHostingPage(QWidget):
         self.restart_runtime_button.setEnabled(
             not busy and state != "stopped"
         )
+        self.header_create_service_button.setEnabled(not busy)
         self.add_service_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
 
