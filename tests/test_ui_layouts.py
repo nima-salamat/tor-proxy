@@ -6355,8 +6355,11 @@ def test_theme_reveal_is_gated_by_system_animation_preference():
     assert "self._cancel_theme_reveal()" in method
     assert "overlay.start()" in method
     assert "QTimer.singleShot(" in method
-    assert 'if getattr(self, "_theme_reveal", None) is None:' in method
-    assert "_apply_local_theme_styles(mode, visible_only=True)" in method
+    assert "should_animate = (" in method
+    assert "and motion_allowed" in method
+    apply_theme = source[source.index("def _apply_theme_change(") : source.index("def _set_language(self, language):")]
+    assert "_apply_local_theme_styles(mode, force=True)" in apply_theme
+    assert "overlay.start()" in apply_theme
     assert "def _apply_theme_change(" in source
 
 
