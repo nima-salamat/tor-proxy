@@ -41,6 +41,7 @@ from ui_.window.numeric_controls import NoWheelSpinBox
 from ui_.widgets.overlays import RoundedPopupMenu
 
 import logging
+import time
 from functools import partial
 
 logger = logging.getLogger(__name__)
@@ -82,7 +83,6 @@ from torproxy.bridges import (
 )
 from ui_.window.dialogs import QMessageBox
 from ui_.worker.worker import Worker
-from ui_.window.qrcode_widget import QrCodeFloatingWindow
 from ui_.window.theme import resolve_system_theme
 from ui_.window.i18n import set_application_language
 from ui_.window.i18n import set_localized_text, translate_text
@@ -842,8 +842,6 @@ class SettingWindow(QWidget):
         else:
             return
 
-        if index == self.BRIDGES_PAGE_INDEX:
-            self.set_bridges()
         if initializer is not None and index != 0:
             # Content QSS is scoped to the active destination after activation.
             # Apply only non-QSS palette roles while the page is assembled.
@@ -2032,6 +2030,15 @@ class SettingWindow(QWidget):
         self.tor_page_layout.addWidget(log_limit_row)
 
     def initialize_bridges_page(self):
+        # Settings can exist before startup bridge pruning or profile updates.
+        # Read the authoritative persisted values when the Bridges tab is built.
+        initial_bridge_text = str(CONFIG.get("bridges", "") or "")
+        initial_bridges = parse_bridge_text(initial_bridge_text)
+        self._saved_bridge_records = initial_bridges.records
+        self._bridge_transport = str(CONFIG.get("bridge_transport", "direct") or "direct")
+        self._bridge_profiles = dict(CONFIG.get("bridge_profiles", {}) or {})
+        self._bridge_usage_enabled = bool(CONFIG.get("bridge", False))
+        self._bridge_input_invalid = bool(initial_bridges.invalid_records)
         self.bridges_page_layout.addWidget(self._section_title("Bridge configuration"))
         description = self._description(
             "Paste complete Tor bridge records below. TorProxy detects adjacent records, fixes spacing, and stores one bridge per line. "
@@ -2288,9 +2295,30 @@ class SettingWindow(QWidget):
             "fails or is uncertain, nothing is deleted and the list remains intact."
         )
         self.bridges_page_layout.addWidget(self.bridge_auto_prune_description)
-        self._refresh_bridge_cards(self._saved_bridge_records, removable=True)
-        self.qrcode_widget = QrCodeFloatingWindow(self)
-        self.threadpool = QThreadPool(self)
+        cards_started = time.perf_counter()
+        self._refresh_bridge_cards(
+            self._saved_bridge_records,
+            removable=not self._bridge_input_invalid,
+        )
+        cards_ms = (time.perf_counter() - cards_started) * 1000.0
+        if cards_ms >= 25.0:
+            logger.info(
+                "Settings bridge cards: rendered %d card(s) in %.1f ms.",
+                len(self._saved_bridge_records),
+                cards_ms,
+            )
+        if initial_bridges.invalid_records:
+            set_localized_text(
+                self.bridge_status_label,
+                "The saved bridge list contains invalid records; review the entries before connecting.",
+            )
+        elif initial_bridges.records:
+            set_localized_text(
+                self.bridge_status_label,
+                f"{len(initial_bridges.records)} bridge(s) saved in TorProxy format — one complete record per line.",
+            )
+        else:
+            set_localized_text(self.bridge_status_label, "No bridge addresses saved.")
         self._sync_bridge_mode_ui()
         self.bridges_page_layout.addStretch(1)
 
@@ -3788,10 +3816,16 @@ class SettingWindow(QWidget):
     def go_to_next_page(self):
         self._set_settings_page(min(self.page_setting.count() - 1, self.page_setting.currentIndex() + 1))
     def show_qrcode(self):
-        """Open the live QR scanner modally; camera work stays on its own thread."""
+        """Open the live QR scanner modally; construct it only on first use."""
         self.btn_qrcode.setDisabled(True)
         try:
-            self.qrcode_widget.exec()
+            widget = getattr(self, "qrcode_widget", None)
+            if widget is None:
+                from ui_.window.qrcode_widget import QrCodeFloatingWindow
+
+                widget = QrCodeFloatingWindow(self)
+                self.qrcode_widget = widget
+            widget.exec()
         finally:
             self.btn_qrcode.setEnabled(True)
         
