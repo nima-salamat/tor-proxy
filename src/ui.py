@@ -2182,15 +2182,6 @@ class Window(DeferredPagesMixin, QMainWindow):
 
         actions = [
             ("Home", "Home", "Ctrl+H", "fa6s.house", self._show_home, self.stack.indexOf(self.proxyWidget)),
-            ("Settings", "Settings", "Ctrl+S", "fa6s.gear", self._show_setting, self.PAGE_SETTINGS),
-            (
-                "Developer Tor",
-                "Host Onion Services with an isolated Tor runtime",
-                "Ctrl+Alt+D",
-                "fa6s.code",
-                self._show_developer_tor,
-                self.PAGE_DEVELOPER_TOR,
-            ),
             (
                 "Custom Tor",
                 "Manage independent Tor services and profiles",
@@ -2199,6 +2190,15 @@ class Window(DeferredPagesMixin, QMainWindow):
                 self._show_custom_tor,
                 self.PAGE_CUSTOM_TOR,
             ),
+            (
+                "Developer Tor",
+                "Host Onion Services with an isolated Tor runtime",
+                "Ctrl+Alt+D",
+                "fa6s.code",
+                self._show_developer_tor,
+                self.PAGE_DEVELOPER_TOR,
+            ),
+            ("Settings", "Settings", "Ctrl+S", "fa6s.gear", self._show_setting, self.PAGE_SETTINGS),
             (
                 "Help",
                 "Keyboard shortcuts",
@@ -2314,6 +2314,10 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.updates_menu.aboutToShow.connect(self._on_updates_menu_about_to_show)
         self.updates_menu.aboutToHide.connect(self._on_updates_menu_about_to_hide)
         menu_layout.addWidget(self.updates_nav_button)
+        # Updates is a top-level dropdown between the two Tor tools and
+        # Settings, not a trailing control after Help.
+        menu_layout.removeWidget(self.updates_nav_button)
+        menu_layout.insertWidget(3, self.updates_nav_button)
 
         self.exit_action = QAction("Exit", self)
         self.exit_action.setIcon(qta.icon("fa6s.right-from-bracket", color=icon_color))
