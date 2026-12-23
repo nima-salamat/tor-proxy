@@ -2826,8 +2826,8 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
 
 
 def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QBoxLayout, QSizePolicy
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtWidgets import QBoxLayout, QPushButton, QSizePolicy
     from ui_.window.onion_hosting_page import OnionHostingPage, _FlowLayout
 
     page = OnionHostingPage(SimpleNamespace())
@@ -2844,6 +2844,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
     }
     card = page._service_card(service)
     page.services_layout.insertWidget(1, card)
+    service_actions = card.layout().itemAt(card.layout().count() - 1).layout()
 
     try:
         assert page.body_scroll.horizontalScrollBarPolicy() == (
@@ -2852,7 +2853,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert isinstance(page.runtime_actions_layout, _FlowLayout)
         assert isinstance(page.service_tools_layout, _FlowLayout)
         assert isinstance(page.traffic_summary_layout, _FlowLayout)
-        assert page._responsive_card_layouts
+        assert isinstance(service_actions, _FlowLayout)
 
         buttons = [
             page.start_runtime_button,
@@ -2861,18 +2862,35 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             page.runtime_logs_button,
             page.add_service_button,
             page.refresh_button,
-            *page._responsive_card_layouts[0].parentWidget().findChildren(
-                __import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton
-            ),
+            *[
+                service_actions.itemAt(index).widget()
+                for index in range(service_actions.count())
+            ],
         ]
+        assert all(isinstance(button, QPushButton) for button in buttons)
         assert all(
             button.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Fixed
             for button in buttons
         )
+        assert all(button.sizeHint().width() < 190 for button in buttons)
         assert all(
             metric.width() == 124
             for metric in page._global_traffic_metric_widgets
         )
+
+        service_actions.setGeometry(QRect(0, 0, 260, 220))
+        narrow_rows = {
+            service_actions.itemAt(index).geometry().top()
+            for index in range(service_actions.count())
+        }
+        assert len(narrow_rows) > 1
+
+        service_actions.setGeometry(QRect(0, 0, 1000, 220))
+        wide_rows = {
+            service_actions.itemAt(index).geometry().top()
+            for index in range(service_actions.count())
+        }
+        assert len(wide_rows) == 1
 
         page._apply_responsive_layout(width=1200)
         assert page.hero_layout.direction() == QBoxLayout.Direction.LeftToRight
@@ -2889,13 +2907,6 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
         assert page.body_host.minimumWidth() == 0
         assert page.services_host.minimumWidth() == 0
-        assert all(
-            metric.width() == 96
-            for metric in page._responsive_card_layouts[0].parentWidget().findChildren(
-                QWidget, "onionServiceCard"
-            )[0].findChildren(QWidget)
-            if metric.width() == 96
-        )
     finally:
         page.close()
         page.deleteLater()
