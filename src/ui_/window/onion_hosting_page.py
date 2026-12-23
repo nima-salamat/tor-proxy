@@ -892,7 +892,7 @@ class OnionHostingPage(QWidget):
         runtime_layout = QVBoxLayout(runtime)
         runtime_layout.setContentsMargins(13, 10, 13, 10)
         runtime_layout.setSpacing(6)
-        runtime_header = _FlowLayout(runtime, spacing=8)
+        runtime_header = _FlowLayout(spacing=8)
         self.runtime_header_layout = runtime_header
         runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime)
         runtime_title.setObjectName("onionSectionTitle")
@@ -928,7 +928,7 @@ class OnionHostingPage(QWidget):
         self.runtime_network.setWordWrap(True)
         runtime_layout.addWidget(self.runtime_network)
 
-        actions = _FlowLayout(runtime, spacing=6)
+        actions = _FlowLayout(spacing=6)
         self.runtime_actions_layout = actions
         actions.setSpacing(6)
         self.start_runtime_button = QPushButton("Start runtime", runtime)
@@ -1018,7 +1018,7 @@ class OnionHostingPage(QWidget):
         service_heading.addStretch(1)
         service_header_layout.addLayout(service_heading)
 
-        service_tools = _FlowLayout(service_header_host, spacing=6)
+        service_tools = _FlowLayout(spacing=6)
         self.service_tools_layout = service_tools
         service_tools.setSpacing(6)
         self.service_search = QLineEdit(service_header_host)
@@ -1993,7 +1993,7 @@ class OnionHostingPage(QWidget):
         detail.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(detail)
 
-        traffic_row = _FlowLayout(card, spacing=10)
+        traffic_row = _FlowLayout(spacing=10)
         traffic_row.setContentsMargins(0, 0, 0, 0)
         traffic_labels = []
         traffic_metric_widgets = []
@@ -2035,7 +2035,7 @@ class OnionHostingPage(QWidget):
             error.setWordWrap(True)
             layout.addWidget(error)
 
-        actions = _FlowLayout(card, spacing=6)
+        actions = _FlowLayout(spacing=6)
         actions.setContentsMargins(0, 0, 0, 0)
         action_buttons = []
         if service.get("running"):
