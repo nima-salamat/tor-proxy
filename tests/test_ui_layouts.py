@@ -6713,7 +6713,8 @@ def test_shutdown_closes_empty_isolated_tor_pool_health_monitor():
     shutdown = source[start:end]
 
     assert "service_ids = tuple(pool.service_ids)" in shutdown
-    assert "services_stopped = True" in shutdown
+    assert "if not service_ids:\\n                return [], [], True" in shutdown
+    assert "custom_messages, custom_errors, services_stopped = custom_future.result()" in shutdown
     assert "if services_stopped and not errors:" in shutdown
     assert "pool.close()" in shutdown
     assert shutdown.index("if services_stopped and not errors:") < shutdown.index("pool.close()")
