@@ -1630,7 +1630,7 @@ def test_home_wrapped_tunnel_hint_is_not_fixed_to_a_stale_one_line_height():
     end = source.index("    def _apply_home_live_resize_update", start)
     method = source[start:end]
 
-    assert "self.system_tunnel_hint_label.setWordWrap(compact)" in method
+    assert "self.system_tunnel_hint_label.setWordWrap(compact_width)" in method
     assert "self.system_tunnel_hint_label.updateGeometry()" in method
     assert "self.system_tunnel_hint.updateGeometry()" in method
     assert "self._home_service_controls_layout.invalidate()" in method
@@ -1642,3 +1642,24 @@ def test_home_wrapped_tunnel_hint_is_not_fixed_to_a_stale_one_line_height():
     assert "self.system_tunnel_hint.setFixedHeight(" not in method
     assert "self._home_proxy_controls.setFixedHeight(" not in method
     assert "self.system_proxy_mode.setFixedHeight(" not in method
+
+
+
+def test_home_dense_resize_policy_releases_space_for_connect():
+    """Short windows compact secondary rows before shrinking the primary control."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1].joinpath(
+        "src", "ui_", "window", "proxy_window.py"
+    ).read_text(encoding="utf-8")
+    start = source.index("    def _update_home_responsive_layout(")
+    end = source.index("    def _apply_home_live_resize_update", start)
+    method = source[start:end]
+
+    assert 'dense_height = below("dense_height", height, 560)' in method
+    assert "self._home_status_row.setMinimumHeight(36 if dense_height else 48)" in method
+    assert "self._home_metrics_panel.setFixedHeight(metrics_height)" in method
+    assert "56 if dense_height else 66 if very_compact" in method
+    assert "28 if dense_height else 36 if compact else 42" in method
+    assert "self.system_proxy_mode.setMinimumHeight(26 if dense_height else 32)" in method
+    assert "self.system_tunnel_hint_label.setWordWrap(compact_width)" in method
