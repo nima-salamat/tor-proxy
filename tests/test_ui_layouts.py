@@ -851,7 +851,8 @@ def test_home_uses_circular_animation_proxy_policies_and_left_log_drawer():
     assert "drawEllipse(center" in pulse_source
     assert "toggle_state" not in pulse_source
     assert "QWidget#logsDrawer" in log_source
-    assert 'QPropertyAnimation(self.logs_widget, property_name, self)' in home_source
+    assert 'widget = self.logs_widget.ensure_widget()' in home_source
+    assert 'QPropertyAnimation(widget, property_name, self)' in home_source
     assert 'self._start_logs_animation(b"maximumWidth", target_width)' in home_source
     assert 'self._start_logs_animation(\n                b"geometry",' in home_source
     assert '"system_proxy_mode": "unchanged"' in config_source
