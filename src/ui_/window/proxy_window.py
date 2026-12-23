@@ -1464,7 +1464,11 @@ class ProxyWindow(QWidget):
             return state
 
         very_compact = below("very_compact_height", height, 490)
-        compact_height = below("compact_height", height, 570)
+        # Home's fixed secondary rows used to keep their full height until the
+        # page was already extremely short. Compress those rows earlier so the
+        # primary Connect viewport does not lose most of its vertical space.
+        dense_height = below("dense_height", height, 560)
+        compact_height = below("compact_height", height, 640)
         compact_width = below("compact_width", width, 820)
         compact = compact_height or compact_width
         stacked_service_controls = below("stacked_service_controls", width, 680)
@@ -1493,7 +1497,7 @@ class ProxyWindow(QWidget):
                 height_band -= 1
         self._home_height_band = height_band
         mode = (
-            height_band, very_compact, compact, stacked_service_controls,
+            height_band, very_compact, dense_height, compact, stacked_service_controls,
             stacked_endpoints, stacked_metrics, stacked_actions,
             stacked_proxy_mode, stacked_endpoint_values,
         )
@@ -1510,32 +1514,63 @@ class ProxyWindow(QWidget):
         # The connection row receives the page's remaining height. Its button
         # is sized from the actual geometry after the other sections are laid out.
         if height < 490:
-            margins, spacing = (18, 8, 18, 8), 7
-        elif height < 530:
-            margins, spacing = (18, 10, 18, 10), 8
-        elif height < 570:
-            margins, spacing = (20, 12, 20, 12), 9
-        elif height < 630:
-            margins, spacing = (22, 14, 22, 14), 10
-        elif height < 700:
-            margins, spacing = (24, 16, 24, 14), 11
+            margins, spacing = (10, 4, 10, 4), 4
+        elif dense_height:
+            margins, spacing = (12, 6, 12, 6), 5
+        elif compact_height:
+            margins, spacing = (20, 12, 20, 12), 8
         else:
             margins, spacing = (26, 18, 26, 16), 12
 
         self.home_layout.setContentsMargins(*margins)
         self.home_layout.setSpacing(spacing)
-        self._home_metrics_panel.setFixedHeight(
-            50 if stacked_metrics else
-            40 if very_compact or compact else
-            44
+
+        # Keep the status capsule readable while reducing its reserved height.
+        status_slot_size = 30 if dense_height else 36
+        self._home_status_row.setMinimumHeight(36 if dense_height else 48)
+        self.connection_status_frame.setMinimumHeight(34 if dense_height else 48)
+        self.connection_status_frame.setMaximumHeight(42 if dense_height else 63)
+        status_layout = self.connection_status_frame.layout()
+        if status_layout is not None:
+            status_padding = 12 if dense_height else 20
+            status_vertical_padding = 3 if dense_height else 6
+            status_layout.setContentsMargins(
+                status_padding, status_vertical_padding,
+                status_padding, status_vertical_padding,
+            )
+        for slot, button in (
+            (self._home_status_left_slot, self.btn_retry_startup),
+            (self._home_status_action_slot, self.btn_install_bundle),
+        ):
+            slot.setFixedSize(QSize(status_slot_size, status_slot_size))
+            button.setFixedSize(QSize(status_slot_size, status_slot_size))
+
+        metrics_height = (
+            44 if stacked_metrics else 30
+        ) if dense_height else (
+            50 if stacked_metrics else 40 if very_compact or compact else 44
         )
+        self._home_metrics_panel.setProperty("dense", dense_height)
+        self._home_metrics_panel.setFixedHeight(metrics_height)
+
         self._home_proxy_controls_layout.setContentsMargins(0, 0, 0, 0)
-        self._home_tunnel_hint_layout.setContentsMargins(
-            8 if compact else 10, 4 if compact else 5,
-            8 if compact else 10, 4 if compact else 5
+        self._home_proxy_controls_layout.setSpacing(1 if dense_height else 3)
+        self._home_service_controls_layout.setSpacing(8 if dense_height else 12)
+        self._home_tunnel_hint_layout.setSpacing(6 if dense_height else 10)
+        tunnel_horizontal_padding = (
+            6 if dense_height else 8 if compact else 10
         )
+        tunnel_vertical_padding = 2 if dense_height else 4 if compact else 5
+        self._home_tunnel_hint_layout.setContentsMargins(
+            tunnel_horizontal_padding, tunnel_vertical_padding,
+            tunnel_horizontal_padding, tunnel_vertical_padding,
+        )
+        self.system_tunnel_hint.setProperty("dense", dense_height)
+        self.system_proxy_mode.setProperty("dense", dense_height)
+        self.system_proxy_mode.setMinimumHeight(26 if dense_height else 32)
+
         endpoint_card_base_height = (
-            66 if very_compact else 78 if compact else 92
+            56 if dense_height else 66 if very_compact else 78 if compact else 92
         )
         for card_layout in self._home_endpoint_card_layouts.values():
             card = card_layout.parentWidget()
@@ -1545,11 +1580,20 @@ class ProxyWindow(QWidget):
                 card.setMinimumHeight(endpoint_card_base_height)
                 card.setMaximumHeight(16777215)
         for button in self._home_utility_buttons:
-            button.setMinimumHeight(36 if compact else 42)
-            button.setMaximumHeight(42 if compact else 48)
+            button.setProperty("dense", dense_height)
+            button.setMinimumHeight(
+                28 if dense_height else 36 if compact else 42
+            )
+            button.setMaximumHeight(
+                32 if dense_height else 42 if compact else 48
+            )
+        self.connection_status_frame.setProperty("dense", dense_height)
         self.btn_status.setProperty("compact", "true" if compact else "false")
+        self.btn_status.setProperty("dense", dense_height)
         self.btn_status.style().unpolish(self.btn_status)
         self.btn_status.style().polish(self.btn_status)
+        self.connection_status_frame.style().unpolish(self.connection_status_frame)
+        self.connection_status_frame.style().polish(self.connection_status_frame)
         self.btn_status.update()
         self._refresh_home_status_geometry()
         self._refresh_bootstrap_text()
@@ -1574,7 +1618,12 @@ class ProxyWindow(QWidget):
         self._home_utility_layout.setDirection(vertical if stacked_actions else horizontal)
         for index, button in enumerate(self._home_utility_buttons):
             self._home_utility_layout.setStretch(index, 0 if stacked_actions else 1)
-            button.setIconSize(QSize(14, 14) if compact else QSize(16, 16))
+            button.setIconSize(
+                QSize(12, 12) if dense_height else
+                QSize(14, 14) if compact else QSize(16, 16)
+            )
+            button.style().unpolish(button)
+            button.style().polish(button)
 
         self._home_metrics_layout.setDirection(
             vertical if stacked_metrics else horizontal
@@ -1601,7 +1650,9 @@ class ProxyWindow(QWidget):
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
 
-        self.system_tunnel_hint_label.setWordWrap(compact)
+        # Height-only compaction must not turn a one-line status hint into a
+        # taller wrapped row. Wrapping is driven by the width breakpoint only.
+        self.system_tunnel_hint_label.setWordWrap(compact_width)
         # Word-wrap changes the label's height-for-width contract. Propagate
         # that change before the peer service-control row is measured.
         self.system_tunnel_hint_label.updateGeometry()
@@ -1616,20 +1667,42 @@ class ProxyWindow(QWidget):
             button.style().polish(button)
 
         self.system_proxy_mode.setProperty("compact", "true" if compact else "false")
+        self.system_proxy_mode.setProperty("dense", dense_height)
         self.system_proxy_mode.style().unpolish(self.system_proxy_mode)
         self.system_proxy_mode.style().polish(self.system_proxy_mode)
         for card_layout in self._home_endpoint_card_layouts.values():
-            card_layout.setContentsMargins(
-                8 if compact else 10,
-                5 if very_compact else 7,
-                8 if compact else 9,
-                5 if very_compact else 7,
+            card = card_layout.parentWidget()
+            if card is not None:
+                card.setProperty("dense", dense_height)
+            if dense_height:
+                card_layout.setContentsMargins(6, 3, 6, 3)
+                card_layout.setSpacing(2)
+            else:
+                card_layout.setContentsMargins(
+                    8 if compact else 10,
+                    5 if very_compact else 7,
+                    8 if compact else 9,
+                    5 if very_compact else 7,
+                )
+                card_layout.setSpacing(3 if compact else 4)
+        self.exit_ip_card.setProperty("dense", dense_height)
+        exit_ip_layout = self.exit_ip_card.layout()
+        if exit_ip_layout is not None:
+            exit_ip_layout.setContentsMargins(
+                8 if dense_height else 12,
+                4 if dense_height else 9,
+                8 if dense_height else 12,
+                4 if dense_height else 9,
             )
-            card_layout.setSpacing(3 if compact else 4)
+            exit_ip_layout.setSpacing(3 if dense_height else 5)
         for controls in self._home_endpoint_controls.values():
             copy_button = controls["copy"]
             copy_button.setProperty("compact", "true" if compact else "false")
-            copy_button.setFixedSize(72 if compact else 84, 29 if compact else 32)
+            copy_button.setProperty("dense", dense_height)
+            copy_button.setFixedSize(
+                64 if dense_height else 72 if compact else 84,
+                24 if dense_height else 29 if compact else 32,
+            )
             copy_button.style().unpolish(copy_button)
             copy_button.style().polish(copy_button)
 
@@ -1656,7 +1729,7 @@ class ProxyWindow(QWidget):
         self.system_tunnel_hint_label.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
-        self.system_proxy_mode.setMinimumHeight(32)
+        self.system_proxy_mode.setMinimumHeight(26 if dense_height else 32)
         self.system_proxy_mode.setMaximumHeight(16777215)
         self.system_proxy_mode.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
@@ -2678,6 +2751,9 @@ class ProxyWindow(QWidget):
                 padding: 0; font-size: 12px; font-weight: 750;
                 letter-spacing: 0.7px;
             }}
+            QLabel#connectionStatusText[dense="true"] {{
+                font-size: 10px; letter-spacing: 0.3px;
+            }}
             QLabel#connectionStatusText[connectionState="connected"] {{
                 color: {connected}; font-size: 13px; font-weight: 850;
                 letter-spacing: 0.85px;
@@ -2734,6 +2810,16 @@ class ProxyWindow(QWidget):
             QFrame#homeMetricsPanel {{
                 background: {surface}; border: 1px solid {border}; border-radius: 8px;
             }}
+            QFrame#homeMetricsPanel[dense="true"] {{
+                border-radius: 6px;
+            }}
+            QFrame#homeMetricsPanel[dense="true"] QLabel#homeMetricCaption {{
+                font-size: 8px;
+            }}
+            QFrame#homeMetricsPanel[dense="true"] QLabel#bootstrapDetail,
+            QFrame#homeMetricsPanel[dense="true"] QLabel#trafficUsage {{
+                font-size: 9px;
+            }}
             QFrame#homeEndpointCard, QFrame#homeExitIpCard {{
                 background: {surface}; border: 1px solid {border};
                 border-radius: 12px;
@@ -2761,6 +2847,24 @@ class ProxyWindow(QWidget):
             QPushButton#homeEndpointCopy[compact="true"] {{
                 min-width: 72px; min-height: 29px; padding: 0 4px;
                 font-size: 9px; text-align: center;
+            }}
+            QFrame#homeEndpointCard[dense="true"] QLabel#homeEndpointTitle,
+            QFrame#homeExitIpCard[dense="true"] QLabel#homeExitIpTitle {{
+                font-size: 8px; letter-spacing: 0.4px;
+            }}
+            QFrame#homeEndpointCard[dense="true"] QLabel#homeEndpointFieldLabel {{
+                font-size: 7px; letter-spacing: 0.3px;
+            }}
+            QFrame#homeEndpointCard[dense="true"] QToolButton#homeEndpointPart {{
+                font-size: 10px;
+            }}
+            QFrame#homeEndpointCard[dense="true"] QPushButton#homeEndpointCopy {{
+                min-width: 64px; max-width: 64px;
+                min-height: 24px; max-height: 24px;
+                padding: 0 4px; font-size: 8px;
+            }}
+            QFrame#homeExitIpCard[dense="true"] QLabel#exitIpLabel {{
+                font-size: 10px;
             }}
             QPushButton#homeEndpointCopy:hover {{
                 background: {p.selected}; border-color: {accent};
@@ -2794,6 +2898,9 @@ class ProxyWindow(QWidget):
             QComboBox#systemProxyMode[compact="true"] {{
                 min-height: 28px; padding: 0 24px 0 6px; font-size: 9px;
             }}
+            QComboBox#systemProxyMode[dense="true"] {{
+                min-height: 24px; padding: 0 22px 0 6px; font-size: 8px;
+            }}
             QComboBox#systemProxyMode::drop-down {{
                 subcontrol-origin: padding; subcontrol-position: top right;
                 width: 23px; background: transparent; border: none;
@@ -2822,6 +2929,10 @@ class ProxyWindow(QWidget):
                 min-height: 34px; max-height: 42px;
                 padding: 0 8px; font-size: 9px; border-radius: 8px;
             }}
+            QPushButton#secondaryAction[dense="true"] {{
+                min-height: 28px; max-height: 32px;
+                padding: 0 6px; font-size: 8px; border-radius: 7px;
+            }}
             QPushButton#secondaryAction:hover {{
                 background: {hover}; border-color: {accent};
             }}
@@ -2842,6 +2953,9 @@ class ProxyWindow(QWidget):
             QLabel#systemTunnelHintLabel {{
                 color: {muted}; background: transparent; border: none; font-size: 10px;
             }}
+            QFrame#systemTunnelHint[dense="true"] QLabel#systemTunnelHintLabel {{
+                font-size: 8px;
+            }}
             QPushButton#systemTunnelAction {{
                 min-height: 27px; padding: 0 11px; border-radius: 7px;
                 background: {p.primary}; color: #ffffff; border: 1px solid {p.primary};
@@ -2860,6 +2974,11 @@ class ProxyWindow(QWidget):
             }}
             QPushButton#systemTunnelManage:hover {{
                 background: {hover}; border-color: {accent};
+            }}
+            QFrame#systemTunnelHint[dense="true"] QPushButton#systemTunnelAction,
+            QFrame#systemTunnelHint[dense="true"] QPushButton#systemTunnelManage {{
+                min-height: 22px; max-height: 24px;
+                padding: 0 7px; font-size: 8px;
             }}
         """
         # The Home page owns a nested QSS scope. Inherited rules attached to
