@@ -649,7 +649,9 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
     ]
     native = source[
         source.index("if native_message.message == _WM_ENTERSIZEMOVE"):
-        source.index("if native_message.message == _WM_MOVING")
+        source.index(
+            "if (\n                native_message.message == _WM_MOVING"
+        )
     ]
 
     assert "if self._live_resize_active:" in resize_event
@@ -659,6 +661,14 @@ def test_top_menu_reflows_the_right_island_during_live_resize():
     assert "self._apply_responsive_layout()" in resize_event
     assert "menu_bar.set_live_resize_active(True)" in native
     assert "menu_bar.set_live_resize_active(False)" in native
+    moving_start = source.index(
+        "if (\n                native_message.message == _WM_MOVING"
+    )
+    moving_end = source.index(
+        "if native_message.message == _WM_NCCALCSIZE", moving_start
+    )
+    moving_handler = source[moving_start:moving_end]
+    assert "and not self._native_size_loop_active" in moving_handler
     assert "notification_button=self.notification_btn" in source
 
 
