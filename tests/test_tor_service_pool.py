@@ -139,6 +139,42 @@ def test_all_services_start_concurrently(tmp_path):
     assert all(item["state"] == "ready" for item in pool.status().values())
 
 
+def test_all_services_stop_concurrently(tmp_path):
+    barrier = threading.Barrier(3)
+    active_lock = threading.Lock()
+    active = 0
+    peak_active = 0
+
+    class ConcurrentStopManager(FakeManager):
+        def stop(self):
+            nonlocal active, peak_active
+            if self.state == "stopped":
+                return
+            with active_lock:
+                active += 1
+                peak_active = max(peak_active, active)
+            try:
+                barrier.wait(timeout=3)
+                self.state = "stopped"
+            finally:
+                with active_lock:
+                    active -= 1
+
+    pool = _pool(tmp_path, manager_factory=ConcurrentStopManager, max_workers=3)
+    for index in range(3):
+        manager = pool.register(
+            f"service-{index}",
+            _settings(tmp_path, 22500 + index * 10, 22501 + index * 10),
+        )
+        manager.state = "ready"
+
+    results = pool.stop_all()
+
+    assert results == {"service-0": None, "service-1": None, "service-2": None}
+    assert peak_active == 3
+    assert all(item["state"] == "stopped" for item in pool.status().values())
+
+
 def test_stop_all_isolates_failures_per_service(tmp_path):
     class OneFailingManager(FakeManager):
         def stop(self):

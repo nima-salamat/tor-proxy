@@ -890,6 +890,8 @@ class TorServicesPage(QWidget):
         self._busy_services: set[str] = set()
         self._stop_workers: dict[str, Worker] = {}
         self._force_stop_workers: dict[str, Worker] = {}
+        self._stop_all_worker: Worker | None = None
+        self._stop_all_service_ids: set[str] = set()
         self._pending_stops: set[str] = set()
         self._pending_force_stops: set[str] = set()
         self._busy_all = False
@@ -1827,12 +1829,76 @@ class TorServicesPage(QWidget):
 
         self._run_operation("__all__", start_registered)
 
+    def _stop_all_registered_services(self, pool, service_ids: tuple[str, ...]) -> str:
+        """Delegate Stop all to the pool's bounded concurrent lifecycle API."""
+        results = pool.stop_all(service_ids)
+        failures = {
+            service_id: error
+            for service_id, error in results.items()
+            if error
+        }
+        stopped = sum(error is None for error in results.values())
+        if failures:
+            detail = "; ".join(f"{key}: {value}" for key, value in failures.items())
+            message = (
+                f"Stopped {stopped} of {len(results)} isolated Tor service(s); "
+                f"failures: {detail}"
+            )
+            logger.error("Custom Tor Stop all completed with failures: %s", detail)
+            return message
+        return f"Stopped {stopped} isolated Tor service(s)."
+
+    def _on_stop_all_finished(self, result: str) -> None:
+        self._stop_all_worker = None
+        service_ids = set(self._stop_all_service_ids)
+        self._stop_all_service_ids.clear()
+        self._pending_stops.difference_update(service_ids)
+        set_localized_text(self.lbl_runtime_status, str(result or "Custom Tor services stopped."))
+        self.refresh_services()
+
+    def _on_stop_all_failed(self, error: str) -> None:
+        self._stop_all_worker = None
+        service_ids = set(self._stop_all_service_ids)
+        self._stop_all_service_ids.clear()
+        self._pending_stops.difference_update(service_ids)
+        detail = str(error or "Custom Tor Stop all failed.")
+        set_localized_text(self.lbl_runtime_status, detail)
+        logger.error("Custom Tor Stop all failed: %s", detail)
+        if self._proxy is not None:
+            logs = getattr(self._proxy, "logs_widget", None)
+            if logs is not None:
+                logs.update_log(detail, level="error")
+        self.refresh_services()
+
     def stop_all(self) -> None:
         pool = self._pool(create=False)
-        if pool is None:
+        if pool is None or self._stop_all_worker is not None:
             return
-        for service_id in pool.service_ids:
-            self._request_service_stop(service_id)
+
+        # Services already being stopped by their individual workers are left
+        # alone; the pool's Exit path may escalate those, but the UI's ordinary
+        # Stop all action should not silently turn a graceful Stop into Force Stop.
+        service_ids = tuple(
+            service_id for service_id in pool.service_ids
+            if service_id not in self._pending_stops
+            and service_id not in self._pending_force_stops
+        )
+        if not service_ids:
+            return
+
+        self._stop_all_service_ids = set(service_ids)
+        self._pending_stops.update(service_ids)
+        worker = Worker(self._stop_all_registered_services, pool, service_ids)
+        worker.signals.finished.connect(self._on_stop_all_finished)
+        worker.signals.error.connect(self._on_stop_all_failed)
+        self._stop_all_worker = worker
+        set_localized_text(
+            self.lbl_runtime_status,
+            f"Stopping {len(service_ids)} isolated Tor service(s)…",
+        )
+        self._update_global_actions()
+        self.refresh_services()
+        self._stop_thread_pool.start(worker)
 
     def _request_pool_restore(self) -> None:
         if self._proxy is None or self._pool_restore_in_progress:

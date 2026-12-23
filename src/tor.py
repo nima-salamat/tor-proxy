@@ -22,6 +22,19 @@ from torproxy.http_proxy_runner import Runner as _HttpProxyRunner
 
 logger = logging.getLogger(__name__)
 
+
+def _run_bounded_shutdown_tasks(items, callback, *, thread_name_prefix: str):
+    """Run independent shutdown steps concurrently with a small fixed upper bound."""
+    selected = tuple(items)
+    if not selected:
+        return []
+    with ThreadPoolExecutor(
+        max_workers=min(4, len(selected)),
+        thread_name_prefix=thread_name_prefix,
+    ) as executor:
+        return list(executor.map(callback, selected))
+
+
 # Restart a backend only after a worker that was previously usable has
 # failed several consecutive end-to-end egress checks. This avoids cycling
 # Tor on one transient probe failure while still recovering a stuck instance.
@@ -2624,50 +2637,100 @@ class TorRunner(QObject):
                 managers = [self.manager]
         with self._backend_lock:
             event_monitors = tuple(self._backend_event_monitors.items())
-        for index, monitor in event_monitors:
-            self._stop_backend_event_monitor(index)
 
-        for manager in managers:
+        # Each ControlPort collector belongs to one isolated Tor instance.
+        # Stop them together before closing those instances' controller sockets.
+        _run_bounded_shutdown_tasks(
+            event_monitors,
+            lambda item: self._stop_backend_event_monitor(item[0]),
+            thread_name_prefix="torproxy-primary-monitor-stop",
+        )
+
+        def request_manager_stop(item):
+            index, manager = item
             try:
+                # This first request signals cancellation to a concurrent start().
                 manager.stop()
             except Exception:
-                # stop() may race a TorManager.start(). It is retried after the
-                # startup thread exits so the final result is authoritative.
-                logger.debug("Initial stop raced a primary Tor worker operation.", exc_info=True)
+                # The authoritative retry happens after the matching start lock
+                # is acquired below; this first attempt exists to cancel startup.
+                logger.debug(
+                    "Initial stop raced primary Tor instance %s startup.",
+                    index + 1,
+                    exc_info=True,
+                )
 
-        for worker in workers:
-            if worker is not threading.current_thread() and worker.ident is not None:
-                worker.join(timeout=15)
+        _run_bounded_shutdown_tasks(
+            enumerate(managers),
+            request_manager_stop,
+            thread_name_prefix="torproxy-primary-stop-request",
+        )
 
-        stop_errors = []
-        for index, manager in enumerate(managers):
-            start_lock = start_locks[index] if index < len(start_locks) else None
-            acquired = start_lock.acquire(timeout=15) if start_lock is not None else True
-            if not acquired:
-                stop_errors.append("A Tor worker start operation is still active after cancellation.")
-                continue
+        def join_start_worker(worker):
+            if worker is threading.current_thread() or worker.ident is None:
+                return
             try:
+                worker.join(timeout=15)
+            except Exception:
+                logger.warning("Could not join a primary Tor startup worker cleanly.", exc_info=True)
+
+        # A slow startup worker must not serialize the wait for every other
+        # isolated Tor instance. Each wait remains independently time-bounded.
+        _run_bounded_shutdown_tasks(
+            workers,
+            join_start_worker,
+            thread_name_prefix="torproxy-primary-start-join",
+        )
+
+        def stop_manager_after_start(item):
+            index, manager = item
+            start_lock = start_locks[index] if index < len(start_locks) else None
+            acquired = False
+            try:
+                acquired = start_lock.acquire(timeout=15) if start_lock is not None else True
+                if not acquired:
+                    return (
+                        f"Tor worker start operation for instance {index + 1} "
+                        "is still active after cancellation."
+                    )
                 manager.stop()
+                return None
             except Exception as exc:
-                process_alive, process_verified = self._manager_process_liveness(manager)
+                try:
+                    process_alive, process_verified = self._manager_process_liveness(manager)
+                except Exception:
+                    # An unreadable identity is not proof that the child exited.
+                    process_alive, process_verified = True, False
                 lock_handle = getattr(manager, "_data_directory_lock_handle", None)
                 state_value = getattr(manager, "state", None)
                 state_value = str(getattr(state_value, "value", state_value)).lower().split(".")[-1]
                 if process_alive or not process_verified or lock_handle is not None or state_value in {
                     "starting", "bootstrapping", "ready", "stopping"
                 }:
-                    stop_errors.append(str(exc))
+                    return f"Tor instance {index + 1}: {exc}"
+                return None
             finally:
-                if start_lock is not None:
+                if acquired and start_lock is not None:
                     start_lock.release()
 
-        # Give collectors a second bounded join after Tor controllers and
-        # startup workers have been stopped. A failed join keeps its reference
-        # in _backend_event_monitors and makes the whole shutdown fail visibly.
+        stop_errors = [
+            error for error in _run_bounded_shutdown_tasks(
+                enumerate(managers),
+                stop_manager_after_start,
+                thread_name_prefix="torproxy-primary-stop-final",
+            )
+            if error
+        ]
+
+        # Retry any collector that did not stop on the first attempt. Its
+        # reference is retained on failure so shutdown can be safely retried.
         with self._backend_lock:
             remaining_monitors = tuple(self._backend_event_monitors.items())
-        for index, _monitor in remaining_monitors:
-            self._stop_backend_event_monitor(index)
+        _run_bounded_shutdown_tasks(
+            remaining_monitors,
+            lambda item: self._stop_backend_event_monitor(item[0]),
+            thread_name_prefix="torproxy-primary-monitor-retry",
+        )
 
         thread = self.thread
         if (

@@ -441,6 +441,50 @@ def test_tor_runner_stop_does_not_claim_stopped_while_supervisor_is_alive(monkey
     assert runner.thread is not None
 
 
+def test_tor_runner_stops_primary_instances_concurrently(monkeypatch, tmp_path):
+    runner, _config = _runner(monkeypatch, tmp_path, "\n".join(BRIDGES))
+    barrier = threading.Barrier(3)
+    active_lock = threading.Lock()
+    active = 0
+    peak_active = 0
+
+    class ConcurrentStopManager:
+        def __init__(self):
+            self.state = TorState.READY
+            self.process = None
+            self._data_directory_lock_handle = None
+
+        def stop(self):
+            nonlocal active, peak_active
+            if self.state == TorState.STOPPED:
+                return
+            with active_lock:
+                active += 1
+                peak_active = max(peak_active, active)
+            try:
+                barrier.wait(timeout=3)
+                self.state = TorState.STOPPED
+            finally:
+                with active_lock:
+                    active -= 1
+
+    managers = [ConcurrentStopManager() for _ in range(3)]
+    runner._backend_managers = managers
+    runner._backend_start_locks = [threading.Lock() for _ in managers]
+    runner._backend_threads = []
+    runner._backend_event_monitors = {}
+    runner.manager = managers[0]
+    runner.thread = None
+    runner._gateway = None
+    runner._publish_bridge_usage = lambda: None
+
+    runner.stop()
+
+    assert peak_active == 3
+    assert all(manager.state == TorState.STOPPED for manager in managers)
+    assert runner.state == "STOPPED"
+
+
 def test_http_proxy_keeps_service_reference_when_server_thread_does_not_stop():
     runner = tor.Runner(19480, 19481, app_window=None)
 

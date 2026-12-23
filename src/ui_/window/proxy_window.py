@@ -34,6 +34,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -4503,62 +4504,79 @@ class ProxyWindow(QWidget):
         self.thread_pool.start(worker)
 
     def _stop_independent_tor_runtimes_worker(self) -> str:
-        """Stop Developer Tor and every registered Custom Tor profile off the GUI thread."""
+        """Stop Developer Tor and Custom Tor profiles concurrently off the GUI thread."""
         messages: list[str] = []
         errors: list[str] = []
 
         onion_manager = getattr(self, "onion_hosting_manager", None)
-        if onion_manager is not None:
+        pool = getattr(self, "tor_service_pool", None)
+
+        def stop_developer_tor():
+            if onion_manager is None:
+                return [], []
             try:
                 onion_manager.shutdown_runtime()
-                messages.append("Developer Tor and its Onion Services stopped.")
+                return ["Developer Tor and its Onion Services stopped."], []
             except Exception as exc:
                 logger.exception("Error stopping Developer Tor during application exit.")
-                errors.append(f"Developer Tor shutdown failed: {exc}")
+                return [], [f"Developer Tor shutdown failed: {exc}"]
 
-        pool = getattr(self, "tor_service_pool", None)
-        if pool is not None:
-            services_stopped = True
+        def stop_custom_tor():
+            if pool is None:
+                return [], [], True
             try:
                 service_ids = tuple(pool.service_ids)
             except Exception as exc:
-                service_ids = ()
-                services_stopped = False
-                errors.append(f"Could not inspect isolated Tor services: {exc}")
+                return [], [f"Could not inspect isolated Tor services: {exc}"], False
 
-            if services_stopped and service_ids:
-                try:
-                    service_results = pool.stop_all()
-                    service_failures = {
-                        service_id: error
-                        for service_id, error in service_results.items()
-                        if error
-                    }
-                    if service_failures:
-                        services_stopped = False
-                        errors.append(
-                            "Isolated Tor service shutdown failed: "
-                            + "; ".join(
-                                f"{key}: {value}" for key, value in service_failures.items()
-                            )
+            if not service_ids:
+                return [], [], True
+            try:
+                # TorServicePool.stop_all() already fans out with its configured,
+                # bounded worker count and reports failures per service.
+                service_results = pool.stop_all()
+                service_failures = {
+                    service_id: error
+                    for service_id, error in service_results.items()
+                    if error
+                }
+                if service_failures:
+                    return [], [
+                        "Isolated Tor service shutdown failed: "
+                        + "; ".join(
+                            f"{key}: {value}" for key, value in service_failures.items()
                         )
-                    else:
-                        messages.append(
-                            f"Stopped {len(service_ids)} isolated Tor service(s)."
-                        )
-                except Exception as exc:
-                    services_stopped = False
-                    logger.exception(
-                        "Error stopping isolated Tor services during application exit."
-                    )
-                    errors.append(f"Isolated Tor service shutdown failed: {exc}")
+                    ], False
+                return [f"Stopped {len(service_ids)} isolated Tor service(s)."], [], True
+            except Exception as exc:
+                logger.exception(
+                    "Error stopping isolated Tor services during application exit."
+                )
+                return [], [f"Isolated Tor service shutdown failed: {exc}"], False
 
+        # Developer Tor and the independently managed profile pool do not share
+        # a DataDirectory or listener. Stop both at the same time; do not make
+        # one healthy runtime wait for the other to finish.
+        with ThreadPoolExecutor(
+            max_workers=2,
+            thread_name_prefix="torproxy-exit-tor-runtimes",
+        ) as executor:
+            developer_future = executor.submit(stop_developer_tor)
+            custom_future = executor.submit(stop_custom_tor)
+            developer_messages, developer_errors = developer_future.result()
+            custom_messages, custom_errors, services_stopped = custom_future.result()
+
+        messages.extend(developer_messages)
+        errors.extend(developer_errors)
+        messages.extend(custom_messages)
+        errors.extend(custom_errors)
+
+        if pool is not None:
             # Close the health monitor even when the pool has no profiles. On
             # failure keep it alive so a later Exit attempt can retry cleanup.
             if services_stopped and not errors:
-                # A different runtime may still have failed to stop. Keep the
-                # Custom Tor monitor alive while TorProxy remains open so its
-                # services can be inspected/restarted and Exit can be retried.
+                # If another runtime failed, keep the Custom Tor monitor alive
+                # while TorProxy remains open so shutdown can be retried safely.
                 try:
                     pool.close()
                 except Exception as exc:
