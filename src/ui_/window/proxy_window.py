@@ -32,12 +32,13 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     Signal,
+    Slot,
 )
 from datetime import datetime
 from pathlib import Path
 
 from ui_.window.design import desktop_palette, desktop_theme_overrides, visual_theme_key
-from ui_.window.log_window import LogWindow
+from ui_.window.lazy_log_window import LazyLogWindow
 from ui_.btn.pulse_button import PulseButton, PulseButtonHost
 from ui_.worker.worker import Worker
 from ui_.worker.utils import Data
@@ -767,7 +768,10 @@ class ProxyWindow(QWidget):
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
 
-        self.logs_widget = LogWindow(self)
+        self.logs_widget = LazyLogWindow(
+            layout=self.main_layout,
+            widget_factory=self._create_log_widget,
+        )
         self.logs_open = False
         self._logs_overlay_mode = False
         self._logs_overlay_width: int | None = None
@@ -781,10 +785,6 @@ class ProxyWindow(QWidget):
         self._proxy_clear_waiting_for_shutdown = False
         self._system_proxy_is_cleared = False
         self._system_proxy_clear_failed = False
-        self.logs_widget.setMinimumWidth(0)
-        self.logs_widget.setMaximumWidth(0)
-        self.logs_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.main_layout.addWidget(self.logs_widget, 0)
 
         # Home is a single adaptive canvas. Its contents compress and reflow
         # into the available geometry instead of introducing a scroll viewport.
@@ -1261,6 +1261,19 @@ class ProxyWindow(QWidget):
         self._update_home_responsive_layout()
         QTimer.singleShot(0, self._update_home_responsive_layout)
 
+    def _create_log_widget(self):
+        """Construct the optional Event Log only when the drawer is first opened."""
+        from ui_.window.log_window import LogWindow
+
+        widget = LogWindow(self)
+        widget.setMinimumWidth(0)
+        widget.setMaximumWidth(0)
+        widget.setSizePolicy(
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Expanding,
+        )
+        return widget
+
     def _logs_drawer_width(self) -> int:
         """Keep the Event Log drawer at a stable width regardless of Home resizing."""
         return 360
@@ -1297,10 +1310,11 @@ class ProxyWindow(QWidget):
             return
         self._logs_animation = None
         self._logs_animation_property = None
+        widget = self.logs_widget.ensure_widget()
         if property_name == b"geometry":
-            self.logs_widget.setGeometry(target_value)
+            widget.setGeometry(target_value)
         else:
-            self.logs_widget.setMaximumWidth(int(target_value))
+            widget.setMaximumWidth(int(target_value))
             if self.logs_open and not self._logs_overlay_mode:
                 self._logs_last_docked_width = int(target_value)
         animation.deleteLater()
@@ -1309,20 +1323,21 @@ class ProxyWindow(QWidget):
     def _start_logs_animation(self, property_name: bytes, target_value) -> None:
         """Run one interruptible Qt property animation for the current drawer mode."""
         self._stop_logs_animation()
+        widget = self.logs_widget.ensure_widget()
         start_value = (
-            self.logs_widget.geometry()
+            widget.geometry()
             if property_name == b"geometry"
-            else self.logs_widget.maximumWidth()
+            else widget.maximumWidth()
         )
         if start_value == target_value:
             if property_name == b"geometry":
-                self.logs_widget.setGeometry(target_value)
+                widget.setGeometry(target_value)
             else:
-                self.logs_widget.setMaximumWidth(int(target_value))
+                widget.setMaximumWidth(int(target_value))
             self._update_home_responsive_layout()
             return
 
-        animation = QPropertyAnimation(self.logs_widget, property_name, self)
+        animation = QPropertyAnimation(widget, property_name, self)
         animation.setDuration(220)
         animation.setEasingCurve(
             QEasingCurve.Type.OutCubic if self.logs_open
@@ -1345,6 +1360,7 @@ class ProxyWindow(QWidget):
         if not self.logs_open:
             return False
 
+        widget = self.logs_widget.ensure_widget()
         # Home's real width depends on the mode: docked mode loses the drawer
         # width, while overlay mode includes the area underneath the floating
         # drawer. Use 820px as the minimum docked Home width: this is the
@@ -1364,7 +1380,7 @@ class ProxyWindow(QWidget):
             return False
 
         self._stop_logs_animation()
-        current_width = max(0, int(self.logs_widget.width()))
+        current_width = max(0, int(widget.width()))
         target_width = self._logs_drawer_width() if self.logs_open else 0
         if target_overlay_mode and self.logs_open:
             # Freeze the last docked width when moving to the overlay. It must
@@ -1390,29 +1406,29 @@ class ProxyWindow(QWidget):
         current_geometry = QRect(0, 0, current_width, max(0, int(self.height())))
 
         if target_overlay_mode:
-            self.main_layout.removeWidget(self.logs_widget)
+            self.main_layout.removeWidget(widget)
             self._logs_overlay_mode = True
-            self.logs_widget.set_overlay_mode(True)
-            self.logs_widget.setMaximumWidth(16777215)
-            self.logs_widget.setGeometry(current_geometry)
-            self.logs_widget.raise_()
+            widget.set_overlay_mode(True)
+            widget.setMaximumWidth(16777215)
+            widget.setGeometry(current_geometry)
+            widget.raise_()
             self.main_layout.invalidate()
             self.main_layout.activate()
             target_geometry = QRect(
                 0, 0, target_width, max(0, int(self.height()))
             )
             if self.logs_open and current_width > 0:
-                self.logs_widget.setGeometry(target_geometry)
+                widget.setGeometry(target_geometry)
             else:
                 self._start_logs_animation(b"geometry", target_geometry)
         else:
             # Pin the current width before re-inserting so the panel does not jump
             # to its size hint for a frame while the docked transition begins.
-            self.logs_widget.setGeometry(current_geometry)
-            self.logs_widget.setMaximumWidth(current_width)
-            self.main_layout.insertWidget(0, self.logs_widget, 0)
+            widget.setGeometry(current_geometry)
+            widget.setMaximumWidth(current_width)
+            self.main_layout.insertWidget(0, widget, 0)
             self._logs_overlay_mode = False
-            self.logs_widget.set_overlay_mode(False)
+            widget.set_overlay_mode(False)
             self.main_layout.invalidate()
             self.main_layout.activate()
             self._start_logs_animation(b"maximumWidth", target_width)
@@ -4933,6 +4949,11 @@ class ProxyWindow(QWidget):
         self._runtime_import_worker = worker
         self._core_startup_pool.start(worker)
 
+    @Slot(str)
+    def _append_tor_log_message(self, message: str) -> None:
+        """Deliver Tor worker log events to the lazy drawer on the GUI thread."""
+        self.logs_widget.update_log(message)
+
     def _on_runtime_controller_modules_loaded(self, _result: str) -> None:
         self._runtime_import_worker = None
         if self._stopping or bool(getattr(self._parent, "_closing", False)):
@@ -4955,7 +4976,7 @@ class ProxyWindow(QWidget):
             self.tor.builtin_bridge = str(bridge_options["builtin_bridge"] or "snowflake")
             self.tor.app_window = self
             self.proxy = Runner(self.proxy_port, self.tor_socks_port, self)
-            self.tor.log_message.connect(self.logs_widget.update_log)
+            self.tor.log_message.connect(self._append_tor_log_message)
             self.tor.service_failed.connect(self._on_tor_failed)
             self.tor.bridge_usage_changed.connect(self._on_tor_pool_health_changed)
             self.tor.bridges_updated.connect(self._sync_bridge_editor)
