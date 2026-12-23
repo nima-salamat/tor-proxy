@@ -42,6 +42,7 @@ class PulseButtonHost(QWidget):
         button.setParent(self)
         button.show()
         self._sync_floating_button_geometry()
+        button.raise_()
 
     @staticmethod
     def diameter_for_size(width: int, height: int) -> int:
@@ -52,14 +53,10 @@ class PulseButtonHost(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync_button_geometry()
-        if self.button is not None:
-            self.button.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_button_geometry()
-        if self.button is not None:
-            self.button.update()
 
     def _sync_button_geometry(self):
         if not self.isVisible():
@@ -84,8 +81,9 @@ class PulseButtonHost(QWidget):
         margin = self._floating_button_margin
         x = available.left() + margin
         y = available.bottom() - button.height() + 1 - margin
-        button.move(max(available.left(), x), max(available.top(), y))
-        button.raise_()
+        target = QPoint(max(available.left(), x), max(available.top(), y))
+        if button.pos() != target:
+            button.move(target)
 
 
 class PulseButton(QPushButton):
@@ -153,9 +151,16 @@ class PulseButton(QPushButton):
         )
         self._idle_circle_pixmap = QPixmap()
         self._connected_circle_pixmap = QPixmap()
-        self._idle_circle_backdrop_color = QColor()
-        self._connected_circle_backdrop_color = QColor()
+        # These colors depend only on the source artwork, not on its display size.
+        # Sample them once instead of converting the source image on each resize.
+        self._idle_circle_backdrop_color = self._sample_circle_backdrop(
+            self._source_idle_circle_pixmap
+        )
+        self._connected_circle_backdrop_color = self._sample_circle_backdrop(
+            self._source_connected_circle_pixmap
+        )
         self._circle_background_dpr = 0.0
+        self._circle_background_refresh_pending = False
         self._refresh_circle_backgrounds()
         self._show_image_artwork = bool(CONFIG.get("connect_button_show_image", False))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -236,31 +241,15 @@ class PulseButton(QPushButton):
             self._connecting_dots_timer.stop()
         self._apply_motion_timing()
         self._sync_animations()
-        self._sync_live_resize_refresh()
         self.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self._sync_animations()
-        self._sync_live_resize_refresh()
 
     def hideEvent(self, event):
-        self._live_resize_refresh_timer.stop()
         super().hideEvent(event)
         self._sync_animations()
-
-    def _sync_live_resize_refresh(self) -> None:
-        """Drive time-based repainting only while a visible animated resize is active."""
-        should_refresh = (
-            self._live_resize_active
-            and self.isVisible()
-            and self._animations_enabled
-        )
-        if should_refresh:
-            if not self._live_resize_refresh_timer.isActive():
-                self._live_resize_refresh_timer.start()
-        elif self._live_resize_refresh_timer.isActive():
-            self._live_resize_refresh_timer.stop()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -270,7 +259,10 @@ class PulseButton(QPushButton):
             event.type() == getattr(QEvent.Type, "DevicePixelRatioChange", None)
             and hasattr(self, "_source_idle_circle_pixmap")
         ):
-            self._refresh_circle_backgrounds()
+            if self._live_resize_active:
+                self._circle_background_refresh_pending = True
+            else:
+                self._refresh_circle_backgrounds()
             self.update()
 
     def _sync_animations(self):
@@ -320,7 +312,13 @@ class PulseButton(QPushButton):
         # PulseButton is manually positioned inside PulseButtonHost, not managed
         # by a layout. Change its geometry without changing layout constraints.
         self.resize(diameter, diameter)
-        self._refresh_circle_backgrounds()
+        if self._live_resize_active:
+            # Scaling both source PNGs with SmoothTransformation for every
+            # WM_SIZE blocks Qt's GUI thread. Stretch the last cached pixmap
+            # during the drag and rebuild a crisp cache once on release.
+            self._circle_background_refresh_pending = True
+        else:
+            self._refresh_circle_backgrounds()
         self.update()
 
     def _refresh_circle_backgrounds(self) -> None:
@@ -349,13 +347,8 @@ class PulseButton(QPushButton):
 
         self._idle_circle_pixmap = fit(self._source_idle_circle_pixmap)
         self._connected_circle_pixmap = fit(self._source_connected_circle_pixmap)
-        self._idle_circle_backdrop_color = self._sample_circle_backdrop(
-            self._source_idle_circle_pixmap
-        )
-        self._connected_circle_backdrop_color = self._sample_circle_backdrop(
-            self._source_connected_circle_pixmap
-        )
         self._circle_background_dpr = dpr
+        self._circle_background_refresh_pending = False
 
     @staticmethod
     def _sample_circle_backdrop(source: QPixmap) -> QColor:
@@ -435,10 +428,16 @@ class PulseButton(QPushButton):
         painter.restore()
 
     def set_live_resize_active(self, active: bool) -> None:
-        """Keep Connect's visual pulse moving throughout the native resize loop."""
-        self._live_resize_active = bool(active)
+        """Pause decorative animation work and defer artwork resampling during native sizing."""
+        active = bool(active)
+        if active == self._live_resize_active:
+            return
+        self._live_resize_active = active
+        if not active and self._circle_background_refresh_pending:
+            # One high-quality resample at the settled geometry replaces the
+            # dozens of synchronous image transforms performed during a drag.
+            self._refresh_circle_backgrounds()
         self._sync_animations()
-        self._sync_live_resize_refresh()
         self.update()
 
     def _refresh_animation_phase(self) -> None:
@@ -710,14 +709,15 @@ class PulseButton(QPushButton):
             painter.setBrush(backdrop if backdrop.isValid() else fill)
             painter.drawEllipse(shape_rect)
 
-            dpr = max(1.0, float(background.devicePixelRatioF()))
-            image_width = background.width() / dpr
-            image_height = background.height() / dpr
+            # During native sizing the cached pixmap can intentionally lag the
+            # widget diameter. Draw it into the current target rect instead of
+            # allocating and smoothly scaling two new pixmaps for each WM_SIZE.
+            image_size = max(1, int(round(192.0 * scale * 0.94)))
             image_rect = QRectF(
-                center.x() - image_width / 2.0,
-                center.y() - image_height / 2.0,
-                image_width,
-                image_height,
+                center.x() - image_size / 2.0,
+                center.y() - image_size / 2.0,
+                image_size,
+                image_size,
             )
             # Clip the source artwork to a true circle. KeepAspectRatio above
             # prevents stretching and preserves the full illustration.
@@ -725,6 +725,10 @@ class PulseButton(QPushButton):
             circle_clip.addEllipse(shape_rect)
             painter.save()
             painter.setClipPath(circle_clip)
+            painter.setRenderHint(
+                QPainter.RenderHint.SmoothPixmapTransform,
+                not self._live_resize_active,
+            )
             painter.drawPixmap(image_rect, background, QRectF(background.rect()))
 
             # Add a subtle wash from the active desktop theme. Keeping it inside
