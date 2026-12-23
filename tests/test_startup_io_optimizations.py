@@ -61,3 +61,15 @@ def test_application_startup_uses_stdlib_os_lock_without_portalocker():
     assert "portalocker" not in application
     assert "portalocker" not in metadata
     assert "portalocker" not in requirements
+
+
+def test_window_constructor_does_not_repeat_the_initial_global_state_refresh():
+    source = (ROOT / "src/ui.py").read_text(encoding="utf-8")
+    start = source.index("    def __init__(self, startup_context")
+    end = source.index("\n    def _refresh_activity_status", start)
+    constructor = source[start:end]
+
+    assert "self._show_page(self.PAGE_HOME)" in constructor
+    assert "self._state_timer.timeout.connect(self._update_global_state)" in constructor
+    assert "self._update_global_state()" not in constructor
+    assert "Window construction breakdown:" in constructor
