@@ -2894,9 +2894,14 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.header_create_service_button is not page.add_service_button
         assert page.stop_runtime_button.text() == "Stop"
         assert page.runtime_logs_button.text() == "Logs"
-        assert "actions.addStretch(1)" not in (
+        onion_source = (
             Path(__file__).resolve().parents[1] / "src/ui_/window/onion_hosting_page.py"
         ).read_text(encoding="utf-8")
+        # The old shared FlowLayout actions row is gone. The two independent
+        # horizontal toolbars each use a leading stretch to stay right-aligned.
+        assert "        actions.addStretch(1)" not in onion_source
+        assert "runtime_actions.addStretch(1)" in onion_source
+        assert "service_tools.addStretch(1)" in onion_source
         assert isinstance(page._service_traffic_widgets["responsive-test"], dict)
         assert set(page._service_traffic_widgets["responsive-test"]) == {
             "incoming_bytes", "outgoing_bytes", "http_requests", "errors",
