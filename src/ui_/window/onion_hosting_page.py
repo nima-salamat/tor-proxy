@@ -2003,7 +2003,7 @@ class OnionHostingPage(QWidget):
 
         traffic_row = _FlowLayout(spacing=10)
         traffic_row.setContentsMargins(0, 0, 0, 0)
-        traffic_labels = []
+        traffic_labels = {}
         traffic_metric_widgets = []
         for key, caption in (
             ("incoming_bytes", "IN"),

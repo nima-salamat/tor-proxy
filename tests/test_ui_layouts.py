@@ -2854,6 +2854,14 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert isinstance(page.service_tools_layout, _FlowLayout)
         assert isinstance(page.traffic_summary_layout, _FlowLayout)
         assert isinstance(service_actions, _FlowLayout)
+        assert "actions.addStretch(1)" not in (
+            Path(__file__).resolve().parents[1] / "src/ui_/window/onion_hosting_page.py"
+        ).read_text(encoding="utf-8")
+        assert isinstance(page._service_traffic_widgets["responsive-test"], dict)
+        assert set(page._service_traffic_widgets["responsive-test"]) == {
+            "incoming_bytes", "outgoing_bytes", "http_requests", "errors",
+            "active_connections",
+        }
 
         buttons = [
             page.start_runtime_button,
