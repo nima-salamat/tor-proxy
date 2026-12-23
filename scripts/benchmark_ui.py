@@ -1,8 +1,8 @@
 """Isolated UI benchmark; run from either checkout with the same Qt build.
 
 python /path/to/benchmark_ui.py --project . --motion on
-This does not launch Tor or run deferred service startup. On Linux it uses
-independent XDG directories and reports process RSS (not Python heap size).
+This does not launch Tor or run deferred service startup. It uses isolated
+per-user directories and reports process RSS (not Python heap size).
 """
 import argparse
 import json
@@ -19,12 +19,16 @@ def main():
     parser.add_argument('--project', type=Path, default=Path.cwd())
     parser.add_argument('--motion', choices=('on', 'off'), default='on')
     args = parser.parse_args()
-    if not sys.platform.startswith('linux'):
-        parser.error('This fixture uses Linux XDG configuration and /proc RSS.')
+    if not (sys.platform.startswith('linux') or sys.platform == 'win32'):
+        parser.error('This fixture supports Linux and Windows.')
     with TemporaryDirectory(prefix='torproxy-bench-') as directory:
-        for key in ('CONFIG', 'STATE', 'DATA', 'CACHE'):
-            os.environ[f'XDG_{key}_HOME'] = str(Path(directory) / key.lower())
-        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        if sys.platform == 'win32':
+            os.environ['APPDATA'] = str(Path(directory) / 'roaming')
+            os.environ['LOCALAPPDATA'] = str(Path(directory) / 'local')
+        else:
+            for key in ('CONFIG', 'STATE', 'DATA', 'CACHE'):
+                os.environ[f'XDG_{key}_HOME'] = str(Path(directory) / key.lower())
+            os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         sys.path.insert(0, str(args.project.resolve() / 'src'))
         run(args.motion == 'on')
 
@@ -57,6 +61,10 @@ def run(motion):
         return round(seconds * 1000, 1)
 
     def rss():
+        if sys.platform == 'win32':
+            import psutil
+
+            return psutil.Process().memory_info().rss / (1024 * 1024)
         return int(next(line.split()[1] for line in Path('/proc/self/status')
                         .read_text().splitlines() if line.startswith('VmRSS:'))) / 1024
 
