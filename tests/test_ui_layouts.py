@@ -2852,6 +2852,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
         assert isinstance(page.runtime_header_layout, QBoxLayout)
         assert isinstance(page.runtime_actions_layout, QHBoxLayout)
+        assert isinstance(page.hero_actions_layout, QHBoxLayout)
         assert isinstance(page.service_tools_layout, QHBoxLayout)
         assert not page.runtime_actions_layout.hasHeightForWidth()
         assert not page.service_tools_layout.hasHeightForWidth()
@@ -2874,6 +2875,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         )
         assert page.services_count_label.sizeHint().width() < 200
         assert page.start_runtime_button.text() == "Start"
+        assert page.add_service_button.text() == "Create Onion Service"
         assert page.stop_runtime_button.text() == "Stop"
         assert page.runtime_logs_button.text() == "Logs"
         assert "actions.addStretch(1)" not in (
@@ -2914,8 +2916,11 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
             for metric in page._global_traffic_metric_widgets
         )
         assert service_actions._alignment == "left"
-        assert page.service_tools_layout.count() == 5
+        assert page.service_tools_layout.count() == 4
         assert page.service_tools_layout.stretch(0) == 1
+        assert page.hero_actions_layout.count() == 3
+        assert page.hero_actions_layout.itemAt(1).widget() is page.add_service_button
+        assert page.hero_actions_layout.itemAt(2).widget() is page.settings_button
         assert page.runtime_actions_layout.count() == 6
         assert page.runtime_actions_layout.stretch(0) == 1
 
@@ -2957,6 +2962,7 @@ def test_developer_tor_reflows_controls_without_stretching_them(qt_app):
         assert page.start_runtime_button.text() == "Start"
         assert page.service_search.width() == 132
         assert page.add_service_button.text() == "Create"
+        assert page.hero_actions_layout.itemAt(1).widget() is page.add_service_button
         wide_summary_height = page.traffic_summary_card.minimumHeight()
         wide_positions = [
             page.traffic_summary_layout.getItemPosition(index)
