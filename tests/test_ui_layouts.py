@@ -2825,25 +2825,59 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
     assert "QScrollArea#onionServicesScroll" not in source
 
 
-def test_developer_tor_reflows_to_narrow_width_without_horizontal_scrolling():
-    repository = Path(__file__).resolve().parents[1]
-    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+def test_developer_tor_reflows_to_narrow_width_without_horizontal_scrolling(qt_app):
+    from PySide6.QtWidgets import QBoxLayout
+    from ui_.window.onion_hosting_page import OnionHostingPage
 
-    assert "ScrollBarAlwaysOff" in source
-    assert "def _apply_responsive_layout(self) -> None:" in source
-    assert "self.hero_layout.setDirection(" in source
-    assert "self.runtime_details_layout.setDirection(" in source
-    assert "self.runtime_actions_layout.setDirection(" in source
-    assert "self.service_tools_layout.setDirection(" in source
-    assert "self.traffic_summary_layout = traffic_summary_layout" in source
-    assert "QGridLayout()" in source
-    assert "self._reposition_grid_widgets(" in source
-    assert "QSizePolicy.Policy.Ignored" in source
-    assert "self.service_search.setFixedWidth(190)" not in source
-    assert "self.service_filter.setFixedWidth(112)" not in source
-    assert "self.page_title.setMinimumWidth(0)" in source
-    assert '"traffic_widgets": traffic_metric_widgets' in source
-    assert '"action_widgets": action_buttons' in source
+    page = OnionHostingPage(SimpleNamespace())
+    service = {
+        "id": "responsive-test",
+        "display_name": "Responsive Onion Service",
+        "address": "a" * 56 + ".onion",
+        "running": False,
+        "access_mode": "public",
+        "persistent": True,
+        "onion_port": 80,
+        "local_host": "127.0.0.1",
+        "local_port": 8000,
+    }
+    card = page._service_card(service)
+    page.services_layout.insertWidget(1, card)
+
+    try:
+        assert page.body_scroll.horizontalScrollBarPolicy() == (
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        page._apply_responsive_layout(width=1200)
+        assert page.hero_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.runtime_actions_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page.service_tools_layout.direction() == QBoxLayout.Direction.LeftToRight
+        assert page._responsive_card_layouts[0]["header"].direction() == (
+            QBoxLayout.Direction.LeftToRight
+        )
+        assert page._responsive_card_layouts[0]["traffic_layout"].columnCount() == 3
+        assert page._responsive_card_layouts[0]["actions_layout"].columnCount() == 3
+
+        page._apply_responsive_layout(width=320)
+        assert page.hero_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_header_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_details_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.runtime_actions_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.service_tools_layout.direction() == QBoxLayout.Direction.TopToBottom
+        assert page._responsive_card_layouts[0]["header"].direction() == (
+            QBoxLayout.Direction.TopToBottom
+        )
+        assert page._responsive_card_layouts[0]["traffic_layout"].columnCount() == 1
+        assert page._responsive_card_layouts[0]["actions_layout"].columnCount() == 1
+        assert page.body_host.minimumWidth() == 0
+        assert page.services_host.minimumWidth() == 0
+    finally:
+        page.close()
+        page.deleteLater()
+        qt_app.processEvents()
+
 
 
 def test_developer_onion_copy_button_has_timed_success_feedback():

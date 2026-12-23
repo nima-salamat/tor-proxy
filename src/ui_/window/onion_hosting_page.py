@@ -812,7 +812,6 @@ class OnionHostingPage(QWidget):
         runtime_title.setWordWrap(True)
         runtime_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         runtime_header.addWidget(runtime_title)
-        runtime_header.addStretch(1)
         self.runtime_state = QLabel("STOPPED", runtime)
         self.runtime_state.setObjectName("onionRuntimeState")
         self.runtime_state.setMinimumWidth(0)
@@ -1050,11 +1049,13 @@ class OnionHostingPage(QWidget):
         for column in range(columns):
             layout.setColumnStretch(column, 1)
 
-    def _apply_responsive_layout(self) -> None:
+    def _apply_responsive_layout(self, width: int | None = None) -> None:
         self._responsive_update_pending = False
         if not hasattr(self, "body_scroll"):
             return
-        width = max(0, self.body_scroll.viewport().width())
+        if width is None:
+            width = self.body_scroll.viewport().width()
+        width = max(0, int(width))
         narrow = width < 560
         self.layout().setContentsMargins(
             8 if width < 380 else 12 if width < 560 else 20,
