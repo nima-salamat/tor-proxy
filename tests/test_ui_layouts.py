@@ -4354,7 +4354,10 @@ def test_main_window_advertises_native_windows_snap_and_maximize_support():
     assert "_WM_CAPTURECHANGED = 0x0215" in geometry_source
     assert "SetCapture" in source and "ReleaseCapture" in source
     assert "_WM_MOVING = 0x0216" in geometry_source
-    assert "if native_message.message == _WM_MOVING:" in source
+    # WM_MOVING is handled only during an actual drag, never during the
+    # WM_SIZING loop; keep this assertion aligned with the guarded branch.
+    assert "native_message.message == _WM_MOVING" in source
+    assert "and not self._native_size_loop_active" in source
     assert "if native_message.message == _WM_DPICHANGED:" in source
     assert "self._native_map_window_points = map_window_points" in source
     assert "ratio = self._native_dpi_scale" not in source
