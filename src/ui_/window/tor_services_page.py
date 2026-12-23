@@ -942,6 +942,7 @@ class TorServicesPage(QWidget):
             root_layout.addWidget(hero)
 
         scroll = QScrollArea(self)
+        self.scroll_area = scroll
         scroll.setObjectName("customTorScrollArea")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -949,7 +950,8 @@ class TorServicesPage(QWidget):
         content = QWidget(scroll)
         content.setObjectName("customTorContent")
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(2, 1, 10, 3)
+        self.content_layout = layout
+        layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
         scroll.setWidget(content)
         root_layout.addWidget(scroll, 1)
@@ -1198,6 +1200,16 @@ class TorServicesPage(QWidget):
         text, muted, hover = p.text, p.muted, p.hover
         self._theme_icon_color = text
         self.setStyleSheet(f"""
+            QScrollArea#customTorScrollArea {{
+                background: {panel};
+                border: 1px solid {border};
+                border-radius: 12px;
+            }}
+            QScrollArea#customTorScrollArea QWidget#qt_scrollarea_viewport {{
+                background: transparent;
+                border: none;
+                border-radius: 11px;
+            }}
             QWidget#customTorContent {{ background: transparent; }}
             QFrame#customTorHero {{ background: transparent; border: none; }}
             QLabel#customTorHeroIcon {{
