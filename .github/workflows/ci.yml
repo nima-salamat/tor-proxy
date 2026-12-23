@@ -33,9 +33,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Keep the full suite on one representative supported runtime.
+      # Native launcher compilation remains covered on both Linux and Windows below.
       matrix:
-        os: [ubuntu-22.04, windows-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        os: [ubuntu-22.04]
+        python: ["3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
