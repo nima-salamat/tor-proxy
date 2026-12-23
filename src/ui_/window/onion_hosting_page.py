@@ -789,6 +789,7 @@ class OnionHostingPage(QWidget):
         self.body_host = QWidget(self.body_scroll)
         self.body_host.setObjectName("onionDeveloperBodyContent")
         self.body_host.setMinimumWidth(0)
+        self.body_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.body_layout = QVBoxLayout(self.body_host)
         self.body_layout.setContentsMargins(0, 0, 5, 0)
         self.body_layout.setSpacing(9)
@@ -798,16 +799,23 @@ class OnionHostingPage(QWidget):
 
         runtime = QFrame(self.body_host)
         runtime.setObjectName("onionRuntimeCard")
+        runtime.setMinimumWidth(0)
+        runtime.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         runtime_layout = QVBoxLayout(runtime)
         runtime_layout.setContentsMargins(13, 10, 13, 10)
         runtime_layout.setSpacing(6)
-        runtime_header = QHBoxLayout()
+        runtime_header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.runtime_header_layout = runtime_header
         runtime_title = QLabel("DEVELOPER TOR RUNTIME", runtime)
         runtime_title.setObjectName("onionSectionTitle")
+        runtime_title.setMinimumWidth(0)
+        runtime_title.setWordWrap(True)
+        runtime_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         runtime_header.addWidget(runtime_title)
         runtime_header.addStretch(1)
         self.runtime_state = QLabel("STOPPED", runtime)
         self.runtime_state.setObjectName("onionRuntimeState")
+        self.runtime_state.setMinimumWidth(0)
         runtime_header.addWidget(self.runtime_state)
         runtime_layout.addLayout(runtime_header)
 
@@ -868,6 +876,8 @@ class OnionHostingPage(QWidget):
 
         traffic_summary = QFrame(self.body_host)
         traffic_summary.setObjectName("onionTrafficSummary")
+        traffic_summary.setMinimumWidth(0)
+        traffic_summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         traffic_summary_layout = QGridLayout(traffic_summary)
         self.traffic_summary_layout = traffic_summary_layout
         traffic_summary_layout.setContentsMargins(10, 7, 10, 7)
@@ -910,6 +920,7 @@ class OnionHostingPage(QWidget):
 
         service_header_host = QWidget(self.body_host)
         service_header_host.setMinimumWidth(0)
+        service_header_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         service_header_layout = QVBoxLayout(service_header_host)
         service_header_layout.setContentsMargins(0, 0, 0, 0)
         service_header_layout.setSpacing(7)
@@ -1045,8 +1056,6 @@ class OnionHostingPage(QWidget):
             return
         width = max(0, self.body_scroll.viewport().width())
         narrow = width < 560
-        compact = width < 720
-
         self.layout().setContentsMargins(
             8 if width < 380 else 12 if width < 560 else 20,
             8 if width < 380 else 12,
@@ -1061,6 +1070,10 @@ class OnionHostingPage(QWidget):
             QSizePolicy.Policy.Expanding if narrow else QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.Fixed,
         )
+        self.runtime_header_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if width < 420
+            else QBoxLayout.Direction.LeftToRight
+        )
         self.runtime_details_layout.setDirection(
             QBoxLayout.Direction.TopToBottom if width < 720
             else QBoxLayout.Direction.LeftToRight
@@ -1071,7 +1084,7 @@ class OnionHostingPage(QWidget):
             else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         self.runtime_actions_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if width < 760
+            QBoxLayout.Direction.TopToBottom if width < 600
             else QBoxLayout.Direction.LeftToRight
         )
         self.service_tools_layout.setDirection(
@@ -1833,6 +1846,7 @@ class OnionHostingPage(QWidget):
             self._service_card_widgets.append(card)
             # Keep the placeholder at index 0 and the stretch at the end.
             self.services_layout.insertWidget(self.services_layout.count() - 1, card)
+        self._apply_responsive_layout()
 
     def _service_card(self, service: dict) -> QWidget:
         card = QFrame(self.services_host)
@@ -1850,7 +1864,6 @@ class OnionHostingPage(QWidget):
         name.setWordWrap(True)
         name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         header.addWidget(name)
-        header.addStretch(1)
         state = "RUNNING" if service.get("running") else "STOPPED"
         if service.get("error"):
             state = "ERROR"
@@ -1965,6 +1978,7 @@ class OnionHostingPage(QWidget):
             metric.addWidget(value)
             traffic_metric_widgets.append(metric_widget)
             traffic_labels[key] = value
+        self._reposition_grid_widgets(traffic_row, traffic_metric_widgets, 1)
         layout.addLayout(traffic_row)
         self._service_traffic_widgets[str(service["id"])] = traffic_labels
 
