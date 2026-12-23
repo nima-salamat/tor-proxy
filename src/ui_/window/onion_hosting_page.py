@@ -10,16 +10,19 @@ from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractItemView,
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHeaderView,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -714,6 +717,8 @@ class OnionHostingPage(QWidget):
         self._worker_relays: dict[str, _WorkerResultRelay] = {}
         self._service_card_widgets: list[QWidget] = []
         self._service_traffic_widgets: dict[str, dict[str, QLabel]] = {}
+        self._responsive_card_layouts: list[dict] = []
+        self._responsive_update_pending = False
         self._last_snapshot = None
         self._last_services = None
         self._last_visible_service_ids: tuple[str, ...] = ()
@@ -735,11 +740,13 @@ class OnionHostingPage(QWidget):
 
         hero = QFrame(self)
         hero.setObjectName("onionPageHero")
-        hero_layout = QHBoxLayout(hero)
+        hero_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, hero)
+        self.hero_layout = hero_layout
         hero_layout.setContentsMargins(13, 8, 13, 8)
         hero_layout.setSpacing(10)
 
         hero_icon = QLabel(hero)
+        self.hero_icon = hero_icon
         hero_icon.setObjectName("onionHeroIcon")
         hero_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hero_icon.setFixedSize(34, 34)
@@ -766,6 +773,8 @@ class OnionHostingPage(QWidget):
         self.settings_button.setObjectName("onionActionButton")
         self._set_theme_icon(self.settings_button, "fa6s.sliders")
         self.settings_button.setMinimumHeight(32)
+        self.settings_button.setMinimumWidth(0)
+        self.settings_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.settings_button.clicked.connect(self.open_settings)
         hero_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(hero)
@@ -802,13 +811,17 @@ class OnionHostingPage(QWidget):
         runtime_header.addWidget(self.runtime_state)
         runtime_layout.addLayout(runtime_header)
 
-        details = QHBoxLayout()
+        details = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.runtime_details_layout = details
         self.runtime_message = QLabel("Developer Tor is stopped.", runtime)
         self.runtime_message.setObjectName("onionRuntimeMessage")
         self.runtime_message.setWordWrap(True)
         details.addWidget(self.runtime_message, 1)
         self.runtime_metrics = QLabel("", runtime)
         self.runtime_metrics.setObjectName("onionRuntimeMetrics")
+        self.runtime_metrics.setMinimumWidth(0)
+        self.runtime_metrics.setWordWrap(True)
+        self.runtime_metrics.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.runtime_metrics.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         details.addWidget(self.runtime_metrics)
         runtime_layout.addLayout(details)
@@ -820,7 +833,8 @@ class OnionHostingPage(QWidget):
         self.runtime_network.setWordWrap(True)
         runtime_layout.addWidget(self.runtime_network)
 
-        actions = QHBoxLayout()
+        actions = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.runtime_actions_layout = actions
         actions.setSpacing(6)
         self.start_runtime_button = QPushButton("Start runtime", runtime)
         self.start_runtime_button.setObjectName("onionActionPrimary")
@@ -843,14 +857,23 @@ class OnionHostingPage(QWidget):
         self.runtime_logs_button.clicked.connect(self.open_runtime_logs)
         actions.addWidget(self.runtime_logs_button)
         actions.addStretch(1)
+        for runtime_button in (
+            self.start_runtime_button, self.stop_runtime_button,
+            self.restart_runtime_button, self.runtime_logs_button,
+        ):
+            runtime_button.setMinimumWidth(0)
+            runtime_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         runtime_layout.addLayout(actions)
         self.body_layout.addWidget(runtime)
 
         traffic_summary = QFrame(self.body_host)
         traffic_summary.setObjectName("onionTrafficSummary")
-        traffic_summary_layout = QHBoxLayout(traffic_summary)
+        traffic_summary_layout = QGridLayout(traffic_summary)
+        self.traffic_summary_layout = traffic_summary_layout
         traffic_summary_layout.setContentsMargins(10, 7, 10, 7)
-        traffic_summary_layout.setSpacing(8)
+        traffic_summary_layout.setHorizontalSpacing(8)
+        traffic_summary_layout.setVerticalSpacing(8)
+        self._global_traffic_metric_widgets: list[QWidget] = []
         self._global_traffic_labels: dict[str, QLabel] = {}
         for key, title in (
             ("incoming_bytes", "TOTAL IN"),
@@ -862,6 +885,8 @@ class OnionHostingPage(QWidget):
         ):
             metric = QFrame(traffic_summary)
             metric.setObjectName("onionTrafficMetric")
+            metric.setMinimumWidth(0)
+            metric.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             if key == "incoming_bytes":
                 metric.setToolTip("Bytes received from Onion visitors by the hosted applications.")
             elif key == "outgoing_bytes":
@@ -875,29 +900,40 @@ class OnionHostingPage(QWidget):
             caption.setObjectName("onionTrafficCaption")
             value = QLabel("0", metric)
             value.setObjectName("onionTrafficValue")
+            value.setMinimumWidth(0)
+            value.setWordWrap(True)
             metric_layout.addWidget(caption)
             metric_layout.addWidget(value)
-            traffic_summary_layout.addWidget(metric, 1)
+            self._global_traffic_metric_widgets.append(metric)
             self._global_traffic_labels[key] = value
         self.body_layout.addWidget(traffic_summary)
 
         service_header_host = QWidget(self.body_host)
-        service_header = QHBoxLayout(service_header_host)
+        service_header_host.setMinimumWidth(0)
+        service_header_layout = QVBoxLayout(service_header_host)
+        service_header_layout.setContentsMargins(0, 0, 0, 0)
+        service_header_layout.setSpacing(7)
+        service_heading = QHBoxLayout()
         service_title = QLabel("Onion Services", service_header_host)
         service_title.setObjectName("onionSectionTitle")
-        service_header.addWidget(service_title)
+        service_heading.addWidget(service_title)
         self.services_count_label = QLabel("0 services", service_header_host)
         self.services_count_label.setObjectName("onionCountPill")
-        service_header.addWidget(self.services_count_label)
-        service_header.addStretch(1)
+        service_heading.addWidget(self.services_count_label)
+        service_heading.addStretch(1)
+        service_header_layout.addLayout(service_heading)
 
+        service_tools = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.service_tools_layout = service_tools
+        service_tools.setSpacing(6)
         self.service_search = QLineEdit(service_header_host)
         self.service_search.setObjectName("onionServiceSearch")
         self.service_search.setPlaceholderText("Filter services…")
         self.service_search.setClearButtonEnabled(True)
-        self.service_search.setFixedWidth(190)
+        self.service_search.setMinimumWidth(0)
+        self.service_search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.service_search.textChanged.connect(lambda _text: self._refresh_cached_service_cards())
-        service_header.addWidget(self.service_search)
+        service_tools.addWidget(self.service_search, 2)
 
         self.service_filter = QComboBox(service_header_host)
         self.service_filter.setObjectName("onionServiceFilter")
@@ -905,25 +941,30 @@ class OnionHostingPage(QWidget):
         self.service_filter.addItem("Running", "running")
         self.service_filter.addItem("Stopped", "stopped")
         self.service_filter.addItem("Errors", "error")
-        self.service_filter.setFixedWidth(112)
+        self.service_filter.setMinimumWidth(0)
+        self.service_filter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.service_filter.currentIndexChanged.connect(lambda _index: self._refresh_cached_service_cards())
-        service_header.addWidget(self.service_filter)
+        service_tools.addWidget(self.service_filter, 1)
 
         self.add_service_button = QPushButton("Create Onion Service", service_header_host)
         self.add_service_button.setObjectName("onionActionPrimary")
         self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
+        self.add_service_button.setMinimumWidth(0)
         self.add_service_button.clicked.connect(self.create_service)
-        service_header.addWidget(self.add_service_button)
+        service_tools.addWidget(self.add_service_button)
         self.refresh_button = QPushButton("Refresh", service_header_host)
         self.refresh_button.setObjectName("onionActionButton")
         self._set_theme_icon(self.refresh_button, "fa6s.rotate")
+        self.refresh_button.setMinimumWidth(0)
         self.refresh_button.clicked.connect(self.refresh_dashboard)
-        service_header.addWidget(self.refresh_button)
+        service_tools.addWidget(self.refresh_button)
+        service_header_layout.addLayout(service_tools)
         self.body_layout.addWidget(service_header_host)
 
         self.services_host = QWidget(self.body_host)
         self.services_host.setObjectName("onionServicesContent")
         self.services_host.setMinimumWidth(0)
+        self.services_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.services_layout = QVBoxLayout(self.services_host)
         self.services_layout.setContentsMargins(0, 0, 4, 0)
         self.services_layout.setSpacing(7)
@@ -962,6 +1003,7 @@ class OnionHostingPage(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._queue_responsive_layout()
         self._timer.start()
         self.refresh_dashboard()
 
@@ -974,6 +1016,93 @@ class OnionHostingPage(QWidget):
     def hideEvent(self, event) -> None:
         self._timer.stop()
         super().hideEvent(event)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._queue_responsive_layout()
+
+    def _queue_responsive_layout(self) -> None:
+        if self._responsive_update_pending:
+            return
+        self._responsive_update_pending = True
+        QTimer.singleShot(0, self._apply_responsive_layout)
+
+    @staticmethod
+    def _reposition_grid_widgets(layout: QGridLayout, widgets: list[QWidget], columns: int) -> None:
+        for widget in widgets:
+            layout.removeWidget(widget)
+        for column in range(layout.columnCount()):
+            layout.setColumnStretch(column, 0)
+        columns = max(1, int(columns))
+        for index, widget in enumerate(widgets):
+            layout.addWidget(widget, index // columns, index % columns)
+        for column in range(columns):
+            layout.setColumnStretch(column, 1)
+
+    def _apply_responsive_layout(self) -> None:
+        self._responsive_update_pending = False
+        if not hasattr(self, "body_scroll"):
+            return
+        width = max(0, self.body_scroll.viewport().width())
+        narrow = width < 560
+        compact = width < 720
+
+        self.layout().setContentsMargins(
+            8 if width < 380 else 12 if width < 560 else 20,
+            8 if width < 380 else 12,
+            8 if width < 380 else 12,
+            8 if width < 380 else 12,
+        )
+        self.hero_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if narrow
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.settings_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding if narrow else QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.runtime_details_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if width < 720
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.runtime_metrics.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            if width < 720
+            else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.runtime_actions_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if width < 760
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.service_tools_layout.setDirection(
+            QBoxLayout.Direction.TopToBottom if width < 660
+            else QBoxLayout.Direction.LeftToRight
+        )
+
+        global_columns = 3 if width >= 1000 else 2 if width >= 560 else 1
+        self._reposition_grid_widgets(
+            self.traffic_summary_layout,
+            self._global_traffic_metric_widgets,
+            global_columns,
+        )
+        for card_layout in self._responsive_card_layouts:
+            card_layout["header"].setDirection(
+                QBoxLayout.Direction.TopToBottom if width < 520
+                else QBoxLayout.Direction.LeftToRight
+            )
+            traffic_columns = 5 if width >= 1000 else 3 if width >= 620 else 2 if width >= 400 else 1
+            self._reposition_grid_widgets(
+                card_layout["traffic_layout"],
+                card_layout["traffic_widgets"],
+                traffic_columns,
+            )
+            action_columns = 4 if width >= 1100 else 3 if width >= 800 else 2 if width >= 480 else 1
+            self._reposition_grid_widgets(
+                card_layout["actions_layout"],
+                card_layout["action_widgets"],
+                action_columns,
+            )
+        self.updateGeometry()
 
     def apply_theme(self, mode):
         self._apply_theme(mode)
@@ -1179,7 +1308,7 @@ class OnionHostingPage(QWidget):
         title_width = self.page_title.fontMetrics().boundingRect(
             self.page_title.text()
         ).width()
-        self.page_title.setMinimumWidth(title_width + 10)
+        self.page_title.setMinimumWidth(0)
 
     def _run(self, key: str, callback, *args, finished=None):
         if key in self._workers:
@@ -1689,6 +1818,7 @@ class OnionHostingPage(QWidget):
             card.deleteLater()
         self._service_card_widgets.clear()
         self._service_traffic_widgets.clear()
+        self._responsive_card_layouts.clear()
 
         set_localized_text(
             self.empty_label,
@@ -1707,13 +1837,18 @@ class OnionHostingPage(QWidget):
     def _service_card(self, service: dict) -> QWidget:
         card = QFrame(self.services_host)
         card.setObjectName("onionServiceCard")
+        card.setMinimumWidth(0)
+        card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(13, 10, 13, 10)
         layout.setSpacing(7)
 
-        header = QHBoxLayout()
+        header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         name = QLabel(str(service["display_name"]), card)
         name.setObjectName("onionServiceName")
+        name.setMinimumWidth(0)
+        name.setWordWrap(True)
+        name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         header.addWidget(name)
         header.addStretch(1)
         state = "RUNNING" if service.get("running") else "STOPPED"
@@ -1721,6 +1856,7 @@ class OnionHostingPage(QWidget):
             state = "ERROR"
         pill = QLabel(state, card)
         pill.setObjectName("onionStatusPill")
+        pill.setMinimumWidth(0)
         header.addWidget(pill)
         layout.addLayout(header)
 
@@ -1732,6 +1868,8 @@ class OnionHostingPage(QWidget):
         address_label.setObjectName("onionServiceAddress")
         address_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         address_label.setWordWrap(True)
+        address_label.setMinimumWidth(0)
+        address_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         address_row.addWidget(address_label, 1)
 
         copy_url = QPushButton(card)
@@ -1788,12 +1926,17 @@ class OnionHostingPage(QWidget):
             card,
         )
         detail.setObjectName("onionServiceDetail")
+        detail.setWordWrap(True)
+        detail.setMinimumWidth(0)
+        detail.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(detail)
 
-        traffic_row = QHBoxLayout()
+        traffic_row = QGridLayout()
         traffic_row.setContentsMargins(0, 0, 0, 0)
-        traffic_row.setSpacing(14)
+        traffic_row.setHorizontalSpacing(10)
+        traffic_row.setVerticalSpacing(5)
         traffic_labels = {}
+        traffic_metric_widgets = []
         for key, caption in (
             ("incoming_bytes", "IN"),
             ("outgoing_bytes", "OUT"),
@@ -1801,7 +1944,10 @@ class OnionHostingPage(QWidget):
             ("errors", "ERR"),
             ("active_connections", "ACTIVE"),
         ):
-            metric = QHBoxLayout()
+            metric_widget = QWidget(card)
+            metric_widget.setMinimumWidth(0)
+            metric_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            metric = QHBoxLayout(metric_widget)
             metric.setContentsMargins(0, 0, 0, 0)
             metric.setSpacing(5)
             title = QLabel(caption, card)
@@ -1813,11 +1959,12 @@ class OnionHostingPage(QWidget):
                 if key == "http_requests" else
                 "Failed or aborted local relay connections." if key == "errors" else caption.title()
             )
+            title.setMinimumWidth(0)
+            value.setMinimumWidth(0)
             metric.addWidget(title)
             metric.addWidget(value)
-            traffic_row.addLayout(metric)
+            traffic_metric_widgets.append(metric_widget)
             traffic_labels[key] = value
-        traffic_row.addStretch(1)
         layout.addLayout(traffic_row)
         self._service_traffic_widgets[str(service["id"])] = traffic_labels
 
@@ -1827,7 +1974,11 @@ class OnionHostingPage(QWidget):
             error.setWordWrap(True)
             layout.addWidget(error)
 
-        actions = QHBoxLayout()
+        actions = QGridLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setHorizontalSpacing(6)
+        actions.setVerticalSpacing(6)
+        action_buttons = []
         if service.get("running"):
             start = QPushButton("Stop", card)
             self._set_theme_icon(start, "fa6s.stop")
@@ -1838,7 +1989,7 @@ class OnionHostingPage(QWidget):
             start.setEnabled(self._last_snapshot is not None and self._last_snapshot.get("state") == "ready")
             start.clicked.connect(lambda _checked=False, key=service["id"]: self.start_service(key))
         start.setObjectName("onionActionButton")
-        actions.addWidget(start)
+        action_buttons.append(start)
 
         if service.get("access_mode") == "private":
             auth = QPushButton("Copy client key", card)
@@ -1846,7 +1997,7 @@ class OnionHostingPage(QWidget):
             self._set_theme_icon(auth, "fa6s.key")
             auth.setEnabled(bool(service.get("address")))
             auth.clicked.connect(lambda _checked=False, key=service["id"]: self.copy_client_auth(key))
-            actions.addWidget(auth)
+            action_buttons.append(auth)
 
         open_button = QPushButton("Open address", card)
         open_button.setObjectName("onionActionButton")
@@ -1854,7 +2005,7 @@ class OnionHostingPage(QWidget):
         open_button.setEnabled(bool(service.get("address")))
         open_button.setToolTip("The default browser must be configured to route .onion addresses through Tor.")
         open_button.clicked.connect(lambda _checked=False, value=service.get("address", ""): self.open_address(value))
-        actions.addWidget(open_button)
+        action_buttons.append(open_button)
 
         activity = QPushButton("Request logs", card)
         activity.setObjectName("onionActionButton")
@@ -1863,7 +2014,7 @@ class OnionHostingPage(QWidget):
         activity.clicked.connect(
             lambda _checked=False, data=dict(service): self.open_service_activity(data)
         )
-        actions.addWidget(activity)
+        action_buttons.append(activity)
 
         new_address = QPushButton("New address", card)
         new_address.setObjectName("onionActionButton")
@@ -1877,20 +2028,33 @@ class OnionHostingPage(QWidget):
         new_address.clicked.connect(
             lambda _checked=False, data=dict(service): self.rotate_service_address(data)
         )
-        actions.addWidget(new_address)
+        action_buttons.append(new_address)
 
         edit = QPushButton("Edit", card)
         edit.setObjectName("onionActionButton")
         self._set_theme_icon(edit, "fa6s.pen")
         edit.setEnabled(not service.get("running"))
         edit.clicked.connect(lambda _checked=False, data=dict(service): self.edit_service(data))
-        actions.addWidget(edit)
+        action_buttons.append(edit)
 
         delete = QPushButton("Delete", card)
         delete.setObjectName("onionActionButton")
         self._set_theme_icon(delete, "fa6s.trash-can")
         delete.clicked.connect(lambda _checked=False, data=dict(service): self.delete_service(data))
-        actions.addWidget(delete)
-        actions.addStretch(1)
+        action_buttons.append(delete)
+        for action_button in action_buttons:
+            action_button.setMinimumWidth(0)
+            action_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Fixed,
+            )
+        self._reposition_grid_widgets(actions, action_buttons, 1)
         layout.addLayout(actions)
+        self._responsive_card_layouts.append({
+            "header": header,
+            "traffic_layout": traffic_row,
+            "traffic_widgets": traffic_metric_widgets,
+            "actions_layout": actions,
+            "action_widgets": action_buttons,
+        })
         return card

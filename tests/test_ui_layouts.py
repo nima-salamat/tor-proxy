@@ -2825,6 +2825,27 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
     assert "QScrollArea#onionServicesScroll" not in source
 
 
+def test_developer_tor_reflows_to_narrow_width_without_horizontal_scrolling():
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
+
+    assert "ScrollBarAlwaysOff" in source
+    assert "def _apply_responsive_layout(self) -> None:" in source
+    assert "self.hero_layout.setDirection(" in source
+    assert "self.runtime_details_layout.setDirection(" in source
+    assert "self.runtime_actions_layout.setDirection(" in source
+    assert "self.service_tools_layout.setDirection(" in source
+    assert "self.traffic_summary_layout = traffic_summary_layout" in source
+    assert "QGridLayout()" in source
+    assert "self._reposition_grid_widgets(" in source
+    assert "QSizePolicy.Policy.Ignored" in source
+    assert "self.service_search.setFixedWidth(190)" not in source
+    assert "self.service_filter.setFixedWidth(112)" not in source
+    assert "self.page_title.setMinimumWidth(0)" in source
+    assert '"traffic_widgets": traffic_metric_widgets' in source
+    assert '"action_widgets": action_buttons' in source
+
+
 def test_developer_onion_copy_button_has_timed_success_feedback():
     repository = Path(__file__).resolve().parents[1]
     source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
