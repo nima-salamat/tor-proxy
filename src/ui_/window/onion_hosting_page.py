@@ -1765,7 +1765,7 @@ class OnionHostingPage(QWidget):
         title_width = self.page_title.fontMetrics().boundingRect(
             self.page_title.text()
         ).width()
-        self.page_title.setMinimumWidth(0)
+        self.page_title.setMinimumWidth(title_width + 10)
 
     def _run(self, key: str, callback, *args, finished=None):
         if key in self._workers:
