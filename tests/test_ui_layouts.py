@@ -5190,7 +5190,12 @@ def test_developer_tor_service_cards_use_activity_and_rotatable_addresses():
     page = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     card = page[page.index("    def _service_card("):]
 
-    assert 'QPushButton("Tor runtime logs", runtime)' in page
+    # Runtime log control uses a compact visible caption while preserving
+    # its full accessible name and tooltip for assistive technology.
+    assert 'QPushButton("Logs", runtime_actions_host)' in page
+    assert 'self.runtime_logs_button.setToolTip("Tor runtime logs")' in page
+    assert 'self.runtime_logs_button.setAccessibleName("Tor runtime logs")' in page
+    assert 'runtime_actions.addWidget(self.runtime_logs_button)' in page
     assert 'activity = QPushButton("Request logs", card)' in card
     assert 'activity.clicked.connect(' in card
     assert 'new_address = QPushButton("New address", card)' in card
