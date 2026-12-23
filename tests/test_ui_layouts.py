@@ -5071,8 +5071,9 @@ def test_home_resize_work_is_coalesced_and_connect_geometry_is_host_owned():
     assert "self._apply_home_live_resize_update()" in resize_state
     assert "live_timer.stop()" in resize_state
     assert "resize_timer.stop()" in resize_state
-    # Releasing the mouse must flush the final geometry without the old 240 ms debounce.
-    assert "resize_timer.start(0)" in resize_state
+    # Releasing the mouse flushes the final geometry on the next Qt turn
+    # while preserving the 240 ms debounce for later non-native resizes.
+    assert "QTimer.singleShot(0, self._apply_home_resize_update)" in resize_state
     assert "live_timer.start()" not in resize_state
 
     assert "self._home_connect_host = PulseButtonHost(self.connect_btn, self.home_content)" in home_source
