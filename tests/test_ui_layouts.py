@@ -6415,7 +6415,7 @@ def test_settings_theme_styles_combo_popups_and_numeric_inputs_in_light_mode():
     assert "self.apply_input_theme()" in custom_source
     assert "background: palette(base)" not in developer_source
     # Custom Tor Settings are built lazily; reapply the page theme after construction.
-    assert "if index != 0:" in settings_source
+    assert "initializer is not None and index != 0:" in settings_source
     assert "self.apply_theme(CONFIG[\"mode\"])" in settings_source
 
 
