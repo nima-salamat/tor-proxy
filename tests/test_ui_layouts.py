@@ -2820,7 +2820,7 @@ def test_developer_tor_scrolls_all_dashboard_content_beneath_fixed_hero():
     assert "root.addWidget(self.body_scroll, 1)" in source
     assert "self.body_layout.addWidget(runtime)" in source
     assert "self.body_layout.addWidget(traffic_summary)" in source
-    assert "self.body_layout.addLayout(service_header)" in source
+    assert "self.body_layout.addWidget(service_header_host)" in source
     assert "self.body_layout.addWidget(self.services_host)" in source
     assert "QScrollArea#onionServicesScroll" not in source
 

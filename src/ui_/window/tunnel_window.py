@@ -1321,6 +1321,8 @@ class TunnelManagerWindow(QWidget):
             QLabel#statusMessage {{ color: {text}; font-size: 11px; background: transparent; }}
             QLabel#tunnelLatestNotice {{ background: {surface}; color: {muted}; border: 1px solid {border}; border-radius: 8px; padding: 7px 11px; font-size: 11px; }}
             QFrame#infoCard, QFrame#contentCard {{ background: {surface}; border: 1px solid {border}; border-radius: 9px; }}
+            QScrollArea#systemTunnelBodyScroll {{ background: transparent; border: none; }}
+            QWidget#systemTunnelBodyContent {{ background: transparent; }}
             QListWidget#releaseList {{ background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 4px; color: {text}; outline: none; }}
             QListWidget#releaseList::item {{ min-height: 34px; padding: 6px 8px; border-radius: 5px; }}
             QListWidget#releaseList::item:hover {{ background: {p.hover}; }}

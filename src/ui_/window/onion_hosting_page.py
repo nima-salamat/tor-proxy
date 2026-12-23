@@ -846,7 +846,7 @@ class OnionHostingPage(QWidget):
         runtime_layout.addLayout(actions)
         self.body_layout.addWidget(runtime)
 
-        traffic_summary = QFrame(self)
+        traffic_summary = QFrame(self.body_host)
         traffic_summary.setObjectName("onionTrafficSummary")
         traffic_summary_layout = QHBoxLayout(traffic_summary)
         traffic_summary_layout.setContentsMargins(10, 7, 10, 7)
@@ -881,16 +881,17 @@ class OnionHostingPage(QWidget):
             self._global_traffic_labels[key] = value
         self.body_layout.addWidget(traffic_summary)
 
-        service_header = QHBoxLayout()
-        service_title = QLabel("Onion Services", self)
+        service_header_host = QWidget(self.body_host)
+        service_header = QHBoxLayout(service_header_host)
+        service_title = QLabel("Onion Services", service_header_host)
         service_title.setObjectName("onionSectionTitle")
         service_header.addWidget(service_title)
-        self.services_count_label = QLabel("0 services", self)
+        self.services_count_label = QLabel("0 services", service_header_host)
         self.services_count_label.setObjectName("onionCountPill")
         service_header.addWidget(self.services_count_label)
         service_header.addStretch(1)
 
-        self.service_search = QLineEdit(self)
+        self.service_search = QLineEdit(service_header_host)
         self.service_search.setObjectName("onionServiceSearch")
         self.service_search.setPlaceholderText("Filter services…")
         self.service_search.setClearButtonEnabled(True)
@@ -898,7 +899,7 @@ class OnionHostingPage(QWidget):
         self.service_search.textChanged.connect(lambda _text: self._refresh_cached_service_cards())
         service_header.addWidget(self.service_search)
 
-        self.service_filter = QComboBox(self)
+        self.service_filter = QComboBox(service_header_host)
         self.service_filter.setObjectName("onionServiceFilter")
         self.service_filter.addItem("All states", "all")
         self.service_filter.addItem("Running", "running")
@@ -908,17 +909,17 @@ class OnionHostingPage(QWidget):
         self.service_filter.currentIndexChanged.connect(lambda _index: self._refresh_cached_service_cards())
         service_header.addWidget(self.service_filter)
 
-        self.add_service_button = QPushButton("Create Onion Service", self)
+        self.add_service_button = QPushButton("Create Onion Service", service_header_host)
         self.add_service_button.setObjectName("onionActionPrimary")
         self._set_theme_icon(self.add_service_button, "fa6s.plus", "primary")
         self.add_service_button.clicked.connect(self.create_service)
         service_header.addWidget(self.add_service_button)
-        self.refresh_button = QPushButton("Refresh", self)
+        self.refresh_button = QPushButton("Refresh", service_header_host)
         self.refresh_button.setObjectName("onionActionButton")
         self._set_theme_icon(self.refresh_button, "fa6s.rotate")
         self.refresh_button.clicked.connect(self.refresh_dashboard)
         service_header.addWidget(self.refresh_button)
-        self.body_layout.addLayout(service_header)
+        self.body_layout.addWidget(service_header_host)
 
         self.services_host = QWidget(self.body_host)
         self.services_host.setObjectName("onionServicesContent")
@@ -942,7 +943,7 @@ class OnionHostingPage(QWidget):
 
         # Operation feedback is hidden until an action produces a message.
         # The permanent explanatory footer is intentionally removed.
-        self.status_label = QLabel("", self)
+        self.status_label = QLabel("", self.body_host)
         self.status_label.setObjectName("onionMuted")
         self.status_label.setWordWrap(True)
         self.body_layout.addWidget(self.status_label)
