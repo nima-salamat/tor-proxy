@@ -10,7 +10,6 @@ numpy>=1.24,<3
 pyzbar>=0.1.9,<1
 keyboard>=0.13,<1
 psutil>=5.9,<8
-portalocker>=2.8,<4
 beautifulsoup4>=4.12,<5
 requests>=2.31,<3
 qrcode>=7.4,<9
