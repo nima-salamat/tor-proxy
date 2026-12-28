@@ -1,4 +1,4 @@
-"""Window-wide seasonal SVG decorations with randomized, renewable lifecycles.
+"""Window-wide seasonal SVG and raster decorations with randomized, renewable lifecycles.
 
 Each sprite lives for roughly thirty seconds, fades out, and respawns as a
 possibly different asset at a newly sampled, well-spaced position. Motion is
@@ -111,16 +111,42 @@ EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
                 (-7, 7), (0.28, 0.50), "corners", (2, 6)),
     )),
     "yalda-night": SeasonalEffectProfile((
-        _sprite("pomegranate.svg", 3, "sway", (36, 52), (0.34, 0.62), (0, 0),
-                (-10, 10), (0.42, 0.64), "corners", (4, 9)),
-        _sprite("watermelon-slice.svg", 3, "orbit", (34, 48), (0.28, 0.54), (0, 0),
-                (-8, 8), (0.40, 0.62), "edges", (4, 9)),
-        _sprite("pomegranate-arils.svg", 4, "twinkle", (13, 21), (0.55, 1.05), (0, 0),
-                (-12, 12), (0.30, 0.52), "corners", (2, 5)),
-        _sprite("pistachio.svg", 8, "wander", (13, 20), (0.35, 0.78), (-5, 5),
-                (-15, 15), (0.34, 0.55), "edges", (5, 12)),
-        _sprite("sunflower-seed.svg", 10, "orbit", (8, 14), (0.42, 0.92), (-4, 4),
-                (-24, 24), (0.28, 0.46), "all", (4, 10)),
+        _sprite("yalda-pomegranate.png", 2, "sway", (34, 48), (0.34, 0.62), (0, 0),
+                (-10, 10), (0.42, 0.62), "corners", (4, 9)),
+        _sprite("yalda-watermelon.png", 2, "orbit", (34, 46), (0.28, 0.54), (0, 0),
+                (-8, 8), (0.40, 0.60), "edges", (4, 9)),
+        _sprite("yalda-ajil.png", 2, "wander", (24, 34), (0.35, 0.72), (-5, 5),
+                (-14, 14), (0.34, 0.52), "edges", (5, 11)),
+        _sprite("yalda-candle.png", 1, "float", (22, 32), (0.30, 0.56), (0, 0),
+                (-6, 6), (0.38, 0.56), "corners", (2, 5)),
+        _sprite("yalda-divan.png", 1, "sway", (32, 43), (0.24, 0.46), (0, 0),
+                (-6, 6), (0.34, 0.52), "corners", (2, 5)),
+        _sprite("yalda-teaglass.png", 1, "float", (24, 34), (0.30, 0.55), (0, 0),
+                (-7, 7), (0.36, 0.54), "edges", (3, 6)),
+        _sprite("yalda-persimmon.png", 1, "orbit", (22, 32), (0.30, 0.58), (0, 0),
+                (-10, 10), (0.38, 0.56), "edges", (3, 7)),
+        _sprite("yalda-termeh.png", 1, "twinkle", (28, 38), (0.38, 0.72), (0, 0),
+                (-5, 5), (0.30, 0.48), "corners", (2, 5)),
+        _sprite("yalda-beetroot.png", 1, "sway", (26, 36), (0.28, 0.52), (0, 0),
+                (-8, 8), (0.34, 0.52), "edges", (3, 7)),
+        _sprite("yalda-pumpkin.png", 1, "wander", (24, 34), (0.30, 0.58), (-4, 4),
+                (-10, 10), (0.32, 0.50), "edges", (4, 8)),
+        _sprite("yalda-shirini.png", 1, "twinkle", (22, 32), (0.36, 0.68), (0, 0),
+                (-8, 8), (0.32, 0.50), "corners", (2, 5)),
+        _sprite("yalda-tangerine.png", 1, "float", (20, 30), (0.32, 0.58), (0, 0),
+                (-8, 8), (0.34, 0.52), "edges", (3, 7)),
+        _sprite("yalda-tea.png", 1, "twinkle", (20, 28), (0.38, 0.70), (0, 0),
+                (-6, 6), (0.28, 0.46), "corners", (2, 5)),
+        _sprite("yalda-basloogh.png", 1, "orbit", (22, 31), (0.30, 0.54), (0, 0),
+                (-8, 8), (0.32, 0.50), "edges", (3, 7)),
+        _sprite("yalda-chocolate.png", 1, "twinkle", (20, 29), (0.40, 0.72), (0, 0),
+                (-7, 7), (0.28, 0.45), "all", (2, 5)),
+        _sprite("yalda-flowerpot.png", 1, "sway", (26, 36), (0.26, 0.50), (0, 0),
+                (-7, 7), (0.32, 0.50), "edges", (3, 7)),
+        _sprite("yalda-masghati.png", 1, "orbit", (22, 31), (0.34, 0.64), (0, 0),
+                (-9, 9), (0.30, 0.48), "corners", (3, 6)),
+        _sprite("yalda-pinecone.png", 1, "wander", (20, 29), (0.32, 0.62), (-3, 3),
+                (-12, 12), (0.28, 0.46), "all", (4, 8)),
     )),
     "nowruz": SeasonalEffectProfile((
         _sprite("sabzeh.svg", 2, "sway", (34, 46), (0.32, 0.58), (0, 0),
@@ -317,15 +343,39 @@ class SeasonalEffectsOverlay(QWidget):
             if name in self._pixmaps:
                 continue
             path = resource_path(f"assets/seasonal/{name}")
-            renderer = QSvgRenderer(path)
-            if not renderer.isValid():
-                logger.warning("Seasonal SVG asset could not be loaded: %s", path)
+            if name.lower().endswith(".svg"):
+                renderer = QSvgRenderer(path)
+                if not renderer.isValid():
+                    logger.warning("Seasonal SVG asset could not be loaded: %s", path)
+                    continue
+                pixmap = QPixmap(self.SVG_RENDER_SIZE, self.SVG_RENDER_SIZE)
+                pixmap.fill(Qt.GlobalColor.transparent)
+                painter = QPainter(pixmap)
+                renderer.render(painter)
+                painter.end()
+            elif name.lower().endswith((".png", ".webp", ".jpg", ".jpeg")):
+                source = QPixmap(path)
+                if source.isNull():
+                    logger.warning("Seasonal raster asset could not be loaded: %s", path)
+                    continue
+                scaled = source.scaled(
+                    self.SVG_RENDER_SIZE,
+                    self.SVG_RENDER_SIZE,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                pixmap = QPixmap(self.SVG_RENDER_SIZE, self.SVG_RENDER_SIZE)
+                pixmap.fill(Qt.GlobalColor.transparent)
+                painter = QPainter(pixmap)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                x = (self.SVG_RENDER_SIZE - scaled.width()) / 2.0
+                y = (self.SVG_RENDER_SIZE - scaled.height()) / 2.0
+                painter.drawPixmap(round(x), round(y), scaled)
+                painter.end()
+            else:
+                logger.warning("Unsupported seasonal asset format: %s", path)
                 continue
-            pixmap = QPixmap(self.SVG_RENDER_SIZE, self.SVG_RENDER_SIZE)
-            pixmap.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(pixmap)
-            renderer.render(painter)
-            painter.end()
+
             if not pixmap.isNull():
                 self._pixmaps[name] = pixmap
 

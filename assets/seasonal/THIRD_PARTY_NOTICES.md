@@ -36,3 +36,22 @@ SOFTWARE.
 ## Yalda postcard
 
 `yalda-card.svg` is an original TorProxy illustration made for this project.
+
+## Decomysofreh — Yalda item illustrations
+
+The following 18 files are adapted from `hadi7546/decomysofreh`,
+`backend/internal/app/assets/itemart-png/`:
+
+`yalda-ajil.png`, `yalda-basloogh.png`, `yalda-beetroot.png`,
+`yalda-candle.png`, `yalda-chocolate.png`, `yalda-divan.png`,
+`yalda-flowerpot.png`, `yalda-masghati.png`, `yalda-persimmon.png`,
+`yalda-pinecone.png`, `yalda-pomegranate.png`, `yalda-pumpkin.png`,
+`yalda-shirini.png`, `yalda-tangerine.png`, `yalda-tea.png`,
+`yalda-teaglass.png`, `yalda-termeh.png`, and `yalda-watermelon.png`.
+
+Source: https://github.com/hadi7546/decomysofreh
+
+Copyright (c) 2026 Hadi Azarnasab. These image assets are licensed separately
+from TorProxy under the PolyForm Noncommercial License 1.0.0. They are not
+covered by TorProxy's MIT license and may only be used for permitted
+noncommercial purposes. See `yalda-itemart-LICENSE.md` in this directory.

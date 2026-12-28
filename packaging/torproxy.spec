@@ -22,6 +22,10 @@ datas += [
     (str(asset), "assets/seasonal")
     for asset in sorted((ROOT / "assets" / "seasonal").glob("*.png"))
 ]
+datas += [
+    (str(ROOT / "assets" / "seasonal" / name), "assets/seasonal")
+    for name in ("THIRD_PARTY_NOTICES.md", "yalda-itemart-LICENSE.md")
+]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")
 
