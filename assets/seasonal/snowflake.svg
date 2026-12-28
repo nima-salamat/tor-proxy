@@ -1,9 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-<defs><linearGradient id="ice" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f4fbff"/><stop offset="1" stop-color="#77c8f4"/></linearGradient></defs>
-<g fill="none" stroke="url(#ice)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
-<path d="M48 8v80M13.36 28l69.28 40M13.36 68l69.28-40"/>
-<path d="M48 8l-9 10m9-10 9 10M48 88l-9-10m9 10 9-10"/>
-<path d="M13.36 28l13 1m-13-1 5 12M82.64 68l-13-1m13 1-5-12"/>
-<path d="M13.36 68l13-1m-13 1 5-12M82.64 28l-13 1m13-1-5 12"/>
-<path d="M48 31l-8 7m8-7 8 7m-8 27-8-7m8 7 8-7"/>
-</g><circle cx="48" cy="48" r="5" fill="#ffffff" opacity=".92"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ice" x1="20" y1="14" x2="105" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/><stop offset=".48" stop-color="#b9e8ff"/><stop offset="1" stop-color="#5ca9d4"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(64 64)" fill="none" stroke="url(#ice)" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="4">
+      <path d="M0-51V51M-44-25l88 50M44-25l-88 50"/>
+    </g>
+    <g stroke-width="3.3">
+      <path d="M0-51l-9 12m9-12 9 12M0-27l-8 9m8-9 8 9M0 27l-8-9m8 9 8-9M0 51l-9-12m9 12 9-12"/>
+      <path d="M-44-25l15 1m-15-1 6 13m18-1 12 3m-12-3 5 11M44 25l-15-1m15 1-6-13M26 1l-12-3m12 3-5-11"/>
+      <path d="M44-25 29-24m15-1-6 13M18-13l-12 3m12-3-5 11M-44 25l15-1m-15 1 6-13m18 1 12-3m-12 3 5-11"/>
+    </g>
+    <circle r="6" fill="#eaf9ff" stroke="none"/>
+  </g>
+  <g fill="#fff" opacity=".8"><circle cx="18" cy="24" r="2"/><circle cx="108" cy="89" r="2.5"/><circle cx="101" cy="18" r="1.8"/></g>
+</svg>
