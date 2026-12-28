@@ -391,7 +391,6 @@ class SeasonalEffectsOverlay(QWidget):
         occupied: list[tuple[float, float, float]] | None = None,
         *,
         initial_age: float = 0.0,
-        previous_asset: str | None = None,
     ) -> _Particle:
         occupied = occupied or []
         size = self._rng.uniform(*spec.size_range)
@@ -497,7 +496,6 @@ class SeasonalEffectsOverlay(QWidget):
             width,
             height,
             occupied,
-            previous_asset=old_particle.asset,
         )
 
     def _advance(self) -> None:
