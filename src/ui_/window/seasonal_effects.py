@@ -410,6 +410,7 @@ class SeasonalEffectsOverlay(QWidget):
         lifetime = self._rng.uniform(*self.LIFETIME_SECONDS)
         age = min(max(0.0, initial_age), lifetime - 0.01)
         opacity = self._rng.uniform(*spec.opacity_range)
+        rotation = self._rng.uniform(0.0, 360.0)
         phase_speed = self._rng.uniform(0.45, 1.25)
         if spec.motion == "fall":
             phase_speed = self._rng.uniform(0.6, 1.4)
@@ -426,8 +427,8 @@ class SeasonalEffectsOverlay(QWidget):
             speed_range=spec.speed_range,
             drift=self._rng.uniform(*spec.drift_range),
             drift_range=spec.drift_range,
-            rotation=self._rng.uniform(0.0, 360.0),
-            base_rotation=self._rng.uniform(-18.0, 18.0),
+            rotation=rotation,
+            base_rotation=rotation,
             spin=self._rng.uniform(*spec.rotation_range),
             opacity=opacity,
             base_opacity=opacity,
