@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-<defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff5bf"/><stop offset=".55" stop-color="#ffd36a"/><stop offset="1" stop-color="#e99a35"/></linearGradient></defs>
-<path d="M48 7l10.7 25.1L86 35l-20.5 17.5L71.7 79 48 65.1 24.3 79l6.2-26.5L10 35l27.3-2.9z" fill="url(#gold)" stroke="#fff1bc" stroke-width="2.5" stroke-linejoin="round"/>
-<circle cx="48" cy="46" r="5" fill="#fff9de" opacity=".82"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="gold" x1="23" y1="18" x2="104" y2="111" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff9c9"/><stop offset=".45" stop-color="#ffd76e"/><stop offset="1" stop-color="#e38b31"/>
+    </linearGradient>
+    <radialGradient id="center" cx="0" cy="0" r="1" gradientTransform="matrix(22 28 -21 16 50 42)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="m64 8 14.5 35.4L117 46l-29.1 24.7 8.8 38.1L64 88.4 31.3 108.8l8.8-38.1L11 46l38.5-2.6L64 8Z" fill="url(#gold)" stroke="#c27b2f" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="m64 8 14.5 35.4L64 58 49.5 43.4 64 8Z" fill="#fff4b5" opacity=".58"/>
+  <path d="m64 58 14.5-14.6L117 46 64 58Zm0 0 23.9 12.7 8.8 38.1L64 58Zm0 0-23.9 12.7-8.8 38.1L64 58ZM11 46l38.5-2.6L64 58 11 46Z" fill="#cf792a" opacity=".2"/>
+  <path d="M49 32c5-7 11-11 17-11" fill="none" stroke="#fff" stroke-width="4" opacity=".65" stroke-linecap="round"/>
+  <path d="m105 16 2-8m3 13 8-3M21 91l-6 6m12-1 2 9" fill="none" stroke="#ffe8a4" stroke-width="3" stroke-linecap="round"/>
+</svg>
