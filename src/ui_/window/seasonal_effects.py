@@ -67,7 +67,9 @@ class _Particle:
     base_y: float
     size: float
     speed: float
+    speed_range: tuple[float, float]
     drift: float
+    drift_range: tuple[float, float]
     rotation: float
     base_rotation: float
     spin: float
@@ -331,7 +333,9 @@ class SeasonalEffectsOverlay(QWidget):
                         base_y=y,
                         size=size,
                         speed=self._rng.uniform(*spec.speed_range),
+                        speed_range=spec.speed_range,
                         drift=self._rng.uniform(*spec.drift_range),
+                        drift_range=spec.drift_range,
                         rotation=rotation,
                         base_rotation=rotation,
                         spin=self._rng.uniform(*spec.rotation_range),
@@ -370,8 +374,8 @@ class SeasonalEffectsOverlay(QWidget):
                 if particle.y > height + particle.size:
                     particle.y = -particle.size - self._rng.uniform(0.0, 90.0)
                     particle.x = self._rng.uniform(-particle.size, width + particle.size)
-                    particle.speed = self._rng.uniform(18.0, 92.0)
-                    particle.drift = self._rng.uniform(-12.0, 12.0)
+                    particle.speed = self._rng.uniform(*particle.speed_range)
+                    particle.drift = self._rng.uniform(*particle.drift_range)
             elif particle.motion == "sway":
                 particle.x = particle.base_x + math.sin(particle.phase) * particle.sway
                 particle.y = particle.base_y + (
