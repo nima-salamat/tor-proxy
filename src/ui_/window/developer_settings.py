@@ -1,6 +1,7 @@
-from ui_.window.developer_unlock import DeveloperUnlockSequence
 """Hidden developer-only controls for previewing seasonal UI treatments."""
 from __future__ import annotations
+
+from ui_.window.developer_unlock import DeveloperUnlockSequence
 
 from collections.abc import Callable
 
