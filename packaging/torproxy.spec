@@ -18,6 +18,10 @@ datas += [
     (str(asset), "assets/seasonal")
     for asset in sorted((ROOT / "assets" / "seasonal").glob("*.svg"))
 ]
+datas += [
+    (str(asset), "assets/seasonal")
+    for asset in sorted((ROOT / "assets" / "seasonal").glob("*.png"))
+]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")
 

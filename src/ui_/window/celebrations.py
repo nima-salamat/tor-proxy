@@ -14,9 +14,12 @@ from PySide6.QtCore import (
     QPropertyAnimation,
     QSettings,
     QTimer,
+    QRectF,
     Qt,
 )
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from torproxy.paths import resource_path
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -42,6 +45,7 @@ class CelebrationEvent:
     start_day: int | None = None
     end_day: int | None = None
     ordinal_day: int | None = None
+    artwork: str | None = None
 
     def matches(self, day: date) -> bool:
         if self.ordinal_day is not None:
@@ -70,6 +74,7 @@ EVENTS: tuple[CelebrationEvent, ...] = (
         month=12,
         start_day=20,
         end_day=21,
+        artwork="yalda-card.svg",
     ),
     CelebrationEvent(
         key="christmas",
@@ -94,6 +99,7 @@ EVENTS: tuple[CelebrationEvent, ...] = (
         month=3,
         start_day=20,
         end_day=23,
+        artwork="nowruz-card.png",
     ),
     CelebrationEvent(
         key="pride-month",
@@ -147,6 +153,8 @@ def claim_celebration_announcement(event_key: str, year: int) -> bool:
 
 class CelebrationBanner(QFrame):
     """A brief, dismissible, theme-aware event card over the Home surface."""
+    _ARTWORK_CACHE: dict[str, QPixmap] = {}
+
 
     def __init__(self, parent, event: CelebrationEvent, language: str = "en"):
         super().__init__(parent)
@@ -158,18 +166,18 @@ class CelebrationBanner(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setFixedHeight(88)
+        self.setFixedHeight(104 if event.artwork else 88)
         self.setMinimumWidth(300)
         self.setMaximumWidth(560)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(15, 11, 12, 11)
-        layout.setSpacing(12)
+        layout.setContentsMargins(13, 10, 10, 10)
+        layout.setSpacing(11)
 
         self.icon_label = QLabel(self)
-        self.icon_label.setObjectName("celebrationIcon")
-        self.icon_label.setFixedWidth(44)
+        self.icon_label.setObjectName("celebrationArtwork")
+        self.icon_label.setFixedSize(112, 76)
         self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.icon_label.setStyleSheet("font-size: 27px; background: transparent;")
         layout.addWidget(self.icon_label, 0)
@@ -236,9 +244,78 @@ class CelebrationBanner(QFrame):
         title, message = self._event.localized_copy(self._language)
         self.title_label.setText(title)
         self.message_label.setText(message)
-        self.icon_label.setText(self._event.emoji)
+        self._set_artwork()
         self.title_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.message_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+
+    @classmethod
+    def _load_artwork(cls, filename: str) -> QPixmap | None:
+        cached = cls._ARTWORK_CACHE.get(filename)
+        if cached is not None:
+            return cached
+
+        path = resource_path(f"assets/seasonal/{filename}")
+        if filename.lower().endswith(".svg"):
+            renderer = QSvgRenderer(path)
+            if not renderer.isValid():
+                return None
+            source = QPixmap(224, 152)
+            source.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(source)
+            renderer.render(painter, QRectF(0.0, 0.0, 224.0, 152.0))
+            painter.end()
+        else:
+            source = QPixmap(path)
+
+        if source.isNull():
+            return None
+
+        width, height = 224, 152
+        scaled = source.scaled(
+            width,
+            height,
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        if scaled.isNull():
+            return None
+
+        artwork = QPixmap(width, height)
+        artwork.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(artwork)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0.0, 0.0, float(width), float(height)), 16.0, 16.0)
+        painter.setClipPath(clip)
+        source_rect = QRectF(
+            (scaled.width() - width) / 2.0,
+            (scaled.height() - height) / 2.0,
+            float(width),
+            float(height),
+        )
+        painter.drawPixmap(QRectF(0.0, 0.0, float(width), float(height)), scaled, source_rect)
+        painter.end()
+        artwork.setDevicePixelRatio(2.0)
+        cls._ARTWORK_CACHE[filename] = artwork
+        return artwork
+
+    def _set_artwork(self) -> None:
+        pixmap = self._load_artwork(self._event.artwork) if self._event.artwork else None
+        if pixmap is not None:
+            self.setFixedHeight(104)
+            self.icon_label.setFixedSize(112, 76)
+            self.icon_label.setPixmap(pixmap)
+            self.icon_label.setText("")
+            self.icon_label.setToolTip(self._event.title_en)
+            self.icon_label.setStyleSheet("background: transparent;")
+            return
+
+        self.setFixedHeight(88)
+        self.icon_label.setFixedSize(44, 44)
+        self.icon_label.setPixmap(QPixmap())
+        self.icon_label.setText(self._event.emoji)
+        self.icon_label.setToolTip("")
+        self.icon_label.setStyleSheet("font-size: 27px; background: transparent;")
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
