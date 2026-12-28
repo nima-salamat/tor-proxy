@@ -113,42 +113,45 @@ def test_extra_torproxy_brand_button_is_not_added_to_settings():
     assert "_settings_brand_header" not in source
 
 
-def test_developer_page_lists_events_and_previews_effects_in_both_languages(qt_app):
+def test_developer_page_applies_saved_appearance_across_the_app(qt_app):
     from ui_.window.celebrations import EVENTS
     from ui_.window.developer_settings import DeveloperSettingsPage
 
-    previewed = []
-    resets = []
+    applied = []
     page = DeveloperSettingsPage(
-        on_event_preview=lambda event: previewed.append(event.key if event else None),
-        on_preview_reset=lambda: resets.append(True),
+        on_apply_settings=lambda key, enabled: applied.append((key, enabled)) or True,
     )
     try:
-        assert page.event_selector.count() == len(EVENTS)
+        assert page.event_selector.count() == len(EVENTS) + 1
+        assert page.event_selector.findData("auto") >= 0
         assert page.current_event.key in {event.key for event in EVENTS}
-        assert previewed[-1] == page.current_event.key
 
         christmas_index = page.event_selector.findData("christmas")
         assert christmas_index >= 0
         page.event_selector.setCurrentIndex(christmas_index)
         assert page.current_event.key == "christmas"
-        assert previewed[-1] == "christmas"
         assert page.preview_event_title.text() == "Merry Christmas"
+        assert applied == []
 
         page.refresh_language("fa")
         assert page.event_selector.currentData() == "christmas"
         assert page.preview_event_title.text() == "کریسمس مبارک"
         assert page.back_button.text() == "بازگشت به تنظیمات"
+        assert page.apply_button.text() == "اعمال روی کل برنامه"
         assert page.effects_toggle.text() == "جلوه‌های پس‌زمینه: روشن"
 
         page.effects_toggle.setChecked(False)
-        assert previewed[-1] is None
+        assert applied == []
+        page.apply_button.click()
+        assert applied == [("christmas", False)]
+        assert "ذخیره شد" in page.notice_label.text()
+
+        page.event_selector.setCurrentIndex(page.event_selector.findData("auto"))
         page.effects_toggle.setChecked(True)
-        assert previewed[-1] == "christmas"
+        page.apply_button.click()
+        assert applied[-1] == ("auto", True)
     finally:
         page.dismiss_preview()
-        page.reset_effect_preview()
-        assert resets
         page.close()
         page.deleteLater()
 
@@ -164,15 +167,18 @@ def test_developer_page_back_button_returns_to_settings(qt_app):
     page.deleteLater()
 
 
-def test_developer_page_is_a_preview_only_surface(qt_app):
+def test_developer_page_exposes_persistent_global_application(qt_app):
     from ui_.window.developer_settings import DeveloperSettingsPage
 
-    page = DeveloperSettingsPage()
+    page = DeveloperSettingsPage(on_apply_settings=lambda _key, _enabled: True)
     try:
-        assert "Nothing is saved" in page.notice_label.text()
-        assert page.event_selector.count() > 0
+        assert "saved" in page.notice_label.text().lower()
+        assert page.event_selector.findData("auto") >= 0
+        assert page.apply_button.isEnabled()
         assert page.preview_button.isEnabled()
-        assert page.effects_toggle.isChecked()
+        assert page.effects_toggle.isChecked() == bool(
+            __import__("config").CONFIG.get("seasonal_effects_enabled", True)
+        )
     finally:
         page.close()
         page.deleteLater()
