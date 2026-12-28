@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
+from ui_.window.developer_unlock import DeveloperUnlockSequence
 from ui_.window.celebrations import (
     CelebrationBanner,
     CelebrationEvent,
@@ -26,7 +27,7 @@ from ui_.window.theme import system_animations_enabled
 
 
 class DeveloperSettingsPage(QWidget):
-    """Hidden preview playground for seasonal messages, colors and particles."""
+    """Hidden controls for persistent seasonal appearance across the application."""
 
     _COPY = {
         "en": {
