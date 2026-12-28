@@ -1,8 +1,9 @@
-"""Window-wide seasonal SVG decorations with event-specific motion styles.
+"""Window-wide seasonal SVG decorations with randomized, renewable lifecycles.
 
-The overlay is a transparent child of the main page stack, so it remains in
-place while the user changes pages. Each event composes several sprite motion
-types instead of treating every decoration as a falling particle.
+Each sprite lives for roughly thirty seconds, fades out, and respawns as a
+possibly different asset at a newly sampled, well-spaced position. Motion is
+specific to the sprite: snow falls, blossoms flutter, fruit sways, and small
+ornaments drift, orbit or twinkle.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class SeasonalSpriteSpec:
-    """One visual element and the way it should move."""
+    """Artwork, density, placement and motion settings for one seasonal sprite."""
 
     asset: str
     count: int
@@ -78,6 +79,11 @@ class _Particle:
     phase: float
     phase_speed: float
     sway: float
+    age: float
+    lifetime: float
+    fade_in: float
+    fade_out: float
+    flutter_distance: float
 
 
 def _sprite(
@@ -98,40 +104,36 @@ def _sprite(
 
 
 EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
-    # Snow actually falls and slowly rotates; stars stay in place and twinkle.
     "christmas": SeasonalEffectProfile((
-        _sprite("snowflake.svg", 30, "fall", (13, 25), (38, 84), (-15, 15),
-                (-34, 34), (0.26, 0.48), "all", (2, 5)),
-        _sprite("star.svg", 7, "twinkle", (14, 24), (0.55, 1.15), (0, 0),
+        _sprite("snowflake.svg", 29, "fall", (13, 25), (38, 84), (-15, 15),
+                (-34, 34), (0.25, 0.46), "all", (2, 5)),
+        _sprite("star.svg", 8, "twinkle", (14, 24), (0.55, 1.15), (0, 0),
                 (-7, 7), (0.28, 0.50), "corners", (2, 6)),
     )),
-    # Yalda fruit remains around the edges; small seeds and nuts drift gently.
     "yalda-night": SeasonalEffectProfile((
-        _sprite("pomegranate.svg", 3, "sway", (34, 48), (0.34, 0.62), (0, 0),
-                (-9, 9), (0.42, 0.64), "corners", (3, 8)),
-        _sprite("watermelon-slice.svg", 3, "sway", (32, 46), (0.28, 0.54), (0, 0),
-                (-8, 8), (0.40, 0.62), "edges", (3, 7)),
+        _sprite("pomegranate.svg", 3, "sway", (36, 52), (0.34, 0.62), (0, 0),
+                (-10, 10), (0.42, 0.64), "corners", (4, 9)),
+        _sprite("watermelon-slice.svg", 3, "orbit", (34, 48), (0.28, 0.54), (0, 0),
+                (-8, 8), (0.40, 0.62), "edges", (4, 9)),
         _sprite("pomegranate-arils.svg", 4, "twinkle", (13, 21), (0.55, 1.05), (0, 0),
                 (-12, 12), (0.30, 0.52), "corners", (2, 5)),
-        _sprite("pistachio.svg", 8, "float", (13, 20), (0.35, 0.78), (0, 0),
-                (-15, 15), (0.34, 0.55), "edges", (4, 10)),
-        _sprite("sunflower-seed.svg", 10, "float", (8, 14), (0.42, 0.92), (0, 0),
-                (-24, 24), (0.28, 0.46), "all", (3, 8)),
+        _sprite("pistachio.svg", 8, "wander", (13, 20), (0.35, 0.78), (-5, 5),
+                (-15, 15), (0.34, 0.55), "edges", (5, 12)),
+        _sprite("sunflower-seed.svg", 10, "orbit", (8, 14), (0.42, 0.92), (-4, 4),
+                (-24, 24), (0.28, 0.46), "all", (4, 10)),
     )),
-    # The seven Haft-Seen symbols are all represented, with flowers and seeds
-    # adding a little motion without making the whole table rain down.
     "nowruz": SeasonalEffectProfile((
         _sprite("sabzeh.svg", 2, "sway", (34, 46), (0.32, 0.58), (0, 0),
                 (-7, 7), (0.43, 0.62), "corners", (2, 5)),
         _sprite("samanu.svg", 1, "sway", (31, 42), (0.24, 0.48), (0, 0),
                 (-6, 6), (0.40, 0.58), "edges", (2, 5)),
-        _sprite("senjed.svg", 1, "sway", (28, 39), (0.34, 0.64), (0, 0),
-                (-9, 9), (0.40, 0.58), "edges", (3, 7)),
+        _sprite("senjed.svg", 1, "wander", (28, 39), (0.34, 0.64), (-4, 4),
+                (-9, 9), (0.40, 0.58), "edges", (4, 9)),
         _sprite("garlic.svg", 1, "float", (27, 38), (0.32, 0.62), (0, 0),
                 (-10, 10), (0.39, 0.57), "corners", (3, 7)),
-        _sprite("apple.svg", 1, "float", (25, 36), (0.30, 0.58), (0, 0),
-                (-11, 11), (0.42, 0.60), "edges", (3, 8)),
-        _sprite("sumac.svg", 1, "sway", (28, 38), (0.28, 0.50), (0, 0),
+        _sprite("apple.svg", 1, "orbit", (25, 36), (0.30, 0.58), (0, 0),
+                (-11, 11), (0.42, 0.60), "edges", (4, 9)),
+        _sprite("sumac.svg", 1, "twinkle", (28, 38), (0.28, 0.50), (0, 0),
                 (-7, 7), (0.40, 0.57), "edges", (2, 6)),
         _sprite("vinegar.svg", 1, "float", (24, 35), (0.30, 0.56), (0, 0),
                 (-8, 8), (0.38, 0.56), "corners", (2, 6)),
@@ -141,24 +143,24 @@ EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
                 (-5, 5), (0.28, 0.48), "corners", (2, 5)),
         _sprite("candle.svg", 1, "float", (21, 31), (0.34, 0.68), (0, 0),
                 (-6, 6), (0.36, 0.54), "edges", (2, 5)),
-        _sprite("goldfish.svg", 1, "float", (24, 36), (0.25, 0.48), (0, 0),
-                (-8, 8), (0.33, 0.50), "all", (5, 12)),
-        _sprite("pistachio.svg", 5, "float", (12, 18), (0.42, 0.82), (0, 0),
-                (-15, 15), (0.30, 0.48), "edges", (3, 7)),
-        _sprite("sunflower-seed.svg", 6, "float", (8, 13), (0.46, 0.90), (0, 0),
+        _sprite("goldfish.svg", 1, "wander", (24, 36), (0.25, 0.48), (-6, 6),
+                (-8, 8), (0.33, 0.50), "all", (6, 14)),
+        _sprite("pistachio.svg", 5, "wander", (12, 18), (0.42, 0.82), (-5, 5),
+                (-15, 15), (0.30, 0.48), "edges", (4, 8)),
+        _sprite("sunflower-seed.svg", 6, "orbit", (8, 13), (0.46, 0.90), (-4, 4),
                 (-20, 20), (0.25, 0.42), "all", (3, 8)),
-        _sprite("blossom.svg", 6, "fall", (14, 22), (17, 34), (-8, 8),
-                (-24, 24), (0.30, 0.48), "all", (2, 5)),
+        _sprite("blossom.svg", 7, "flutter", (14, 22), (0.50, 1.05), (-8, 8),
+                (-34, 34), (0.30, 0.48), "all", (5, 11)),
     )),
     "pride-month": SeasonalEffectProfile((
         _sprite("rainbow-ribbon.svg", 8, "sway", (18, 30), (0.30, 0.62), (0, 0),
                 (-12, 12), (0.30, 0.50), "edges", (5, 12)),
-        _sprite("heart.svg", 11, "float", (15, 25), (0.38, 0.78), (0, 0),
-                (-12, 12), (0.28, 0.48), "all", (3, 8)),
+        _sprite("heart.svg", 11, "orbit", (15, 25), (0.38, 0.78), (0, 0),
+                (-12, 12), (0.28, 0.48), "all", (4, 10)),
     )),
     "programmers-day": SeasonalEffectProfile((
-        _sprite("code-token.svg", 9, "float", (17, 29), (0.36, 0.76), (0, 0),
-                (-12, 12), (0.30, 0.49), "edges", (4, 9)),
+        _sprite("code-token.svg", 9, "wander", (17, 29), (0.36, 0.76), (-6, 6),
+                (-12, 12), (0.30, 0.49), "edges", (5, 10)),
         _sprite("sparkle.svg", 12, "twinkle", (12, 24), (0.48, 1.0), (0, 0),
                 (-8, 8), (0.27, 0.48), "all", (2, 6)),
     )),
@@ -170,6 +172,11 @@ class SeasonalEffectsOverlay(QWidget):
 
     FRAME_INTERVAL_MS = 40
     SVG_RENDER_SIZE = 128
+    LIFETIME_SECONDS = (26.0, 36.0)
+    FADE_IN_SECONDS = (1.1, 2.1)
+    FADE_OUT_SECONDS = (2.0, 3.2)
+    RESPAWN_GAP = 22.0
+    POSITION_ATTEMPTS = 18
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -216,9 +223,6 @@ class SeasonalEffectsOverlay(QWidget):
                 if parent is not None:
                     self.setGeometry(parent.rect())
                     self._reset_particles()
-            # At startup the stack and its current page can be shown after this
-            # overlay was created while the top-level window was hidden. Defer
-            # the raise until Qt has completed the whole show/layout transaction.
             if event_type in {
                 QEvent.Type.Resize,
                 QEvent.Type.Show,
@@ -286,28 +290,163 @@ class SeasonalEffectsOverlay(QWidget):
             if not pixmap.isNull():
                 self._pixmaps[name] = pixmap
 
-    def _position_for(self, placement: str, width: float, height: float) -> tuple[float, float]:
+    def _sample_position(
+        self,
+        placement: str,
+        width: float,
+        height: float,
+    ) -> tuple[float, float]:
+        """Sample within a broad zone; 'all' covers the entire content canvas."""
+        margin_x = max(12.0, width * 0.045)
+        margin_y = max(12.0, height * 0.055)
+
         if placement == "corners":
             left = self._rng.random() < 0.5
             top = self._rng.random() < 0.5
-            x_band = (width * 0.035, width * 0.18)
-            y_band = (height * 0.04, height * 0.22)
-            if left:
-                x = self._rng.uniform(*x_band)
-            else:
-                x = self._rng.uniform(width - x_band[1], width - x_band[0])
-            if top:
-                y = self._rng.uniform(*y_band)
-            else:
-                y = self._rng.uniform(height - y_band[1], height - y_band[0])
+            x = (
+                self._rng.uniform(margin_x, width * 0.22)
+                if left else self._rng.uniform(width * 0.78, width - margin_x)
+            )
+            y = (
+                self._rng.uniform(margin_y, height * 0.24)
+                if top else self._rng.uniform(height * 0.76, height - margin_y)
+            )
             return x, y
+
         if placement == "edges":
-            if self._rng.random() < 0.5:
-                x = self._rng.uniform(width * 0.025, width * 0.13)
+            edge = self._rng.randrange(4)
+            if edge == 0:  # top
+                return self._rng.uniform(margin_x, width - margin_x), self._rng.uniform(
+                    margin_y, height * 0.12
+                )
+            if edge == 1:  # bottom
+                return self._rng.uniform(margin_x, width - margin_x), self._rng.uniform(
+                    height * 0.88, height - margin_y
+                )
+            if edge == 2:  # left
+                return self._rng.uniform(margin_x, width * 0.12), self._rng.uniform(
+                    margin_y, height - margin_y
+                )
+            return self._rng.uniform(width * 0.88, width - margin_x), self._rng.uniform(
+                margin_y, height - margin_y
+            )
+
+        if placement == "interior":
+            return (
+                self._rng.uniform(width * 0.18, width * 0.82),
+                self._rng.uniform(height * 0.18, height * 0.82),
+            )
+        return (
+            self._rng.uniform(margin_x, width - margin_x),
+            self._rng.uniform(margin_y, height - margin_y),
+        )
+
+    def _position_for(
+        self,
+        placement: str,
+        width: float,
+        height: float,
+        size: float,
+        occupied: list[tuple[float, float, float]],
+    ) -> tuple[float, float]:
+        """Choose the best of several random samples to avoid visible clusters."""
+        best_position = self._sample_position(placement, width, height)
+        best_score = -1.0
+        for _ in range(self.POSITION_ATTEMPTS):
+            x, y = self._sample_position(placement, width, height)
+            if not occupied:
+                return x, y
+            nearest = min(
+                math.hypot(x - other_x, y - other_y)
+                / max(30.0, (size + other_size) * 0.5 + self.RESPAWN_GAP)
+                for other_x, other_y, other_size in occupied
+            )
+            if nearest > best_score:
+                best_score = nearest
+                best_position = (x, y)
+            if nearest >= 1.0:
+                return x, y
+        return best_position
+
+    def _choose_spec(self, previous_asset: str | None = None) -> SeasonalSpriteSpec | None:
+        if self._profile is None:
+            return None
+        available = [
+            spec for spec in self._profile.sprites
+            if spec.asset in self._pixmaps
+        ]
+        if not available:
+            return None
+        alternatives = [spec for spec in available if spec.asset != previous_asset]
+        if alternatives:
+            available = alternatives
+        weights = [max(1, spec.count) for spec in available]
+        return self._rng.choices(available, weights=weights, k=1)[0]
+
+    def _create_particle(
+        self,
+        spec: SeasonalSpriteSpec,
+        width: float,
+        height: float,
+        occupied: list[tuple[float, float, float]] | None = None,
+        *,
+        initial_age: float = 0.0,
+        previous_asset: str | None = None,
+    ) -> _Particle:
+        occupied = occupied or []
+        size = self._rng.uniform(*spec.size_range)
+        x, y = self._position_for(
+            spec.placement, width, height, size, occupied
+        )
+        if spec.motion == "fall":
+            # Falling objects enter from above, while startup snow is staggered
+            # over the visible canvas so the first frame does not look empty.
+            if initial_age > 0:
+                y = self._rng.uniform(-height * 0.12, height * 0.94)
             else:
-                x = self._rng.uniform(width * 0.87, width * 0.975)
-            return x, self._rng.uniform(height * 0.10, height * 0.90)
-        return self._rng.uniform(0, width), self._rng.uniform(0, height)
+                y = -size - self._rng.uniform(0.0, height * 0.10)
+            x = self._rng.uniform(size, max(size + 1.0, width - size))
+
+        lifetime = self._rng.uniform(*self.LIFETIME_SECONDS)
+        age = min(max(0.0, initial_age), lifetime - 0.01)
+        opacity = self._rng.uniform(*spec.opacity_range)
+        phase_speed = self._rng.uniform(0.45, 1.25)
+        if spec.motion == "fall":
+            phase_speed = self._rng.uniform(0.6, 1.4)
+
+        return _Particle(
+            asset=spec.asset,
+            motion=spec.motion,
+            x=x,
+            y=y,
+            base_x=x,
+            base_y=y,
+            size=size,
+            speed=self._rng.uniform(*spec.speed_range),
+            speed_range=spec.speed_range,
+            drift=self._rng.uniform(*spec.drift_range),
+            drift_range=spec.drift_range,
+            rotation=self._rng.uniform(0.0, 360.0),
+            base_rotation=self._rng.uniform(-18.0, 18.0),
+            spin=self._rng.uniform(*spec.rotation_range),
+            opacity=opacity,
+            base_opacity=opacity,
+            phase=self._rng.uniform(0.0, math.tau),
+            phase_speed=phase_speed,
+            sway=self._rng.uniform(*spec.sway_range),
+            age=age,
+            lifetime=lifetime,
+            fade_in=self._rng.uniform(*self.FADE_IN_SECONDS),
+            fade_out=self._rng.uniform(*self.FADE_OUT_SECONDS),
+            flutter_distance=self._rng.uniform(28.0, 90.0),
+        )
+
+    @staticmethod
+    def _particle_opacity(particle: _Particle, motion_pulse: float = 1.0) -> float:
+        fade_in = min(1.0, particle.age / max(0.1, particle.fade_in))
+        remaining = max(0.0, particle.lifetime - particle.age)
+        fade_out = min(1.0, remaining / max(0.1, particle.fade_out))
+        return particle.base_opacity * fade_in * fade_out * motion_pulse
 
     def _reset_particles(self) -> None:
         profile = self._profile
@@ -317,52 +456,51 @@ class SeasonalEffectsOverlay(QWidget):
 
         width = max(1.0, float(self.width()))
         height = max(1.0, float(self.height()))
-        area_scale = min(1.28, max(0.72, math.sqrt((width * height) / (1080.0 * 650.0))))
+        area_scale = min(1.22, max(0.72, math.sqrt((width * height) / (1080.0 * 650.0))))
         self._particles = []
+        occupied: list[tuple[float, float, float]] = []
 
         for spec in profile.sprites:
             if spec.asset not in self._pixmaps:
                 continue
             count = max(1, int(round(spec.count * area_scale)))
             for _ in range(count):
-                size = self._rng.uniform(*spec.size_range)
-                x, y = self._position_for(spec.placement, width, height)
-                if spec.motion == "fall":
-                    y = self._rng.uniform(-height, height)
-                    x = self._rng.uniform(0, width)
-                rotation = self._rng.uniform(0.0, 360.0)
-                opacity = self._rng.uniform(*spec.opacity_range)
-                self._particles.append(
-                    _Particle(
-                        asset=spec.asset,
-                        motion=spec.motion,
-                        x=x,
-                        y=y,
-                        base_x=x,
-                        base_y=y,
-                        size=size,
-                        speed=self._rng.uniform(*spec.speed_range),
-                        speed_range=spec.speed_range,
-                        drift=self._rng.uniform(*spec.drift_range),
-                        drift_range=spec.drift_range,
-                        rotation=rotation,
-                        base_rotation=rotation,
-                        spin=self._rng.uniform(*spec.rotation_range),
-                        opacity=opacity,
-                        base_opacity=opacity,
-                        phase=self._rng.uniform(0.0, math.tau),
-                        phase_speed=(
-                            self._rng.uniform(*spec.speed_range)
-                            if spec.motion != "fall"
-                            else self._rng.uniform(0.45, 1.05)
-                        ),
-                        sway=self._rng.uniform(*spec.sway_range),
-                    )
+                lifetime = self._rng.uniform(*self.LIFETIME_SECONDS)
+                initial_age = self._rng.uniform(0.0, lifetime * 0.72)
+                particle = self._create_particle(
+                    spec, width, height, occupied, initial_age=initial_age
                 )
+                particle.lifetime = lifetime
+                particle.age = initial_age
+                particle.opacity = self._particle_opacity(particle)
+                self._particles.append(particle)
+                occupied.append((particle.x, particle.y, particle.size))
+
+    def _respawn_particle(
+        self,
+        index: int,
+        old_particle: _Particle,
+        width: float,
+        height: float,
+    ) -> None:
+        occupied = [
+            (other.x, other.y, other.size)
+            for other_index, other in enumerate(self._particles)
+            if other_index != index
+        ]
+        spec = self._choose_spec(old_particle.asset)
+        if spec is None:
+            return
+        self._particles[index] = self._create_particle(
+            spec,
+            width,
+            height,
+            occupied,
+            previous_asset=old_particle.asset,
+        )
 
     def _advance(self) -> None:
-        profile = self._profile
-        if profile is None or not self._particles:
+        if self._profile is None or not self._particles:
             self._timer.stop()
             return
 
@@ -372,52 +510,94 @@ class SeasonalEffectsOverlay(QWidget):
         width = max(1.0, float(self.width()))
         height = max(1.0, float(self.height()))
 
-        for particle in self._particles:
+        for index, particle in enumerate(tuple(self._particles)):
+            particle.age += delta
+            if particle.age >= particle.lifetime:
+                self._respawn_particle(index, particle, width, height)
+                continue
+
             particle.phase += delta * particle.phase_speed
+            motion_pulse = 1.0
+
             if particle.motion == "fall":
                 particle.y += particle.speed * delta
                 particle.x += (
-                    particle.drift + math.sin(particle.phase + particle.y * 0.012) * 5.0
+                    particle.drift + math.sin(particle.phase + particle.y * 0.012) * 7.0
                 ) * delta
                 particle.rotation = (particle.rotation + particle.spin * delta) % 360.0
                 if particle.y > height + particle.size:
-                    particle.y = -particle.size - self._rng.uniform(0.0, 90.0)
-                    particle.x = self._rng.uniform(-particle.size, width + particle.size)
+                    particle.y = -particle.size - self._rng.uniform(0.0, 70.0)
+                    particle.x = self._rng.uniform(particle.size, max(particle.size + 1, width - particle.size))
                     particle.speed = self._rng.uniform(*particle.speed_range)
                     particle.drift = self._rng.uniform(*particle.drift_range)
+
             elif particle.motion == "sway":
                 particle.x = particle.base_x + math.sin(particle.phase) * particle.sway
-                particle.y = particle.base_y + (
-                    math.cos(particle.phase * 0.72) * particle.sway * 0.24
-                )
+                particle.y = particle.base_y + math.cos(particle.phase * 0.72) * particle.sway * 0.28
                 particle.rotation = (
                     particle.base_rotation + math.sin(particle.phase * 0.78) * particle.spin
                 )
+
             elif particle.motion == "float":
                 particle.x = particle.base_x + math.sin(particle.phase) * particle.sway
-                particle.y = particle.base_y + (
-                    math.cos(particle.phase * 0.83) * particle.sway * 0.68
-                )
+                particle.y = particle.base_y + math.cos(particle.phase * 0.83) * particle.sway * 0.72
                 particle.rotation = (
                     particle.base_rotation + math.sin(particle.phase * 0.65) * particle.spin
                 )
+
             elif particle.motion == "twinkle":
-                particle.x = (
-                    particle.base_x + math.sin(particle.phase * 0.52) * particle.sway * 0.38
-                )
-                particle.y = (
-                    particle.base_y + math.cos(particle.phase * 0.63) * particle.sway * 0.30
-                )
+                particle.x = particle.base_x + math.sin(particle.phase * 0.52) * particle.sway * 0.38
+                particle.y = particle.base_y + math.cos(particle.phase * 0.63) * particle.sway * 0.30
                 particle.rotation = (
                     particle.base_rotation + math.sin(particle.phase * 0.72) * particle.spin
                 )
-                pulse = 0.38 + 0.62 * (
-                    0.5 + 0.5 * math.sin(particle.phase * 2.0)
-                )
-                particle.opacity = particle.base_opacity * pulse
+                motion_pulse = 0.42 + 0.58 * (0.5 + 0.5 * math.sin(particle.phase * 2.0))
 
-            particle.x = max(-particle.size, min(width, particle.x))
-            particle.y = max(-particle.size, min(height, particle.y))
+            elif particle.motion == "wander":
+                particle.x = (
+                    particle.base_x
+                    + math.sin(particle.phase * 0.71) * particle.sway
+                    + math.sin(particle.phase * 0.29) * particle.drift * 2.0
+                )
+                particle.y = (
+                    particle.base_y
+                    + math.cos(particle.phase * 0.53) * particle.sway * 0.76
+                    + math.sin(particle.phase * 0.37) * particle.drift
+                )
+                particle.rotation = (
+                    particle.base_rotation + math.sin(particle.phase * 0.61) * particle.spin
+                )
+
+            elif particle.motion == "orbit":
+                radius_x = particle.sway
+                radius_y = max(2.0, particle.sway * 0.68)
+                particle.x = particle.base_x + math.cos(particle.phase) * radius_x
+                particle.y = particle.base_y + math.sin(particle.phase) * radius_y
+                particle.rotation = (
+                    particle.base_rotation + math.sin(particle.phase) * particle.spin
+                )
+
+            elif particle.motion == "flutter":
+                progress = min(1.0, particle.age / particle.lifetime)
+                particle.x = (
+                    particle.base_x
+                    + math.sin(particle.phase * 1.35) * particle.sway
+                    + math.sin(particle.phase * 0.42) * particle.drift * 2.0
+                )
+                particle.y = (
+                    particle.base_y
+                    + progress * particle.flutter_distance
+                    + math.cos(particle.phase * 0.85) * particle.sway * 0.52
+                )
+                particle.rotation = (
+                    particle.base_rotation + math.sin(particle.phase * 1.3) * particle.spin
+                )
+                motion_pulse = 0.84 + 0.16 * (0.5 + 0.5 * math.sin(particle.phase * 1.8))
+
+            particle.x = max(-particle.size, min(width + particle.size, particle.x))
+            particle.y = max(-particle.size, min(height + particle.size, particle.y))
+            particle.opacity = self._particle_opacity(particle, motion_pulse)
+
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -430,7 +610,7 @@ class SeasonalEffectsOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         for particle in self._particles:
             pixmap = self._pixmaps.get(particle.asset)
-            if pixmap is None or pixmap.isNull():
+            if pixmap is None or pixmap.isNull() or particle.opacity <= 0.005:
                 continue
             half = particle.size / 2.0
             painter.save()
