@@ -1,6 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-<defs><linearGradient id="fruit" x1=".15" y1=".1" x2=".85" y2="1"><stop stop-color="#ff7880"/><stop offset=".48" stop-color="#d92748"/><stop offset="1" stop-color="#8f173d"/></linearGradient></defs>
-<path d="M48 23c-20-10-37 5-36 29 1 23 17 36 36 36s35-13 36-36c1-24-16-39-36-29z" fill="url(#fruit)" stroke="#ffb0a1" stroke-width="2.5"/>
-<path d="M48 25l-13-13 3 17-11-8 8 17M48 25l13-13-3 17 11-8-8 17" fill="#3c965b" stroke="#236e48" stroke-width="2.4" stroke-linejoin="round"/>
-<path d="M27 42c2-7 7-11 13-12" fill="none" stroke="#ffd0b5" stroke-width="4" stroke-linecap="round" opacity=".75"/>
-<circle cx="35" cy="58" r="3" fill="#ffb0a1" opacity=".65"/><circle cx="57" cy="68" r="2.5" fill="#ffb0a1" opacity=".6"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="skin" x1="20" y1="25" x2="105" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff7180"/><stop offset=".38" stop-color="#df244d"/><stop offset=".78" stop-color="#a90c3a"/><stop offset="1" stop-color="#740d34"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="48" y1="10" x2="83" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f8a0a0"/><stop offset=".48" stop-color="#c71b49"/><stop offset="1" stop-color="#801238"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="50" y1="13" x2="78" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#69a65d"/><stop offset="1" stop-color="#24583f"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0" cy="0" r="1" gradientTransform="matrix(19 26 -18 13 43 48)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="64" cy="113" rx="31" ry="6" fill="#50172b" opacity=".16"/>
+  <path d="M62 23c-2-7-1-12 3-16 4 5 5 10 2 17" fill="#6d462e"/>
+  <path d="M64 28c-9-11-18-12-27-7 6 1 11 5 14 12-9-4-16-2-20 5 10-2 17 1 22 7 6-7 13-9 22-7 5-6 12-9 21-7-5-8-13-10-23-5 2-8 7-12 14-14-10-4-19 1-23 16Z" fill="url(#leaf)" stroke="#214b39" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M64 25c-5 6-8 10-8 17h17c-1-8-4-13-9-17Z" fill="url(#crown)" stroke="#86123a" stroke-width="1.5"/>
+  <path d="M64 32v11M55 35l-5 7m24-7 5 7" fill="none" stroke="#f8b4a9" stroke-width="2" stroke-linecap="round"/>
+  <path d="M64 31c-12-7-23-4-33 3-11 8-16 21-14 38 3 23 22 41 42 45 3 1 4-2 5-5 1 3 3 6 6 5 20-4 39-22 41-45 2-17-3-30-14-38-10-7-21-10-33-3Z" fill="url(#skin)" stroke="#811137" stroke-width="2"/>
+  <path d="M64 38c-8-5-18-3-26 3-7 6-11 15-10 27 1 14 10 27 20 34-8-13-8-29-3-43 4-11 10-17 19-21Z" fill="url(#shine)"/>
+  <path d="M84 44c10 9 15 21 12 35-2 11-8 20-17 27 16-9 26-24 26-41-1-13-8-22-21-28Z" fill="#7e0d35" opacity=".23"/>
+  <path d="M36 93c8 10 17 16 28 19m31-19c-6 9-14 14-24 18" fill="none" stroke="#ff9a9d" stroke-width="2" opacity=".28" stroke-linecap="round"/>
+</svg>
