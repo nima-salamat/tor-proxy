@@ -876,11 +876,8 @@ class SettingWindow(QWidget):
             page = DeveloperSettingsPage(
                 self.page_setting,
                 on_back=self._close_developer_settings,
-                on_event_preview=getattr(
-                    self._parent, "_set_seasonal_effect_preview", None
-                ),
-                on_preview_reset=getattr(
-                    self._parent, "_clear_seasonal_effect_preview", None
+                on_apply_settings=getattr(
+                    self._parent, "_set_seasonal_effect_settings", None
                 ),
             )
             self.page_setting.addWidget(page)
@@ -893,14 +890,12 @@ class SettingWindow(QWidget):
         self.page_setting.setCurrentWidget(page)
         page.refresh_language(str(CONFIG.get("language", "en") or "en"))
         page.apply_theme(str(CONFIG.get("mode", "dark") or "dark"))
-        page.activate_effect_preview()
 
     def _close_developer_settings(self) -> None:
         """Return to the last regular Settings destination."""
         page = getattr(self, "_developer_settings_page", None)
         if page is not None:
             page.dismiss_preview()
-            page.reset_effect_preview()
 
         self._settings_navigation.show()
         previous = self._developer_previous_page
