@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="wax" x1="39" y1="38" x2="83" y2="107" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff9e6"/><stop offset=".55" stop-color="#f0d7a8"/><stop offset="1" stop-color="#c7a77a"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="63" y1="7" x2="65" y2="51" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff2a1"/><stop offset=".4" stop-color="#ffb83d"/><stop offset="1" stop-color="#f05a2a"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="29" y1="91" x2="101" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff0a1"/><stop offset=".5" stop-color="#c58b32"/><stop offset="1" stop-color="#80501f"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 6c-7 12-17 22-15 34 1 9 7 15 15 15s14-6 15-15C81 28 70 17 64 6Z" fill="url(#flame)" stroke="#d85a24" stroke-width="1.5"/>
+  <path d="M64 22c-4 8-7 13-6 19 1 4 3 6 6 6s5-2 6-6c1-6-2-11-6-19Z" fill="#fff5c3" opacity=".85"/>
+  <path d="M64 52v9" stroke="#6b4934" stroke-width="3" stroke-linecap="round"/>
+  <path d="M43 57c0-5 9-8 21-8s21 3 21 8v45c0 7-9 12-21 12s-21-5-21-12V57Z" fill="url(#wax)" stroke="#b89970" stroke-width="2"/>
+  <ellipse cx="64" cy="57" rx="21" ry="8" fill="#fff1d2" stroke="#c9aa7d" stroke-width="1.5"/>
+  <path d="M43 71c-5 5-4 12 1 15 4-2 6-8 5-13m35-2c5 5 4 12-1 15-4-2-6-8-5-13" fill="#e7c99e"/>
+  <path d="M34 111h60l11 8H23l11-8Z" fill="url(#gold)" stroke="#8e6028" stroke-width="2"/>
+  <path d="M48 111c3-7 8-10 16-10s13 3 16 10" fill="none" stroke="#f6d77e" stroke-width="3"/>
+</svg>
