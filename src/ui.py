@@ -1,5 +1,6 @@
 from collections import deque
 from contextlib import contextmanager
+from datetime import date
 import ctypes
 import sys
 import time
@@ -72,6 +73,11 @@ from torproxy.paths import resource_path
 import logging
 from config import CONFIG, IS_LINUX, IS_WINDOWS
 from ui_.window.proxy_window import ProxyWindow
+from ui_.window.celebrations import (
+    CelebrationBanner,
+    celebration_for_date as active_celebration,
+    claim_celebration_announcement,
+)
 from ui_.window.custom_titlebar import CustomTitleBar
 from ui_.window.dialogs import QMessageBox, ExitConfirmDialog
 logger = logging.getLogger(__name__)
@@ -668,6 +674,15 @@ class Window(DeferredPagesMixin, QMainWindow):
         # may open it downward over the tray icon. Position our menu explicitly.
         self.tray_icon.activated.connect(self._on_tray_activated)
         self.tray_icon.show()
+
+        # Event cards are deliberately delayed until after the first Home frame.
+        self._celebration_banner = None
+        self._celebration_seen_keys = set()
+        self._celebration_check_timer = QTimer(self)
+        self._celebration_check_timer.setInterval(60 * 60 * 1000)
+        self._celebration_check_timer.timeout.connect(self._check_for_celebration)
+        self._celebration_check_timer.start()
+        QTimer.singleShot(1400, self._check_for_celebration)
 
         self.toggle_visibility_signal.connect(self._toggle_visibility)
         self.hotkey_error_signal.connect(self._on_hotkey_error)
@@ -2439,6 +2454,37 @@ class Window(DeferredPagesMixin, QMainWindow):
         if app is not None:
             app.installEventFilter(self._home_island_mouse_guard)
 
+    def _check_for_celebration(self) -> None:
+        """Show an active calendar event once per year, without touching Tor state."""
+        today = date.today()
+        event = active_celebration(today)
+        if event is None:
+            return
+        seen_key = f"{event.key}:{today.year}"
+        if seen_key in self._celebration_seen_keys:
+            return
+        if not claim_celebration_announcement(event.key, today.year):
+            self._celebration_seen_keys.add(seen_key)
+            return
+        self._celebration_seen_keys.add(seen_key)
+        try:
+            previous = self._celebration_banner
+            if previous is not None:
+                previous.hide()
+                previous.deleteLater()
+            self._celebration_banner = CelebrationBanner(
+                self.main_widget,
+                event,
+                language=str(CONFIG.get("language", "en") or "en"),
+            )
+            self._celebration_banner.show_for_event(
+                event,
+                language=str(CONFIG.get("language", "en") or "en"),
+                animate=system_animations_enabled(),
+            )
+        except (RuntimeError, TypeError, ValueError):
+            logger.exception("Could not display the %s celebration card.", event.key)
+
     def _show_notifications(self):
         """Open or dismiss the non-blocking notification menu explicitly."""
         if self.notifications_menu.isVisible():
@@ -3701,6 +3747,9 @@ class Window(DeferredPagesMixin, QMainWindow):
             return
 
         set_application_language(language)
+        celebration_banner = getattr(self, "_celebration_banner", None)
+        if celebration_banner is not None:
+            celebration_banner.set_language(language)
         self._refresh_activity_status()
         self._refresh_global_state_button_text()
         menu_bar = getattr(self, "menu_bar", None)
