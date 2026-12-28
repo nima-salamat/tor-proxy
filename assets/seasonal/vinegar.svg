@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="glass" x1="34" y1="23" x2="97" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#efffff" stop-opacity=".85"/><stop offset=".35" stop-color="#b7e0d7" stop-opacity=".55"/><stop offset="1" stop-color="#6eaaa1" stop-opacity=".82"/>
+    </linearGradient>
+    <linearGradient id="liquid" x1="39" y1="63" x2="91" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d99c44"/><stop offset=".5" stop-color="#9e5a28"/><stop offset="1" stop-color="#633a25"/>
+    </linearGradient>
+    <linearGradient id="cork" x1="47" y1="9" x2="81" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e6bd83"/><stop offset="1" stop-color="#94633e"/>
+    </linearGradient>
+  </defs>
+  <path d="M48 13h32v17c0 8 5 14 13 22 7 7 10 15 10 27v25c0 9-7 14-39 14s-39-5-39-14V79c0-12 3-20 10-27 8-8 13-14 13-22V13Z" fill="url(#glass)" stroke="#63948e" stroke-width="2.4"/>
+  <path d="M37 67c15 7 39 7 54 0 4 5 5 9 5 15v20c0 7-9 10-32 10s-32-3-32-10V82c0-6 1-10 5-15Z" fill="url(#liquid)" opacity=".92"/>
+  <path d="M46 15h36v14H46Z" fill="url(#cork)" stroke="#855738" stroke-width="1.8"/>
+  <path d="M48 40c-4 8-14 15-14 32v25" fill="none" stroke="#fff" stroke-width="4" opacity=".65" stroke-linecap="round"/>
+  <path d="M61 46c-5 9-7 17-7 29" fill="none" stroke="#fff" stroke-width="2" opacity=".48" stroke-linecap="round"/>
+  <path d="M39 88c13 5 38 6 50 0" fill="none" stroke="#f4d18c" stroke-width="2" opacity=".55"/>
+  <path d="M48 107c9 3 24 3 32 0" fill="none" stroke="#fff" stroke-width="2" opacity=".55"/>
+</svg>
