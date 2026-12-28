@@ -26,6 +26,9 @@ from ui_.window.design import desktop_palette
 from ui_.window.theme import system_animations_enabled
 
 
+__all__ = ["DeveloperSettingsPage", "DeveloperUnlockSequence"]
+
+
 class DeveloperSettingsPage(QWidget):
     """Hidden controls for persistent seasonal appearance across the application."""
 
@@ -276,6 +279,9 @@ class DeveloperSettingsPage(QWidget):
             f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, {stops}); "
             "border: none; border-top-left-radius: 12px; border-top-right-radius: 12px; }"
         )
+        self.preview_button.setEnabled(
+            self._selected_event_key != "auto" or celebration_for_date() is not None
+        )
         palette = desktop_palette(self._mode)
         self.preview_card.setStyleSheet(
             "QFrame#developerPreviewCard { "
@@ -422,6 +428,8 @@ class DeveloperSettingsPage(QWidget):
         self._refresh_preview_card()
 
     def preview_notification(self) -> None:
+        if self._selected_event_key == "auto" and celebration_for_date() is None:
+            return
         if self._banner is None:
             self._banner = CelebrationBanner(
                 self,
