@@ -175,7 +175,12 @@ def test_developer_page_exposes_persistent_global_application(qt_app):
         assert "saved" in page.notice_label.text().lower()
         assert page.event_selector.findData("auto") >= 0
         assert page.apply_button.isEnabled()
-        assert page.preview_button.isEnabled()
+        from ui_.window.celebrations import celebration_for_date
+
+        expected_preview_enabled = (
+            page._selected_event_key != "auto" or celebration_for_date() is not None
+        )
+        assert page.preview_button.isEnabled() is expected_preview_enabled
         assert page.effects_toggle.isChecked() == bool(
             __import__("config").CONFIG.get("seasonal_effects_enabled", True)
         )
