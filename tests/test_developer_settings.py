@@ -51,6 +51,7 @@ def test_only_top_settings_button_unlocks_developer_after_eight_clicks(qt_app):
 
     fake = SimpleNamespace(
         stack=FakeStack(),
+        PAGE_SETTINGS=Window.PAGE_SETTINGS,
         settingWidget=SimpleNamespace(
             _show_developer_settings=lambda: opened.append(True)
         ),
@@ -82,6 +83,7 @@ def test_settings_unlock_does_not_count_when_settings_is_not_current(qt_app):
 
     fake = SimpleNamespace(
         stack=FakeStack(),
+        PAGE_SETTINGS=Window.PAGE_SETTINGS,
         settingWidget=SimpleNamespace(
             _show_developer_settings=lambda: opened.append(True)
         ),
