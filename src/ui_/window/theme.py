@@ -169,13 +169,14 @@ def system_animations_enabled(platform: str | None = None) -> bool:
     return bool(enabled)
 
 
-def system_animations_enabled_for_status() -> bool:
-    """Keep the lifecycle spinner responsive while refreshing a known preference.
+def system_animations_enabled_live() -> bool:
+    """Return the last known motion preference while refreshing stale values.
 
-    Other decorative animations fail closed when the cached OS preference is
-    stale. The persistent Tor status indicator instead keeps the last known
-    preference during the short background refresh, then observes the new value
-    on its next lifecycle tick. A missing first value remains fail-closed.
+    Long-running decorative effects poll this helper so desktop Reduce Motion
+    changes are picked up without restarting the application. While a background
+    probe is in flight, the last known value is retained to avoid a periodic
+    stop/start flicker at the cache TTL boundary. A missing first value remains
+    fail-closed until the first probe completes.
     """
     current_platform = sys.platform
     now = time.monotonic()
@@ -189,9 +190,12 @@ def system_animations_enabled_for_status() -> bool:
     enabled, checked_at = cached
     if now - checked_at >= _SYSTEM_ANIMATION_CACHE_TTL_SECONDS:
         _refresh_system_animations_enabled_async(current_platform)
-        # Preserve the last known setting while its replacement is read. This
-        # avoids repeatedly stopping a running status spinner on cache expiry.
     return bool(enabled)
+
+
+def system_animations_enabled_for_status() -> bool:
+    """Compatibility wrapper for the persistent Tor status indicator."""
+    return system_animations_enabled_live()
 
 
 def _windows_application_theme() -> str:
