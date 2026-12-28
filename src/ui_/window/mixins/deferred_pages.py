@@ -718,6 +718,9 @@ class DeferredPagesMixin:
                 placeholder.deleteLater()
                 if was_current:
                     self.stack.setCurrentWidget(page)
+                    seasonal_overlay = getattr(self, "seasonal_effects_overlay", None)
+                    if seasonal_overlay is not None and seasonal_overlay.isVisible():
+                        seasonal_overlay.raise_()
                 if index == self.PAGE_SETTINGS:
                     self._apply_pending_settings_navigation()
             elapsed_ms = (time.perf_counter() - page_load_started) * 1000.0
@@ -752,6 +755,9 @@ class DeferredPagesMixin:
                 placeholder.deleteLater()
                 if was_current:
                     self.stack.setCurrentWidget(page)
+                    seasonal_overlay = getattr(self, "seasonal_effects_overlay", None)
+                    if seasonal_overlay is not None and seasonal_overlay.isVisible():
+                        seasonal_overlay.raise_()
             else:
                 if isinstance(page, QWidget):
                     page.deleteLater()
@@ -759,6 +765,9 @@ class DeferredPagesMixin:
                     self.stack.insertWidget(index, placeholder)
                 if was_current:
                     self.stack.setCurrentWidget(placeholder)
+                    seasonal_overlay = getattr(self, "seasonal_effects_overlay", None)
+                    if seasonal_overlay is not None and seasonal_overlay.isVisible():
+                        seasonal_overlay.raise_()
                 if index == self.PAGE_SETTINGS:
                     self.settingWidget = None
                     self.block_host_window = None
