@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bowl" x1="20" y1="66" x2="109" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f6d8b7"/><stop offset=".48" stop-color="#d89a64"/><stop offset="1" stop-color="#9d593c"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="26" y1="32" x2="103" y2="86" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f9d99b"/><stop offset=".52" stop-color="#c98547"/><stop offset="1" stop-color="#8f4b2f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="23" y1="54" x2="105" y2="78" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff0d9"/><stop offset="1" stop-color="#c98d5e"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="111" rx="39" ry="6" fill="#57351e" opacity=".14"/>
+  <path d="M17 65c4 23 22 42 47 43 25-1 43-20 47-43H17Z" fill="url(#bowl)" stroke="#885132" stroke-width="2.5"/>
+  <path d="M25 67c8 14 21 22 39 22s31-8 39-22" fill="none" stroke="#fff0d8" stroke-width="3" opacity=".8"/>
+  <ellipse cx="64" cy="62" rx="48" ry="22" fill="url(#rim)" stroke="#9d6747" stroke-width="2"/>
+  <ellipse cx="64" cy="58" rx="41" ry="16" fill="url(#cream)" stroke="#9a562f" stroke-width="1.5"/>
+  <path d="M38 57c10-9 24-11 38-7 8 2 15 7 19 12-10 5-23 7-35 5-9-1-16-5-22-10Z" fill="#f3c77e" opacity=".7"/>
+  <path d="M51 58c7-6 17-8 27-4 5 2 8 6 8 10-9 4-20 4-29 1" fill="none" stroke="#fff0ca" stroke-width="3" stroke-linecap="round" opacity=".75"/>
+  <path d="M29 79c10 9 22 14 35 14 14 0 26-5 35-14" fill="none" stroke="#a8613e" stroke-width="2" opacity=".7"/>
+</svg>
