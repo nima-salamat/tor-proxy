@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="garlic" x1="28" y1="37" x2="95" y2="111" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fffdf0"/><stop offset=".48" stop-color="#e9dfd4"/><stop offset="1" stop-color="#b6a3a0"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="52" y1="14" x2="75" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8eaa78"/><stop offset="1" stop-color="#476b4b"/>
+    </linearGradient>
+  </defs>
+  <path d="M62 15c-7 11-9 22-8 32-19 6-34 24-34 43 0 17 17 27 43 27s43-10 43-27c0-19-15-37-34-43 1-10-1-21-10-32Z" fill="url(#garlic)" stroke="#9c8b87" stroke-width="2"/>
+  <path d="M62 17c-2 13-1 25 2 36-9 7-15 23-14 40 1 11 5 19 13 24-22-3-34-14-34-29 0-17 12-31 31-37-2-13-1-24 2-34Z" fill="#fff" opacity=".48"/>
+  <path d="M63 16c-4-7-2-12 3-14 4 7 6 13 4 19 11 3 18 8 20 17-9-4-17-5-25-3-9-2-17-1-25 3 3-9 10-14 20-17-1-2 0-4 3-5Z" fill="url(#skin)" stroke="#3b6244" stroke-width="1.5"/>
+  <path d="M63 50c-8 17-10 36-5 62m7-62c7 17 10 36 5 62m-14-57c-10 15-12 33-5 50m27-50c10 15 12 33 5 50" fill="none" stroke="#c7b9b4" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+  <path d="M42 93c5 10 12 15 22 17m22-17c-5 10-12 15-22 17" fill="none" stroke="#fff" stroke-width="2" opacity=".7" stroke-linecap="round"/>
+</svg>
