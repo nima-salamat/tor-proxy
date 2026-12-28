@@ -105,10 +105,26 @@ def _sprite(
 
 EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
     "christmas": SeasonalEffectProfile((
-        _sprite("snowflake.svg", 29, "fall", (13, 25), (38, 84), (-15, 15),
+        _sprite("snowflake.svg", 23, "fall", (13, 25), (38, 84), (-15, 15),
                 (-34, 34), (0.25, 0.46), "all", (2, 5)),
-        _sprite("star.svg", 8, "twinkle", (14, 24), (0.55, 1.15), (0, 0),
+        _sprite("star.svg", 6, "twinkle", (14, 24), (0.55, 1.15), (0, 0),
                 (-7, 7), (0.28, 0.50), "corners", (2, 6)),
+        _sprite("christmas-candy-cane.svg", 2, "sway", (21, 30), (0.28, 0.52), (0, 0),
+                (-8, 8), (0.36, 0.54), "edges", (3, 7)),
+        _sprite("christmas-wreath.svg", 1, "sway", (32, 42), (0.22, 0.42), (0, 0),
+                (-6, 6), (0.38, 0.56), "corners", (2, 5)),
+        _sprite("christmas-holly.svg", 2, "float", (24, 34), (0.28, 0.52), (0, 0),
+                (-9, 9), (0.34, 0.52), "edges", (3, 7)),
+        _sprite("christmas-snowman.svg", 1, "float", (30, 40), (0.26, 0.46), (0, 0),
+                (-5, 5), (0.38, 0.56), "corners", (2, 5)),
+        _sprite("christmas-penguin.svg", 1, "wander", (24, 33), (0.32, 0.58), (-3, 3),
+                (-8, 8), (0.34, 0.52), "edges", (4, 8)),
+        _sprite("christmas-tree.svg", 1, "sway", (34, 46), (0.22, 0.42), (0, 0),
+                (-5, 5), (0.36, 0.54), "corners", (2, 5)),
+        _sprite("christmas-pine.svg", 1, "sway", (29, 39), (0.24, 0.44), (0, 0),
+                (-6, 6), (0.32, 0.50), "edges", (2, 5)),
+        _sprite("christmas-sled.svg", 1, "wander", (24, 33), (0.28, 0.52), (-4, 4),
+                (-8, 8), (0.30, 0.48), "edges", (4, 8)),
     )),
     "yalda-night": SeasonalEffectProfile((
         _sprite("yalda-pomegranate.png", 2, "sway", (34, 48), (0.34, 0.62), (0, 0),

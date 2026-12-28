@@ -87,6 +87,7 @@ EVENTS: tuple[CelebrationEvent, ...] = (
         month=12,
         start_day=24,
         end_day=26,
+        artwork="christmas-card.jpg",
     ),
     CelebrationEvent(
         key="nowruz",

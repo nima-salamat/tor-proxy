@@ -33,7 +33,9 @@ The motion engine uses distinct movement styles:
 
 ## Event artwork
 
-- **Christmas:** detailed snowflakes and faceted stars.
+- **Christmas:** falling snow and faceted stars, accompanied by a downloaded
+  CC0 illustration scene, candy canes, a wreath, holly, a snowman, a penguin,
+  decorated tree, snowy pine and sled.
 - **Yalda:** a rounded pomegranate with its characteristic crown, a layered
   watermelon wedge with seeds, ruby pomegranate arils, pistachios and striped
   sunflower seeds.
@@ -46,6 +48,12 @@ The motion engine uses distinct movement styles:
   nonbinary, pansexual, asexual and genderfluid flags, with subtle ribbon and
   heart accents.
 - **Programmer's Day:** code tokens and sparkles.
+
+The Christmas decorations and card artwork are sourced from
+[CaptExcellent/kits-library-assets](https://github.com/CaptExcellent/kits-library-assets),
+from its Winter kit. The original illustrations are dedicated to the public
+domain under CC0 1.0; the license is included as
+`assets/seasonal/kitbitz-CC0-LICENSE.md`.
 
 The Pride flag SVGs are sourced from
 [Yellow-Dog-Man/PrideFlags](https://github.com/Yellow-Dog-Man/PrideFlags)
@@ -62,6 +70,7 @@ Sprite entrance and exit use eased opacity curves and a subtle scale transition.
 Newly spawned sprites start with their computed fade-in opacity on their first
 frame, rather than flashing at full opacity before the next animation tick.
 Reduced-motion preferences leave a fully composed static scene and stop the
-particle animation timer. The PyInstaller spec collects every SVG and PNG in `assets/seasonal`, as
-well as the third-party notices and separate artwork license texts, so the
-artwork and its licensing information are included in portable builds.
+particle animation timer. The PyInstaller spec collects SVG, PNG, JPG, JPEG and WebP files in
+`assets/seasonal`, as well as third-party notices and separate artwork license
+texts, so the artwork and its licensing information are included in portable
+builds.

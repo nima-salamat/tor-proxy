@@ -23,8 +23,13 @@ datas += [
     for asset in sorted((ROOT / "assets" / "seasonal").glob("*.png"))
 ]
 datas += [
+    (str(asset), "assets/seasonal")
+    for pattern in ("*.jpg", "*.jpeg", "*.webp")
+    for asset in sorted((ROOT / "assets" / "seasonal").glob(pattern))
+]
+datas += [
     (str(ROOT / "assets" / "seasonal" / name), "assets/seasonal")
-    for name in ("THIRD_PARTY_NOTICES.md", "yalda-itemart-LICENSE.md", "prideflags-CC0-LICENSE.md")
+    for name in ("THIRD_PARTY_NOTICES.md", "yalda-itemart-LICENSE.md", "prideflags-CC0-LICENSE.md", "kitbitz-CC0-LICENSE.md")
 ]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")

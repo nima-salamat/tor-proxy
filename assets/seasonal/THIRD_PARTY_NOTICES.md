@@ -77,3 +77,26 @@ The source repository provides these files under CC0 1.0 Universal. The CC0
 dedication allows reuse, modification, and redistribution, including
 commercial use. The source's license and third-party-rights disclaimer apply;
 the full CC0 text is included in `prideflags-CC0-LICENSE.md`.
+
+
+## Kitbitz — Christmas and winter artwork
+
+The following downloaded illustrations come from the Winter kit in
+`CaptExcellent/kits-library-assets`:
+
+- `christmas-card.jpg` — `kits/winter-kit/Winter Example.jpg`
+- `christmas-candy-cane.svg` — `kits/winter-kit/Candy cane single.svg`
+- `christmas-wreath.svg` — `kits/winter-kit/Christmas wreath.svg`
+- `christmas-holly.svg` — `kits/winter-kit/Holly brush.svg`
+- `christmas-snowman.svg` — `kits/winter-kit/Snowman.svg`
+- `christmas-penguin.svg` — `kits/winter-kit/Penguin.svg`
+- `christmas-tree.svg` — `kits/winter-kit/Christmas tree inside.svg`
+- `christmas-pine.svg` — `kits/winter-kit/Pine Medium 1.svg`
+- `christmas-sled.svg` — `kits/winter-kit/Sled.svg`
+
+Source: https://github.com/CaptExcellent/kits-library-assets
+
+The original illustration assets are dedicated to the public domain under
+CC0 1.0 Universal. Commercial use and modification are permitted; attribution
+is not required. The source license text is included in
+`kitbitz-CC0-LICENSE.md`.
