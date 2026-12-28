@@ -187,3 +187,49 @@ def test_developer_page_exposes_persistent_global_application(qt_app):
     finally:
         page.close()
         page.deleteLater()
+
+
+
+def test_window_persists_manual_seasonal_choice_and_applies_it_globally(
+    qt_app, monkeypatch
+):
+    from types import MethodType
+
+    import ui
+    from config import DEFAULT_DATA
+    from ui import Window
+    from ui_.window.celebrations import EVENTS
+
+    saved = dict(DEFAULT_DATA)
+
+    class FakeConfig:
+        def update_many(self, values):
+            saved.update(values)
+
+        def get(self, name, default=None):
+            return saved.get(name, default)
+
+    applied = []
+    overlay = SimpleNamespace(
+        set_event=lambda event: applied.append(event.key if event else None)
+    )
+    fake_window = SimpleNamespace(seasonal_effects_overlay=overlay)
+    fake_window._refresh_automatic_seasonal_event = MethodType(
+        Window._refresh_automatic_seasonal_event, fake_window
+    )
+    monkeypatch.setattr(ui, "CONFIG", FakeConfig())
+
+    assert Window._set_seasonal_effect_settings(
+        fake_window, "yalda-night", True
+    )
+    assert saved["seasonal_effect_event"] == "yalda-night"
+    assert saved["seasonal_effects_enabled"] is True
+    assert applied[-1] == "yalda-night"
+    assert any(event.key == "yalda-night" for event in EVENTS)
+
+    assert Window._set_seasonal_effect_settings(
+        fake_window, "christmas", False
+    )
+    assert saved["seasonal_effect_event"] == "christmas"
+    assert saved["seasonal_effects_enabled"] is False
+    assert applied[-1] is None
