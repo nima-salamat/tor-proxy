@@ -9,17 +9,16 @@ from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import (
-    QEvent,
     QEasingCurve,
+    QEvent,
     QPropertyAnimation,
+    QRectF,
     QSettings,
     QTimer,
-    QRectF,
     Qt,
 )
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from torproxy.paths import resource_path
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
 )
+from torproxy.paths import resource_path
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,6 @@ class CelebrationBanner(QFrame):
     """A brief, dismissible, theme-aware event card over the Home surface."""
     _ARTWORK_CACHE: dict[str, QPixmap] = {}
 
-
     def __init__(self, parent, event: CelebrationEvent, language: str = "en"):
         super().__init__(parent)
         self._event = event
@@ -176,7 +175,7 @@ class CelebrationBanner(QFrame):
         layout.setSpacing(11)
 
         self.icon_label = QLabel(self)
-        self.icon_label.setObjectName("celebrationArtwork")
+        self.icon_label.setObjectName("celebrationIcon")
         self.icon_label.setFixedSize(112, 76)
         self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.icon_label.setStyleSheet("font-size: 27px; background: transparent;")
