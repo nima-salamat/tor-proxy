@@ -6849,7 +6849,7 @@ def test_developer_tor_has_no_permanent_explanatory_footer():
     source = (repository / "src/ui_/window/onion_hosting_page.py").read_text(encoding="utf-8")
     translations = (repository / "src/ui_/window/i18n.py").read_text(encoding="utf-8")
 
-    assert 'self.status_label = QLabel("", self)' in source
+    assert 'self.status_label = QLabel("", self.body_host)' in source
     assert "self.status_label.hide()" in source
     assert "def _set_status_message(self, message: str) -> None:" in source
     assert "self.status_label.setVisible(bool(value))" in source
