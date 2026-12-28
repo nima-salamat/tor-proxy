@@ -517,7 +517,7 @@ class SeasonalEffectsOverlay(QWidget):
                 # Startup composition is staggered only across the entrance
                 # window, never across most of the 30-second lifetime. This
                 # prevents sprites from spawning already at their fade-out.
-                initial_age = self._rng.uniform(0.35, 1.8) if self._animations_enabled else 0.0
+                initial_age = self._rng.uniform(0.35, 1.8) if self._animations_enabled else 0.8
                 particle = self._create_particle(
                     spec, width, height, occupied, initial_age=initial_age
                 )
