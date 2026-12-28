@@ -209,12 +209,21 @@ class SeasonalEffectsOverlay(QWidget):
         return self._profile.motion_types if self._profile is not None else frozenset()
 
     def eventFilter(self, watched, event) -> bool:
-        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            parent = self.parentWidget()
-            if parent is not None:
-                self.setGeometry(parent.rect())
-                self._reset_particles()
-            if self.isVisible():
+        if watched is self.parentWidget():
+            event_type = event.type()
+            if event_type == QEvent.Type.Resize:
+                parent = self.parentWidget()
+                if parent is not None:
+                    self.setGeometry(parent.rect())
+                    self._reset_particles()
+            # At startup the stack and its current page can be shown after this
+            # overlay was created while the top-level window was hidden. Defer
+            # the raise until Qt has completed the whole show/layout transaction.
+            if event_type in {
+                QEvent.Type.Resize,
+                QEvent.Type.Show,
+                QEvent.Type.LayoutRequest,
+            }:
                 QTimer.singleShot(0, self.raise_)
         return super().eventFilter(watched, event)
 
