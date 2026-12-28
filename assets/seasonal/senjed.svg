@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="berry" x1="30" y1="35" x2="84" y2="94" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e7a65a"/><stop offset=".5" stop-color="#b66c36"/><stop offset="1" stop-color="#784126"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="36" y1="22" x2="92" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#94b878"/><stop offset="1" stop-color="#3b7651"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 105c23-23 40-43 54-74" fill="none" stroke="#725038" stroke-width="4" stroke-linecap="round"/>
+  <path d="M43 81c-15-6-24-17-23-30 14 0 25 7 31 19m15-22c-2-16 4-27 17-34 7 12 4 25-7 35m-2 23c11-12 24-15 37-9-5 14-17 22-33 20m-37 14c-10-10-22-12-34-7 5 12 15 18 29 18" fill="url(#leaf)" stroke="#315c43" stroke-width="1.8" stroke-linejoin="round"/>
+  <g fill="url(#berry)" stroke="#874a28" stroke-width="1.6">
+    <ellipse cx="28" cy="55" rx="12" ry="15" transform="rotate(-28 28 55)"/>
+    <ellipse cx="92" cy="33" rx="12" ry="16" transform="rotate(22 92 33)"/>
+    <ellipse cx="93" cy="87" rx="13" ry="16" transform="rotate(27 93 87)"/>
+    <ellipse cx="34" cy="108" rx="11" ry="14" transform="rotate(-40 34 108)"/>
+    <ellipse cx="66" cy="68" rx="13" ry="16" transform="rotate(-12 66 68)"/>
+  </g>
+  <g fill="#fff3d4" opacity=".62">
+    <ellipse cx="24" cy="49" rx="3" ry="6" transform="rotate(-28 24 49)"/>
+    <ellipse cx="89" cy="26" rx="3" ry="6" transform="rotate(22 89 26)"/>
+    <ellipse cx="89" cy="80" rx="3" ry="6" transform="rotate(27 89 80)"/>
+    <ellipse cx="63" cy="61" rx="3" ry="6"/>
+  </g>
+</svg>
