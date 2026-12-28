@@ -44,6 +44,15 @@ The motion engine uses distinct movement styles:
 - **Pride Month:** rainbow ribbons and hearts.
 - **Programmer's Day:** code tokens and sparkles.
 
-The effect layer is non-interactive. Reduced-motion preferences leave a static
-composition and stop the animation timer. The PyInstaller spec collects every
-SVG in `assets/seasonal`, so the artwork is included in portable builds.
+The effect layer is non-interactive. A lightweight watcher observes the
+desktop Reduce Motion preference while an event is active, so turning desktop
+animations on or off takes effect without restarting TorProxy. The watcher
+retains the last known preference during background refreshes to avoid
+periodic stop/start flicker.
+
+Sprite entrance and exit use eased opacity curves and a subtle scale transition.
+Newly spawned sprites start with their computed fade-in opacity on their first
+frame, rather than flashing at full opacity before the next animation tick.
+Reduced-motion preferences leave a fully composed static scene and stop the
+particle animation timer. The PyInstaller spec collects every SVG in
+`assets/seasonal`, so the artwork is included in portable builds.
