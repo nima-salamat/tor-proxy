@@ -15,13 +15,13 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
-from ui_.window.developer_unlock import DeveloperUnlockSequence
 from ui_.window.celebrations import (
     CelebrationBanner,
     CelebrationEvent,
     EVENTS,
     celebration_for_date,
 )
+from ui_.window.developer_unlock import DeveloperUnlockSequence
 from ui_.window.design import desktop_palette
 from ui_.window.theme import system_animations_enabled
 
