@@ -1,6 +1,6 @@
 # Seasonal decorations
 
-TorProxy renders locally bundled original SVG artwork in a transparent,
+TorProxy renders locally bundled SVG and raster artwork in a transparent,
 click-through overlay attached to the shared main page stack. The effect area
 covers the content region across every main page and excludes the top
 navigation and window chrome. Page navigation does not reset the effect.
@@ -41,8 +41,14 @@ The motion engine uses distinct movement styles:
   samanu, senjed, garlic (seer), apple (seeb), sumac (somagh), and vinegar
   (serkeh). The composition also includes a mirror, candle, goldfish,
   hyacinth, blossom petals, pistachios and sunflower seeds.
-- **Pride Month:** rainbow ribbons and hearts.
+- **Pride Month:** the intersex-inclusive Progress Pride flag, Progress Pride
+  and traditional rainbow flags, with subtle ribbon and heart accents.
 - **Programmer's Day:** code tokens and sparkles.
+
+The Pride flag SVGs are sourced from
+[Yellow-Dog-Man/PrideFlags](https://github.com/Yellow-Dog-Man/PrideFlags)
+and distributed under CC0 1.0 Universal. The source license is linked in
+`assets/seasonal/THIRD_PARTY_NOTICES.md`.
 
 The effect layer is non-interactive. A lightweight watcher observes the
 desktop Reduce Motion preference while an event is active, so turning desktop

@@ -55,3 +55,18 @@ Copyright (c) 2026 Hadi Azarnasab. These image assets are licensed separately
 from TorProxy under the PolyForm Noncommercial License 1.0.0. They are not
 covered by TorProxy's MIT license and may only be used for permitted
 noncommercial purposes. See `yalda-itemart-LICENSE.md` in this directory.
+
+## Yellow-Dog-Man — Pride flag artwork
+
+The following SVGs are copied from the `Yellow-Dog-Man/PrideFlags` repository:
+
+- `pride-flag-intersex-inclusive-progress.svg`, from `SVGs/Color_PrideFlag_Intersex-InclusiveProgress.svg`.
+- `pride-flag-progress.svg`, from `SVGs/Color_PrideFlag_Progress.svg`.
+- `pride-flag-traditional.svg`, from `SVGs/Color_PrideFlag_Traditional.svg`.
+
+Source: https://github.com/Yellow-Dog-Man/PrideFlags
+
+The source repository provides these files under CC0 1.0 Universal. The CC0
+dedication allows reuse, modification, and redistribution, including
+commercial use. The source's license and third-party-rights disclaimer apply;
+see https://github.com/Yellow-Dog-Man/PrideFlags/blob/main/LICENSE.

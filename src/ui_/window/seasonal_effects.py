@@ -179,10 +179,19 @@ EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
                 (-34, 34), (0.30, 0.48), "all", (5, 11)),
     )),
     "pride-month": SeasonalEffectProfile((
-        _sprite("rainbow-ribbon.svg", 8, "sway", (18, 30), (0.30, 0.62), (0, 0),
-                (-12, 12), (0.30, 0.50), "edges", (5, 12)),
-        _sprite("heart.svg", 11, "orbit", (15, 25), (0.38, 0.78), (0, 0),
-                (-12, 12), (0.28, 0.48), "all", (4, 10)),
+        # The intersex-inclusive Progress Pride flag is the main visual; the
+        # other variants add a little history and contrast without randomizing
+        # the many identity-specific flags in the source collection.
+        _sprite("pride-flag-intersex-inclusive-progress.svg", 3, "sway", (30, 42), (0.22, 0.42), (0, 0),
+                (-5, 5), (0.36, 0.54), "corners", (2, 5)),
+        _sprite("pride-flag-progress.svg", 2, "sway", (25, 36), (0.24, 0.46), (0, 0),
+                (-6, 6), (0.32, 0.49), "edges", (3, 7)),
+        _sprite("pride-flag-traditional.svg", 2, "float", (22, 32), (0.28, 0.52), (0, 0),
+                (-8, 8), (0.30, 0.46), "edges", (3, 7)),
+        _sprite("rainbow-ribbon.svg", 5, "sway", (16, 25), (0.30, 0.60), (0, 0),
+                (-12, 12), (0.26, 0.43), "edges", (5, 11)),
+        _sprite("heart.svg", 7, "orbit", (13, 21), (0.36, 0.70), (0, 0),
+                (-10, 10), (0.24, 0.42), "all", (4, 9)),
     )),
     "programmers-day": SeasonalEffectProfile((
         _sprite("code-token.svg", 9, "wander", (17, 29), (0.36, 0.76), (-6, 6),
