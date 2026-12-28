@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QWidget
 
 from torproxy.paths import resource_path
 from ui_.window.celebrations import CelebrationEvent
-from ui_.window.theme import system_animations_enabled
+from ui_.window.theme import system_animations_enabled_live
 
 logger = logging.getLogger(__name__)
 
@@ -173,8 +173,9 @@ class SeasonalEffectsOverlay(QWidget):
     FRAME_INTERVAL_MS = 40
     SVG_RENDER_SIZE = 128
     LIFETIME_SECONDS = (26.0, 36.0)
-    FADE_IN_SECONDS = (1.1, 2.1)
-    FADE_OUT_SECONDS = (2.0, 3.2)
+    FADE_IN_SECONDS = (3.2, 4.6)
+    FADE_OUT_SECONDS = (3.4, 4.8)
+    MOTION_PREFERENCE_POLL_MS = 750
     RESPAWN_GAP = 22.0
     POSITION_ATTEMPTS = 18
 
@@ -198,6 +199,13 @@ class SeasonalEffectsOverlay(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(self.FRAME_INTERVAL_MS)
         self._timer.timeout.connect(self._advance)
+
+        # Keep checking the desktop motion preference even while the actual
+        # particle timer is stopped for Reduce Motion. This lets users change
+        # the OS setting without restarting TorProxy.
+        self._motion_watch_timer = QTimer(self)
+        self._motion_watch_timer.setInterval(self.MOTION_PREFERENCE_POLL_MS)
+        self._motion_watch_timer.timeout.connect(self._sync_animation_state)
 
         parent.installEventFilter(self)
         self.setGeometry(parent.rect())
@@ -237,6 +245,8 @@ class SeasonalEffectsOverlay(QWidget):
             self._profile = None
             self._particles.clear()
             self._timer.stop()
+            self._motion_watch_timer.stop()
+            self._animations_enabled = False
             self.hide()
             self.update()
             return
@@ -246,30 +256,59 @@ class SeasonalEffectsOverlay(QWidget):
             logger.debug("No seasonal effect profile for %s.", event.key)
             self.set_event(None)
             return
-        if self.current_event_key == event.key and self.isVisible():
+
+        if self.current_event_key == event.key:
+            # Applying the same event again must still refresh Reduce Motion.
+            # The old early-return path skipped this and left the effect frozen
+            # or running until the whole application was restarted.
+            self._sync_animation_state()
+            if not self._motion_watch_timer.isActive():
+                self._motion_watch_timer.start()
+            self.show()
+            self.raise_()
             return
 
         self._event = event
         self._profile = profile
         self._rng = random.Random(f"{event.key}:{time.time_ns()}")
         self._load_assets(profile.assets)
-        self._reset_particles()
-        parent = self.parentWidget()
-        if parent is not None:
-            self.setGeometry(parent.rect())
-
         try:
-            self._animations_enabled = bool(system_animations_enabled())
+            self._animations_enabled = bool(system_animations_enabled_live())
         except (AttributeError, RuntimeError, TypeError, ValueError):
             logger.debug("Could not read the animation preference.", exc_info=True)
             self._animations_enabled = False
 
+        parent = self.parentWidget()
+        if parent is not None:
+            self.setGeometry(parent.rect())
+        self._reset_particles()
+
         self.show()
         self.raise_()
         self._last_tick = time.monotonic()
-        if self._animations_enabled:
-            self._timer.start()
-        else:
+        self._sync_animation_state()
+        self._motion_watch_timer.start()
+        self.update()
+
+    def _sync_animation_state(self) -> None:
+        """Start or stop motion as soon as the desktop preference changes."""
+        if self._event is None:
+            self._motion_watch_timer.stop()
+            self._timer.stop()
+            self._animations_enabled = False
+            return
+        try:
+            enabled = bool(system_animations_enabled_live())
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            logger.debug("Could not refresh the animation preference.", exc_info=True)
+            enabled = False
+
+        self._animations_enabled = enabled
+        if enabled:
+            if not self._timer.isActive():
+                self._last_tick = time.monotonic()
+                self._timer.start()
+        elif self._timer.isActive():
             self._timer.stop()
         self.update()
 
@@ -414,7 +453,7 @@ class SeasonalEffectsOverlay(QWidget):
         if spec.motion == "fall":
             phase_speed = self._rng.uniform(0.6, 1.4)
 
-        return _Particle(
+        particle = _Particle(
             asset=spec.asset,
             motion=spec.motion,
             x=x,
@@ -429,7 +468,7 @@ class SeasonalEffectsOverlay(QWidget):
             rotation=rotation,
             base_rotation=rotation,
             spin=self._rng.uniform(*spec.rotation_range),
-            opacity=opacity,
+            opacity=0.0,
             base_opacity=opacity,
             phase=self._rng.uniform(0.0, math.tau),
             phase_speed=phase_speed,
@@ -440,12 +479,22 @@ class SeasonalEffectsOverlay(QWidget):
             fade_out=self._rng.uniform(*self.FADE_OUT_SECONDS),
             flutter_distance=self._rng.uniform(28.0, 90.0),
         )
+        # Every spawn, including respawns, begins with the same calculated
+        # eased opacity. Never draw the new sprite once at full alpha first.
+        particle.opacity = self._particle_opacity(particle)
+        return particle
 
     @staticmethod
-    def _particle_opacity(particle: _Particle, motion_pulse: float = 1.0) -> float:
-        fade_in = min(1.0, particle.age / max(0.1, particle.fade_in))
+    def _ease_smooth(value: float) -> float:
+        """Cubic smoothstep with zero velocity at both ends."""
+        value = max(0.0, min(1.0, value))
+        return value * value * (3.0 - 2.0 * value)
+
+    @classmethod
+    def _particle_opacity(cls, particle: _Particle, motion_pulse: float = 1.0) -> float:
+        fade_in = cls._ease_smooth(particle.age / max(0.1, particle.fade_in))
         remaining = max(0.0, particle.lifetime - particle.age)
-        fade_out = min(1.0, remaining / max(0.1, particle.fade_out))
+        fade_out = cls._ease_smooth(remaining / max(0.1, particle.fade_out))
         return particle.base_opacity * fade_in * fade_out * motion_pulse
 
     def _reset_particles(self) -> None:
@@ -465,14 +514,18 @@ class SeasonalEffectsOverlay(QWidget):
                 continue
             count = max(1, int(round(spec.count * area_scale)))
             for _ in range(count):
-                lifetime = self._rng.uniform(*self.LIFETIME_SECONDS)
-                initial_age = self._rng.uniform(0.0, lifetime * 0.72)
+                # Startup composition is staggered only across the entrance
+                # window, never across most of the 30-second lifetime. This
+                # prevents sprites from spawning already at their fade-out.
+                initial_age = self._rng.uniform(0.35, 1.8) if self._animations_enabled else 0.0
                 particle = self._create_particle(
                     spec, width, height, occupied, initial_age=initial_age
                 )
-                particle.lifetime = lifetime
-                particle.age = initial_age
-                particle.opacity = self._particle_opacity(particle)
+                if not self._animations_enabled:
+                    # Reduced motion uses a composed still frame, not invisible
+                    # zero-age sprites whose animation timer is intentionally off.
+                    particle.age = particle.fade_in
+                    particle.opacity = self._particle_opacity(particle)
                 self._particles.append(particle)
                 occupied.append((particle.x, particle.y, particle.size))
 
@@ -611,13 +664,19 @@ class SeasonalEffectsOverlay(QWidget):
             pixmap = self._pixmaps.get(particle.asset)
             if pixmap is None or pixmap.isNull() or particle.opacity <= 0.005:
                 continue
-            half = particle.size / 2.0
+            # A very small eased scale-in complements the opacity transition;
+            # it avoids the "blink" impression without making icons pop/bounce.
+            entrance = self._ease_smooth(
+                min(1.0, particle.age / max(0.1, particle.fade_in))
+            )
+            visual_size = particle.size * (0.94 + 0.06 * entrance)
+            half = visual_size / 2.0
             painter.save()
             painter.setOpacity(particle.opacity)
             painter.translate(particle.x, particle.y)
             painter.rotate(particle.rotation)
             painter.drawPixmap(
-                QRectF(-half, -half, particle.size, particle.size),
+                QRectF(-half, -half, visual_size, visual_size),
                 pixmap,
                 QRectF(pixmap.rect()),
             )
