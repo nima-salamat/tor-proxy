@@ -1,7 +1,5 @@
-"""Hidden developer-only controls for previewing seasonal UI treatments."""
+"""Hidden developer controls for app-wide seasonal appearance settings."""
 from __future__ import annotations
-
-from ui_.window.developer_unlock import DeveloperUnlockSequence
 
 from collections.abc import Callable
 
@@ -23,7 +21,6 @@ from ui_.window.celebrations import (
     EVENTS,
     celebration_for_date,
 )
-from ui_.window.developer_unlock import DeveloperUnlockSequence
 from ui_.window.design import desktop_palette
 from ui_.window.theme import system_animations_enabled
 
@@ -36,27 +33,39 @@ class DeveloperSettingsPage(QWidget):
             "back": "Back to Settings",
             "eyebrow": "TORPROXY · DEVELOPER",
             "title": "Developer settings",
-            "description": "Preview seasonal decorations and UI treatments without changing the real calendar.",
-            "event_label": "Seasonal event",
-            "preview_title": "Preview",
-            "preview_hint": "Choose an occasion. Its SVG decorations will drift across the app pages.",
+            "description": "Choose one seasonal style and apply it across the entire application.",
+            "event_label": "App-wide celebration",
+            "preview_title": "Appearance preview",
+            "preview_hint": "Apply the selected celebration to every page. Automatic follows the real calendar and changes on event dates.",
+            "apply_button": "Apply across the app",
             "preview_button": "Preview notification",
             "effects_on": "Background effects: On",
             "effects_off": "Background effects: Off",
-            "notice": "Preview only. Nothing is saved, the system date is untouched, and normal event announcements are not consumed.",
+            "automatic": "Automatic calendar",
+            "auto_title": "Automatic calendar",
+            "auto_message": "TorProxy will show the matching seasonal treatment on the dates defined for each celebration.",
+            "applied": "Saved. This appearance is now active across all pages and will remain selected after restart.",
+            "failed": "The app-wide appearance could not be saved.",
+            "notice": "Your selection is saved in the app settings. Choose Automatic calendar to return to date-based celebrations.",
         },
         "fa": {
             "back": "بازگشت به تنظیمات",
             "eyebrow": "TORPROXY · توسعه‌دهنده",
             "title": "تنظیمات توسعه‌دهنده",
-            "description": "پیش‌نمایش تزئینات مناسبتی و جلوه‌های رابط کاربری، بدون تغییر تقویم واقعی.",
-            "event_label": "مناسبت",
-            "preview_title": "پیش‌نمایش",
-            "preview_hint": "یک مناسبت انتخاب کن؛ SVGهای متحرک آن در صفحات مختلف برنامه دیده می‌شوند.",
+            "description": "یک سبک مناسبتی انتخاب کن و آن را روی تمام بخش‌های برنامه اعمال کن.",
+            "event_label": "مناسبت سراسری برنامه",
+            "preview_title": "پیش‌نمایش ظاهر",
+            "preview_hint": "مناسبت انتخاب‌شده روی تمام صفحه‌ها اعمال می‌شود. حالت خودکار از تقویم واقعی پیروی می‌کند.",
+            "apply_button": "اعمال روی کل برنامه",
             "preview_button": "پیش‌نمایش اعلان",
             "effects_on": "جلوه‌های پس‌زمینه: روشن",
             "effects_off": "جلوه‌های پس‌زمینه: خاموش",
-            "notice": "فقط پیش‌نمایش است؛ چیزی ذخیره نمی‌شود، تاریخ سیستم تغییر نمی‌کند و اعلان واقعی مناسبت مصرف نخواهد شد.",
+            "automatic": "تقویم خودکار",
+            "auto_title": "تقویم خودکار",
+            "auto_message": "TorProxy در تاریخ هر مناسبت، جلوهٔ مناسب همان روز را به‌صورت خودکار نمایش می‌دهد.",
+            "applied": "ذخیره شد؛ این ظاهر در تمام صفحه‌ها فعال می‌ماند و پس از راه‌اندازی دوباره هم حفظ می‌شود.",
+            "failed": "ذخیرهٔ ظاهر سراسری برنامه ناموفق بود.",
+            "notice": "انتخاب تو در تنظیمات برنامه ذخیره می‌شود. برای بازگشت به مناسبت‌های تقویمی، «تقویم خودکار» را انتخاب کن.",
         },
     }
 
@@ -65,17 +74,19 @@ class DeveloperSettingsPage(QWidget):
         parent: QWidget | None = None,
         *,
         on_back: Callable[[], None] | None = None,
-        on_event_preview: Callable[[CelebrationEvent | None], None] | None = None,
-        on_preview_reset: Callable[[], None] | None = None,
+        on_apply_settings: Callable[[str, bool], bool] | None = None,
     ):
         super().__init__(parent)
         self.setObjectName("developerSettingsPage")
         self._on_back = on_back
-        self._on_event_preview = on_event_preview
-        self._on_preview_reset = on_preview_reset
+        self._on_apply_settings = on_apply_settings
         self._language = "en"
         self._mode = str(CONFIG.get("mode", "dark") or "dark")
         self._banner: CelebrationBanner | None = None
+        self._selected_event_key = str(CONFIG.get("seasonal_effect_event", "auto") or "auto")
+        valid_keys = {"auto", *(event.key for event in EVENTS)}
+        if self._selected_event_key not in valid_keys:
+            self._selected_event_key = "auto"
         self._current_event = celebration_for_date() or EVENTS[0]
 
         root = QVBoxLayout(self)
@@ -172,6 +183,13 @@ class DeveloperSettingsPage(QWidget):
         action_row = QHBoxLayout()
         action_row.setContentsMargins(0, 4, 0, 0)
         action_row.setSpacing(8)
+        self.apply_button = QPushButton(self)
+        self.apply_button.setObjectName("developerApplyButton")
+        self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apply_button.setMinimumHeight(36)
+        self.apply_button.clicked.connect(self.apply_to_app)
+        action_row.addWidget(self.apply_button, 0)
+
         self.preview_button = QPushButton(self)
         self.preview_button.setObjectName("developerPreviewButton")
         self.preview_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -182,7 +200,9 @@ class DeveloperSettingsPage(QWidget):
         self.effects_toggle = QPushButton(self)
         self.effects_toggle.setObjectName("developerEffectsToggle")
         self.effects_toggle.setCheckable(True)
-        self.effects_toggle.setChecked(True)
+        self.effects_toggle.setChecked(
+            bool(CONFIG.get("seasonal_effects_enabled", True))
+        )
         self.effects_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.effects_toggle.setMinimumHeight(36)
         self.effects_toggle.toggled.connect(self._on_effects_toggled)
@@ -196,17 +216,18 @@ class DeveloperSettingsPage(QWidget):
         root.addWidget(self.notice_label)
         root.addStretch(1)
 
+        self.event_selector.addItem("🗓️  Automatic calendar", "auto")
         for event in EVENTS:
             title, _message = event.localized_copy("en")
             self.event_selector.addItem(f"{event.emoji}  {title}", event.key)
         self.event_selector.setCurrentIndex(
-            max(0, self.event_selector.findData(self._current_event.key))
+            max(0, self.event_selector.findData(self._selected_event_key))
         )
         self.event_selector.currentIndexChanged.connect(self._on_event_changed)
 
         self.refresh_language(str(CONFIG.get("language", "en") or "en"))
         self.apply_theme(self._mode)
-        self._apply_effect_preview()
+        self.effects_toggle.setText(self._effects_button_text())
 
     @property
     def current_event(self) -> CelebrationEvent:
@@ -220,17 +241,27 @@ class DeveloperSettingsPage(QWidget):
         return next((event for event in EVENTS if event.key == key), EVENTS[0])
 
     def _on_event_changed(self, _index: int) -> None:
-        key = str(self.event_selector.currentData() or EVENTS[0].key)
-        self._current_event = self._event_by_key(key)
+        self._selected_event_key = str(self.event_selector.currentData() or "auto")
+        if self._selected_event_key == "auto":
+            self._current_event = celebration_for_date() or EVENTS[0]
+        else:
+            self._current_event = self._event_by_key(self._selected_event_key)
         self._refresh_preview_card()
-        self._apply_effect_preview()
 
     def _refresh_preview_card(self) -> None:
-        title, message = self._current_event.localized_copy(self._language)
-        self.preview_emoji.setText(self._current_event.emoji)
+        copy = self._COPY[self._language]
+        if self._selected_event_key == "auto" and celebration_for_date() is None:
+            title = copy["auto_title"]
+            message = copy["auto_message"]
+            emoji = "🗓️"
+            colors = ("#64748b",)
+        else:
+            title, message = self._current_event.localized_copy(self._language)
+            emoji = self._current_event.emoji
+            colors = self._current_event.colors
+        self.preview_emoji.setText(emoji)
         self.preview_event_title.setText(title)
         self.preview_event_message.setText(message)
-        colors = self._current_event.colors
         if len(colors) == 1:
             stops = f"stop:0 {colors[0]}, stop:1 {colors[0]}"
         else:
@@ -255,23 +286,22 @@ class DeveloperSettingsPage(QWidget):
         copy = self._COPY[self._language]
         return copy["effects_on"] if self.effects_toggle.isChecked() else copy["effects_off"]
 
-    def _apply_effect_preview(self) -> None:
-        if callable(self._on_event_preview):
-            self._on_event_preview(
-                self._current_event if self.effects_toggle.isChecked() else None
-            )
-
     def _on_effects_toggled(self, _checked: bool) -> None:
         self.effects_toggle.setText(self._effects_button_text())
-        self._apply_effect_preview()
 
-    def activate_effect_preview(self) -> None:
-        self.effects_toggle.setText(self._effects_button_text())
-        self._apply_effect_preview()
-
-    def reset_effect_preview(self) -> None:
-        if callable(self._on_preview_reset):
-            self._on_preview_reset()
+    def apply_to_app(self) -> bool:
+        if not callable(self._on_apply_settings):
+            self.notice_label.setText(self._COPY[self._language]["failed"])
+            return False
+        try:
+            applied = self._on_apply_settings(
+                self._selected_event_key, self.effects_toggle.isChecked()
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            applied = False
+        copy = self._COPY[self._language]
+        self.notice_label.setText(copy["applied"] if applied else copy["failed"])
+        return bool(applied)
 
     def refresh_language(self, language: str = "en") -> None:
         self._language = "fa" if str(language).lower() == "fa" else "en"
@@ -288,21 +318,26 @@ class DeveloperSettingsPage(QWidget):
         self.event_label.setText(copy["event_label"])
         self.preview_heading.setText(copy["preview_title"])
         self.preview_hint_label.setText(copy["preview_hint"])
+        self.apply_button.setText(copy["apply_button"])
         self.preview_button.setText(copy["preview_button"])
         self.notice_label.setText(copy["notice"])
         self.back_button.setText(copy["back"])
         self.effects_toggle.setText(self._effects_button_text())
 
-        current_key = str(self.event_selector.currentData() or self._current_event.key)
+        current_key = self._selected_event_key
         self.event_selector.blockSignals(True)
         self.event_selector.clear()
+        self.event_selector.addItem(f"🗓️  {copy['automatic']}", "auto")
         for event in EVENTS:
             title, _message = event.localized_copy(self._language)
             self.event_selector.addItem(f"{event.emoji}  {title}", event.key)
         selected = self.event_selector.findData(current_key)
         self.event_selector.setCurrentIndex(max(0, selected))
         self.event_selector.blockSignals(False)
-        self._current_event = self._event_by_key(current_key)
+        if current_key == "auto":
+            self._current_event = celebration_for_date() or EVENTS[0]
+        else:
+            self._current_event = self._event_by_key(current_key)
         self._refresh_preview_card()
 
     def apply_theme(self, mode: str) -> None:
@@ -351,14 +386,23 @@ class DeveloperSettingsPage(QWidget):
                 color: {palette.accent}; background: {palette.selected};
                 border-color: {palette.accent};
             }}
-            QPushButton#developerPreviewButton {{
+            QPushButton#developerApplyButton {{
                 color: #ffffff; background: {palette.primary};
+                border: 1px solid {palette.primary}; border-radius: 8px;
+                padding: 0 12px; font-weight: 750;
+            }}
+            QPushButton#developerApplyButton:hover {{
+                background: {palette.primary_hover};
+                border-color: {palette.primary_hover};
+            }}
+            QPushButton#developerPreviewButton {{
+                color: {palette.text}; background: {palette.field};
                 border: 1px solid {palette.primary}; border-radius: 8px;
                 padding: 0 12px; font-weight: 700;
             }}
             QPushButton#developerPreviewButton:hover {{
-                background: {palette.primary_hover};
-                border-color: {palette.primary_hover};
+                background: {palette.hover};
+                border-color: {palette.accent};
             }}
             QComboBox#developerEventSelector {{
                 color: {palette.text}; background: {palette.field};
@@ -395,6 +439,5 @@ class DeveloperSettingsPage(QWidget):
 
     def _go_back(self) -> None:
         self.dismiss_preview()
-        self.reset_effect_preview()
         if callable(self._on_back):
             self._on_back()
