@@ -78,6 +78,8 @@ from ui_.window.celebrations import (
     celebration_for_date as active_celebration,
     claim_celebration_announcement,
 )
+from ui_.window.developer_unlock import DeveloperUnlockSequence
+from ui_.window.seasonal_effects import SeasonalEffectsOverlay
 from ui_.window.custom_titlebar import CustomTitleBar
 from ui_.window.dialogs import QMessageBox, ExitConfirmDialog
 logger = logging.getLogger(__name__)
@@ -352,6 +354,17 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.stack.setFrameShape(QFrame.Shape.NoFrame)
         self.stack.setLineWidth(0)
+
+        self._developer_unlock_sequence = DeveloperUnlockSequence()
+        self._seasonal_preview_active = False
+        self.seasonal_effects_overlay = SeasonalEffectsOverlay(self.stack)
+        self.seasonal_effects_overlay.set_event(active_celebration())
+        self._seasonal_event_refresh_timer = QTimer(self)
+        self._seasonal_event_refresh_timer.setInterval(60 * 60 * 1000)
+        self._seasonal_event_refresh_timer.timeout.connect(
+            self._refresh_automatic_seasonal_event
+        )
+        self._seasonal_event_refresh_timer.start()
         self._constraining_move = False
         self._native_snap_hwnd = 0
         self._native_user32 = None
@@ -2256,7 +2269,10 @@ class Window(DeferredPagesMixin, QMainWindow):
             button.setToolTip("{} ({})".format(tooltip, shortcut))
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            button.clicked.connect(callback)
+            button.clicked.connect(
+                self._on_settings_navigation_clicked
+                if label == "Settings" else callback
+            )
             menu_layout.addWidget(button)
             self.page_nav_group.addButton(button, page_index)
             self.page_nav_buttons.append(button)
@@ -3039,11 +3055,15 @@ class Window(DeferredPagesMixin, QMainWindow):
 
     def _show_page(self, index):
         if 0 <= index < self.stack.count():
+            if index != self.PAGE_SETTINGS:
+                self._developer_unlock_sequence.reset()
             page = self._ensure_page_created(index)
             # Apply local page styling only after the lazy page exists and just
             # before it becomes visible. Subsequent visits reuse that instance.
             self._ensure_page_theme(page)
             self.stack.setCurrentIndex(index)
+            if self.seasonal_effects_overlay.isVisible():
+                self.seasonal_effects_overlay.raise_()
             if hasattr(self, "page_actions"):
                 self.page_action_group.setExclusive(False)
                 for action, page_index in zip(self.page_actions, self.page_action_pages):
@@ -3902,7 +3922,35 @@ class Window(DeferredPagesMixin, QMainWindow):
         self._pending_settings_navigation = None
         return True
 
+    def _on_settings_navigation_clicked(self, _checked: bool = False) -> None:
+        """Count direct clicks on the top Settings button only while Settings is active."""
+        if self.stack.currentIndex() != self.PAGE_SETTINGS:
+            self._developer_unlock_sequence.reset()
+            self._show_setting()
+            return
+
+        if self._developer_unlock_sequence.register_click():
+            settings_page = getattr(self, "settingWidget", None)
+            open_developer = getattr(settings_page, "_show_developer_settings", None)
+            if callable(open_developer):
+                open_developer()
+
+    def _set_seasonal_effect_preview(self, event) -> None:
+        """Temporarily apply one event's decoration profile to the whole app."""
+        self._seasonal_preview_active = True
+        self.seasonal_effects_overlay.set_event(event)
+
+    def _clear_seasonal_effect_preview(self) -> None:
+        """Remove the developer override and restore the actual calendar event."""
+        self._seasonal_preview_active = False
+        self.seasonal_effects_overlay.set_event(active_celebration())
+
+    def _refresh_automatic_seasonal_event(self) -> None:
+        if not self._seasonal_preview_active:
+            self.seasonal_effects_overlay.set_event(active_celebration())
+
     def _show_setting(self):
+        self._developer_unlock_sequence.reset()
         self._show_page(self.PAGE_SETTINGS)
 
     def _show_block_host(self):

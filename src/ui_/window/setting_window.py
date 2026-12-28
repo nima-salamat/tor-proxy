@@ -19,10 +19,9 @@ from PySide6.QtWidgets import (
     QFrame,
     QScrollArea,
     QProgressBar,
-    QSpinBox,
-    QToolButton
+    QSpinBox
 )
-from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer, QPoint, QSize
+from PySide6.QtCore import QElapsedTimer, QThread, QUrl, Qt, QThreadPool, QTimer, QPoint
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPainter, QPen, QPixmap, QTextCursor
 import qtawesome as qta
 
@@ -89,7 +88,6 @@ from ui_.worker.worker import Worker
 from ui_.window.theme import resolve_system_theme
 from ui_.window.i18n import set_application_language
 from ui_.window.i18n import set_localized_text, translate_text
-from ui_.window.developer_settings import DeveloperUnlockSequence
 from ui_.emojis import WRONG, CORRECT
 
 class _BridgeTextEdit(QTextEdit):
@@ -399,38 +397,8 @@ class SettingWindow(QWidget):
         main_layout.setContentsMargins(12, 10, 12, 10)
         main_layout.setSpacing(10)
 
-        self._developer_unlock_sequence = DeveloperUnlockSequence()
         self._developer_settings_page = None
         self._developer_previous_page: int | None = None
-
-        # A small, consistent brand target is present on every Settings tab.
-        # Eight quick clicks reveal the separate developer-only preview page.
-        self._settings_brand_header = QWidget(self)
-        self._settings_brand_header.setObjectName("settingsBrandHeader")
-        brand_layout = QHBoxLayout(self._settings_brand_header)
-        brand_layout.setContentsMargins(0, 0, 0, 0)
-        brand_layout.setSpacing(0)
-        self.settings_brand_button = QToolButton(self._settings_brand_header)
-        self.settings_brand_button.setObjectName("settingsBrandButton")
-        self.settings_brand_button.setText("TorProxy")
-        self.settings_brand_button.setIcon(
-            qta.icon(
-                "fa6s.code",
-                color=desktop_palette(CONFIG.get("mode", "dark")).accent,
-            )
-        )
-        self.settings_brand_button.setIconSize(QSize(17, 17))
-        self.settings_brand_button.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-        )
-        self.settings_brand_button.setAutoRaise(True)
-        self.settings_brand_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.settings_brand_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.settings_brand_button.setAccessibleName("TorProxy")
-        self.settings_brand_button.clicked.connect(self._on_settings_brand_clicked)
-        brand_layout.addWidget(self.settings_brand_button, 0, Qt.AlignmentFlag.AlignLeft)
-        brand_layout.addStretch(1)
-        main_layout.addWidget(self._settings_brand_header)
 
         self._settings_navigation = QWidget(self)
         self._settings_navigation.setObjectName("settingsNavigation")
@@ -896,11 +864,6 @@ class SettingWindow(QWidget):
         self._remove_settings_loading_widget(index)
         self.refresh_localized_geometry()
 
-    def _on_settings_brand_clicked(self) -> None:
-        """Unlock developer previews after eight quick clicks on the Settings brand."""
-        if self._developer_unlock_sequence.register_click():
-            self._show_developer_settings()
-
     def _show_developer_settings(self) -> None:
         """Create and display the hidden developer preview page on demand."""
         page = self._developer_settings_page
@@ -913,6 +876,12 @@ class SettingWindow(QWidget):
             page = DeveloperSettingsPage(
                 self.page_setting,
                 on_back=self._close_developer_settings,
+                on_event_preview=getattr(
+                    self._parent, "_set_seasonal_effect_preview", None
+                ),
+                on_preview_reset=getattr(
+                    self._parent, "_clear_seasonal_effect_preview", None
+                ),
             )
             self.page_setting.addWidget(page)
             self._developer_settings_page = page
@@ -920,19 +889,19 @@ class SettingWindow(QWidget):
         self._developer_previous_page = self.page_setting.currentIndex()
         self._settings_build_timer.stop()
         self._settings_requested_page = None
-        self._settings_brand_header.hide()
         self._settings_navigation.hide()
         self.page_setting.setCurrentWidget(page)
         page.refresh_language(str(CONFIG.get("language", "en") or "en"))
         page.apply_theme(str(CONFIG.get("mode", "dark") or "dark"))
+        page.activate_effect_preview()
 
     def _close_developer_settings(self) -> None:
         """Return to the last regular Settings destination."""
         page = getattr(self, "_developer_settings_page", None)
         if page is not None:
             page.dismiss_preview()
+            page.reset_effect_preview()
 
-        self._settings_brand_header.show()
         self._settings_navigation.show()
         previous = self._developer_previous_page
         self._developer_previous_page = None
@@ -1466,16 +1435,6 @@ class SettingWindow(QWidget):
             QWidget#settingsPageContent {{ background: {p.canvas}; }}
             QLabel {{ color: {text}; background: transparent; border: none; }}
             QWidget#settingsNavigation {{ background: {p.header}; border: 1px solid {border}; border-radius: 9px; }}
-            QToolButton#settingsBrandButton {{
-                color: {text}; background: transparent; border: 1px solid transparent;
-                border-radius: 7px; padding: 3px 8px; font-size: 10pt; font-weight: 800;
-            }}
-            QToolButton#settingsBrandButton:hover {{
-                color: {accent}; background: {hover}; border-color: {border};
-            }}
-            QToolButton#settingsBrandButton:focus {{
-                border-color: {accent};
-            }}
             QTabWidget#privacyRuleTabs::pane {{
                 background: transparent; border: 1px solid {border}; border-radius: 9px;
                 top: -1px;
@@ -1656,7 +1615,6 @@ class SettingWindow(QWidget):
         # Hidden destinations receive their cached content stylesheet and
         # control palette when the user opens them.
         self._sync_settings_nav_icons(mode)
-        self.settings_brand_button.setIcon(qta.icon("fa6s.code", color=p.accent))
         self._sync_theme_action_icons(p)
         bridge_cards_host = getattr(self, "bridge_cards_host", None)
         if bridge_cards_host is not None:

@@ -1,14 +1,15 @@
 # Hidden developer settings
 
-The Settings screen contains a small TorProxy brand button. Eight consecutive
-clicks, with no more than two seconds between successive clicks, open the
-hidden Developer settings page.
+Inside the Settings page, click the existing **Settings** button in the
+application's top navigation eight times in succession (no more than two
+seconds between clicks). The hidden Developer settings page will open. The
+shortcut Ctrl+S does not count.
 
-The first version is intentionally limited to seasonal celebration previews.
-Choose Yalda, Christmas, Nowruz, Pride Month, or Programmer's Day to inspect
-the localized copy and color treatment, then use **Preview notification** to
-show the real animated banner over the Settings surface.
+Choose Yalda, Christmas, Nowruz, Pride Month, or Programmer's Day to preview
+its localized message, palette, and SVG decorations. The decorations animate
+across the application's page area; the separate Background effects toggle
+can turn them off. **Preview notification** displays the actual event banner.
 
-The preview does not persist an event preference, claim the once-per-year
-announcement, change the operating-system date, or interact with Tor/network
-services. Leaving Settings returns to the last regular Settings destination.
+Previews are temporary. Leaving Developer settings restores the real
+calendar-driven event. No preference is persisted, the system date is not
+changed, and the annual event announcement is not consumed.

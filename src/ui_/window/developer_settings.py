@@ -1,11 +1,7 @@
-"""Hidden developer-only settings for previewing seasonal UI treatments.
-
-This module deliberately contains no persistence or Tor/network controls. The
-first developer surface is a safe playground for the celebration banner styles.
-"""
+from ui_.window.developer_unlock import DeveloperUnlockSequence
+"""Hidden developer-only controls for previewing seasonal UI treatments."""
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
@@ -20,71 +16,46 @@ from PySide6.QtWidgets import (
 )
 
 from config import CONFIG
-from ui_.window.celebrations import CelebrationBanner, CelebrationEvent, EVENTS
+from ui_.window.celebrations import (
+    CelebrationBanner,
+    CelebrationEvent,
+    EVENTS,
+    celebration_for_date,
+)
+from ui_.window.developer_unlock import DeveloperUnlockSequence
 from ui_.window.design import desktop_palette
 from ui_.window.theme import system_animations_enabled
 
 
-class DeveloperUnlockSequence:
-    """Require a fixed number of consecutive quick clicks to unlock a hidden page."""
-
-    def __init__(self, required_clicks: int = 8, max_interval_seconds: float = 2.0):
-        self.required_clicks = max(1, int(required_clicks))
-        self.max_interval_seconds = max(0.1, float(max_interval_seconds))
-        self._click_count = 0
-        self._last_click_at: float | None = None
-
-    @property
-    def click_count(self) -> int:
-        return self._click_count
-
-    def reset(self) -> None:
-        self._click_count = 0
-        self._last_click_at = None
-
-    def register_click(self, now: float | None = None) -> bool:
-        """Return True exactly when the unlock sequence has just completed."""
-        current = time.monotonic() if now is None else float(now)
-        if (
-            self._last_click_at is None
-            or current < self._last_click_at
-            or current - self._last_click_at > self.max_interval_seconds
-        ):
-            self._click_count = 0
-
-        self._click_count += 1
-        self._last_click_at = current
-        if self._click_count >= self.required_clicks:
-            self.reset()
-            return True
-        return False
-
-
 class DeveloperSettingsPage(QWidget):
-    """Hidden preview playground, currently limited to seasonal celebration styles."""
+    """Hidden preview playground for seasonal messages, colors and particles."""
 
     _COPY = {
         "en": {
             "back": "Back to Settings",
             "eyebrow": "TORPROXY · DEVELOPER",
             "title": "Developer settings",
-            "description": "A private playground for previewing upcoming UI treatments.",
+            "description": "Preview seasonal decorations and UI treatments without changing the real calendar.",
             "event_label": "Seasonal event",
             "preview_title": "Preview",
-            "preview_hint": "Choose an event to inspect its colors and message.",
+            "preview_hint": "Choose an occasion. Its SVG decorations will drift across the app pages.",
             "preview_button": "Preview notification",
-            "notice": "Preview only. This does not save a preference, change the system date, or announce an event.",
+            "effects_on": "Background effects: On",
+            "effects_off": "Background effects: Off",
+            "notice": "Preview only. Nothing is saved, the system date is untouched, and normal event announcements are not consumed.",
         },
         "fa": {
             "back": "بازگشت به تنظیمات",
             "eyebrow": "TORPROXY · توسعه‌دهنده",
             "title": "تنظیمات توسعه‌دهنده",
-            "description": "محیطی برای آزمایش ظاهر مناسبت‌ها و تغییرات رابط کاربری.",
+            "description": "پیش‌نمایش تزئینات مناسبتی و جلوه‌های رابط کاربری، بدون تغییر تقویم واقعی.",
             "event_label": "مناسبت",
             "preview_title": "پیش‌نمایش",
-            "preview_hint": "برای بررسی رنگ‌ها و پیام، یک مناسبت انتخاب کنید.",
-            "preview_button": "نمایش اعلان",
-            "notice": "فقط پیش‌نمایش است؛ ترجیحی ذخیره نمی‌شود، تاریخ سیستم تغییر نمی‌کند و مناسبت واقعی اعلام نخواهد شد.",
+            "preview_hint": "یک مناسبت انتخاب کن؛ SVGهای متحرک آن در صفحات مختلف برنامه دیده می‌شوند.",
+            "preview_button": "پیش‌نمایش اعلان",
+            "effects_on": "جلوه‌های پس‌زمینه: روشن",
+            "effects_off": "جلوه‌های پس‌زمینه: خاموش",
+            "notice": "فقط پیش‌نمایش است؛ چیزی ذخیره نمی‌شود، تاریخ سیستم تغییر نمی‌کند و اعلان واقعی مناسبت مصرف نخواهد شد.",
         },
     }
 
@@ -93,14 +64,18 @@ class DeveloperSettingsPage(QWidget):
         parent: QWidget | None = None,
         *,
         on_back: Callable[[], None] | None = None,
+        on_event_preview: Callable[[CelebrationEvent | None], None] | None = None,
+        on_preview_reset: Callable[[], None] | None = None,
     ):
         super().__init__(parent)
         self.setObjectName("developerSettingsPage")
         self._on_back = on_back
+        self._on_event_preview = on_event_preview
+        self._on_preview_reset = on_preview_reset
         self._language = "en"
         self._mode = str(CONFIG.get("mode", "dark") or "dark")
         self._banner: CelebrationBanner | None = None
-        self._current_event: CelebrationEvent = EVENTS[0]
+        self._current_event = celebration_for_date() or EVENTS[0]
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 18)
@@ -202,6 +177,15 @@ class DeveloperSettingsPage(QWidget):
         self.preview_button.setMinimumHeight(36)
         self.preview_button.clicked.connect(self.preview_notification)
         action_row.addWidget(self.preview_button, 0)
+
+        self.effects_toggle = QPushButton(self)
+        self.effects_toggle.setObjectName("developerEffectsToggle")
+        self.effects_toggle.setCheckable(True)
+        self.effects_toggle.setChecked(True)
+        self.effects_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.effects_toggle.setMinimumHeight(36)
+        self.effects_toggle.toggled.connect(self._on_effects_toggled)
+        action_row.addWidget(self.effects_toggle, 0)
         action_row.addStretch(1)
         root.addLayout(action_row)
 
@@ -214,13 +198,22 @@ class DeveloperSettingsPage(QWidget):
         for event in EVENTS:
             title, _message = event.localized_copy("en")
             self.event_selector.addItem(f"{event.emoji}  {title}", event.key)
+        self.event_selector.setCurrentIndex(
+            max(0, self.event_selector.findData(self._current_event.key))
+        )
         self.event_selector.currentIndexChanged.connect(self._on_event_changed)
+
         self.refresh_language(str(CONFIG.get("language", "en") or "en"))
         self.apply_theme(self._mode)
+        self._apply_effect_preview()
 
     @property
     def current_event(self) -> CelebrationEvent:
         return self._current_event
+
+    @property
+    def effects_enabled(self) -> bool:
+        return self.effects_toggle.isChecked()
 
     def _event_by_key(self, key: str) -> CelebrationEvent:
         return next((event for event in EVENTS if event.key == key), EVENTS[0])
@@ -229,6 +222,7 @@ class DeveloperSettingsPage(QWidget):
         key = str(self.event_selector.currentData() or EVENTS[0].key)
         self._current_event = self._event_by_key(key)
         self._refresh_preview_card()
+        self._apply_effect_preview()
 
     def _refresh_preview_card(self) -> None:
         title, message = self._current_event.localized_copy(self._language)
@@ -256,6 +250,28 @@ class DeveloperSettingsPage(QWidget):
             "border-radius: 12px; }"
         )
 
+    def _effects_button_text(self) -> str:
+        copy = self._COPY[self._language]
+        return copy["effects_on"] if self.effects_toggle.isChecked() else copy["effects_off"]
+
+    def _apply_effect_preview(self) -> None:
+        if callable(self._on_event_preview):
+            self._on_event_preview(
+                self._current_event if self.effects_toggle.isChecked() else None
+            )
+
+    def _on_effects_toggled(self, _checked: bool) -> None:
+        self.effects_toggle.setText(self._effects_button_text())
+        self._apply_effect_preview()
+
+    def activate_effect_preview(self) -> None:
+        self.effects_toggle.setText(self._effects_button_text())
+        self._apply_effect_preview()
+
+    def reset_effect_preview(self) -> None:
+        if callable(self._on_preview_reset):
+            self._on_preview_reset()
+
     def refresh_language(self, language: str = "en") -> None:
         self._language = "fa" if str(language).lower() == "fa" else "en"
         copy = self._COPY[self._language]
@@ -274,6 +290,7 @@ class DeveloperSettingsPage(QWidget):
         self.preview_button.setText(copy["preview_button"])
         self.notice_label.setText(copy["notice"])
         self.back_button.setText(copy["back"])
+        self.effects_toggle.setText(self._effects_button_text())
 
         current_key = str(self.event_selector.currentData() or self._current_event.key)
         self.event_selector.blockSignals(True)
@@ -291,51 +308,74 @@ class DeveloperSettingsPage(QWidget):
         self._mode = "light" if str(mode).lower() == "light" else "dark"
         palette = desktop_palette(self._mode)
         self.setStyleSheet(
-            "QWidget#developerSettingsPage { "
-            f"background: {palette.canvas}; color: {palette.text}; }}"
-            "QLabel#developerSettingsEyebrow { "
-            f"color: {palette.accent}; font-size: 9px; font-weight: 800; }}"
-            "QLabel#developerSettingsTitle { "
-            f"color: {palette.text}; font-size: 18px; font-weight: 800; }}"
-            "QLabel#developerSettingsDescription, "
-            "QLabel#developerSettingsHint, "
-            "QLabel#developerSettingsNotice { "
-            f"color: {palette.muted}; font-size: 10px; }}"
-            "QLabel#developerSettingsFieldLabel, "
-            "QLabel#developerSettingsSectionTitle { "
-            f"color: {palette.text}; font-weight: 700; }}"
-            "QLabel#developerPreviewEmoji { "
-            "font-size: 34px; background: transparent; }"
-            "QLabel#developerPreviewTitle { "
-            f"color: {palette.text}; font-size: 15px; font-weight: 750; }}"
-            "QLabel#developerPreviewMessage { "
-            f"color: {palette.muted}; font-size: 11px; }}"
-            "QPushButton#developerSettingsBack, "
-            "QPushButton#developerPreviewButton { "
-            f"color: {palette.text}; background: {palette.field}; "
-            f"border: 1px solid {palette.border}; border-radius: 8px; "
-            "padding: 0 12px; font-weight: 650; }"
-            "QPushButton#developerSettingsBack:hover, "
-            "QPushButton#developerPreviewButton:hover { "
-            f"background: {palette.hover}; border-color: {palette.accent}; }}"
-            "QPushButton#developerPreviewButton { "
-            f"color: #ffffff; background: {palette.primary}; border-color: {palette.primary}; }}"
-            "QPushButton#developerPreviewButton:hover { "
-            f"background: {palette.primary_hover}; border-color: {palette.primary_hover}; }}"
-            "QComboBox#developerEventSelector { "
-            f"color: {palette.text}; background: {palette.field}; "
-            f"border: 1px solid {palette.border}; border-radius: 7px; "
-            "padding: 5px 9px; min-height: 28px; }"
-            "QComboBox#developerEventSelector::drop-down { "
-            f"border: none; width: 23px; }}"
-            "QComboBox#developerEventSelector QAbstractItemView { "
-            f"color: {palette.text}; background: {palette.surface}; "
-            f"selection-background-color: {palette.selected}; }}"
+            f"""
+            QWidget#developerSettingsPage {{
+                background: {palette.canvas}; color: {palette.text};
+            }}
+            QLabel#developerSettingsEyebrow {{
+                color: {palette.accent}; font-size: 9px; font-weight: 800;
+            }}
+            QLabel#developerSettingsTitle {{
+                color: {palette.text}; font-size: 18px; font-weight: 800;
+            }}
+            QLabel#developerSettingsDescription,
+            QLabel#developerSettingsHint,
+            QLabel#developerSettingsNotice {{
+                color: {palette.muted}; font-size: 10px;
+            }}
+            QLabel#developerSettingsFieldLabel,
+            QLabel#developerSettingsSectionTitle {{
+                color: {palette.text}; font-weight: 700;
+            }}
+            QLabel#developerPreviewEmoji {{
+                font-size: 34px; background: transparent;
+            }}
+            QLabel#developerPreviewTitle {{
+                color: {palette.text}; font-size: 15px; font-weight: 750;
+            }}
+            QLabel#developerPreviewMessage {{
+                color: {palette.muted}; font-size: 11px;
+            }}
+            QPushButton#developerSettingsBack,
+            QPushButton#developerEffectsToggle {{
+                color: {palette.text}; background: {palette.field};
+                border: 1px solid {palette.border}; border-radius: 8px;
+                padding: 0 12px; font-weight: 650;
+            }}
+            QPushButton#developerSettingsBack:hover,
+            QPushButton#developerEffectsToggle:hover {{
+                background: {palette.hover}; border-color: {palette.accent};
+            }}
+            QPushButton#developerEffectsToggle:checked {{
+                color: {palette.accent}; background: {palette.selected};
+                border-color: {palette.accent};
+            }}
+            QPushButton#developerPreviewButton {{
+                color: #ffffff; background: {palette.primary};
+                border: 1px solid {palette.primary}; border-radius: 8px;
+                padding: 0 12px; font-weight: 700;
+            }}
+            QPushButton#developerPreviewButton:hover {{
+                background: {palette.primary_hover};
+                border-color: {palette.primary_hover};
+            }}
+            QComboBox#developerEventSelector {{
+                color: {palette.text}; background: {palette.field};
+                border: 1px solid {palette.border}; border-radius: 7px;
+                padding: 5px 9px; min-height: 28px;
+            }}
+            QComboBox#developerEventSelector::drop-down {{
+                border: none; width: 23px;
+            }}
+            QComboBox#developerEventSelector QAbstractItemView {{
+                color: {palette.text}; background: {palette.surface};
+                selection-background-color: {palette.selected};
+            }}
+            """
         )
         self._refresh_preview_card()
 
     def preview_notification(self) -> None:
-        """Show the real animated banner without claiming the annual event notice."""
         if self._banner is None:
             self._banner = CelebrationBanner(
                 self,
@@ -354,5 +394,6 @@ class DeveloperSettingsPage(QWidget):
 
     def _go_back(self) -> None:
         self.dismiss_preview()
+        self.reset_effect_preview()
         if callable(self._on_back):
             self._on_back()
