@@ -53,7 +53,7 @@ def _bridge_transport_for_text(text: str) -> str:
     return next(iter(transports)) if len(transports) == 1 else "mixed"
 
 
-CURRENT_CONFIG_SCHEMA = 10
+CURRENT_CONFIG_SCHEMA = 11
 
 DEFAULT_DATA: dict[str, Any] = {
     "schema_version": CURRENT_CONFIG_SCHEMA,
@@ -72,6 +72,8 @@ DEFAULT_DATA: dict[str, Any] = {
     "connect_button_show_image": False,
     "window_border_width": 1,
     "language": "en",
+    "seasonal_effect_event": "auto",
+    "seasonal_effects_enabled": True,
     "tor_port": None,
     "tor_port_checked": False,
     "proxy_port": None,
@@ -187,6 +189,10 @@ class Config:
             raise ConfigError("Unknown visual theme.")
         if data.get("language", "en") not in {"en", "fa"}:
             raise ConfigError("language must be 'en' or 'fa'.")
+        if data.get("seasonal_effect_event", "auto") not in {
+            "auto", "christmas", "yalda-night", "nowruz", "pride-month", "programmers-day"
+        }:
+            raise ConfigError("seasonal_effect_event must be auto or a supported celebration key.")
         window_border_width = data.get("window_border_width", 1)
         if type(window_border_width) is not int or not 0 <= window_border_width <= 8:
             raise ConfigError("window_border_width must be an integer between 0 and 8.")
@@ -205,6 +211,7 @@ class Config:
         for name in ("bridge", "proxy_port_checked", "tor_port_checked", "control_port_checked",
                      "dns_port_checked", "system_proxy_auto", "verify_tor_signatures", "updater_use_system_proxy", "tunnel_use_system_proxy", "confirm_exit",
                      "auto_prune_bridges", "kill_switch_enabled", "connect_button_show_image",
+                     "seasonal_effects_enabled",
                      "http_proxy_enabled", "http_proxy_bind_all_interfaces",
                      "tor_socks_bind_all_interfaces",
                       "webtunnel_use_default_tls"):
