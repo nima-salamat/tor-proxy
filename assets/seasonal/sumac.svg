@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bowl" x1="17" y1="68" x2="112" y2="111" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d8e6e1"/><stop offset=".5" stop-color="#8bb6aa"/><stop offset="1" stop-color="#4f827d"/>
+    </linearGradient>
+    <linearGradient id="spice" x1="28" y1="40" x2="99" y2="76" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a94d45"/><stop offset=".55" stop-color="#702a42"/><stop offset="1" stop-color="#431d3c"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="110" rx="38" ry="6" fill="#44333c" opacity=".15"/>
+  <path d="M17 71c6 25 23 39 47 39s41-14 47-39H17Z" fill="url(#bowl)" stroke="#3e746d" stroke-width="2.5"/>
+  <path d="M25 86c8 11 21 17 39 17s31-6 39-17" fill="none" stroke="#e8f5e8" stroke-width="3" opacity=".72"/>
+  <ellipse cx="64" cy="71" rx="48" ry="20" fill="#e7f0e2" stroke="#5d8781" stroke-width="2"/>
+  <ellipse cx="64" cy="66" rx="40" ry="15" fill="url(#spice)"/>
+  <g fill="#c47b69" opacity=".78">
+    <circle cx="38" cy="63" r="2.2"/><circle cx="49" cy="55" r="2"/><circle cx="60" cy="68" r="2.4"/>
+    <circle cx="76" cy="58" r="2.1"/><circle cx="88" cy="66" r="2.2"/><circle cx="70" cy="75" r="1.8"/>
+    <circle cx="47" cy="75" r="1.6"/><circle cx="96" cy="58" r="1.5"/>
+  </g>
+  <path d="M32 69c13 7 35 9 54 1" fill="none" stroke="#e6a18b" stroke-width="2" opacity=".5" stroke-linecap="round"/>
+</svg>
