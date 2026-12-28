@@ -75,6 +75,7 @@ from config import CONFIG, IS_LINUX, IS_WINDOWS
 from ui_.window.proxy_window import ProxyWindow
 from ui_.window.celebrations import (
     CelebrationBanner,
+    EVENTS,
     celebration_for_date as active_celebration,
     claim_celebration_announcement,
 )
@@ -356,9 +357,8 @@ class Window(DeferredPagesMixin, QMainWindow):
         self.stack.setLineWidth(0)
 
         self._developer_unlock_sequence = DeveloperUnlockSequence()
-        self._seasonal_preview_active = False
         self.seasonal_effects_overlay = SeasonalEffectsOverlay(self.stack)
-        self.seasonal_effects_overlay.set_event(active_celebration())
+        self._refresh_automatic_seasonal_event()
         self._seasonal_event_refresh_timer = QTimer(self)
         self._seasonal_event_refresh_timer.setInterval(60 * 60 * 1000)
         self._seasonal_event_refresh_timer.timeout.connect(
@@ -3935,19 +3935,41 @@ class Window(DeferredPagesMixin, QMainWindow):
             if callable(open_developer):
                 open_developer()
 
-    def _set_seasonal_effect_preview(self, event) -> None:
-        """Temporarily apply one event's decoration profile to the whole app."""
-        self._seasonal_preview_active = True
-        self.seasonal_effects_overlay.set_event(event)
+    def _set_seasonal_effect_settings(self, event_key: str, enabled: bool) -> bool:
+        """Persist the chosen app-wide seasonal treatment and apply it immediately."""
+        selected = str(event_key or "auto")
+        try:
+            CONFIG.update_many({
+                "seasonal_effect_event": selected,
+                "seasonal_effects_enabled": bool(enabled),
+            })
+        except (OSError, ValueError, KeyError) as exc:
+            logger.exception("Could not save the app-wide seasonal appearance.")
+            QMessageBox.warning(
+                self,
+                "Seasonal appearance",
+                f"Could not save the selected appearance: {exc}",
+            )
+            return False
 
-    def _clear_seasonal_effect_preview(self) -> None:
-        """Remove the developer override and restore the actual calendar event."""
-        self._seasonal_preview_active = False
-        self.seasonal_effects_overlay.set_event(active_celebration())
+        self._refresh_automatic_seasonal_event()
+        return True
 
     def _refresh_automatic_seasonal_event(self) -> None:
-        if not self._seasonal_preview_active:
-            self.seasonal_effects_overlay.set_event(active_celebration())
+        """Resolve the saved override or the real calendar event for the whole app."""
+        if not bool(CONFIG.get("seasonal_effects_enabled", True)):
+            self.seasonal_effects_overlay.set_event(None)
+            return
+
+        selected = str(CONFIG.get("seasonal_effect_event", "auto") or "auto")
+        if selected == "auto":
+            event = active_celebration()
+        else:
+            event = next((item for item in EVENTS if item.key == selected), None)
+            if event is None:
+                logger.warning("Unknown saved seasonal event %r; falling back to calendar.", selected)
+                event = active_celebration()
+        self.seasonal_effects_overlay.set_event(event)
 
     def _show_setting(self):
         self._developer_unlock_sequence.reset()
