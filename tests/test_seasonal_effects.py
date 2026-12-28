@@ -59,3 +59,42 @@ def test_each_event_selects_its_own_cross_page_effect_profile(qt_app):
         parent.close()
         overlay.deleteLater()
         parent.deleteLater()
+
+
+
+def test_each_celebration_uses_distinct_motion_and_expected_artwork():
+    from ui_.window.seasonal_effects import EVENT_PROFILES
+
+    christmas = EVENT_PROFILES["christmas"]
+    yalda = EVENT_PROFILES["yalda-night"]
+    nowruz = EVENT_PROFILES["nowruz"]
+
+    assert "fall" in christmas.motion_types
+    assert "twinkle" in christmas.motion_types
+    assert {"sway", "float", "twinkle"}.issubset(yalda.motion_types)
+    assert {"sway", "float", "twinkle", "fall"}.issubset(nowruz.motion_types)
+
+    yalda_assets = set(yalda.assets)
+    nowruz_assets = set(nowruz.assets)
+    assert {
+        "pomegranate.svg",
+        "watermelon-slice.svg",
+        "pomegranate-arils.svg",
+        "pistachio.svg",
+        "sunflower-seed.svg",
+    }.issubset(yalda_assets)
+    assert {"pistachio.svg", "sunflower-seed.svg"}.issubset(nowruz_assets)
+
+    # Every traditional Haft-Seen item must have its own clear vector asset.
+    assert {
+        "sabzeh.svg",
+        "samanu.svg",
+        "senjed.svg",
+        "garlic.svg",
+        "apple.svg",
+        "sumac.svg",
+        "vinegar.svg",
+    }.issubset(nowruz_assets)
+    assert {"mirror.svg", "candle.svg", "goldfish.svg", "hyacinth.svg"}.issubset(
+        nowruz_assets
+    )
