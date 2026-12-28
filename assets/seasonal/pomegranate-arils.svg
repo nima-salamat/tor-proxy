@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ruby" x1="30" y1="24" x2="90" y2="105" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9a9f"/><stop offset=".36" stop-color="#ed3159"/><stop offset="1" stop-color="#990c42"/>
+    </linearGradient>
+    <radialGradient id="glint" cx="0" cy="0" r="1" gradientTransform="matrix(9 12 -8 6 47 39)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke="#8c103b" stroke-width="2">
+    <path d="M39 18c-12 12-14 26-4 38 12-2 23-12 22-25-1-7-8-13-18-13Z" fill="url(#ruby)"/>
+    <path d="M83 17c-12 9-16 23-7 36 12 0 24-8 25-21 1-8-7-14-18-15Z" fill="url(#ruby)"/>
+    <path d="M23 63c-9 13-5 28 8 35 12-5 18-17 11-29-4-7-11-9-19-6Z" fill="url(#ruby)"/>
+    <path d="M65 51c-11 11-12 26 0 37 13-2 22-13 18-26-2-8-9-12-18-11Z" fill="url(#ruby)"/>
+    <path d="M101 61c-12 6-18 20-10 32 11 4 24-2 26-15 1-8-6-15-16-17Z" fill="url(#ruby)"/>
+    <path d="M48 91c-10 9-8 22 3 29 11-3 18-12 13-22-3-6-9-9-16-7Z" fill="url(#ruby)"/>
+    <path d="M87 94c-10 7-10 20 0 27 11-1 18-10 14-20-2-6-8-9-14-7Z" fill="url(#ruby)"/>
+  </g>
+  <g fill="url(#glint)">
+    <ellipse cx="45" cy="30" rx="12" ry="15"/>
+    <ellipse cx="89" cy="29" rx="10" ry="13"/>
+    <ellipse cx="30" cy="74" rx="8" ry="11"/>
+    <ellipse cx="72" cy="63" rx="8" ry="12"/>
+    <ellipse cx="106" cy="72" rx="7" ry="10"/>
+  </g>
+</svg>
