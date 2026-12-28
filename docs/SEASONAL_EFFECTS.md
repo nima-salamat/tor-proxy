@@ -42,13 +42,15 @@ The motion engine uses distinct movement styles:
   (serkeh). The composition also includes a mirror, candle, goldfish,
   hyacinth, blossom petals, pistachios and sunflower seeds.
 - **Pride Month:** the intersex-inclusive Progress Pride flag, Progress Pride
-  and traditional rainbow flags, with subtle ribbon and heart accents.
+  and traditional rainbow flags, joined by transgender, bisexual, lesbian,
+  nonbinary, pansexual, asexual and genderfluid flags, with subtle ribbon and
+  heart accents.
 - **Programmer's Day:** code tokens and sparkles.
 
 The Pride flag SVGs are sourced from
 [Yellow-Dog-Man/PrideFlags](https://github.com/Yellow-Dog-Man/PrideFlags)
-and distributed under CC0 1.0 Universal. The source license is linked in
-`assets/seasonal/THIRD_PARTY_NOTICES.md`.
+and distributed under CC0 1.0 Universal. The complete CC0 license is included as
+`assets/seasonal/prideflags-CC0-LICENSE.md`.
 
 The effect layer is non-interactive. A lightweight watcher observes the
 desktop Reduce Motion preference while an event is active, so turning desktop
@@ -60,5 +62,6 @@ Sprite entrance and exit use eased opacity curves and a subtle scale transition.
 Newly spawned sprites start with their computed fade-in opacity on their first
 frame, rather than flashing at full opacity before the next animation tick.
 Reduced-motion preferences leave a fully composed static scene and stop the
-particle animation timer. The PyInstaller spec collects every SVG in
-`assets/seasonal`, so the artwork is included in portable builds.
+particle animation timer. The PyInstaller spec collects every SVG and PNG in `assets/seasonal`, as
+well as the third-party notices and separate artwork license texts, so the
+artwork and its licensing information are included in portable builds.

@@ -63,10 +63,17 @@ The following SVGs are copied from the `Yellow-Dog-Man/PrideFlags` repository:
 - `pride-flag-intersex-inclusive-progress.svg`, from `SVGs/Color_PrideFlag_Intersex-InclusiveProgress.svg`.
 - `pride-flag-progress.svg`, from `SVGs/Color_PrideFlag_Progress.svg`.
 - `pride-flag-traditional.svg`, from `SVGs/Color_PrideFlag_Traditional.svg`.
+- `pride-flag-transgender.svg`, from `SVGs/Color_PrideFlag_Transgender.svg`.
+- `pride-flag-bisexual.svg`, from `SVGs/Color_PrideFlag_Bisexual.svg`.
+- `pride-flag-lesbian.svg`, from `SVGs/Color_PrideFlag_Lesbian.svg`.
+- `pride-flag-nonbinary.svg`, from `SVGs/Color_PrideFlag_Nonbinary.svg`.
+- `pride-flag-pansexual.svg`, from `SVGs/Color_PrideFlag_Pansexual.svg`.
+- `pride-flag-asexual.svg`, from `SVGs/Color_PrideFlag_Asexual.svg`.
+- `pride-flag-genderfluid.svg`, from `SVGs/Color_PrideFlag_Genderfluid.svg`.
 
 Source: https://github.com/Yellow-Dog-Man/PrideFlags
 
 The source repository provides these files under CC0 1.0 Universal. The CC0
 dedication allows reuse, modification, and redistribution, including
 commercial use. The source's license and third-party-rights disclaimer apply;
-see https://github.com/Yellow-Dog-Man/PrideFlags/blob/main/LICENSE.
+the full CC0 text is included in `prideflags-CC0-LICENSE.md`.

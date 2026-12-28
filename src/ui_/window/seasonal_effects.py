@@ -179,15 +179,28 @@ EVENT_PROFILES: dict[str, SeasonalEffectProfile] = {
                 (-34, 34), (0.30, 0.48), "all", (5, 11)),
     )),
     "pride-month": SeasonalEffectProfile((
-        # The intersex-inclusive Progress Pride flag is the main visual; the
-        # other variants add a little history and contrast without randomizing
-        # the many identity-specific flags in the source collection.
+        # The intersex-inclusive Progress Pride flag leads; a curated selection
+        # of identity flags adds representation without overcrowding the scene.
         _sprite("pride-flag-intersex-inclusive-progress.svg", 3, "sway", (30, 42), (0.22, 0.42), (0, 0),
                 (-5, 5), (0.36, 0.54), "corners", (2, 5)),
         _sprite("pride-flag-progress.svg", 2, "sway", (25, 36), (0.24, 0.46), (0, 0),
                 (-6, 6), (0.32, 0.49), "edges", (3, 7)),
         _sprite("pride-flag-traditional.svg", 2, "float", (22, 32), (0.28, 0.52), (0, 0),
                 (-8, 8), (0.30, 0.46), "edges", (3, 7)),
+        _sprite("pride-flag-transgender.svg", 1, "float", (22, 31), (0.28, 0.50), (0, 0),
+                (-7, 7), (0.32, 0.50), "edges", (3, 7)),
+        _sprite("pride-flag-bisexual.svg", 1, "orbit", (22, 31), (0.30, 0.54), (0, 0),
+                (-8, 8), (0.32, 0.50), "corners", (3, 6)),
+        _sprite("pride-flag-lesbian.svg", 1, "sway", (22, 31), (0.28, 0.50), (0, 0),
+                (-7, 7), (0.32, 0.50), "edges", (3, 7)),
+        _sprite("pride-flag-nonbinary.svg", 1, "wander", (21, 30), (0.32, 0.60), (-3, 3),
+                (-9, 9), (0.30, 0.48), "edges", (4, 8)),
+        _sprite("pride-flag-pansexual.svg", 1, "orbit", (21, 30), (0.30, 0.52), (0, 0),
+                (-8, 8), (0.30, 0.48), "corners", (3, 6)),
+        _sprite("pride-flag-asexual.svg", 1, "twinkle", (21, 30), (0.34, 0.62), (0, 0),
+                (-7, 7), (0.28, 0.46), "all", (2, 5)),
+        _sprite("pride-flag-genderfluid.svg", 1, "sway", (21, 30), (0.28, 0.50), (0, 0),
+                (-7, 7), (0.30, 0.48), "edges", (3, 7)),
         _sprite("rainbow-ribbon.svg", 5, "sway", (16, 25), (0.30, 0.60), (0, 0),
                 (-12, 12), (0.26, 0.43), "edges", (5, 11)),
         _sprite("heart.svg", 7, "orbit", (13, 21), (0.36, 0.70), (0, 0),

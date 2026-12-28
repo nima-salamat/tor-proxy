@@ -24,7 +24,7 @@ datas += [
 ]
 datas += [
     (str(ROOT / "assets" / "seasonal" / name), "assets/seasonal")
-    for name in ("THIRD_PARTY_NOTICES.md", "yalda-itemart-LICENSE.md")
+    for name in ("THIRD_PARTY_NOTICES.md", "yalda-itemart-LICENSE.md", "prideflags-CC0-LICENSE.md")
 ]
 datas += collect_data_files("qdarkstyle")
 datas += collect_data_files("qtawesome")
